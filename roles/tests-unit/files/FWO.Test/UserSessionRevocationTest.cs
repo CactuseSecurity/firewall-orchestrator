@@ -133,7 +133,7 @@ namespace FWO.Test
             SessionRevocationApiConnection apiConnection = CreateApiConnection();
             UserSessionRevocation revocation = new(apiConnection, []);
 
-            int revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
+            int? revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
 
             Assert.Multiple(() =>
             {
@@ -160,15 +160,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RevokeOtherSessionsOfUser_DoesNotThrowWhenTheRevocationFails()
+        public async Task RevokeOtherSessionsOfUser_DistinguishesFailureFromZeroRows()
         {
             SessionRevocationApiConnection apiConnection = CreateApiConnection();
             apiConnection.RevocationException = new InvalidOperationException("api down");
             UserSessionRevocation revocation = new(apiConnection, []);
 
-            int revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
+            int? revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
 
-            Assert.That(revoked, Is.Zero);
+            Assert.That(revoked, Is.Null);
         }
 
         [Test]

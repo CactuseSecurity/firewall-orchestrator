@@ -5797,6 +5797,8 @@ INSERT INTO txt VALUES ('E5414', 'German',  'Passwort muss mindestens eine Ziffe
 INSERT INTO txt VALUES ('E5414', 'English', 'Password must contain at least one number');
 INSERT INTO txt VALUES ('E5415', 'German',  'Passwort muss mindestens ein Sonderzeichen enthalten (!?(){}=~$%&amp;#*-+.,_)');
 INSERT INTO txt VALUES ('E5415', 'English', 'Password must contain at least one special character (!?(){}=~$%&amp;#*-+.,_)');
+INSERT INTO txt VALUES ('E5416', 'German',  'Das Passwort wurde ge&auml;ndert. Andere Sitzungen sind m&ouml;glicherweise noch aktiv. Bitte wenden Sie sich an einen Administrator, um sie zu beenden.');
+INSERT INTO txt VALUES ('E5416', 'English', 'The password was changed, but other sessions may still be active. Contact an administrator to end them.');
 INSERT INTO txt VALUES ('E5421', 'German',  'Schl&uuml;ssel nicht gefunden oder Wert nicht konvertierbar: Wert wird gesetzt auf: ');
 INSERT INTO txt VALUES ('E5421', 'English', 'Key not found or could not convert value to int: taking value: ');
 INSERT INTO txt VALUES ('E5422', 'German',  'Eintrag enth&auml;lt nicht alle erforderlichen Spalten');
@@ -7942,11 +7944,13 @@ INSERT INTO txt VALUES ('H5261', 'English', 'Here all users known to the system 
 ');
 INSERT INTO txt VALUES ('H5271', 'German',  'Aktionen: Nutzer k&ouml;nnen geklont, ge&auml;ndert oder gel&ouml;scht werden.
     Ausserdem kann der Administrator das Passwort der Nutzer zur&uuml;cksetzen und ein neues setzen, welches den Vorgaben der <a href="/help/settings/passwordpolicy">Passworteinstellungen</a> gen&uuml;gen muss.
-    Das L&ouml;schen eines Nutzers und das Zur&uuml;cksetzen seines Passworts beenden alle seine Sitzungen: sie k&ouml;nnen nicht mehr verl&auml;ngert werden und enden, sobald ihr aktuelles Access Token abl&auml;uft.
+    Das L&ouml;schen eines Nutzers und das Zur&uuml;cksetzen seines Passworts beenden alle seine Sitzungen: sie k&ouml;nnen nicht mehr verl&auml;ngert werden und enden, sobald ihr aktuelles Access Token abl&auml;uft.<br>
+    Wenn die Sitzungen trotz erfolgreicher Passwort&auml;nderung nicht gesperrt werden konnten, erscheint eine Warnung. Das neue Passwort gilt bereits.
 ');
 INSERT INTO txt VALUES ('H5271', 'English', 'Actions: Users can be cloned, edited or deleted.
     Additionally the administrator has the possibility to reset the password of the users and set a new password which has to comply with the <a href="/help/settings/passwordpolicy">Password Policy</a>.
-    Deleting a user and resetting the user''s password end all of the user''s sessions: they can no longer be renewed and end when their current access token expires.
+    Deleting a user and resetting the user''s password end all of the user''s sessions: they can no longer be renewed and end when their current access token expires.<br>
+    If a warning says that other sessions may still be active, the new password is already in effect. Contact an administrator to end those sessions.
 ');
 INSERT INTO txt VALUES ('H5272', 'German',  'Name: Nutzername.');
 INSERT INTO txt VALUES ('H5272', 'English', 'Name: Name of the user.');
@@ -8293,12 +8297,14 @@ INSERT INTO txt VALUES ('H5450', 'English', 'Warning before session timeout (in 
 INSERT INTO txt VALUES ('H5451', 'German',  'Jeder Nutzer (ausser Demo-Nutzer) kann sein eigenes Passwort &auml;ndern.<br>
     Bitte das alte Passwort einmal und das neue Passwort zweimal eingeben, um Eingabefehler zu vermeiden.
     Das neue Passwort muss sich vom alten unterscheiden und wird gegen die <a href="/help/settings/passwordpolicy">Passworteinstellungen</a> gepr&uuml;ft.<br>
-    Nach der &Auml;nderung bleibt nur die aktuelle Sitzung angemeldet; alle anderen Sitzungen des Nutzers, z.B. in anderen Browsern oder &uuml;ber die REST-API, k&ouml;nnen nicht mehr verl&auml;ngert werden und enden, sobald ihr aktuelles Access Token abl&auml;uft.
+    Nach der &Auml;nderung bleibt nur die aktuelle Sitzung angemeldet; alle anderen Sitzungen des Nutzers, z.B. in anderen Browsern oder &uuml;ber die REST-API, k&ouml;nnen nicht mehr verl&auml;ngert werden und enden, sobald ihr aktuelles Access Token abl&auml;uft.<br>
+    Wenn die Sitzungen trotz erfolgreicher Passwort&auml;nderung nicht gesperrt werden konnten, erscheint eine Warnung. Das neue Passwort gilt bereits.
 ');
 INSERT INTO txt VALUES ('H5451', 'English', 'Every user (except demo user) can change his own password.<br>
     Please insert the old password once and the new password twice to avoid input mistakes.
     The new password has to be different from the old one and is checked against the <a href="/help/settings/passwordpolicy">Password Policy</a>.<br>
-    After the change only the current session stays logged in; all other sessions of the user, e.g. in other browsers or through the REST API, can no longer be renewed and end when their current access token expires.
+    After the change only the current session stays logged in; all other sessions of the user, e.g. in other browsers or through the REST API, can no longer be renewed and end when their current access token expires.<br>
+    If a warning says that other sessions may still be active, the new password is already in effect. Contact an administrator to end those sessions.
 ');
 INSERT INTO txt VALUES ('H5452', 'German',  'Max erlaubte Importdauer (in Stunden): Obergrenze, welche Importdauer im t&auml;glichen Check noch als akzeptabel gewertet wird.');
 INSERT INTO txt VALUES ('H5452', 'English', 'Max allowed import duration (in hours): Upper limit for the accepted import duration in the daily check.');

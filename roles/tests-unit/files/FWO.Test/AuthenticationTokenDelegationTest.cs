@@ -75,7 +75,7 @@ namespace FWO.Test
             MethodInfo createTokenPair = authManagerType.GetMethod("CreateTokenPair")
                 ?? throw new MissingMethodException(authManagerType.FullName, "CreateTokenPair");
 
-            object?[] arguments = [targetUser, TimeSpan.FromMinutes(5), issueRefreshToken, null];
+            object?[] arguments = [targetUser, TimeSpan.FromMinutes(5), issueRefreshToken];
             Task<TokenPair> task = (Task<TokenPair>)createTokenPair.Invoke(authManager, arguments)!;
 
             return await task;

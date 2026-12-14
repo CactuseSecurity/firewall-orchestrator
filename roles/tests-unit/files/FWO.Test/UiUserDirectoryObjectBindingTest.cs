@@ -350,6 +350,7 @@ namespace FWO.Test
                 Assert.That(result.Result, Is.InstanceOf<UnauthorizedObjectResult>());
                 Assert.That(((UnauthorizedObjectResult)result.Result!).Value, Is.EqualTo(UiUserDirectoryObjectBinding.kDirectoryObjectChanged));
                 Assert.That(apiConnection.RevokedUserIds, Is.EqualTo(new List<int> { kStoredUserId }));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.rotateRefreshToken));
                 Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.storeRefreshToken), "no new token pair may be issued");
             });
         }

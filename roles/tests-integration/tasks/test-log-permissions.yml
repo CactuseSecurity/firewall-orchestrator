@@ -71,6 +71,17 @@
   register: log_files
   become: true
 
+# Check even destinations with no messages yet, before a restrictive rsyslog umask can affect them.
+- name: the installer must create all configured log destinations
+  assert:
+    that:
+      - missing_log_files | length == 0
+    fail_msg: "Missing log files {{ missing_log_files }}"
+  vars:
+    missing_log_files: >-
+      {{ fworch_syslog_routes.keys() | difference(log_files.files | map(attribute='path') | map('basename') | list) }}
+  when: fworch_syslog_routes is defined
+
 - name: every log file must be owned by {{ fworch_log_owner }}:{{ fworch_log_group }} with mode {{ fworch_log_file_mode }}
   assert:
     that:

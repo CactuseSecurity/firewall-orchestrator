@@ -28,6 +28,7 @@ namespace FWO.Middleware.Server.Controllers
         private readonly GlobalConfig globalConfig;
         private readonly string WrongUserId = "Wrong UserId";
         private const string kWrongLdapId = "The LDAP connection does not belong to the user.";
+        private const string kRevocationWarning = "The password was changed, but other sessions may still be active. Contact an administrator to end them.";
         private const string kCurrentRefreshTokenKey = "currentRefreshToken";
         private static readonly string[] kCurrentRefreshTokenErrors = [UserChangePasswordParameters.kCurrentRefreshTokenDescription];
 
@@ -248,6 +249,7 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="parameters">UserChangePasswordParameters</param>
         /// <returns>error message, empty if Ok</returns>
         /// <response code="400">The current refresh token is too long.</response>
+        /// <response code="424">The password was changed, but session revocation could not be confirmed. Do not retry the password write.</response>
         [HttpPatch("EditPassword")]
         [Authorize]
         public async Task<ActionResult<string>> ChangePassword([FromBody] UserChangePasswordParameters parameters)
@@ -295,8 +297,12 @@ namespace FWO.Middleware.Server.Controllers
                 {
                     // a session of the old password must not survive the change; only the caller's own session is kept
                     string keptRefreshToken = IsCallerUser(User, user.DbId) ? currentRefreshToken : "";
-                    await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}");
+                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}");
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId);
+                    if (revoked == null)
+                    {
+                        return StatusCode(StatusCodes.Status424FailedDependency, kRevocationWarning);
+                    }
                 }
             }
 
@@ -353,6 +359,7 @@ namespace FWO.Middleware.Server.Controllers
         /// </remarks>
         /// <param name="parameters">UserResetPasswordParameters</param>
         /// <returns>error message or Ok</returns>
+        /// <response code="424">The password was changed, but session revocation could not be confirmed. Do not retry the password write.</response>
         [HttpPatch("ResetPassword")]
         [Authorize(Roles = $"{Roles.Admin}")]
         public async Task<ActionResult<string>> ResetPassword([FromBody] UserResetPasswordParameters parameters)
@@ -375,12 +382,16 @@ namespace FWO.Middleware.Server.Controllers
                 errorMsg = await userLdap.SetPassword(user.Dn, parameters.NewPassword);
                 if (errorMsg == "")
                 {
-                    await sessionRevocation.RevokeSessionsOfUser(user.DbId, $"Reset password of user {user.Dn}");
+                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, "", $"Reset password of user {user.Dn}");
                     List<string> userDnList = [user.Dn];
                     List<string> roles = [.. await userLdap.GetRoles(userDnList)]; // TODO: Group roles are not included
                                                                                    // the demo user (currently auditor) can't be forced to change password as he is not allowed to do it. Everyone else has to change it though
                     bool passwordMustBeChanged = !roles.Contains(Roles.Auditor);
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId, passwordMustBeChanged);
+                    if (revoked == null)
+                    {
+                        return StatusCode(StatusCodes.Status424FailedDependency, kRevocationWarning);
+                    }
                 }
             }
 

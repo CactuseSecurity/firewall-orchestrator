@@ -10,6 +10,11 @@ namespace FWO.Ui.Services
 {
     public class PasswordChanger
     {
+        /// <summary>
+        /// The password was written, but revocation needs administrator attention.
+        /// </summary>
+        public bool SessionRevocationFailed { get; private set; }
+
         private string errorMsg = "";
         private readonly MiddlewareClient middlewareClient;
         private readonly TokenService? tokenService;
@@ -28,6 +33,7 @@ namespace FWO.Ui.Services
 
         public async Task<string> ChangePassword(string oldPassword, string newPassword1, string newPassword2, UserConfig userConfig, GlobalConfig globalConfig)
         {
+            SessionRevocationFailed = false;
             try
             {
                 if (doChecks(oldPassword, newPassword1, newPassword2, userConfig, globalConfig))
@@ -43,7 +49,12 @@ namespace FWO.Ui.Services
                         CurrentRefreshToken = await GetCurrentRefreshToken()
                     };
                     RestResponse<string> middlewareServerResponse = await middlewareClient.ChangePassword(parameters);
-                    if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null)
+                    if (middlewareServerResponse.StatusCode == HttpStatusCode.FailedDependency)
+                    {
+                        SessionRevocationFailed = true;
+                        errorMsg = userConfig.GetText("E5416");
+                    }
+                    else if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null)
                     {
                         errorMsg = "internal error";
                     }

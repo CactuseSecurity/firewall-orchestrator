@@ -21894,7 +21894,11 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
-                      "revoked_at"
+                      "revoked_at",
+                      "token_hash",
+                      "created_at",
+                      "expires_at",
+                      "session_started_at"
                     ],
                     "filter": {},
                     "check": {}

@@ -969,14 +969,15 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task ResetPasswordAcceptsInternalUsersAndSurfacesMiddlewareWarnings()
+        [TestCase(200, "ldap warning")]
+        [TestCase(424, "E5416")]
+        public async Task ResetPasswordAcceptsInternalUsersAndSurfacesMiddlewareWarnings(int statusCode, string expectedMessage)
         {
             await using TestMiddlewareServer server = new(request =>
             {
                 if (request.Method == "PATCH" && request.Path == "/api/User/ResetPassword")
                 {
-                    return new TestResponse(200, JsonSerializer.Serialize("ldap warning"));
+                    return new TestResponse(statusCode, JsonSerializer.Serialize("ldap warning"));
                 }
 
                 return new TestResponse(404, "{}");
@@ -999,7 +1000,7 @@ namespace FWO.Test
                 Assert.That(handler.ResetPasswordMode, Is.False);
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].Title, Is.EqualTo("reset_password"));
-                Assert.That(messages[0].Message, Is.EqualTo("ldap warning"));
+                Assert.That(messages[0].Message, Is.EqualTo(expectedMessage));
             });
         }
 

@@ -516,11 +516,42 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="user">The authenticated user for whom the token pair is created. If null, an anonymous access token without a refresh token is created.</param>
         /// <param name="accessTokenLifetime">Optional access-token lifetime override.</param>
         /// <param name="issueRefreshToken">When false, no refresh token is issued so the access token cannot be rotated into a longer-lived session. Used for delegated (admin-on-behalf-of-user) tokens.</param>
-        /// <param name="sessionStartedAt">Login time of the session a refresh continues; null for a new login. Neither
-        /// token of the pair outlives the maximum session lifetime counted from it.</param>
         /// <returns>A token pair containing the signed access token and, for authenticated users, a persisted refresh token with its expiration metadata.</returns>
-        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true,
-            DateTime? sessionStartedAt = null)
+        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true)
+        {
+            DateTime sessionStart = DateTime.UtcNow;
+            TokenPair pair = await PrepareTokenPair(user, sessionStart, accessTokenLifetime, issueRefreshToken);
+            if (user != null && issueRefreshToken)
+            {
+                await StoreRefreshToken(user.DbId, pair.RefreshToken, pair.RefreshTokenExpires, sessionStart);
+            }
+            return pair;
+        }
+
+        /// <summary>
+        /// Replace the hash of the live session atomically. A concurrent revocation either prevents this
+        /// update or revokes the replacement on the same row, including across middleware instances.
+        /// </summary>
+        public async Task<bool> RotateRefreshToken(RefreshTokenInfo session, string refreshToken, TokenPair replacement)
+        {
+            var variables = new
+            {
+                userId = session.UserId,
+                tokenHash = GenerateTokenHash(refreshToken),
+                newTokenHash = GenerateTokenHash(replacement.RefreshToken),
+                createdAt = DateTime.UtcNow,
+                expiresAt = replacement.RefreshTokenExpires,
+                sessionStartedAt = session.SessionStart
+            };
+            ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.rotateRefreshToken, variables);
+            return result.AffectedRows == 1;
+        }
+
+        /// <summary>
+        /// Builds the pair before changing the database. Only return it to the caller after insertion or rotation succeeds.
+        /// </summary>
+        public async Task<TokenPair> PrepareTokenPair(UiUser? user, DateTime sessionStart, TimeSpan? accessTokenLifetime = null,
+            bool issueRefreshToken = true)
         {
             TimeSpan accessLifetime = user == null
                 ? tokenLifetimeProvider.GetAnonymousTokenLifetime()
@@ -531,10 +562,9 @@ namespace FWO.Middleware.Server.Controllers
 
             if (user is not null && issueRefreshToken)
             {
-                DateTime now = DateTime.UtcNow;
-                DateTime sessionStart = sessionStartedAt ?? now;
                 DateTime sessionEnd = await GetSessionEnd(sessionStart);
                 TimeSpan refreshLifetime = await tokenLifetimeProvider.GetRefreshTokenLifetimeAsync(apiConnection);
+                DateTime now = DateTime.UtcNow;
                 refreshExpiry = Earliest(now.Add(refreshLifetime), sessionEnd);
                 if (refreshExpiry <= now)
                 {
@@ -542,7 +572,6 @@ namespace FWO.Middleware.Server.Controllers
                 }
                 accessLifetime = Earliest(now.Add(accessLifetime), sessionEnd) - now;
                 refreshToken = JwtWriter.GenerateRefreshToken();
-                await StoreRefreshToken(user.DbId, refreshToken, refreshExpiry, sessionStart);
             }
 
             string accessToken = jwtWriter.CreateJWT(user, accessLifetime);

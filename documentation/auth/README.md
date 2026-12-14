@@ -106,24 +106,31 @@ directories. Refreshing does not extend a session beyond `sessionMaxLifetime` (d
 `refreshTokenLifetime`), counted from the login: each refresh token carries the login time of its session
 (`refresh_token.session_started_at`), no token of a pair outlives the session end, and a refresh after it is refused
 and revokes the token, so the user has to log in again. Tokens issued before 10.2.1 count from their own creation.
-Both values are set in Settings - Defaults. When an administrator reduces the permissions of a user, or a password is changed or reset, the sessions
-of the affected local users are ended at once instead of when their access tokens expire:
+Configure the lifetimes in Settings - Defaults.
 
-| Change | Ended sessions |
+The changes below revoke the affected refresh tokens. Already issued access tokens remain usable for
+GraphQL and REST calls until they expire. Keep `accessTokenLifetime` short to limit this window.
+
+| Change | Sessions that can no longer be renewed |
 |---|---|
-| Delete a user (`DELETE api/User`, or delete the local user only) | the user's (its refresh tokens are deleted with it) |
-| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | the user's |
-| Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
-| Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
-| Delete a group (`DELETE api/Group`) | those of all members of the group |
-| Change a password (`PATCH api/User/EditPassword`) | the user's; if users change their own password, the session named by `currentRefreshToken` stays live (the UI sends its own) |
-| Reset a password (`PATCH api/User/ResetPassword`) | the user's |
+| Delete a user (`DELETE api/User`, or delete the local user only) | All of the user's sessions. Deleting the user also deletes their refresh tokens. |
+| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | All of the user's sessions |
+| Remove a user or group from a role (`DELETE api/Role/User`) | The user's sessions or those of all group members, including nested groups |
+| Remove a user or group from a group (`DELETE api/Group/User`) | The user's sessions or those of all members of the removed group |
+| Delete a group (`DELETE api/Group`) | All sessions of the group's members |
+| Change a password (`PATCH api/User/EditPassword`) | All of the user's sessions except the one identified by `currentRefreshToken` when users change their own password. The UI sends its own token. |
+| Reset a password (`PATCH api/User/ResetPassword`) | All of the user's sessions |
 
-Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
-Every UI session asks the middleware every 30 seconds whether its refresh token is still live
-(`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
-server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
-or cannot log in any more.
+A refresh replaces the token hash on the same session row. Revoking the session prevents further renewal
+even if a refresh is in progress. The middleware records revocation in the "Session Revocation" audit log.
+The UI checks its refresh token every 30 seconds (`POST api/AuthenticationToken/CheckSession`) and immediately
+after a change on the same UI server. If the token is no longer live, the UI redirects to the login page.
+
+If the directory accepts a password change or reset but revocation fails, the middleware retries revocation
+once. **HTTP 424 means the password has changed and other sessions may still be renewable.** Do not resend
+the password request. Notify the administrator. After restoring API connectivity, the administrator can use
+the middleware's `revokeRefreshTokensOfUsers` mutation with the affected local user ID and the current UTC time
+to end all renewals for that user. Check the result for errors. Zero affected rows means no live tokens remained.
 
 A refresh also reads the account state of the user's directory entry. If the directory marks the account as
 disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by an administrator (OpenLDAP
@@ -132,10 +139,7 @@ disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by 
 refuses a delegated token for such a user. A lockout after failed password attempts does not end the sessions: it ends
 on its own, and anyone who knows the user name can cause it.
 
-The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
-works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
-matters. Changes made directly in an external directory are not noticed: they take effect at the next token refresh
-or login.
+Changes made directly in an external directory take effect at the next token refresh or login.
 
 ## Login limits
 

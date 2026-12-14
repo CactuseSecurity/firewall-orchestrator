@@ -109,9 +109,10 @@ namespace FWO.Test
             Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.Empty);
         }
 
+        [TestCase(HttpStatusCode.FailedDependency, "error", "E5416")]
         [TestCase(HttpStatusCode.InternalServerError, "error", "internal error")]
         [TestCase(HttpStatusCode.OK, null, "internal error")]
-        public async Task ChangePasswordReturnsInternalErrorForFailedOrEmptyMiddlewareResponse(HttpStatusCode statusCode, string? responseData, string expectedError)
+        public async Task ChangePasswordReportsFailedOrEmptyMiddlewareResponse(HttpStatusCode statusCode, string? responseData, string expectedError)
         {
             MockMiddlewareClient middlewareClient = new()
             {

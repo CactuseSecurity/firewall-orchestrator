@@ -881,16 +881,15 @@ namespace FWO.Ui.Services
                         UserId = ActUser.DbId
                     };
                     RestResponse<string> middlewareServerResponse = await middlewareClient.SetPassword(parameters);
-                    if (middlewareServerResponse.StatusCode != HttpStatusCode.OK)
+                    if (middlewareServerResponse.StatusCode != HttpStatusCode.OK && middlewareServerResponse.StatusCode != HttpStatusCode.FailedDependency)
                     {
                         displayMessageInUi(null, userConfig.GetText("reset_password"), userConfig.GetText("E5219"), true);
                     }
                     else
                     {
-                        if (middlewareServerResponse.Data != null)
-                        {
-                            errorMsg = middlewareServerResponse.Data;
-                        }
+                        errorMsg = middlewareServerResponse.StatusCode == HttpStatusCode.FailedDependency
+                            ? userConfig.GetText("E5416")
+                            : middlewareServerResponse.Data ?? "";
                         if (errorMsg != "")
                         {
                             displayMessageInUi(null, userConfig.GetText("reset_password"), errorMsg, true);

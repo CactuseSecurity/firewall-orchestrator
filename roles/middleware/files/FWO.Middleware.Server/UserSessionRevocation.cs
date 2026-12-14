@@ -13,6 +13,7 @@ namespace FWO.Middleware.Server
     /// </summary>
     public class UserSessionRevocation
     {
+        private const int kPasswordRevocationAttempts = 2;
         private const string kLogTitle = "Session Revocation";
 
         private readonly ApiConnection apiConnection;
@@ -72,10 +73,7 @@ namespace FWO.Middleware.Server
 
             try
             {
-                ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokensOfUsers,
-                    new { userIds, revokedAt = DateTime.UtcNow });
-                Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.");
-                return revoked.AffectedRows;
+                return await RevokeAllSessions(userIds, reason);
             }
             catch (Exception exception)
             {
@@ -98,34 +96,48 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Revokes all refresh tokens of one local user except the one of the given session, so that the session
-        /// that made the change stays live while all others end. Failures are logged and not thrown.
+        /// Revokes sessions after a password write. Retrying the conditional database update is safe
+        /// even if the first response was lost. Never repeat the directory write.
         /// </summary>
-        /// <param name="userId">Id of the local user.</param>
-        /// <param name="keptRefreshToken">Refresh token of the session to keep; empty to revoke all refresh tokens of the user.</param>
-        /// <param name="reason">Change that calls for the revocation, for the audit log.</param>
-        /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeOtherSessionsOfUser(int userId, string keptRefreshToken, string reason)
+        /// <returns>The number of rows updated, or null if revocation could not be confirmed.</returns>
+        public async Task<int?> RevokeOtherSessionsOfUser(int userId, string keptRefreshToken, string reason)
         {
-            if (string.IsNullOrEmpty(keptRefreshToken))
+            for (int attempt = 1; attempt <= kPasswordRevocationAttempts; attempt++)
             {
-                return await RevokeSessionsOfUser(userId, reason);
-            }
+                try
+                {
+                    if (string.IsNullOrEmpty(keptRefreshToken))
+                    {
+                        return await RevokeAllSessions([userId], reason);
+                    }
 
-            try
-            {
-                string keptTokenHash = AuthManager.GenerateTokenHash(keptRefreshToken);
-                ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeOtherRefreshTokensOfUser,
-                    new { userId, keptTokenHash, revokedAt = DateTime.UtcNow });
-                Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} other session(s) of local user id {userId}.");
-                return revoked.AffectedRows;
+                    string keptTokenHash = AuthManager.GenerateTokenHash(keptRefreshToken);
+                    ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeOtherRefreshTokensOfUser,
+                        new { userId, keptTokenHash, revokedAt = DateTime.UtcNow });
+                    Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} other session(s) of local user id {userId}.");
+                    return revoked.AffectedRows;
+                }
+                catch (Exception exception) when (attempt < kPasswordRevocationAttempts)
+                {
+                    Log.WriteWarning(kLogTitle, $"Retrying session revocation for local user id {userId} after {exception.GetType().Name}.");
+                }
+                catch (Exception exception)
+                {
+                    Log.WriteError(kLogTitle, $"{reason}: sessions of local user id {userId} may still be renewed. Administrator action required.", exception);
+                }
             }
-            catch (Exception exception)
-            {
-                Log.WriteError(kLogTitle, $"{reason}: could not end the other sessions of local user id {userId}. " +
-                    "They end when their refresh tokens expire.", exception);
-                return 0;
-            }
+            return null;
+        }
+
+        /// <summary>
+        /// Updates all live tokens of the given users, propagating errors to the caller.
+        /// </summary>
+        private async Task<int> RevokeAllSessions(List<int> userIds, string reason)
+        {
+            ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokensOfUsers,
+                new { userIds, revokedAt = DateTime.UtcNow });
+            Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.");
+            return revoked.AffectedRows;
         }
 
         /// <summary>

@@ -53,14 +53,36 @@
     state: absent
   become: true
 
-# - name: create db log file for {{ product_name }} - owner postgres
-#   file:
-#     path: "{{ fworch_log_dir }}/database.log"
-#     state: touch
-#     owner: postgres
-#     group: adm
-#     mode: "0640"
-#   become: true
+# Use the same destinations for creation and routing, including logs that only receive occasional messages.
+- name: define the local log destinations and their rsyslog filters
+  set_fact:
+    fworch_syslog_routes:
+      database.log: "$programname == '{{ product_name }}-database'"
+      middleware.log: "$programname == '{{ middleware_server_syslog_id }}'"
+      ui.log: "$programname == '{{ ui_syslog_id }}'"
+      ldap.log: "$programname == '{{ ldap_syslog_id }}'"
+      api.log: "$programname == '{{ product_name }}-api'"
+      importer-api.log: "$programname startswith '{{ product_name }}-importer-api'"
+      ai-mcp.log: "$programname == '{{ ai_mcp_syslog_id }}'"
+      ai-harness.log: "$programname == '{{ ai_harness_syslog_id }}'"
+      audit.log: "$programname startswith '{{ product_name }}' and $msg contains \"Audit\""
+      alert.log: "$programname startswith '{{ product_name }}' and $msg contains \"FWORCHAlert\""
+      import-fworch-app-data.log: "$programname == 'import-fworch-app-data'"
+
+# A restrictive rsyslog service umask (0066 on Rocky 9) removes group read access even with
+# fileCreateMode="0640". Pre-create only our logs. Logrotate uses copytruncate, so the files stay in place.
+- name: ensure every rsyslog destination is readable by group {{ fworch_log_group }}
+  file:
+    path: "{{ fworch_log_dir }}/{{ item }}"
+    state: touch
+    access_time: preserve
+    modification_time: preserve
+    follow: false
+    owner: "{{ fworch_log_owner }}"
+    group: "{{ fworch_log_group }}"
+    mode: "{{ fworch_log_file_mode }}"
+  loop: "{{ fworch_syslog_routes.keys() | list }}"
+  become: true
 
 - name: edit rsyslog to include fworch file logging
   blockinfile:
@@ -83,17 +105,9 @@
       # program name and message text are chosen by the sender, so only messages of local inputs are routed:
       # a network input enabled by other configuration must not write into the {{ product_name }} logs
       if ($inputname == 'imuxsock' or $inputname == 'imjournal') then {
-        if $programname == '{{ product_name }}-database' then action(type="omfile" file="{{ fworch_log_dir }}/database.log" {{ fworch_omfile_params }})
-        if $programname == '{{ middleware_server_syslog_id }}' then action(type="omfile" file="{{ fworch_log_dir }}/middleware.log" {{ fworch_omfile_params }})
-        if $programname == '{{ ui_syslog_id }}' then action(type="omfile" file="{{ fworch_log_dir }}/ui.log" {{ fworch_omfile_params }})
-        if $programname == '{{ ldap_syslog_id }}' then action(type="omfile" file="{{ fworch_log_dir }}/ldap.log" {{ fworch_omfile_params }})
-        if $programname == '{{ product_name }}-api' then action(type="omfile" file="{{ fworch_log_dir }}/api.log" {{ fworch_omfile_params }})
-        if $programname startswith '{{ product_name }}-importer-api' then action(type="omfile" file="{{ fworch_log_dir }}/importer-api.log" {{ fworch_omfile_params }})
-        if $programname == '{{ ai_mcp_syslog_id }}' then action(type="omfile" file="{{ fworch_log_dir }}/ai-mcp.log" {{ fworch_omfile_params }})
-        if $programname == '{{ ai_harness_syslog_id }}' then action(type="omfile" file="{{ fworch_log_dir }}/ai-harness.log" {{ fworch_omfile_params }})
-        if $programname startswith '{{ product_name }}' and $msg contains "Audit" then action(type="omfile" file="{{ fworch_log_dir }}/audit.log" {{ fworch_omfile_params }})
-        if $programname startswith '{{ product_name }}' and $msg contains "FWORCHAlert" then action(type="omfile" file="{{ fworch_log_dir }}/alert.log" {{ fworch_omfile_params }})
-        if $programname == 'import-fworch-app-data' then action(type="omfile" file="{{ fworch_log_dir }}/import-fworch-app-data.log" {{ fworch_omfile_params }})
+      {% for filename, condition in fworch_syslog_routes.items() %}
+        if {{ condition }} then action(type="omfile" file="{{ fworch_log_dir }}/{{ filename }}" {{ fworch_omfile_params }})
+      {% endfor %}
       }
   vars:
     # set per action: legacy $File* directives would leak into the distribution's own log files

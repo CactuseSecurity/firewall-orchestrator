@@ -1,0 +1,19 @@
+# Rotate in place so that revocation and renewal always update the same session row.
+mutation rotateRefreshToken($userId: Int!, $tokenHash: String!, $newTokenHash: String!, $createdAt: timestamptz!, $expiresAt: timestamptz!, $sessionStartedAt: timestamptz!) {
+  update_refresh_token(
+    where: {
+      user_id: {_eq: $userId}
+      token_hash: {_eq: $tokenHash}
+      revoked_at: {_is_null: true}
+      expires_at: {_gt: $createdAt}
+    }
+    _set: {
+      token_hash: $newTokenHash
+      created_at: $createdAt
+      expires_at: $expiresAt
+      session_started_at: $sessionStartedAt
+    }
+  ) {
+    affected_rows
+  }
+}

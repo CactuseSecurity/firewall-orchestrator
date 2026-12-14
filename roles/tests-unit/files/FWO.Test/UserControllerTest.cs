@@ -561,6 +561,50 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(false, 1)]
+        [TestCase(true, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, 2)]
+        public async Task PasswordWriteRetriesOnlyRevocationAndReportsPersistentFailure(bool reset, int failures)
+        {
+            RecordingLdapClient ldap = new();
+            UserControllerTestApiConnection api = new() { Users = [CreateUser(42)], RevocationFailuresRemaining = failures };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, ldap)], api,
+                reset ? PrincipalWithRoles(Roles.Admin) : CreatePrincipal(42));
+            UserChangePasswordParameters parameters = CreateParameters(42);
+            parameters.CurrentRefreshToken = "current-session-token";
+
+            ActionResult<string> result = reset
+                ? await controller.ResetPassword(new UserResetPasswordParameters { UserId = 42, NewPassword = parameters.NewPassword })
+                : await controller.ChangePassword(parameters);
+
+            string mutation = reset ? AuthQueries.revokeRefreshTokensOfUsers : AuthQueries.revokeOtherRefreshTokensOfUser;
+            Assert.Multiple(() =>
+            {
+                Assert.That(ldap.ModifyCalls, Has.Count.EqualTo(1));
+                Assert.That(api.Queries.Count(query => query == mutation), Is.EqualTo(2));
+                Assert.That(api.Queries.Count(query => query == AuthQueries.updateUserPasswordChange), Is.EqualTo(1));
+            });
+            if (failures == 2)
+            {
+                ObjectResult warning = (ObjectResult)result.Result!;
+                Assert.Multiple(() =>
+                {
+                    Assert.That(warning.StatusCode, Is.EqualTo(StatusCodes.Status424FailedDependency));
+                    Assert.That(warning.Value, Does.Contain("password was changed").And.Contain("sessions may still be active"));
+                    Assert.That(warning.Value, Does.Not.Contain("current-session-token"));
+                });
+            }
+            else if (reset)
+            {
+                Assert.That(result.Result, Is.TypeOf<OkResult>());
+            }
+            else
+            {
+                Assert.That(result.Value, Is.Empty);
+            }
+        }
+
         [Test]
         public async Task ChangePasswordFailedInLdapEndsNoSession()
         {
@@ -1215,6 +1259,7 @@ namespace FWO.Test
 
     internal sealed class UserControllerTestApiConnection : SimulatedApiConnection
     {
+        public int RevocationFailuresRemaining { get; set; }
         public int UserQueryCount { get; private set; }
         public int ReturnIdQueryCount { get; private set; }
         public int ReturnIdWrapperQueryCount { get; private set; }
@@ -1228,6 +1273,11 @@ namespace FWO.Test
         {
             Queries.Add(query);
             QueryVariables.Add((query, variables));
+            if (RevocationFailuresRemaining > 0 && (query == AuthQueries.revokeOtherRefreshTokensOfUser || query == AuthQueries.revokeRefreshTokensOfUsers))
+            {
+                RevocationFailuresRemaining--;
+                throw new HttpRequestException("API unavailable");
+            }
             if (typeof(QueryResponseType) == typeof(UiUser[]))
             {
                 UserQueryCount++;

@@ -271,7 +271,7 @@ namespace FWO.Test
             CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
             int tokenIsLive = 1;
             int liveTokenValidationCount = 0;
-            int revokeCount = 0;
+            int rotationCount = 0;
             int storeCount = 0;
             int activeUserQueries = 0;
             int maxActiveUserQueries = 0;
@@ -308,9 +308,9 @@ namespace FWO.Test
                         }
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if (query == AuthQueries.rotateRefreshToken)
                     {
-                        Interlocked.Increment(ref revokeCount);
+                        Interlocked.Increment(ref rotationCount);
                         return new ReturnId { AffectedRows = Interlocked.Exchange(ref tokenIsLive, 0) };
                     }
 
@@ -352,8 +352,8 @@ namespace FWO.Test
                 // Counts the requests that found the token still valid and therefore rebuilt the user; this does
                 // not depend on how many queries one rebuild sends.
                 Assert.That(liveTokenValidationCount, Is.EqualTo(1));
-                Assert.That(revokeCount, Is.EqualTo(1));
-                Assert.That(storeCount, Is.EqualTo(1));
+                Assert.That(rotationCount, Is.EqualTo(1));
+                Assert.That(storeCount, Is.Zero);
                 Assert.That(maxActiveUserQueries, Is.EqualTo(1));
                 Assert.That(HasRefreshTokenLock(refreshRequest.RefreshToken), Is.False,
                     "the last lease must unregister the lock once every waiter is through");
@@ -387,15 +387,6 @@ namespace FWO.Test
                             : kLoginUserResult;
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
-                    {
-                        return new ReturnId { AffectedRows = 1 };
-                    }
-
-                    if (query == AuthQueries.storeRefreshToken)
-                    {
-                        return new ReturnIdWrapper();
-                    }
 
                     return QueryResponse(query, resultType);
                 }
@@ -439,6 +430,7 @@ namespace FWO.Test
                 Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
                 Assert.That(revokedUserIds, Is.EqualTo(new List<int> { 7 }));
                 Assert.That(queries, Does.Not.Contain(AuthQueries.storeRefreshToken));
+                Assert.That(queries, Does.Not.Contain(AuthQueries.rotateRefreshToken));
             });
         }
 
@@ -463,7 +455,7 @@ namespace FWO.Test
             {
                 Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
                 Assert.That(revokedUserIds, Is.Empty);
-                Assert.That(queries, Does.Contain(AuthQueries.storeRefreshToken));
+                Assert.That(queries, Does.Contain(AuthQueries.rotateRefreshToken));
             });
         }
 
@@ -515,7 +507,13 @@ namespace FWO.Test
             TokenPair tokenPair = (TokenPair)((OkObjectResult)result.Result!).Value!;
             Assert.Multiple(() =>
             {
+                Assert.That(queries, Does.Contain(AuthQueries.rotateRefreshToken));
+                Assert.That(queries, Does.Not.Contain(AuthQueries.storeRefreshToken));
+                Assert.That(queries, Does.Not.Contain(AuthQueries.revokeRefreshToken));
                 Assert.That(storedVariables, Has.Count.EqualTo(1));
+                Assert.That(GetVariable<int>(storedVariables[0], "userId"), Is.EqualTo(7));
+                Assert.That(GetVariable<string>(storedVariables[0], "tokenHash"), Is.EqualTo(GenerateTokenHash("late-session-token")));
+                Assert.That(GetVariable<string>(storedVariables[0], "newTokenHash"), Is.EqualTo(GenerateTokenHash(tokenPair.RefreshToken)));
                 Assert.That(GetVariable<DateTime>(storedVariables[0], "sessionStartedAt"), Is.EqualTo(loginTime));
                 Assert.That(GetVariable<DateTime>(storedVariables[0], "expiresAt"), Is.EqualTo(sessionEnd));
                 Assert.That(tokenPair.RefreshTokenExpires, Is.EqualTo(sessionEnd));
@@ -534,13 +532,13 @@ namespace FWO.Test
             object authManager = CreateAuthManager(CreateSessionApiConnection(new RefreshTokenInfo(), [], storedVariables));
             DateTime before = DateTime.UtcNow;
 
-            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", CreateRoleUser(), null, true, null);
+            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", CreateRoleUser(), null, true);
 
             DateTime sessionStart = GetVariable<DateTime>(storedVariables.Single(), "sessionStartedAt");
             Assert.Multiple(() =>
             {
                 Assert.That(sessionStart, Is.InRange(before, DateTime.UtcNow));
-                Assert.That(tokenPair.RefreshTokenExpires, Is.EqualTo(sessionStart.Add(kFixedRefreshTokenLifetime)));
+                Assert.That(tokenPair.RefreshTokenExpires, Is.InRange(sessionStart.Add(kFixedRefreshTokenLifetime), DateTime.UtcNow.Add(kFixedRefreshTokenLifetime)));
             });
         }
 
@@ -548,14 +546,14 @@ namespace FWO.Test
         /// No pair may be issued for a session that has already ended, so nothing is stored either.
         /// </summary>
         [Test]
-        public void AuthManagerCreateTokenPair_RefusesASessionThatHasEnded()
+        public void AuthManagerPrepareTokenPair_RefusesASessionThatHasEnded()
         {
             List<object?> storedVariables = [];
             object authManager = CreateAuthManager(CreateSessionApiConnection(new RefreshTokenInfo(), [], storedVariables));
             DateTime loginTime = DateTime.UtcNow - kFixedSessionMaxLifetime;
 
             Assert.ThrowsAsync<SessionExpiredException>(async () =>
-                await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", CreateRoleUser(), null, true, loginTime));
+                await InvokeAuthManagerAsync<TokenPair>(authManager, "PrepareTokenPair", CreateRoleUser(), loginTime, null, true));
             Assert.That(storedVariables, Is.Empty);
         }
 
@@ -574,14 +572,9 @@ namespace FWO.Test
                     {
                         return kLoginUserResult;
                     }
-                    if (query == AuthQueries.revokeRefreshToken)
-                    {
-                        return new ReturnId { AffectedRows = 1 };
-                    }
-                    if (query == AuthQueries.storeRefreshToken)
+                    if (query == AuthQueries.rotateRefreshToken || query == AuthQueries.storeRefreshToken)
                     {
                         storedVariables.Add(variables);
-                        return new ReturnIdWrapper();
                     }
                     return QueryResponse(query, resultType);
                 }
@@ -616,14 +609,6 @@ namespace FWO.Test
                         object? userIds = variables?.GetType().GetProperty("userIds")?.GetValue(variables);
                         revokedUserIds.AddRange(userIds as IEnumerable<int> ?? []);
                         return new ReturnId { AffectedRows = 1 };
-                    }
-                    if (query == AuthQueries.revokeRefreshToken)
-                    {
-                        return new ReturnId { AffectedRows = 1 };
-                    }
-                    if (query == AuthQueries.storeRefreshToken)
-                    {
-                        return new ReturnIdWrapper();
                     }
                     return QueryResponse(query, resultType);
                 }
@@ -745,18 +730,13 @@ namespace FWO.Test
                         return kLoginUserResult;
                     }
 
-                    if (query == AuthQueries.revokeRefreshToken)
+                    if (query == AuthQueries.rotateRefreshToken)
                     {
                         string tokenHash = GetVariableValue<string>(variables, "tokenHash");
                         lock (tokenLock)
                         {
                             return new ReturnId { AffectedRows = liveTokenHashes.Remove(tokenHash) ? 1 : 0 };
                         }
-                    }
-
-                    if (query == AuthQueries.storeRefreshToken)
-                    {
-                        return new ReturnIdWrapper();
                     }
 
                     return QueryResponse(query, resultType);
@@ -874,74 +854,38 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Once the single-use token has been spent, the attempt is no longer repeatable, so
-        /// the response must not invite a retry that could only ever answer "invalid or
-        /// expired refresh token".
+        /// A password change or reset may revoke the session after validation. If the guarded
+        /// update then matches no row, neither token may reach the caller or be inserted separately.
         /// </summary>
         [Test]
-        [CancelAfter(kRefreshTestTimeoutMs)]
-        public async Task RefreshToken_DoesNotInviteARetryAfterTheTokenWasConsumed()
+        public async Task RefreshToken_RefusesRotationWhenSessionWasRevokedAfterValidation()
         {
+            List<string> queries = [];
             RecordingApiConnection apiConnection = new()
             {
-                Responder = (query, _, resultType) => query == AuthQueries.storeRefreshToken
-                    ? throw new HttpRequestException("connection reset by peer")
-                    : QueryResponse(query, resultType)
+                Responder = (query, _, resultType) =>
+                {
+                    queries.Add(query);
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        return kRefreshTokenUserId7;
+                    }
+                    return query == AuthQueries.rotateRefreshToken
+                        ? new ReturnId { AffectedRows = 0 }
+                        : QueryResponse(query, resultType);
+                }
             };
-            apiConnection.QueueResult(kRefreshTokenUserId7);
-            AuthenticationTokenController controller = CreateController(
-                [CreateAuthLdap(CreateRefreshLdapClient())],
-                apiConnection);
+            AuthenticationTokenController controller = CreateController([CreateAuthLdap(CreateRefreshLdapClient())], apiConnection);
 
-            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "revoked-during-refresh" });
 
-            Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>(),
-                "the token is spent, so the answer has to be one the client acts on rather than retries");
-            UnauthorizedObjectResult unauthorized = (UnauthorizedObjectResult)result.Result!;
-            string message = unauthorized.Value?.ToString() ?? "";
             Assert.Multiple(() =>
             {
-                Assert.That(unauthorized.StatusCode, Is.EqualTo(StatusCodes.Status401Unauthorized));
-                Assert.That(unauthorized.StatusCode, Is.Not.EqualTo(StatusCodes.Status503ServiceUnavailable),
-                    "a 503 is retryable to the client, which would hold on to a token that cannot work");
-                Assert.That(message, Does.Contain("log in again"));
-                Assert.That(message, Does.Not.Contain("Please retry"),
-                    "the refresh token is already spent, so retrying cannot succeed");
+                Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
+                Assert.That(result.Value, Is.Null);
+                Assert.That(queries, Does.Contain(AuthQueries.rotateRefreshToken));
+                Assert.That(queries, Does.Not.Contain(AuthQueries.storeRefreshToken));
             });
-        }
-
-        /// <summary>
-        /// A spent token whose replacement could never be issued ends a session, and every
-        /// other terminal outcome of this endpoint is audited, so this one has to be too -
-        /// naming who lost the session, which the failing scope no longer has in hand.
-        /// </summary>
-        [Test]
-        [NonParallelizable] // redirects the process wide Console.Out
-        [CancelAfter(kRefreshTestTimeoutMs)]
-        public async Task RefreshToken_AuditsTheConsumedTokenWhenNoNewPairCouldBeIssued()
-        {
-            RecordingApiConnection apiConnection = new()
-            {
-                Responder = (query, _, resultType) => query == AuthQueries.storeRefreshToken
-                    ? throw new HttpRequestException("connection reset by peer")
-                    : QueryResponse(query, resultType)
-            };
-            apiConnection.QueueResult(kRefreshTokenUserId7);
-            AuthenticationTokenController controller = CreateController(
-                [CreateAuthLdap(CreateRefreshLdapClient())],
-                apiConnection);
-
-            string log = await ConsoleOutput.CaptureAsync(async () =>
-            {
-                await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "refresh-token" });
-            });
-
-            // Asserted as one string rather than as two independent contains: the LDAP debug
-            // lines of the same run also mention the user, so a separate name check would
-            // pass even if the audit entry had lost the identity.
-            Assert.That(log, Does.Contain(
-                $"Refresh token for User \"login-user\" with DN: \"{kRoleUserDn}\" was consumed, " +
-                "but no new token pair could be issued because the API could not be reached."));
         }
 
         /// <summary>
@@ -1010,7 +954,7 @@ namespace FWO.Test
         {
             RecordingApiConnection apiConnection = new()
             {
-                Responder = (query, _, resultType) => query == AuthQueries.revokeRefreshToken
+                Responder = (query, _, resultType) => query == AuthQueries.rotateRefreshToken
                     ? throw new HttpRequestException("connection reset by peer")
                     : QueryResponse(query, resultType)
             };
@@ -1037,7 +981,7 @@ namespace FWO.Test
         {
             RecordingApiConnection apiConnection = new()
             {
-                Responder = (query, _, resultType) => query == AuthQueries.revokeRefreshToken
+                Responder = (query, _, resultType) => query == AuthQueries.rotateRefreshToken
                     ? throw new HttpRequestException("connection reset by peer")
                     : QueryResponse(query, resultType)
             };
@@ -1397,7 +1341,7 @@ namespace FWO.Test
                 Roles = [Roles.Reporter]
             };
 
-            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), true, null);
+            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), true);
 
             Assert.That(tokenPair.AccessToken, Is.Not.Empty);
             Assert.That(tokenPair.RefreshToken, Is.Not.Empty);
@@ -1412,7 +1356,7 @@ namespace FWO.Test
             RecordingApiConnection apiConnection = new();
             object authManager = CreateAuthManager(apiConnection, new FixedTokenLifetimeProvider());
 
-            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", null, null, true, null);
+            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", null, null, true);
 
             Assert.That(tokenPair.AccessToken, Is.Not.Empty);
             Assert.That(tokenPair.RefreshToken, Is.Empty);
@@ -1430,7 +1374,7 @@ namespace FWO.Test
                 DbId = 17,
                 Roles = [Roles.Reporter]
             };
-            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), false, null);
+            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), false);
 
             string auditText = InvokeControllerPrivateStatic<string>("BuildJwtAuditText", tokenPair.AccessToken, "Issued access token.");
 
@@ -1452,7 +1396,7 @@ namespace FWO.Test
                 DbId = 17,
                 Roles = [Roles.Reporter]
             };
-            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), true, null);
+            TokenPair tokenPair = await InvokeAuthManagerAsync<TokenPair>(authManager, "CreateTokenPair", user, TimeSpan.FromMinutes(5), true);
 
             string auditText = InvokeControllerPrivateStatic<string>("BuildTokenPairAuditText", tokenPair, "Issued token pair.");
 
@@ -1813,6 +1757,7 @@ namespace FWO.Test
 
             AssertCapacityResult(result.Result, StatusCodes.Status503ServiceUnavailable, "A0007");
             Assert.That(apiConnection.LastQuery, Is.Not.EqualTo(AuthQueries.revokeRefreshToken));
+            Assert.That(apiConnection.LastQuery, Is.Not.EqualTo(AuthQueries.rotateRefreshToken));
         }
 
         [Test]
@@ -2287,7 +2232,7 @@ namespace FWO.Test
                     return new ReturnId { PasswordMustBeChanged = false };
                 }
 
-                if (query == AuthQueries.revokeRefreshToken)
+                if (query == AuthQueries.revokeRefreshToken || query == AuthQueries.rotateRefreshToken)
                 {
                     return new ReturnId { AffectedRows = 1 };
                 }

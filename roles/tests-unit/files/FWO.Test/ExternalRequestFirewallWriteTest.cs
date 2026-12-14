@@ -143,6 +143,10 @@ namespace FWO.Test
                 {
                     return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = ApplyState(query, variables) };
                 }
+                if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
+                {
+                    return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = Convert.ToInt64(Variable(variables, "id") ?? 0L) };
+                }
                 return await base.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
             }
 
@@ -313,6 +317,12 @@ namespace FWO.Test
             return ModifyFirewallResult.Succeeded("written", steps);
         }
 
+        private static ModifyFirewallResult RuleWriteSuccess(params string[] ruleUids)
+        {
+            List<FirewallStepResult> steps = [new(FirewallWriteOperation.RuleCreate, "rule", true, 200, "ok", null, ruleUids)];
+            return ModifyFirewallResult.Succeeded("written", steps);
+        }
+
         private static ModifyFirewallResult Failure(FirewallWriteErrorKind kind)
         {
             return ModifyFirewallResult.Failed("write failed", new FirewallWriteError(kind, "native message"));
@@ -363,6 +373,41 @@ namespace FWO.Test
                 Assert.That(Variable(createdRequests[0], "implTaskId"), Is.EqualTo(kNextImplTaskId));
                 Assert.That(Variable(createdRequests[0], "waitCycles"), Is.EqualTo(0));
                 Assert.That(Variable(createdRequests[0], "ownerId"), Is.Null, "a ticket without owner creates its requests without owner");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulRuleWrite_StoresTheRuleUidsInTheImplementationTask()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), RuleWriteSuccess("uid-1", "uid-2"));
+
+            List<object> updates = apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(updates, Has.Count.EqualTo(1));
+                Assert.That(Variable(updates[0], "id"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(updates[0], "additionalInfo")?.ToString(), Does.Contain("uid-1,uid-2"));
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kDoneStateId), "the task is finished as before");
+            }
+        }
+
+        [Test]
+        public async Task Run_WriteWithoutRuleUidsOrFailedWrite_StoresNoRuleUids()
+        {
+            FirewallWriteApiConn withoutRules = new(Ticket());
+            FirewallWriteApiConn failed = new(Ticket());
+
+            await RunSender(withoutRules, Request(), Success());
+            await RunSender(failed, Request(), Failure(FirewallWriteErrorKind.Rejected));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(withoutRules.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+                Assert.That(failed.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
             }
         }
 

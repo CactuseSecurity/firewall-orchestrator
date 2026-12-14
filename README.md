@@ -1,6 +1,6 @@
 # ![FWO_logo-40px](https://user-images.githubusercontent.com/19877770/123625365-fc10ca80-d80f-11eb-80bf-0a858149b1d9.png) Firewall Orchestrator
 
-![Build passing](https://github.com/CactuseSecurity/firewall-orchestrator/workflows/Build/badge.svg)
+[![Build status](https://github.com/CactuseSecurity/firewall-orchestrator/actions/workflows/test-install.yml/badge.svg)](https://github.com/CactuseSecurity/firewall-orchestrator/actions/workflows/test-install.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=CactuseSecurity_firewall-orchestrator&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=CactuseSecurity_firewall-orchestrator)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Open Source Love svg1](https://github.com/ellerbrock/open-source-badges/blob/master/badges/open-source-v1/open-source.svg)](https://github.com/ellerbrock/open-source-badges/)

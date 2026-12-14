@@ -24,7 +24,7 @@ internal class DeviceSpecificSettingsManagerIntegrationTest
     /// <summary>Smoke device types use IDs far above any real device type, so they never meet a real node.</summary>
     private const int kSmokeDeviceTypeIdMin = 1_000_000_000;
 
-    private const string DeleteSmokeNode = """
+    internal const string DeleteSmokeNode = """
         mutation deleteDeviceSpecificSettingsSmokeNode($nodeType: String!, $objectKey: String!) {
           delete_device_specific_config_node(
             where: {

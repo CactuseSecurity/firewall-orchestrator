@@ -425,7 +425,7 @@ namespace FWO.Middleware.Server
         /// Remembers a new rule shared by several implementation tasks with the request: the writing task carries the
         /// gateways to install the rule on and the tasks it covers, a covered task the number of the writing task.
         /// </summary>
-        private static void AddSharedRule(Dictionary<string, List<int>> extQueryVariables, WfImplTask implTask, SharedRule? sharedRule)
+        internal static void AddSharedRule(Dictionary<string, List<int>> extQueryVariables, WfImplTask implTask, SharedRule? sharedRule)
         {
             if (sharedRule == null)
             {
@@ -434,7 +434,14 @@ namespace FWO.Middleware.Server
             if (implTask.TaskNumber == sharedRule.WriterTaskNumber)
             {
                 extQueryVariables[ExternalVarKeys.InstallOnGateways] = [.. sharedRule.InstallOnGatewayIds];
-                extQueryVariables[ExternalVarKeys.CoveredTasks] = [.. sharedRule.CoveredTaskNumbers];
+                if (sharedRule.RestrictToGateways)
+                {
+                    extQueryVariables[ExternalVarKeys.RestrictToGateways] = [1];
+                }
+                if (sharedRule.CoveredTaskNumbers.Count > 0)
+                {
+                    extQueryVariables[ExternalVarKeys.CoveredTasks] = [.. sharedRule.CoveredTaskNumbers];
+                }
             }
             else
             {

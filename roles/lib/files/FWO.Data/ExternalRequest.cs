@@ -25,6 +25,8 @@ namespace FWO.Data
         public const string WaitForPerson = "WaitForPerson";
         /// <summary>Gateways a new rule is installed on, written for all tasks of its group: their gateway ids.</summary>
         public const string InstallOnGateways = "InstallOnGateways";
+        /// <summary>Limit the rule to InstallOnGateways even when the configured install-on is Any.</summary>
+        public const string RestrictToGateways = "RestrictToGateways";
         /// <summary>Implementation tasks of the same request task whose new rule the write covers: their task numbers.</summary>
         public const string CoveredTasks = "CoveredTasks";
         /// <summary>Marks the request of a task covered by the rule of another task: the task number of that task.</summary>

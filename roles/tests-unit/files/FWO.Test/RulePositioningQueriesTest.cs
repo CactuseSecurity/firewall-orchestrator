@@ -57,6 +57,8 @@ public class RulePositioningQueriesTest
             Assert.That(Occurrences(query, "removed: { _gt: $importId }"), Is.EqualTo(2));
             Assert.That(query, Does.Contain("order_by: { id: asc }"));
             Assert.That(query, Does.Contain("order_by: [{ rule_num_numeric: asc }, { rule_id: asc }]"));
+            Assert.That(query, Does.Contain("rule_action"));
+            Assert.That(query, Does.Contain("rule_disabled"));
         });
     }
 
@@ -68,7 +70,7 @@ public class RulePositioningQueriesTest
             RulePositioningQueries.getRulebasesAtImport);
         string[] forbiddenFields =
         [
-            "rule_src", "rule_dst", "rule_services", "rule_action", "rule_from_zones",
+            "rule_src", "rule_dst", "rule_services", "rule_from_zones",
             "rule_to_zones", "nat_rule", "rule_comment", "credentials", "rule_installon"
         ];
 

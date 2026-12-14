@@ -512,6 +512,73 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
+    public async Task CreateTicket_AcceptsGroupModificationWithoutRules()
+    {
+        FlowNwObject currentMember = new() { Id = 11, Name = "host-11", IpStart = "192.0.2.11", IpEnd = "192.0.2.11" };
+        FlowNwObject newMember = new() { Id = 12, Name = "host-12", IpStart = "192.0.2.12", IpEnd = "192.0.2.12" };
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            FlowNetworkObjects = [newMember],
+            FlowNetworkGroups =
+            [
+                new FlowNwGroup
+                {
+                    Id = 500,
+                    Name = "app-servers",
+                    ShowInRequestModule = true,
+                    NwGroupMembers = [new FlowNwGroupMember { NwGroupId = 500, NwObjectId = 11, NwObject = currentMember }]
+                }
+            ]
+        };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+
+        await service.CreateTicketAsync(new CreateTicketRequest
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "Replace app server",
+            AddressGroups =
+            [
+                new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = 500, AddMemberIds = [12], RemoveMemberIds = [11] }
+            ]
+        }, kTrustedCallerId);
+
+        WfReqTaskWriter groupTask = apiConnection.LastTicketWriter!.Tasks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.SentQueries, Does.Contain(FlowQueries.getFlowAddressGroups));
+            Assert.That(apiConnection.SentQueries, Does.Contain(FlowQueries.getFlowAddressObjects));
+            Assert.That(groupTask.TaskType, Is.EqualTo(WfTaskType.group_modify.ToString()));
+            Assert.That(groupTask.Elements.WfElementList.Single(element => element.FlowNetworkObjectId == 12).RequestAction,
+                Is.EqualTo(RequestAction.create.ToString()));
+            Assert.That(groupTask.Elements.WfElementList.Single(element => element.FlowNetworkObjectId == 11).RequestAction,
+                Is.EqualTo(RequestAction.delete.ToString()));
+        });
+    }
+
+    [Test]
+    public void CreateTicket_RequiresRulesWithoutGroupModification()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new() { States = [new WfState { Id = 0, Name = "draft" }] };
+        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+
+        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "No rule",
+            AddressGroups = [new CreateTicketRequest.CreateAddressGroupRequest { Id = -1, Name = "new-group", MemberIds = [12] }]
+        }, kTrustedCallerId))!;
+
+        Assert.That(exception.Message, Is.EqualTo(CreateTicketRequestValidator.kRulesRequiredMessage));
+    }
+
+    [Test]
     public void CreateTicket_RejectsInternalObjectIdUsedAsGroupReference()
     {
         WorkflowTicketServiceApiConn apiConnection = new()

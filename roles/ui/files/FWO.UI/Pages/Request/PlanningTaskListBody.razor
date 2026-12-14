@@ -3,7 +3,7 @@
 @inject UserConfig userConfig
 
 <TaskListGrid TItem="PlanningTaskListRow" Table="Table" CssClass="planning-task-list" Items="Rows" Columns="columns"
-    ColumnSignature="@columnSignature" HeaderButtons="HeaderButtons" RowClassSelector="RowClass" />
+    HeaderButtons="HeaderButtons" RowClassSelector="RowClass" />
 
 @code {
     private const string kImplementationTaskRowClass = "planning-task-list-impl-row";
@@ -72,6 +72,7 @@
             Searchable = true,
             Filterable = true,
             Hideable = !isId,
+            Reorderable = !isId,
             MinWidth = isId ? null : TaskListHelper.kColumnMinWidth,
             CellClass = "task-list-cell",
             SearchTextSelector = row => row.Cell(column.Key).Text,

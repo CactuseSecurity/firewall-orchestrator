@@ -251,7 +251,6 @@ namespace FWO.Services.Modelling
             List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
             if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
             {
-                await LoadManagementSettings();
                 await GetNwObjectsProductionState(cancellationToken);
                 PreAnalyseAllAppRoles(connectionsToCompare);
             }
@@ -282,7 +281,6 @@ namespace FWO.Services.Modelling
         {
             appServerComparer = new(namingConvention);
             await InitManagements();
-            await LoadManagementSettings();
             await LoadAreas();
             await GetModelledRulesProductionState(new() { AnalyseRemainingRules = false, AllowWaitForRuleOwnerMapping = allowWait }, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);

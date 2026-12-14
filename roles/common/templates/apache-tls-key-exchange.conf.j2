@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# Hybrid post-quantum TLS key exchange for every FWO TLS virtual host (#5896).
+# Written by the installer only where the OpenSSL on this host offers X25519MLKEM768.
+# Set in the server context, mod_ssl adds it to every virtual host.
+<IfModule ssl_module>
+    SSLOpenSSLConfCmd Groups "{{ tls_hybrid_pq_groups }}"
+</IfModule>

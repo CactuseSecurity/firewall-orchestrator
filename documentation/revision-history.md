@@ -1,8 +1,26 @@
 # Firewall Orchestrator Revision History
 
-## 10.2.1 - Unreleased
 
+## 10.2.1 - Unreleased
+- README: the build status badge works again; it pointed to the workflow by its former name "Build" and showed nothing since the workflow was renamed; it now refers to the workflow file `test-install.yml` and links to its runs (#5872)
+- modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)
+- workflow REST API: `createTicket` changes the members of existing Flow address and service groups (NET-4031, NET-4032, #5755)
+  - new optional `predicate` on `addressGroups` and `serviceGroups` entries (default `create`); `modify` takes the positive id of an existing Flow group and only the change: `addMemberIds` (positive ids: existing Flow objects, negative ids: objects described in the same request) and `removeMemberIds` (Flow object ids of current members); `memberIds` stays for `create` and is rejected with `modify`
+  - adding a current member and removing a non-member are ignored, so a retried request gives the same result; an id in both lists, a request that then changes nothing and a request that would remove all members are rejected
+  - the result is a `group_modify` request task with `unchanged`, `create` and `delete` member elements; an optional `name` must match the group, `delete` is not implemented yet
+  - `rules` may be empty when the request modifies at least one group
+  - a group that is hidden from the request module or removed cannot be modified
+  - the action "Create flow" stores a `group_modify` as new Flow group: every live access that uses the old group gets a new version with the new group (state requested, same owner), request elements of the same run that name the old group by id use the new group, and the old group is no longer offered in the request module. The Hasura role `middleware-server` may now update `show_in_request_module` of Flow groups
+  - if a Flow group already has exactly the members after the change, "Create flow" uses it only if it has the same name, e.g. when a change is undone, and offers it again if it was hidden or removed (new mutations `restoreFlowNwGroup`, `restoreFlowSvcGroup`); a group of another name is not taken over, the change is refused (`flow_creation_group_matches_other_group`)
+  - known limitation: an object that an access uses directly and through the changed group is dropped from the new access version when the change removes it from the group, because the Flow DB does not keep direct members apart (#6005)
+  - with `options.sortTasks` and task splitting, the remove half of a split `group_modify` keeps the added members as `unchanged`, so both halves list the complete member list
+  - fix: when a ticket is saved, the members of a group task no longer stand in for the task's own request entity, so access elements keep their link to the object task of a new member
 - integration test of the AI MCP server: every logged-in check (tools/list directly and through Apache, the online help) now runs as test user user2 with the temporary role reporter instead of the admin. The admin password file `ui_admin_pwd` is written only on a new install, so the test failed with HTTP 400 on upgraded systems whose admin password had been changed (#5975)
+- workflow: new device specific setting `ignoreInWorkflows` (bool, default false; global, device type, management and gateway) that leaves a management or gateway out of all workflows while it is still imported and shown in reports and compliance (#5966)
+  - not offered in the management and gateway selection of request tasks and implementation tasks (including the management and gateway editors of the planning views); one already stored in an open task stays selectable; gateways ignored in workflows are dropped from path analysis results (UI, auto plan and REST `resolvePathDevices`), and a comment on the request task names those dropped
+  - gets no new implementation task (access, rule and object tasks via `ImplTaskManagementResolver`), no rerouting to an external ticket system, no requests of the modelling variance analysis and no delete ticket from reports; recertification and tasks of open tickets are unchanged
+  - the modelling variance analysis does not compare with managements ignored in workflows at all: they are left out of the variance analysis report and of the variance state of the connections as well; all other reports and compliance are unchanged
+  - Hasura: the workflow roles (requester, approver, planner, implementer, reviewer) may read this one setting and the settings nodes of their visible managements and gateways; the variance analysis roles may read it as well
 - UI: themes with corporate design colours replace the colour scheme of the navigation bar
   - settings > defaults: six themes (FWO default, Graphite, Petrol, Violet, Night and The Ominous as dark themes); primary colour, navigation, headings, page background and table headers/bars adjustable, with live preview only for the admin until saved and a WCAG contrast hint below each hard-to-read colour
   - saved themes apply to all open sessions without reload; the help pages use the same theme
@@ -10,7 +28,7 @@
   - the default heading colour is darker (#2684be) to reach 3:1 contrast on the page background
   - new switch "eye-friendly status colours" (global config key `uiThemeSoftColors`, default off): green, yellow, red and blue buttons, badges, status markers and marked table rows are shown as a tinted area with coloured border and text instead of a full fill; save buttons, alerts, progress bars and the zone matrix keep their colours
   - status badges use `bg-*` instead of `text-bg-*`, so their text follows the theme; marked table rows (`table-*`) follow the theme in the eye-friendly mode
-- dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.19.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, PuppeteerSharp to 26.0.0, Quartz to 4.9.2, Scalar.AspNetCore to 3.4.4, SonarAnalyzer.CSharp to 10.38.0.16364)
+- dependencies: update NuGet packages (`AGUI.*` to 1.0.1, AngleSharp to 1.11.1, Anthropic to 13.20.0, Google.GenAI to 1.28.0, IPNetwork2 to 5.0.2, MailKit to 5.1.0, `Microsoft.AspNetCore.*` to 10.0.16, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities to 2.3.15, Microsoft.Extensions.AI and Microsoft.Extensions.AI.OpenAI to 10.11.1, Microsoft.NET.Test.Sdk to 18.13.0, MimeKit to 5.1.0, `ModelContextProtocol.*` to 2.4.1, NUnit3TestAdapter to 6.4.0, OllamaSharp to 5.5.2, PuppeteerSharp to 26.1.0, Quartz to 4.10.0, Scalar.AspNetCore to 3.5.0, SonarAnalyzer.CSharp to 10.38.0.16364)
 - dependencies: pin Microsoft.Bcl.Cryptography and Microsoft.Extensions.Validation to 10.0.16 (clears the NuGet advisories for CVE-2026-128145, CVE-2026-136568); the fix also needs the host's .NET runtime at 10.0.16 or later (OS package update)
 - flow sync: the objects that keep rules out of the flow data are listed and can be mapped right away (#5181, #5848, #5881)
   - Settings > Flow > Network, Service and Time Objects: a table of the objects without flow object per management, also those that can be mapped and that no rule uses yet (they are needed for future rules and flow requests), most blocked rules first, with reason, number of blocked rules, number of rules only this object blocks, status ("not mapped", "mapped, rules follow with the next flow sync", "cannot be mapped") and the blocked rules; objects that cannot be mapped and objects that block no rule can be hidden; all blocking objects of a skipped rule are listed, also members of groups, not only the first one found
@@ -24,6 +42,20 @@
   - alert per management (code 91, source flowSync) with the number of blocked rules and objects and the 5 objects blocking the most rules, written only when this changes; it replaces the previous one, and is acknowledged when no rule is blocked any more; replaces the info entry under Monitoring > All
   - middleware log: start and end of each run and of each management with its duration and whether it was requested in Settings > Flow; one summary line per management (info), one line per object with example rules (debug)
   - database: new tables flow.sync_skip_cause, flow.sync_skip_cause_rule, flow.sync_request and flow.sync_status
+- workflow fix: an implementation task stays within the management of its request task, i.e. that management with its
+  super- and sub-managements; before, the path analysis could add gateways of other managements, e.g. the Guardicore
+  dummy gateway for a Check Point access task from the modelling. Request tasks without management are not limited
+  - "Create implementation tasks": the algorithms "For each device" and "First device" select among the gateways of that
+    management, and the other algorithms and the selection of "all" devices keep only those; without such a gateway, one
+    implementation task without gateway is created
+  - a gateway of another management entered individually in the request gets no implementation task, but an alert
+  - the path analysis button creates implementation tasks only on the found gateways of that management, and the path
+    analysis action "write to device list" writes only those to the device list of the request task
+  - a planner cannot add an implementation task outside of it or move one there (error E8021); without visibility of the
+    managements the check is left to the provisioning
+  - the provisioning writes no implementation task outside of it, also of tickets created before the upgrade, but reports
+    it with an alert and waits for a person; this is checked again right before each firewall write, so a request queued
+    before the upgrade, a retried request or a task changed since is not written either
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
@@ -38,7 +70,15 @@
 - AI chat: every run names the language the user has chosen in the UI (AG-UI `forwardedProps.language`). The AI harness passes it to the agent instructions (MCP prompt `fwo_agent_instructions`, new optional argument `language`), so the AI answers in it unless the user writes in another language
 - CI: the version gate refresh no longer fails for pull requests whose gate run is older than 30 days, which GitHub no longer re-runs; a draft is only logged, any other pull request is named in a warning (#5866)
   - "Require branches to be up to date before merging" is now a required setting for `develop`, see documentation/developer-docs/github/version-gate-workflow.md
+- post-quantum cryptography, phase 1 (#5896), see `documentation/cryptography.md`
+  - the FWO web endpoints (UI, API, middleware) prefer the hybrid post-quantum TLS key exchange `X25519MLKEM768` on hosts whose OpenSSL offers it (OpenSSL >= 3.5, e.g. Debian 13); clients without it and hosts with older OpenSSL keep the classical key exchange. Switch: `apache_tls_hybrid_pq_key_exchange` (default true), group list: `tls_hybrid_pq_groups`; on Red Hat / Rocky the list replaces the groups of the crypto policy for Apache
+  - LDAPS: slapd built with OpenSSL (Red Hat / Rocky) gets the same group list as `olcTLSECName` where OpenSSL >= 3.5, set and checked on every installer run (switch: `openldap_tls_hybrid_pq_key_exchange`, default true); a changed `tls_hybrid_pq_groups` is applied with the next run (FWO remembers the value it applied last); an `olcTLSECName` set by an administrator is left alone; slapd built with GnuTLS (Debian / Ubuntu) is unchanged
+  - new opt-in `tls_crypto_policy_pq` (default false, Red Hat / Rocky only): adds the module `PQ` to the system wide crypto policy, so that the FWO clients (importer, middleware, UI, AI servers) offer the hybrid key exchange as well; never removed again by the installer, FIPS policies are left alone
+  - the JWT signing key is an RSA key of at least `jwt_rsa_key_size` (3072) bits; the upgrade replaces a smaller key (all installations before 10.2 have RSA-2048) and its public key, so all users log in again after the upgrade. In distributed installations the API and UI hosts now copy the JWT public key from the middleware host on every installer run
+  - the public JWT key is now derived again whenever it does not belong to the private key
 - modelling rule report fix: the rules of an owner (`get_rulebase_for_owner`) now also contain rules whose source or destination is a plain host or network (no group) in a network of the owner, also when it is negated; so far only group members were matched, as the importer writes objgrp_flat rows for groups only. The unused device-level function `get_rules_for_owner(device, integer)` and its Hasura computed field on `device` are removed; the computed field `get_rules_for_owner` of `rulebase` stays
+- workflow task list views: implementation tasks show their groups and objects like request tasks (groups resolved into one row per member, one IP per row)
+  - the column order of the list views is configurable: an admin default per phase in Settings > Customizing (button next to the display mode of each phase with the list view selected; all phases stored in the new setting `reqTaskListColumns`; popup per table offering only the columns the table can show in the phase, also defining the columns hidden in the implementation task only view); users can still move the columns by drag and drop, but this order is not saved
 
 ## 10.1.0 - 08.12.2026
 - request workflow: the new ticket action "Refresh request snapshots" (`RefreshRequestSnapshots`) explicitly refreshes ticket-local request snapshots from referenced object tasks

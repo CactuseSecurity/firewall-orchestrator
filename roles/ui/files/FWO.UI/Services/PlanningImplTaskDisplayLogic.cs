@@ -142,7 +142,7 @@ namespace FWO.Ui.Services
         /// <param name="implementationTask">The implementation task.</param>
         public static string ImplementedRuleUids(WfImplTask implementationTask)
         {
-            return string.Join(", ", implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)));
+            return string.Join(", ", implementationTask.GetImplementedRuleUids().Where(uid => !string.IsNullOrWhiteSpace(uid)));
         }
 
         /// <summary>Returns the name of the rule action.</summary>

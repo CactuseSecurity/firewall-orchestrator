@@ -60,6 +60,9 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+- Workflow review: the firewall write reads the uid of every rule it creates, changes or deletes from the answer of the firewall and stores it in the implementation task (#5980)
+  - new column `additional_info` (JSON object of strings) of `request.impltask`, key `ImplementedRuleUids`; written only by the middleware
+  - the list view of the review phase shows the uids as the left column of the table; tasks implemented manually or before the upgrade show none
 
 ## 10.2.0 - 09.12.2026
 

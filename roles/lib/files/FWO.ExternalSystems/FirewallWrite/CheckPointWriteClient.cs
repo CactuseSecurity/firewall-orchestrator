@@ -118,6 +118,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             return ToResult(request, retryResponse, IsSuccess(retryResponse));
         }
 
+        /// <summary>add-access-rule and set-access-rule answer the rule with its "uid"; delete-access-rule answers none.</summary>
+        protected override string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) => JsonText(content?["uid"]);
+
         /// <inheritdoc/>
         protected override void AddAuthentication(RestRequest request)
         {

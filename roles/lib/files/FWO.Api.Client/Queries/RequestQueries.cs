@@ -61,6 +61,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string newImplementationTask;
         public static readonly string updateImplementationTask;
         public static readonly string updateImplementationTaskRulePosition;
+        public static readonly string updateImplementationTaskAdditionalInfo;
         public static readonly string updateImplementationTaskState;
         public static readonly string deleteImplementationTask;
         public static readonly string newImplementationElement;
@@ -177,6 +178,7 @@ namespace FWO.Api.Client.Queries
                 newImplementationTask = GetQueryText("request/newImplementationTask.graphql");
                 updateImplementationTask = GetQueryText("request/updateImplementationTask.graphql");
                 updateImplementationTaskRulePosition = GetQueryText("request/updateImplementationTaskRulePosition.graphql");
+                updateImplementationTaskAdditionalInfo = GetQueryText("request/updateImplementationTaskAdditionalInfo.graphql");
                 updateImplementationTaskState = GetQueryText("request/updateImplementationTaskState.graphql");
                 deleteImplementationTask = GetQueryText("request/deleteImplementationTask.graphql");
                 newImplementationElement = GetQueryText("request/newImplementationElement.graphql");

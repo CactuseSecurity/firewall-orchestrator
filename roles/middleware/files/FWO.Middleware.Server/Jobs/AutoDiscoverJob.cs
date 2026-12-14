@@ -49,51 +49,7 @@ namespace FWO.Middleware.Server.Jobs
                 foreach (Management superManagement in managements.Where(x => x.DeviceType.CanBeSupermanager() || x.DeviceType.CanBeAutodiscovered(x)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        AutoDiscoveryBase autodiscovery = CreateDiscovery(superManagement);
-
-                        List<Management> diffList = await autodiscovery.Run(cancellationToken);
-                        List<ActionItem> actions = autodiscovery.ConvertToActions(diffList);
-
-                        int changeCounter = 0;
-
-                        foreach (ActionItem action in actions)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (action.ActionType == ActionCode.AddGatewayToNewManagement.ToString())
-                            {
-                                action.RefAlertId = lastMgmtAlertId;
-                            }
-                            action.AlertId = await SetAlert(action);
-                            changeCounter++;
-                        }
-                        await AlertHelper.AddLogEntry(apiConnection, 0, globalConfig.GetText("scheduled_autodiscovery"),
-                            changeCounter > 0 ? changeCounter + globalConfig.GetText("changes_found") : globalConfig.GetText("found_no_changes"),
-                            GlobalConst.kAutodiscovery, superManagement.Id);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception excMgm)
-                    {
-                        Log.WriteError(LogMessageTitle, $"Ran into exception while auto-discovering management {superManagement.Name} (id: {superManagement.Id}) ", excMgm);
-                        ActionItem actionException = new()
-                        {
-                            Number = 0,
-                            ActionType = (excMgm is MailKit.Security.AuthenticationException
-                                ? ActionCode.WaitForTempLoginFailureToPass
-                                : ActionCode.DiscoveryQueryFailed).ToString(),
-                            ManagementId = superManagement.Id,
-                            Supermanager = superManagement.Name,
-                            JsonData = excMgm.Message
-                        };
-                        await SetAlert(actionException);
-                        await AlertHelper.AddLogEntry(apiConnection, 1, globalConfig.GetText("scheduled_autodiscovery"),
-                            $"Ran into exception while handling management {superManagement.Name} (id: {superManagement.Id}): " + excMgm.Message,
-                            GlobalConst.kAutodiscovery, superManagement.Id);
-                    }
+                    await ProcessManagement(superManagement, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -103,6 +59,54 @@ namespace FWO.Middleware.Server.Jobs
             catch (Exception exc)
             {
                 await AlertHelper.LogErrorsWithAlert(apiConnection, globalConfig, 1, LogMessageTitle, GlobalConst.kAutodiscovery, AlertCode.Autodiscovery, exc);
+            }
+        }
+
+        /// <summary>Discovers one management, records its changes, and reports failures without stopping other managements.</summary>
+        private async Task ProcessManagement(Management superManagement, CancellationToken cancellationToken)
+        {
+            try
+            {
+                AutoDiscoveryBase autodiscovery = CreateDiscovery(superManagement);
+                List<Management> diffList = await autodiscovery.Run(cancellationToken);
+                List<ActionItem> actions = autodiscovery.ConvertToActions(diffList);
+                int changeCounter = 0;
+
+                foreach (ActionItem action in actions)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (action.ActionType == ActionCode.AddGatewayToNewManagement.ToString())
+                    {
+                        action.RefAlertId = lastMgmtAlertId;
+                    }
+                    action.AlertId = await SetAlert(action);
+                    changeCounter++;
+                }
+                await AlertHelper.AddLogEntry(apiConnection, 0, globalConfig.GetText("scheduled_autodiscovery"),
+                    changeCounter > 0 ? changeCounter + globalConfig.GetText("changes_found") : globalConfig.GetText("found_no_changes"),
+                    GlobalConst.kAutodiscovery, superManagement.Id);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception excMgm)
+            {
+                Log.WriteError(LogMessageTitle, $"Ran into exception while auto-discovering management {superManagement.Name} (id: {superManagement.Id}) ", excMgm);
+                ActionItem actionException = new()
+                {
+                    Number = 0,
+                    ActionType = (excMgm is MailKit.Security.AuthenticationException
+                        ? ActionCode.WaitForTempLoginFailureToPass
+                        : ActionCode.DiscoveryQueryFailed).ToString(),
+                    ManagementId = superManagement.Id,
+                    Supermanager = superManagement.Name,
+                    JsonData = excMgm.Message
+                };
+                await SetAlert(actionException);
+                await AlertHelper.AddLogEntry(apiConnection, 1, globalConfig.GetText("scheduled_autodiscovery"),
+                    $"Ran into exception while handling management {superManagement.Name} (id: {superManagement.Id}): " + excMgm.Message,
+                    GlobalConst.kAutodiscovery, superManagement.Id);
             }
         }
 

@@ -1,6 +1,7 @@
 using Bunit;
 using AngleSharp.Dom;
 using FWO.Api.Client;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
@@ -88,6 +89,78 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             .Add(parameter => parameter.CreationMode, true));
 
         Assert.That(cut.Markup.Contains("Owner A (APP-1)"), Is.EqualTo(expected));
+    }
+
+    /// <summary>
+    /// The header of an open implementation task the provisioning writes to the firewall itself labels it as such in the
+    /// implementation phase (#6040); a finished or unmarked task has no label.
+    /// </summary>
+    [TestCase(true, 2, true)]
+    [TestCase(true, 10, false)]
+    [TestCase(false, 2, false)]
+    public async Task PlanningImplementationTaskDetails_LabelsTheTaskTheProvisioningWritesItself(bool marked, int stateId, bool expected)
+    {
+        string taskType = WfTaskType.access.ToString();
+        WfReqTask requestTask = new() { Id = 11, TaskType = taskType };
+        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType, StateId = stateId };
+        implementationTask.SetImplementedAutomatically(marked);
+        WfHandler handler = UiRequestCoverageTest.CreateHandler(new SimulatedApiConnection(), UiRequestCoverageTest.CreateUserConfig(Roles.Admin),
+            WorkflowPhases.implementation);
+        handler.ActTicket = new WfTicket();
+        StateMatrix matrix = UiRequestCoverageTest.CreateMatrix();
+        matrix.ImplementationLowestEndState = 10;
+        UiRequestCoverageTest.SetMatrix(handler, taskType, matrix);
+
+        await using BunitContext context = CreateContext();
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.CreationMode, true));
+
+        IElement? badge = cut.FindAll("span.badge").SingleOrDefault();
+        Assert.That(badge != null, Is.EqualTo(expected));
+        if (expected)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(badge!.TextContent, Is.EqualTo(userConfig.GetText("implemented_automatically")));
+                Assert.That(badge.ClassList, Does.Contain(TaskListHelper.ImplementedAutomaticallyBadge(userConfig).CssClass));
+                Assert.That(badge.GetAttribute("title"), Is.EqualTo(userConfig.PureLine("C8000")));
+            });
+        }
+    }
+
+    /// <summary>
+    /// The delete button of a stored implementation task the planner may change hands the task to the parent.
+    /// </summary>
+    [Test]
+    public async Task PlanningImplementationTaskDetails_DeleteButton_HandsTheTaskToTheParent()
+    {
+        string taskType = WfTaskType.access.ToString();
+        WfReqTask requestTask = new() { Id = 11, TaskType = taskType, StateId = 2 };
+        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType, StateId = 2 };
+        WfHandler handler = UiRequestCoverageTest.CreateHandler(new SimulatedApiConnection(), UiRequestCoverageTest.CreateUserConfig(Roles.Admin),
+            WorkflowPhases.planning);
+        handler.ActTicket = new WfTicket();
+        UiRequestCoverageTest.SetMatrix(handler, taskType, UiRequestCoverageTest.CreateMatrix());
+        List<WfImplTask> deleted = [];
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, [implementationTask])
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.DeleteImplementationTask, task =>
+            {
+                deleted.Add(task);
+                return Task.CompletedTask;
+            }));
+
+        await cut.Find("button.btn-danger").ClickAsync(new());
+
+        Assert.That(deleted, Is.EqualTo(new[] { implementationTask }));
     }
 
     [Test]

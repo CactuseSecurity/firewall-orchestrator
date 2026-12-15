@@ -4047,8 +4047,6 @@ INSERT INTO txt VALUES ('task_selection_manual',    'German',   'Nur manuell umz
 INSERT INTO txt VALUES ('task_selection_manual',    'English',  'Only tasks implemented manually');
 INSERT INTO txt VALUES ('implemented_automatically', 'German',  'Automatische Umsetzung');
 INSERT INTO txt VALUES ('implemented_automatically', 'English', 'Automatic implementation');
-INSERT INTO txt VALUES ('implemented_automatically_hint', 'German',  'FWO schreibt diesen Auftrag selbst auf die Firewall. Bis das Schreiben abgeschlossen ist, kann er nicht bearbeitet werden; eingreifen l&auml;sst sich &uuml;ber die Anfrage in der &Uuml;berwachung der externen Anfragen.');
-INSERT INTO txt VALUES ('implemented_automatically_hint', 'English', 'FWO writes this task to the firewall itself. It cannot be worked on until the write is finished; to intervene, use its request in the monitoring of external requests.');
 INSERT INTO txt VALUES ('no_tasks_to_promote',      'German',   'Es gibt keinen f&uuml;r Sie sichtbaren Auftrag, der in den Zielstatus bef&ouml;rdert werden kann. Nichts wurde ge&auml;ndert.');
 INSERT INTO txt VALUES ('no_tasks_to_promote',      'English',  'There is no task visible to you that can be promoted to the target state. Nothing was changed.');
 INSERT INTO txt VALUES ('tasks_bundled_into',       'German',   ' Auftr&auml;ge in B&uuml;ndel gruppiert: ');
@@ -6134,6 +6132,8 @@ INSERT INTO txt VALUES ('C1003', 'German',  'F&uuml;hre alle im Bericht angezeig
 INSERT INTO txt VALUES ('C1003', 'English', 'Merge all recertification tables displayed in the report into one table.');
 INSERT INTO txt VALUES ('C1004', 'German',  'W&auml;hle einen Schl&uuml;ssel aus den Zusatzinformationen der Eigent&uuml;mer und lege im Dialog fest, ob der Wert nur angezeigt, nach Existenz gefiltert, nach Nicht-Existenz gefiltert oder als exakter Wert gefiltert werden soll.');
 INSERT INTO txt VALUES ('C1004', 'English', 'Select a key from the owner additional information and choose whether the value is only displayed, filtered by existence, filtered by non-existence, or matched as an exact value.');
+INSERT INTO txt VALUES ('C8000', 'German',  'FWO schreibt diesen Auftrag selbst auf die Firewall. Bis das Schreiben abgeschlossen ist, kann er nicht bearbeitet werden; eingreifen l&auml;sst sich &uuml;ber die Anfrage in der &Uuml;berwachung der externen Anfragen.');
+INSERT INTO txt VALUES ('C8000', 'English', 'FWO writes this task to the firewall itself. It cannot be worked on until the write is finished; to intervene, use its request in the monitoring of external requests.');
 INSERT INTO txt VALUES ('C9000', 'German',  'Dieses Objekt wurde deaktiviert und sollte von der App Rolle entfernt werden.');
 INSERT INTO txt VALUES ('C9000', 'English', 'This object was deactivated and should be removed from App Role.');
 INSERT INTO txt VALUES ('C9001', 'German',  'Dieses Objekt wurde deaktiviert und sollte von der Verbindung entfernt werden.');

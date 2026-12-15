@@ -447,6 +447,57 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ManualSelection_ImplTaskOfAnUnknownTaskType_IsNotPromoted()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new());
+            WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kManualManagementId);
+            // no state matrix is known for this task type
+            reqTask.ImplementationTasks[1].TaskType = WfTaskType.rule_delete.ToString();
+            WfTicket ticket = Ticket(handler, reqTask);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState, AutoPromoteTaskSelection.Manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kOpenState));
+            });
+        }
+
+        /// <summary>
+        /// A request task without implementation tasks the caller cannot see is not promoted, neither by its own state
+        /// nor by an approval assigned to a group the caller is not a member of.
+        /// </summary>
+        [Test]
+        public async Task ManualSelection_HiddenRequestTaskWithoutImplTasks_IsNotPromoted()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(VisibilityBased: true, SystemContext: true, ActsForCaller: true));
+            int resolverCalls = 0;
+            handler.CallerGroupResolver = () =>
+            {
+                ++resolverCalls;
+                return Task.FromResult<List<string>>([]);
+            };
+            WfReqTask hiddenTask = ReqTask(1, kHiddenState);
+            hiddenTask.ManagementId = kManualManagementId;
+            hiddenTask.Approvals = [new WfApproval { Id = 7, TaskId = 1, StateId = kHiddenState, ApproverGroup = kAssignedGroupDn }];
+            WfTicket ticket = Ticket(handler, hiddenTask, ReqTask(2, kOpenState, kManualManagementId));
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState, AutoPromoteTaskSelection.Manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(resolverCalls, Is.EqualTo(1), "the approval is assigned to a group");
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kHiddenState));
+                Assert.That(ImplTaskState(handler.ActTicket, 20), Is.EqualTo(kImplementedState));
+            });
+        }
+
+        [Test]
         public async Task ManualSelection_SeveralManualTasks_WritesTheTicketStateOnce()
         {
             List<string> messages = [];

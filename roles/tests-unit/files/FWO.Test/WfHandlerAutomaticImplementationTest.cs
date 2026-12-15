@@ -235,6 +235,29 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>The provisioning goes on without the marks if they cannot be written, e.g. as the stored ticket is broken.</summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_BrokenStoredTicket_IsOnlyLogged()
+        {
+            WfImplTask implTask = ImplTask(10, false);
+            WfReqTask reqTask = ReqTask(1, implTask);
+            WfTicket ticket = Ticket(reqTask);
+            WfTicket brokenStoredTicket = Ticket(new WfReqTask { Id = 1, TaskType = kTaskType, ImplementationTasks = null! });
+            MarkRecordingApiConn api = new(brokenStoredTicket);
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, false));
+            WfHandler handler = CreateMiddlewareHandler(api);
+
+            int written = await handler.MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.Zero);
+                Assert.That(api.UpdatedImplTaskIds, Is.Empty);
+                Assert.That(implTask.IsImplementedAutomatically(), Is.False);
+            }
+        }
+
         [Test]
         public async Task MarkAutomaticImplTasks_NothingChanged_ReadsAndWritesNothing()
         {

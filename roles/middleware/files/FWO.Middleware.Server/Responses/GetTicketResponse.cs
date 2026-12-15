@@ -50,7 +50,8 @@ public sealed class GetTicketResponse
 
     /// <summary>
     /// Gets or sets the requester: the requestor delivered with createTicket ("name (id)", or whichever of both was
-    /// given), else the user name of the requester; empty when unknown.
+    /// given), followed by the user name of the creating user in brackets if the requestor names someone else
+    /// ("name (id) [login]"), else the user name of the requester; empty when unknown.
     /// </summary>
     [JsonPropertyName("requesterName")]
     public string RequesterName { get; set; } = string.Empty;

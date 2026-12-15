@@ -33,6 +33,11 @@ namespace FWO.Data.Workflow
         public const string RequestContactId = "requestContactId";
         public const string RequestorName = "requestorName";
         public const string RequestorId = "requestorId";
+        /// <summary>
+        /// Dn (else login name) of the user who called the createTicket REST endpoint, taken from the JWT; unlike
+        /// <see cref="RequestorName"/> and <see cref="RequestorId"/> it cannot be chosen by the caller.
+        /// </summary>
+        public const string ActualRequester = "actualRequester";
         public const string ExtIcketId = "ExtIcketId";
         public const string AppRoleId = "AppRoleId";
         public const string SvcGrpId = "SvcGrpId";

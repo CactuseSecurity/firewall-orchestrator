@@ -201,6 +201,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -213,7 +214,7 @@ else
                 </div>
                 <div class="mt-3">
                     <div class="fw-bold mb-2">@(userConfig.GetText("management"))</div>
-                    @foreach (CustomObjectManagementSelection selection in customObjectSelections)
+                    @foreach (FlowCustomObjectSelection<NetworkObject> selection in customObjectSelections)
                     {
                         <div class="border rounded p-2 mb-3">
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
@@ -223,6 +224,10 @@ else
                                     @if (selection.IsSuggested)
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
                                     }
                                 </div>
                             </div>
@@ -256,7 +261,7 @@ else
                                 </Column>
                                 <Column TableItem="NetworkObject" Title="@(userConfig.GetText("actions"))" Field="@(nwObject => nwObject.Id)" Sortable="false" Filterable="false" Context="nwObject">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == nwObject.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, nwObject)">
+                                        <button type="button" class="btn btn-sm @(selection.IsSelected(nwObject) ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => selection.Toggle(nwObject)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -297,7 +302,8 @@ else
     private List<Management> customObjectManagements = [];
     private List<Management> namingObjectManagements = [];
     private List<FlowNwObjectDuplicateGroup> duplicateGroups = [];
-    private List<CustomObjectManagementSelection> customObjectSelections = [];
+    private List<FlowCustomObjectSelection<NetworkObject>> customObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
     private FlowSyncSkipCauseList? skipCauseList;
     private List<FlowCustomObjectRow> customObjectRows = [];
     private FlowCustomObjectRow? catalogMappingsRow;
@@ -444,21 +450,21 @@ else
         try
         {
             await LoadObjectManagements();
+            createSourceEntry = null;
             NewCustomFlowNwObject = new FlowNwObject
             {
                 ShowInRequestModule = false
             };
             customObjectSelections =
             [
-                .. customObjectManagements.Select(management => new CustomObjectManagementSelection
-                {
-                    Management = management,
-                    Candidates = [.. (management.Objects ?? []).Where(nwObject =>
+                .. customObjectManagements.Select(management => new FlowCustomObjectSelection<NetworkObject>(
+                    management,
+                    [.. (management.Objects ?? []).Where(nwObject =>
                         nwObject.IP == null &&
                         nwObject.IpEnd == null &&
                         !string.Equals(nwObject.Type?.Name, ObjectType.Group, StringComparison.OrdinalIgnoreCase))],
-                    SelectedObject = null
-                })
+                    nwObject => nwObject.Id,
+                    BuildCustomObjectSearchText))
             ];
             CreateCustomObjectMode = true;
         }
@@ -476,24 +482,18 @@ else
     /// <summary>
     /// Opens the custom object dialog for a network object that keeps rules out of the flow data: the object is
     /// selected for its management and gives the name, and objects of other managements with the same name and type
-    /// are selected as suggestions.
+    /// are selected as suggestions. The dialog names the object, and the object stays selected for its management.
     /// </summary>
     private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
         await OpenCreateCustomObject();
         NewCustomFlowNwObject.Name = entry.ObjectName;
+        createSourceEntry = entry;
         string typeName = entry.NetworkObject?.Type.Name ?? "";
-        foreach (CustomObjectManagementSelection selection in customObjectSelections)
+        foreach (FlowCustomObjectSelection<NetworkObject> selection in customObjectSelections)
         {
-            NetworkObject? ownObject = selection.Candidates.FirstOrDefault(nwObject => nwObject.Id == entry.ObjectId);
-            if (ownObject != null)
-            {
-                selection.SelectedObject = ownObject;
-                continue;
-            }
-            selection.SelectedObject = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
-                nwObject => nwObject.Name, nwObject => string.Equals(nwObject.Type?.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
-            selection.IsSuggested = selection.SelectedObject != null;
+            selection.SelectForSkipCause(entry.ObjectId, candidates => FlowSyncSkipCauseDisplay.FindSuggestion(candidates, entry.ObjectName,
+                nwObject => nwObject.Name, nwObject => string.Equals(nwObject.Type?.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
@@ -723,15 +723,15 @@ else
             StateHasChanged();
 
             FlowNwObject targetObject = await InsertCustomFlowNwObject();
-            List<CustomObjectManagementSelection> selectedManagements = [.. customObjectSelections.Where(selection => selection.SelectedObject != null)];
-            foreach (CustomObjectManagementSelection selection in selectedManagements)
+            List<FlowCustomObjectSelection<NetworkObject>> selectedManagements = [.. customObjectSelections.Where(selection => selection.Selected != null)];
+            foreach (FlowCustomObjectSelection<NetworkObject> selection in selectedManagements)
             {
                 // only one object per management is leading for a flow object; further ones are mapped in addition
                 bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject,
-                    selection.Management.Id, targetObject.Id, selection.SelectedObject!.Id);
+                    selection.Management.Id, targetObject.Id, selection.Selected!.Id);
                 NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwObjectMapping, new
                 {
-                    objId = selection.SelectedObject.Id,
+                    objId = selection.Selected.Id,
                     flowNwobjId = targetObject.Id,
                     activeOnMgm = !hasOtherLeading
                 });
@@ -865,27 +865,21 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private static string GetCustomObjectSelectionLabel(CustomObjectManagementSelection selection)
+    private static string GetCustomObjectSelectionLabel(FlowCustomObjectSelection<NetworkObject> selection)
     {
-        return selection.SelectedObject != null
-            ? FlowAdminHelper.FormatNetworkObjectTechnicalDetails(selection.SelectedObject)
+        return selection.Selected != null
+            ? FlowAdminHelper.FormatNetworkObjectTechnicalDetails(selection.Selected)
             : "-";
     }
 
-    private static string GetCustomObjectRowClass(CustomObjectManagementSelection selection, NetworkObject nwObject)
+    private static string GetCustomObjectRowClass(FlowCustomObjectSelection<NetworkObject> selection, NetworkObject nwObject)
     {
-        return selection.SelectedObject?.Id == nwObject.Id ? "table-warning" : "";
+        return selection.IsSelected(nwObject) ? "table-warning" : "";
     }
 
-    private void ClearCustomObjectSearch(CustomObjectManagementSelection selection)
+    private void ClearCustomObjectSearch(FlowCustomObjectSelection<NetworkObject> selection)
     {
         selection.SearchText = "";
-    }
-
-    private void SelectCustomObject(CustomObjectManagementSelection selection, NetworkObject nwObject)
-    {
-        selection.SelectedObject = selection.SelectedObject?.Id == nwObject.Id ? null : nwObject;
-        selection.IsSuggested = false;
     }
 
     private static string BuildCustomObjectSearchText(NetworkObject nwObject)
@@ -899,22 +893,4 @@ else
             nwObject.IpEnd ?? ""
         ]).ToLowerInvariant();
     }
-
-    private sealed class CustomObjectManagementSelection
-    {
-        public Management Management { get; set; } = new();
-        public List<NetworkObject> Candidates { get; set; } = [];
-        public NetworkObject? SelectedObject { get; set; }
-        public bool IsSuggested { get; set; }
-        public string SearchText { get; set; } = "";
-        /// <summary>
-        /// Returns the candidates matching the search text, or all of them without a search text.
-        /// </summary>
-        public List<NetworkObject> GetFilteredCandidates() =>
-            string.IsNullOrWhiteSpace(SearchText)
-                ? Candidates
-                : [.. Candidates.Where(nwObject => BuildCustomObjectSearchText(nwObject)
-                    .Contains(SearchText.Trim().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))];
-    }
-
 }

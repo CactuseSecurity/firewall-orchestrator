@@ -27,13 +27,14 @@ except ModuleNotFoundError:
         apply_ssl_settings,
         login_guardicore,
     )
+try:
+    from scripts.customizing.provisioning.guardicore.guardicore_publish import publish_guardicore_revision
+except ModuleNotFoundError:
+    from guardicore_publish import publish_guardicore_revision  # type: ignore[import-not-found]
 
 DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT: str = "/api/v4.0/"
 DEFAULT_GUARDICORE_LABELS_BULK_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}labels/bulk"
 DEFAULT_GUARDICORE_RULES_CREATE_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/rules"
-DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT: str = (
-    f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/revisions"
-)
 DEFAULT_LABEL_KEY: str = "LoadTest"
 DEFAULT_LABEL_FIELD: str = "numeric_ip_addresses"
 DEFAULT_TIMEOUT_SECONDS: int = 60
@@ -196,13 +197,11 @@ def create_rules(config: GuardicoreConfig, source_label_id: str, destination_lab
 
 # Step 4. publish
 def publish(config: GuardicoreConfig, ruleset_name: str) -> None:
-    """Publish the load test ruleset only, so that unpublished changes in other rulesets stay unpublished."""
-    post_guardicore_json(
-        config,
-        DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,
-        {"comments": "published guardicore load test rules", "rulesets": [ruleset_name]},
-        "Guardicore publish failed",
-    )
+    """
+    Publish the load test ruleset only, so that unpublished changes in other rulesets stay unpublished; a Centra that
+    cannot publish single rulesets publishes all changes, if all of them lie in this ruleset (see guardicore_publish).
+    """
+    publish_guardicore_revision(config, [ruleset_name], "published guardicore load test rules", GuardicoreLoadTestError)
 
 
 def main() -> int:  # pragma: no cover

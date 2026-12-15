@@ -2,6 +2,7 @@
 
 
 ## 10.2.1 - Unreleased
+- Guardicore labels: further addresses of assets carrying a label (a second network interface, a container bridge such as 172.17.0.1) no longer fail label writes. The variance analysis no longer requests removing addresses of assets that carry the label through a modelled address, unless another asset carrying the label holds them too; the firewall writer lets addresses no IP criterion holds leave the label with assets that no longer match it after the write and only fails the task, naming the addresses and assets, for assets that still carry the label
 - README: the build status badge works again; it pointed to the workflow by its former name "Build" and showed nothing since the workflow was renamed; it now refers to the workflow file `test-install.yml` and links to its runs (#5872)
 - modelling fix: leaving the modelling page while a ticket update of a connection is being processed no longer queries the ticket with the API role of the next page, which logged "field 'ext_request' not found"; ticket updates that arrive after the page was left are ignored (#5968)
 

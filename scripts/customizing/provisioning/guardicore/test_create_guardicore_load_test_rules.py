@@ -21,6 +21,8 @@ EXPECTED_CREATED_RULES = 1001
 
 
 class StaticJsonResponse:
+    status_code: int = 200
+
     def __init__(self, payload: dict[str, Any] | None = None) -> None:
         self.payload = payload or {}
 

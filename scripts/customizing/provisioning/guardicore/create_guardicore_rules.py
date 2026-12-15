@@ -44,6 +44,16 @@ except ModuleNotFoundError:
         run_graphql_query,
     )
 try:
+    from scripts.customizing.provisioning.guardicore.guardicore_publish import (
+        GuardicoreRevision,
+        publish_guardicore_revision,
+    )
+except ModuleNotFoundError:
+    from guardicore_publish import (  # type: ignore[import-not-found]
+        GuardicoreRevision,
+        publish_guardicore_revision,
+    )
+try:
     from scripts.customizing.provisioning.guardicore.guardicore_approle_map import (
         AppRoleMapStats,
         fetch_guardicore_approle_map,
@@ -72,9 +82,6 @@ except ModuleNotFoundError:
 
 DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT: str = "/api/v4.0/"
 DEFAULT_GUARDICORE_RULES_CREATE_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/rules"
-DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT: str = (
-    f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/revisions"
-)
 DEFAULT_FWO_ROLE: str = "reporter"
 DEFAULT_TIMEOUT_SECONDS: int = 60
 
@@ -519,18 +526,14 @@ def build_revision_payload(rulesets: list[str], comments: str) -> JsonDict:
     return {"comments": comments, "rulesets": rulesets}
 
 
-def post_guardicore_revision(config: GuardicoreConfig, rulesets: list[str], comments: str) -> int | None:
-    """Publish the given rulesets and return the number of the new revision, None if nothing was published."""
+def post_guardicore_revision(config: GuardicoreConfig, rulesets: list[str], comments: str) -> GuardicoreRevision | None:
+    """
+    Publish the given rulesets and return the new revision, None if nothing was published. A Centra that cannot
+    publish single rulesets publishes all changes, if all of them lie in these rulesets (see guardicore_publish).
+    """
     if not rulesets:
         return None
-    result = post_guardicore_json(
-        config,
-        DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,
-        build_revision_payload(rulesets, comments),
-        "Guardicore publish failed",
-    )
-    revision = cast("JsonDict", result).get("revision") if isinstance(result, dict) else None
-    return revision if isinstance(revision, int) else None
+    return publish_guardicore_revision(config, rulesets, comments, GuardicoreRuleProvisioningError)
 
 
 def build_runtime_configs(
@@ -672,8 +675,17 @@ def publish_revision_if_needed(
         logger.info("Dry run publish payload: %s", json.dumps(build_revision_payload(rulesets, args.publish_comments)))
         return
     revision = post_guardicore_revision(guardicore_config, rulesets, args.publish_comments)
-    if rulesets:
-        logger.info("Published revision %s of the rulesets %s.", revision, ", ".join(rulesets))
+    if revision is None:
+        return
+    if revision.published_all_changes:
+        logger.warning(
+            "This Centra cannot publish single rulesets: published revision %s of all unpublished changes, "
+            "which only the rulesets %s had.",
+            revision.number,
+            ", ".join(rulesets),
+        )
+        return
+    logger.info("Published revision %s of the rulesets %s.", revision.number, ", ".join(rulesets))
 
 
 def main() -> int:  # pragma: no cover

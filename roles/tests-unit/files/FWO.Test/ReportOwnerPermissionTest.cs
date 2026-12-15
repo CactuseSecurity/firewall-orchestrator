@@ -6,6 +6,8 @@ namespace FWO.Test
     /// <summary>
     /// Guards the owner binding of report objects (GHSA-6g84, role-api-replace-metadata-004): a user role creates
     /// reports, schedules, templates and report notifications only for itself and cannot hand them to another user.
+    /// The binding is a permission check, not a column preset: Hasura removes a preset column from the role's
+    /// <c>&lt;table&gt;_insert_input</c> type, and the add mutations send the owner column, so a preset would reject them.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -15,6 +17,7 @@ namespace FWO.Test
         private const string kMetadataOutOfReach =
             "The Hasura metadata is not reachable in this environment, so the report owner permissions cannot be checked.";
         private const string kSessionUserId = "x-hasura-user-id";
+        private const string kApiCallDirectoryName = "fwo-api-calls";
 
         private static readonly List<string> kUserRoles = ["auditor", "modeller", "recertifier", "reporter", "reporter-viewall"];
 
@@ -26,7 +29,16 @@ namespace FWO.Test
             ["notification"] = "user_id"
         };
 
+        private static readonly Dictionary<string, string> kAddMutations = new()
+        {
+            ["report"] = Path.Combine("report", "addGeneratedReport.graphql"),
+            ["report_schedule"] = Path.Combine("report", "addReportSchedule.graphql"),
+            ["report_template"] = Path.Combine("report", "addReportTemplate.graphql"),
+            ["notification"] = Path.Combine("notification", "addNotification.graphql")
+        };
+
         private static readonly Lazy<FileInfo?> kMetadataFileInfo = new(LocateMetadata);
+        private static readonly Lazy<DirectoryInfo?> kApiCallDirectory = new(LocateApiCalls);
 
         [SetUp]
         public void RequireMetadata()
@@ -45,13 +57,40 @@ namespace FWO.Test
             {
                 foreach (JsonElement permission in ReadUserRolePermissions(table, "insert_permissions"))
                 {
-                    if (!OwnerIsPreset(permission, ownerColumn) && !OwnerIsCheckedAgainstSession(permission, ownerColumn))
+                    if (!OwnerIsCheckedAgainstSession(permission, ownerColumn))
                     {
                         violations.Add($"{table}: {RoleOf(permission)}");
                     }
                 }
             }
             Assert.That(violations, Is.Empty, "inserts that accept a foreign owner: " + string.Join(", ", violations));
+        }
+
+        /// <summary>
+        /// Regression guard: a preset owner column vanished from report_insert_input and broke archiving reports,
+        /// recertifying in modelling, saving templates and schedules, and adding notifications for every user role.
+        /// </summary>
+        [Test]
+        public void Insert_OfUserRoles_KeepsTheOwnerColumnSentByTheAddMutation()
+        {
+            if (kApiCallDirectory.Value is null)
+            {
+                Assert.Ignore($"The {kApiCallDirectoryName} directory is not reachable in this environment.");
+            }
+            List<string> violations = [];
+            foreach ((string table, string ownerColumn) in kOwnerColumns)
+            {
+                Assert.That(ReadAddMutation(table), Does.Contain($"{ownerColumn}:"),
+                    $"{kAddMutations[table]} no longer sends {ownerColumn}; revisit whether the column may be preset.");
+                foreach (JsonElement permission in ReadUserRolePermissions(table, "insert_permissions"))
+                {
+                    if (OwnerIsPreset(permission, ownerColumn) || !WritesColumn(permission, ownerColumn))
+                    {
+                        violations.Add($"{table}: {RoleOf(permission)}");
+                    }
+                }
+            }
+            Assert.That(violations, Is.Empty, "inserts whose input type lacks the owner column sent by the add mutation: " + string.Join(", ", violations));
         }
 
         [Test]
@@ -75,8 +114,14 @@ namespace FWO.Test
         {
             return permission.GetProperty("permission").TryGetProperty("set", out JsonElement set)
                 && set.ValueKind == JsonValueKind.Object
-                && set.TryGetProperty(ownerColumn, out JsonElement value)
-                && string.Equals(value.GetString(), kSessionUserId, StringComparison.OrdinalIgnoreCase);
+                && set.TryGetProperty(ownerColumn, out _);
+        }
+
+        private static string ReadAddMutation(string table)
+        {
+            DirectoryInfo apiCalls = kApiCallDirectory.Value
+                ?? throw new InvalidOperationException($"The {kApiCallDirectoryName} directory is not reachable in this environment.");
+            return File.ReadAllText(Path.Combine(apiCalls.FullName, kAddMutations[table]));
         }
 
         /// <summary>The check names the owner column bound to the session user (directly or within _and/_or).</summary>
@@ -116,6 +161,26 @@ namespace FWO.Test
                     : [];
             }
             throw new InvalidOperationException($"public.{tableName} is not tracked in {kMetadataFile}.");
+        }
+
+        private static DirectoryInfo? LocateApiCalls()
+        {
+            DirectoryInfo? directory = new(AppContext.BaseDirectory);
+            while (directory is not null)
+            {
+                DirectoryInfo repository = new(Path.Combine(directory.FullName, "roles", "common", "files", kApiCallDirectoryName));
+                DirectoryInfo installed = new(Path.Combine(directory.FullName, kApiCallDirectoryName));
+                if (repository.Exists)
+                {
+                    return repository;
+                }
+                if (installed.Exists)
+                {
+                    return installed;
+                }
+                directory = directory.Parent;
+            }
+            return null;
         }
 
         private static FileInfo? LocateMetadata()

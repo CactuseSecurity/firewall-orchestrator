@@ -75,3 +75,5 @@ ALTER TABLE refresh_token ADD COLUMN IF NOT EXISTS session_started_at TIMESTAMP 
 ALTER TABLE refresh_token ADD COLUMN IF NOT EXISTS rotated_at TIMESTAMP WITH TIME ZONE NULL;
 INSERT INTO config (config_key, config_value, config_user) VALUES ('sessionMaxLifetime', '1', 0) ON CONFLICT DO NOTHING;
 INSERT INTO config (config_key, config_value, config_user) VALUES ('sessionMaxLifetimeUnit', 'Days', 0) ON CONFLICT DO NOTHING;
+-- uids of the rules the firewall write created, changed or deleted, shown in the review phase (#5980)
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS additional_info varchar;

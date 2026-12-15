@@ -14,7 +14,7 @@ For a feature-centric, thematically grouped view see
 
 ---
 
-### 10.2.1 - Unreleased
+### 10.2.1 - 15.12.2026
 - The new device specific setting **Provision new rules disabled** writes new rules (access tasks) disabled to Check Point and Guardicore, e.g. in a pilot phase; a firewall administrator enables them by hand, and while the setting is on, changes of existing rules keep their enabled state.
 - The new device specific setting **Ignore in workflows** leaves managements and gateways that are only imported for reporting out of all workflows, while they stay in reports and compliance.
 - Admins choose one of six UI themes (two dark) and adapt five colours to their corporate design, with live preview and readability check; a switch shows the status colours of buttons, badges and marked rows as a tint instead of a full fill; the theme applies to all users.

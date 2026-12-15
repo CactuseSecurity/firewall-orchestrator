@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -26,6 +27,8 @@ TEST_GUARDICORE_TOKEN = (
 
 
 class StaticJsonResponse:
+    status_code: int = 200
+
     def __init__(self, payload: dict[str, Any] | None = None) -> None:
         self.payload = payload or {}
 
@@ -720,7 +723,42 @@ def test_post_guardicore_revision_returns_the_revision_number(monkeypatch: Monke
 
     install_session_stub(monkeypatch, module, post_handler=post_handler)
 
-    assert module.post_guardicore_revision(build_guardicore_config(module), ["FWOC3"], "c") == REVISION_NUMBER
+    revision = module.post_guardicore_revision(build_guardicore_config(module), ["FWOC3"], "c")
+
+    assert revision.number == REVISION_NUMBER
+    assert revision.published_all_changes is False
+
+
+@pytest.mark.parametrize(
+    ("published_all_changes", "expected_level", "expected_text"),
+    [
+        (False, logging.INFO, "Published revision 7 of the rulesets FWOC3."),
+        (True, logging.WARNING, "published revision 7 of all unpublished changes, which only the rulesets FWOC3 had."),
+    ],
+)
+def test_publish_revision_if_needed_logs_what_was_published(
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    published_all_changes: bool,
+    expected_level: int,
+    expected_text: str,
+):
+    module = load_module()
+    published = module.GuardicoreRevision(7, published_all_changes)
+
+    def fake_post_guardicore_revision(config: Any, rulesets: list[str], comments: str) -> Any:
+        del config, rulesets, comments
+        return published
+
+    monkeypatch.setattr(module, "post_guardicore_revision", fake_post_guardicore_revision)
+    args = SimpleNamespace(dry_run=False, publish_comments="c")
+
+    with caplog.at_level(logging.INFO):
+        module.publish_revision_if_needed(args, logging.getLogger("test"), build_guardicore_config(module), ["FWOC3"])
+
+    last_record = caplog.records[-1]
+    assert last_record.levelno == expected_level
+    assert expected_text in last_record.getMessage()
 
 
 def test_auth_validation_and_token_helpers(monkeypatch: MonkeyPatch):

@@ -1,4 +1,5 @@
 using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
 using RestSharp;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -69,6 +70,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             };
             return (kind, code);
         }
+
+        /// <summary>The CMDB API answers the key of the written policy, its policy id, as "mkey".</summary>
+        protected override string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) => JsonText(content?["mkey"]);
 
         /// <summary>Reads the members of the group at the path of the call.</summary>
         private async Task<List<string>> ReadMembers(RenderedFirewallRequest request)

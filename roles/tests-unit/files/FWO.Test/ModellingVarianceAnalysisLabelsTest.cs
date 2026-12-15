@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Labelling;
@@ -536,6 +537,107 @@ namespace FWO.Test
                 Assert.That(obsolete.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo("AppRole: Gone (AR504711-009)"));
                 Assert.That(obsolete.Elements.Single().GroupName, Is.EqualTo("AppRole: Gone (AR504711-009)"));
             });
+        }
+
+        /// <summary>A group of the import: a label "key: value" or an asset (uid "asset:&lt;id&gt;"), with members of the given addresses.</summary>
+        private static NetworkObject ImportedGroup(long id, string name, string uid, params string[] addresses) => new()
+        {
+            Id = id,
+            Uid = uid,
+            Name = name,
+            Type = new() { Name = ObjectType.Group },
+            ObjectGroupFlats = [.. addresses.Select((address, index) => new GroupFlat<NetworkObject>
+            {
+                Object = ImportedMember((id * 10) + index, address)
+            })]
+        };
+
+        /// <summary>A member of an imported group: a host "1.2.3.4" or a block "10.0.0.0/28" with its last address as end.</summary>
+        private static NetworkObject ImportedMember(long id, string address)
+        {
+            Assert.That(IpAddressSet.TryParseInterval(address, out IpInterval interval), Is.True, address);
+            string ip = address.Contains('/') ? address : address + "/32";
+            string ipEnd = IpAddressSet.Format(interval with { Start = interval.End });
+            return new() { Id = id, Name = address, IP = ip, IpEnd = ipEnd, Type = new() { Name = address.Contains('/') ? ObjectType.Network : ObjectType.Host } };
+        }
+
+        /// <summary>
+        /// A Guardicore management whose import shows the app zone label AZ4711 with the modelled addresses and the further
+        /// given addresses, and the given assets.
+        /// </summary>
+        private static GuardicoreVarianceTestApiConn ApiWithAppZoneLabel(string[] furtherAddresses, params NetworkObject[] assets)
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            string[] zoneAddresses = ["1.2.3.4", "10.0.0.0/28", "10.0.0.16/31", "2.2.2.2", .. furtherAddresses];
+            NetworkObject zone = ImportedGroup(4, "AppZone: AZ4711", "lab-zone", zoneAddresses);
+            api.ImportedLabels = [.. GuardicoreVarianceTestApiConn.StandardLabels.Select(label => label.Name == "AppZone: AZ4711" ? zone : label), .. assets];
+            return api;
+        }
+
+        private static List<string> DeletedAppZoneMembers(List<WfReqTask> tasks) =>
+            [.. tasks.Where(task => task.Title.Contains("AZ4711")).SelectMany(task => task.Elements)
+                .Where(element => element.RequestAction == nameof(RequestAction.delete)).Select(element => element.IpString ?? "")];
+
+        private static readonly string[] kServerNicAndBridge = ["192.0.2.7", "172.17.0.1"];
+        private static readonly string[] kBridgeAndForeignHost = ["172.17.0.1", "192.0.2.50"];
+        private static readonly string[] kMergedBlock = ["192.0.2.6/31"];
+        private static readonly List<string> kBridgeAndForeignHostRemoved = ["172.17.0.1/32", "192.0.2.50/32"];
+        private static readonly List<string> kRestOfMergedBlock = ["192.0.2.6/32"];
+
+        /// <summary>
+        /// The import shows a label with all addresses of the assets carrying it: the further addresses of an app server
+        /// carrying the app zone label through its modelled address (a second interface, a container bridge) cannot be
+        /// removed, so the label counts as unchanged.
+        /// </summary>
+        [Test]
+        public async Task AppZoneLabel_KeepsTheFurtherAddressesOfModelledAssets()
+        {
+            NetworkObject server = ImportedGroup(3001, "srv-1", "asset:a-1", "1.2.3.4", "192.0.2.7", "172.17.0.1");
+            GuardicoreVarianceTestApiConn api = ApiWithAppZoneLabel(kServerNicAndBridge, server);
+            ModellingVarianceAnalysis analysis = Analysis(api);
+
+            List<WfReqTask> tasks = await analysis.AnalyseModelledConnectionsForRequest(Connections);
+            (bool found, List<ModellingAppZone?> managementsWithVariance) = await analysis.CheckExistingAppZone();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasks.Exists(task => task.Title.Contains("AZ4711")), Is.False, string.Join(" | ", tasks.Select(task => task.Title)));
+                Assert.That(found, Is.True);
+                Assert.That(managementsWithVariance, Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// A shared address (a container bridge) that a foreign asset also holds, carrying the label through it, is removed
+        /// with the address of the foreign asset, even though a modelled asset holds it too: the label holds the foreign
+        /// asset through an IP criterion of the shared address.
+        /// </summary>
+        [Test]
+        public async Task AppZoneLabel_RemovesASharedAddressThatAForeignAssetCarriesTheLabelThrough()
+        {
+            NetworkObject server = ImportedGroup(3001, "srv-1", "asset:a-1", "1.2.3.4", "172.17.0.1");
+            NetworkObject foreign = ImportedGroup(3002, "foreign", "asset:a-2", "192.0.2.50", "172.17.0.1");
+            GuardicoreVarianceTestApiConn api = ApiWithAppZoneLabel(kBridgeAndForeignHost, server, foreign);
+
+            List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
+
+            Assert.That(DeletedAppZoneMembers(tasks), Is.EquivalentTo(kBridgeAndForeignHostRemoved));
+        }
+
+        /// <summary>
+        /// An asset that does not carry the label (one of its addresses is outside it) does not keep its addresses in it,
+        /// and of a label member that merges addresses of a modelled asset and others only the others are removed.
+        /// </summary>
+        [Test]
+        public async Task AppZoneLabel_RemovesOnlyThePartOfAMemberNoModelledAssetHolds()
+        {
+            NetworkObject server = ImportedGroup(3001, "srv-1", "asset:a-1", "1.2.3.4", "192.0.2.7");
+            NetworkObject notCarrying = ImportedGroup(3002, "other", "asset:a-2", "192.0.2.6", "198.51.100.1");
+            GuardicoreVarianceTestApiConn api = ApiWithAppZoneLabel(kMergedBlock, server, notCarrying);
+
+            List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
+
+            Assert.That(DeletedAppZoneMembers(tasks), Is.EqualTo(kRestOfMergedBlock));
         }
 
         [Test]

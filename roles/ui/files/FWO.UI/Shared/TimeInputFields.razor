@@ -132,14 +132,22 @@
         await UpdateValue();
     }
 
+    /// <summary>
+    /// Applies the precision to the entered clock reading in the editor's zone, the only place that knows the zone
+    /// the bound was entered in, and passes the result on as UTC instant. Flow creation keeps that instant unchanged.
+    /// A date-precision bound always starts or ends with the default time of day, never with a hidden time of a
+    /// previous value.
+    /// </summary>
     private async Task UpdateValue()
     {
-        bool valid = WfObjectTaskHelper.TryParseDateTimeInput(dateInput, timeInput,
+        string effectiveTimeInput = ShowTimeInput ? timeInput : "";
+        bool valid = WfObjectTaskHelper.TryParseDateTimeInput(dateInput, effectiveTimeInput,
             IsEndValue ? DefaultEndTimeInput : DefaultStartTimeInput, out DateTime? value);
         await ValidChanged.InvokeAsync(valid);
         if (valid)
         {
-            await ValueChanged.InvokeAsync(value.HasValue ? FwoTime.ToInstant(value.Value, Zone).UtcDateTime : null);
+            DateTime? clock = value.HasValue ? TimeObjectDisplayHelper.AlignClock(value.Value, ActivePrecision) : null;
+            await ValueChanged.InvokeAsync(clock.HasValue ? FwoTime.ToInstant(clock.Value, Zone).UtcDateTime : null);
         }
     }
 

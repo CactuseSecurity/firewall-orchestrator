@@ -908,5 +908,91 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task DisplayTaskTargetDates_DatePrecisionStartsAndEndsTheEnteredDaysOnTheEditorClock()
+        {
+            // Berlin 08:00 start and an exclusive end at Berlin midnight of 2026-12-01, which the editor shows as 2026-11-30
+            DateTime? targetBeginDate = new DateTime(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc);
+            DateTime? targetEndDate = new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc);
+            await using BunitContext context = CreateZoneContext("Europe/Berlin", FlowIntegrationTimePrecisionOptions.Date);
+            IRenderedComponent<DisplayTaskTargetDates> component = RenderEditableDates(context,
+                targetBeginDate, value => targetBeginDate = value, targetEndDate, value => targetEndDate = value);
+
+            await component.FindAll("input[type=date]")[0].InputAsync(new ChangeEventArgs { Value = "2026-11-02" });
+            await component.FindAll("input[type=date]")[1].InputAsync(new ChangeEventArgs { Value = "2026-12-05" });
+            component.Render(parameters => parameters
+                .Add(p => p.TargetBeginDate, targetBeginDate)
+                .Add(p => p.TargetEndDate, targetEndDate));
+
+            Assert.Multiple(() =>
+            {
+                // the hidden 08:00 of the previous start is dropped
+                Assert.That(targetBeginDate, Is.EqualTo(new DateTime(2026, 11, 1, 23, 0, 0, DateTimeKind.Utc)));
+                Assert.That(targetBeginDate!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+                // the end takes the default end time, not the hidden midnight of the previous exclusive end
+                Assert.That(targetEndDate, Is.EqualTo(new DateTime(2026, 12, 5, 22, 59, 59, DateTimeKind.Utc)));
+                Assert.That(component.FindAll("input[type=date]")[0].GetAttribute("value"), Is.EqualTo("2026-11-02"));
+                Assert.That(component.FindAll("input[type=date]")[1].GetAttribute("value"), Is.EqualTo("2026-12-05"));
+            });
+        }
+
+        [TestCase("Asia/Kolkata", 4, 30)]
+        [TestCase("UTC", 10, 0)]
+        public async Task DisplayTaskTargetDates_HoursPrecisionAlignsToTheHourOfTheEditorZone(string zoneName, int utcHour, int utcMinute)
+        {
+            DateTime? targetBeginDate = null;
+            DateTime? targetEndDate = null;
+            await using BunitContext context = CreateZoneContext(zoneName, FlowIntegrationTimePrecisionOptions.Hours);
+            IRenderedComponent<DisplayTaskTargetDates> component = RenderEditableDates(context,
+                targetBeginDate, value => targetBeginDate = value, targetEndDate, value => targetEndDate = value);
+
+            await component.FindAll("input[type=date]")[0].InputAsync(new ChangeEventArgs { Value = "2026-07-15" });
+            await component.FindAll("input[type=number]")[0].InputAsync(new ChangeEventArgs { Value = "10" });
+
+            Assert.That(targetBeginDate, Is.EqualTo(new DateTime(2026, 7, 15, utcHour, utcMinute, 0, DateTimeKind.Utc)));
+        }
+
+        [Test]
+        public async Task DisplayTaskTargetDates_MinutesPrecisionDropsEnteredSeconds()
+        {
+            DateTime? targetBeginDate = null;
+            DateTime? targetEndDate = null;
+            await using BunitContext context = CreateZoneContext("Europe/Berlin", FlowIntegrationTimePrecisionOptions.Minutes);
+            IRenderedComponent<DisplayTaskTargetDates> component = RenderEditableDates(context,
+                targetBeginDate, value => targetBeginDate = value, targetEndDate, value => targetEndDate = value);
+
+            await component.FindAll("input[type=date]")[0].InputAsync(new ChangeEventArgs { Value = "2026-07-15" });
+            await component.FindAll("input[type=time]")[0].InputAsync(new ChangeEventArgs { Value = "10:15:30" });
+
+            Assert.That(targetBeginDate, Is.EqualTo(new DateTime(2026, 7, 15, 8, 15, 0, DateTimeKind.Utc)));
+        }
+
+        private static BunitContext CreateZoneContext(string zoneName, string precision)
+        {
+            BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig
+            {
+                UserTimeZone = zoneName,
+                ReqFlowIntegration = new FlowIntegrationConfig
+                {
+                    SelectTimeObjects = FlowIntegrationObjectSelectionOptions.Both,
+                    TimeObjectPrecision = precision
+                }.ToConfigValue()
+            });
+            return context;
+        }
+
+        private IRenderedComponent<DisplayTaskTargetDates> RenderEditableDates(BunitContext context,
+            DateTime? targetBeginDate, Action<DateTime?> setBegin, DateTime? targetEndDate, Action<DateTime?> setEnd)
+        {
+            return context.Render<DisplayTaskTargetDates>(parameters => parameters
+                .Add(p => p.TargetBeginDate, targetBeginDate)
+                .Add(p => p.TargetBeginDateChanged, EventCallback.Factory.Create<DateTime?>(this, setBegin))
+                .Add(p => p.TargetEndDate, targetEndDate)
+                .Add(p => p.TargetEndDateChanged, EventCallback.Factory.Create<DateTime?>(this, setEnd))
+                .Add(p => p.CanEditTargetBeginDate, true)
+                .Add(p => p.CanEditTargetEndDate, true));
+        }
     }
 }

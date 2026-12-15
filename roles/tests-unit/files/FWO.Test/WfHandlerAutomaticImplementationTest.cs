@@ -1,0 +1,327 @@
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
+using FWO.Basics;
+using FWO.Data;
+using FWO.Data.Workflow;
+using FWO.Services;
+using FWO.Services.Workflow;
+using NUnit.Framework;
+using System.Reflection;
+using System.Security.Claims;
+
+namespace FWO.Test
+{
+    /// <summary>
+    /// Tests the mark of the implementation tasks the provisioning writes itself, and that the implementation phase of the
+    /// UI hides the open ones from the users implementing tasks by hand (#6040).
+    /// </summary>
+    [TestFixture]
+    [Parallelizable]
+    internal class WfHandlerAutomaticImplementationTest
+    {
+        private const long kTicketId = 5;
+        private const int kOpenState = 210;
+        private const int kImplementedState = 249;
+        private static readonly string kTaskType = WfTaskType.group_create.ToString();
+
+        private static StateMatrix CreateMatrix()
+        {
+            return new StateMatrix
+            {
+                Matrix = new() { [kOpenState] = [kOpenState, kImplementedState], [kImplementedState] = [kImplementedState] },
+                LowestInputState = kOpenState,
+                LowestStartedState = kOpenState,
+                LowestEndState = kImplementedState,
+                ImplementationLowestEndState = kImplementedState,
+                MinTicketCompleted = kImplementedState
+            };
+        }
+
+        /// <summary>A handler of the UI for a user with the given role.</summary>
+        private static WfHandler CreateUiHandler(string role, WorkflowPhases phase = WorkflowPhases.implementation)
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles = [role];
+            WfHandler handler = new(DefaultInit.DoNothing, userConfig, new ClaimsPrincipal(), new MarkRecordingApiConn(new WfTicket()), null!, phase);
+            SetMatrix(handler);
+            return handler;
+        }
+
+        /// <summary>A handler of the middleware server writing through the given connection.</summary>
+        private static WfHandler CreateMiddlewareHandler(ApiConnection api)
+        {
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.implementation, null) { SystemContext = true };
+            SetMatrix(handler);
+            ActionHandler actionHandler = new(api, handler);
+            actionHandler.Init([]).GetAwaiter().GetResult();
+            handler.ActionHandler = actionHandler;
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, handler.userConfig, api, actionHandler, true, WorkflowPhases.implementation);
+            typeof(WfHandler).GetField("dbAcc", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(handler, dbAccess);
+            return handler;
+        }
+
+        private static void SetMatrix(WfHandler handler)
+        {
+            FieldInfo field = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(WfHandler), "stateMatrixDict");
+            ((StateMatrixDict)field.GetValue(handler)!).Matrices[kTaskType] = CreateMatrix();
+        }
+
+        private static WfImplTask ImplTask(long id, bool automatic, int stateId = kOpenState)
+        {
+            WfImplTask implTask = new() { Id = id, ReqTaskId = id / 10, TaskNumber = (int)(id % 10) + 1, TaskType = kTaskType, StateId = stateId };
+            implTask.SetImplementedAutomatically(automatic);
+            return implTask;
+        }
+
+        private static WfReqTask ReqTask(long id, params WfImplTask[] implTasks)
+        {
+            return new WfReqTask { Id = id, TicketId = kTicketId, TaskNumber = (int)id, TaskType = kTaskType, StateId = kOpenState, ImplementationTasks = [.. implTasks] };
+        }
+
+        private static WfTicket Ticket(params WfReqTask[] reqTasks)
+        {
+            return new WfTicket { Id = kTicketId, StateId = kOpenState, Tasks = [.. reqTasks] };
+        }
+
+        private static Func<WfTicket, bool>? TicketFilter(WfHandler handler)
+        {
+            MethodInfo method = typeof(WfHandler).GetMethod("GetTicketFilter", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(nameof(WfHandler), "GetTicketFilter");
+            return (Func<WfTicket, bool>?)method.Invoke(handler, null);
+        }
+
+        private static List<long> ImplTaskIds(WfTicket ticket) => [.. ticket.Tasks.SelectMany(task => task.ImplementationTasks).Select(implTask => implTask.Id)];
+
+        [Test]
+        public void TicketFilter_Implementer_HidesTheOpenTasksWrittenAutomatically()
+        {
+            WfTicket ticket = Ticket(
+                ReqTask(1, ImplTask(10, true), ImplTask(11, false)),
+                ReqTask(2, ImplTask(20, true, kImplementedState)));
+
+            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(shown, Is.True);
+                Assert.That(ImplTaskIds(ticket), Is.EquivalentTo(new List<long> { 11, 20 }), "a task the provisioning finished, e.g. rejected, stays visible");
+            }
+        }
+
+        [Test]
+        public void TicketFilter_RequestTaskOnlyWrittenAutomatically_IsLeftOut()
+        {
+            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true)), ReqTask(2, ImplTask(20, false)), ReqTask(3));
+
+            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(shown, Is.True);
+                Assert.That(ticket.Tasks.Select(task => task.Id), Is.EquivalentTo(new List<long> { 2, 3 }), "a request task without implementation tasks stays");
+            }
+        }
+
+        [Test]
+        public void TicketFilter_TicketOnlyWrittenAutomatically_IsNotShown()
+        {
+            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), ImplTask(11, true)));
+
+            Assert.That(TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket), Is.False);
+        }
+
+        [TestCase(Roles.Admin)]
+        [TestCase(Roles.Auditor)]
+        public void TicketFilter_AdminOrAuditor_SeesEveryTask(string role)
+        {
+            Func<WfTicket, bool>? filter = TicketFilter(CreateUiHandler(role));
+
+            Assert.That(filter, Is.Null);
+        }
+
+        [Test]
+        public void TicketFilter_OtherPhase_HidesNothing()
+        {
+            Assert.That(TicketFilter(CreateUiHandler(Roles.Reviewer, WorkflowPhases.review)), Is.Null);
+        }
+
+        [Test]
+        public void TicketFilter_MiddlewareServer_HidesNothing()
+        {
+            Assert.That(TicketFilter(CreateMiddlewareHandler(new MarkRecordingApiConn(new WfTicket()))), Is.Null);
+        }
+
+        [TestCase(Roles.Admin)]
+        [TestCase(Roles.Auditor)]
+        public void CanActOnImplTask_AdminOrAuditor_OpenTaskWrittenAutomaticallyIsReadOnly(string role)
+        {
+            WfHandler handler = CreateUiHandler(role);
+            WfImplTask automatic = ImplTask(10, true);
+            WfImplTask manual = ImplTask(11, false);
+            WfImplTask finished = ImplTask(12, true, kImplementedState);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(automatic), Is.True);
+                Assert.That(handler.CanActOnImplTaskInCurrentPhase(automatic), Is.False, "no button starts or promotes it");
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(manual), Is.False);
+                Assert.That(handler.CanActOnImplTaskInCurrentPhase(manual), Is.True);
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(finished), Is.False, "a finished task carries no label");
+            }
+        }
+
+        [Test]
+        public void CanActOnImplTask_PlanningPhaseOrMiddleware_TaskWrittenAutomaticallyStaysChangeable()
+        {
+            WfImplTask automatic = ImplTask(10, true);
+            WfHandler planner = CreateUiHandler(Roles.Planner, WorkflowPhases.planning);
+            WfHandler middleware = CreateMiddlewareHandler(new MarkRecordingApiConn(new WfTicket()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(planner.IsReadOnlyAsImplementedAutomatically(automatic), Is.False);
+                Assert.That(planner.CanActOnImplTaskInCurrentPhase(automatic), Is.True, "a planner still edits the planned task");
+                Assert.That(middleware.CanActOnImplTaskInCurrentPhase(automatic), Is.True, "the provisioning itself finishes the task");
+            }
+        }
+
+        [Test]
+        public async Task MarkAutomaticImplTasks_WritesOnlyTheChangedMarksOfOpenTasks()
+        {
+            WfImplTask newlyAutomatic = ImplTask(10, false);
+            newlyAutomatic.SetImplementedRuleUids(["uid-1"]);
+            WfImplTask noLongerAutomatic = ImplTask(11, true);
+            WfImplTask unchanged = ImplTask(12, true);
+            WfImplTask finished = ImplTask(13, false, kImplementedState);
+            WfReqTask reqTask = ReqTask(1, newlyAutomatic, noLongerAutomatic, unchanged, finished);
+            WfTicket ticket = Ticket(reqTask);
+            MarkRecordingApiConn api = new(ticket);
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, newlyAutomatic, null, false));
+            workList.Items.Add(new(ProvisioningWay.WaitForPerson, reqTask, noLongerAutomatic, null, false));
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, unchanged, null, false));
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, finished, null, true));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.EqualTo(2));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 10, 11 }));
+                Assert.That(newlyAutomatic.IsImplementedAutomatically(), Is.True);
+                Assert.That(newlyAutomatic.GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1" }), "the other bookkeeping values are kept");
+                Assert.That(noLongerAutomatic.IsImplementedAutomatically(), Is.False);
+                Assert.That(finished.IsImplementedAutomatically(), Is.False, "a finished task is left as it is");
+            }
+        }
+
+        [Test]
+        public async Task MarkAutomaticImplTasks_RefusedWrite_KeepsTheLoadedMark()
+        {
+            WfImplTask implTask = ImplTask(10, false);
+            WfReqTask reqTask = ReqTask(1, implTask);
+            WfTicket ticket = Ticket(reqTask);
+            MarkRecordingApiConn api = new(ticket) { RefusesUpdates = true };
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, false));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.Zero);
+                Assert.That(implTask.IsImplementedAutomatically(), Is.False);
+            }
+        }
+
+        [Test]
+        public async Task MarkAutomaticImplTasks_NothingChanged_ReadsAndWritesNothing()
+        {
+            WfImplTask implTask = ImplTask(10, true);
+            WfReqTask reqTask = ReqTask(1, implTask);
+            WfTicket ticket = Ticket(reqTask);
+            MarkRecordingApiConn api = new(ticket);
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, false));
+
+            WfHandler handler = CreateMiddlewareHandler(api);
+            int queriesBefore = api.QueryCount;
+
+            int written = await handler.MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.Zero);
+                Assert.That(api.QueryCount, Is.EqualTo(queriesBefore));
+            }
+        }
+
+        [Test]
+        public void ImplementedAutomatically_RemovingTheMark_KeepsTheOtherValues()
+        {
+            WfImplTask implTask = ImplTask(10, true);
+            implTask.SetImplementedRuleUids(["uid-1"]);
+
+            implTask.SetImplementedAutomatically(false);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(implTask.IsImplementedAutomatically(), Is.False);
+                Assert.That(implTask.GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1" }));
+                Assert.That(implTask.AdditionalInfo, Does.Not.Contain(AdditionalInfoKeys.ImplementedAutomatically));
+            }
+        }
+
+        [Test]
+        public void ImplTaskStatesOf_TakesTheStoredTasksLeftOutOfTheLoadedTicket()
+        {
+            WfReqTask loaded = ReqTask(1, ImplTask(10, false, kImplementedState));
+            WfTicket stored = Ticket(ReqTask(1, ImplTask(10, false), ImplTask(11, true)));
+            MethodInfo method = typeof(WfHandler).GetMethod("ImplTaskStatesOf", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(nameof(WfHandler), "ImplTaskStatesOf");
+
+            List<int> states = (List<int>)method.Invoke(null, [loaded, stored])!;
+            List<int> statesWithoutStoredTicket = (List<int>)method.Invoke(null, [loaded, null])!;
+
+            List<int> expectedStates = [kImplementedState, kOpenState];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(states, Is.EquivalentTo(expectedStates),
+                    "the loaded state wins, the hidden open task keeps the request task open");
+                Assert.That(statesWithoutStoredTicket, Is.EqualTo(new List<int> { kImplementedState }));
+            }
+        }
+
+        /// <summary>Returns the ticket as stored and records the additional info writes.</summary>
+        private sealed class MarkRecordingApiConn(WfTicket storedTicket) : SimulatedApiConnection
+        {
+            public List<long> UpdatedImplTaskIds { get; } = [];
+
+            public bool RefusesUpdates { get; init; }
+
+            public int QueryCount { get; private set; }
+
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                ++QueryCount;
+                if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
+                {
+                    return Task.FromResult((T)(object)storedTicket);
+                }
+                if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
+                {
+                    long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    UpdatedImplTaskIds.Add(id);
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = RefusesUpdates ? -1 : id });
+                }
+                if (typeof(T) == typeof(ReturnIdWrapper))
+                {
+                    // change history
+                    return Task.FromResult((T)(object)new ReturnIdWrapper());
+                }
+                throw new AssertionException($"Unexpected query: {query}");
+            }
+        }
+    }
+}

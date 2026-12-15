@@ -782,12 +782,7 @@ namespace FWO.Services.Workflow
         {
             if (reqTask.ImplementationTasks.Count > 0)
             {
-                List<int> implTaskStates = [];
-                foreach (var implTask in reqTask.ImplementationTasks)
-                {
-                    implTaskStates.Add(implTask.StateId);
-                }
-                reqTask.StateId = ActStateMatrix.getDerivedStateFromSubStates(implTaskStates);
+                reqTask.StateId = ActStateMatrix.getDerivedStateFromSubStates(ImplTaskStatesOf(reqTask, storedTicket));
             }
             if (dbAcc != null)
             {
@@ -795,6 +790,22 @@ namespace FWO.Services.Workflow
                 await dbAcc.UpdateReqTaskStateInDb(reqTask, triggerActions, storedTicket, placeholderData);
             }
             SyncActTicketFromReqTask(reqTask);
+        }
+
+        /// <summary>
+        /// The states a request task is derived from: those of its loaded implementation tasks, and of its stored ones
+        /// the loaded ticket leaves out, e.g. hidden from the user by visibility or as written automatically. Without
+        /// them the last visible task finished would finish the request task while the others are still open.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
+        private static List<int> ImplTaskStatesOf(WfReqTask reqTask, WfTicket? storedTicket)
+        {
+            List<int> implTaskStates = [.. reqTask.ImplementationTasks.Select(implTask => implTask.StateId)];
+            HashSet<long> loadedIds = [.. reqTask.ImplementationTasks.Select(implTask => implTask.Id)];
+            IEnumerable<WfImplTask> storedImplTasks = storedTicket?.Tasks.FirstOrDefault(task => task.Id == reqTask.Id)?.ImplementationTasks ?? [];
+            implTaskStates.AddRange(storedImplTasks.Where(implTask => implTask.Id > 0 && !loadedIds.Contains(implTask.Id)).Select(implTask => implTask.StateId));
+            return implTaskStates;
         }
 
         private async Task UpdateReqTaskStatesFromActImplTask(bool triggerActions = true,

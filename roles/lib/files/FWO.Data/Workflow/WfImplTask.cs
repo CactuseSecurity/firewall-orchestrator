@@ -186,6 +186,27 @@ namespace FWO.Data.Workflow
             SetAddInfo(AdditionalInfoKeys.ImplementedRuleUids, string.Join(kRuleUidSeparator, uids));
         }
 
+        /// <summary>
+        /// Whether the provisioning writes this task to the firewall itself, as stored in the additional info, see
+        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>.
+        /// </summary>
+        public bool IsImplementedAutomatically() => GetAddInfoBoolValue(AdditionalInfoKeys.ImplementedAutomatically) == true;
+
+        /// <summary>
+        /// Stores in the additional info whether the provisioning writes this task to the firewall itself; false removes
+        /// the entry.
+        /// </summary>
+        /// <param name="implementedAutomatically">Whether the task is written automatically.</param>
+        public void SetImplementedAutomatically(bool implementedAutomatically)
+        {
+            if (implementedAutomatically)
+            {
+                SetAddInfo(AdditionalInfoKeys.ImplementedAutomatically, bool.TrueString.ToLowerInvariant());
+                return;
+            }
+            RemoveAddInfo(AdditionalInfoKeys.ImplementedAutomatically);
+        }
+
         /// <summary>The distinct, non-empty uids of the existing rules the task names, in the order of its elements.</summary>
         public List<string> GetRuleUids() =>
             [.. GetRuleElements().Select(rule => rule.RuleUid).Where(uid => !string.IsNullOrWhiteSpace(uid)).Distinct()];

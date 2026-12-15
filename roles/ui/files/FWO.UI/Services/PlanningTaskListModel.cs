@@ -49,6 +49,8 @@ namespace FWO.Ui.Services
         public Func<WfImplTask, WfReqTask, Task> EditFreeText { get; init; } = (_, _) => Task.CompletedTask;
         /// <summary>Opens the name editor of a group, object or time object.</summary>
         public Func<WfImplTask, WfReqTask, Task> EditName { get; init; } = (_, _) => Task.CompletedTask;
+        /// <summary>Determines whether an implementation task is labelled as being written by the provisioning itself.</summary>
+        public Func<WfImplTask, bool> IsImplementedAutomatically { get; init; } = _ => false;
     }
 
     /// <summary>One request task or implementation task displayed as a row of the planning task list view.</summary>

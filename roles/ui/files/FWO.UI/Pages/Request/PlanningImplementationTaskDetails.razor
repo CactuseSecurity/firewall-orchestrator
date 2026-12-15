@@ -401,16 +401,26 @@
         builder.OpenElement(9, "span");
         builder.AddAttribute(10, "class", "ms-auto");
         builder.AddContent(11, States.GetName(implementationTask.StateId));
+        if (WfHandler.IsReadOnlyAsImplementedAutomatically(implementationTask))
+        {
+            TaskListBadge badge = TaskListHelper.ImplementedAutomaticallyBadge(userConfig);
+            builder.OpenElement(12, "span");
+            builder.AddAttribute(13, "class", $"badge {badge.CssClass} ml-1");
+            builder.AddAttribute(14, "data-toggle", "tooltip");
+            builder.AddAttribute(15, "title", userConfig.PureLine("implemented_automatically_hint"));
+            builder.AddContent(16, badge.Text);
+            builder.CloseElement();
+        }
         builder.CloseElement();
         if (!CreationMode && CanEditImplementationTask(implementationTask))
         {
-            builder.OpenElement(12, "button");
-            builder.AddAttribute(13, "type", "button");
-            builder.AddAttribute(14, "class", "btn btn-sm btn-danger ml-2");
-            builder.AddAttribute(15, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this,
+            builder.OpenElement(17, "button");
+            builder.AddAttribute(18, "type", "button");
+            builder.AddAttribute(19, "class", "btn btn-sm btn-danger ml-2");
+            builder.AddAttribute(20, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this,
                 () => DeleteImplementationTask(implementationTask)));
-            builder.AddEventStopPropagationAttribute(16, "onclick", true);
-            builder.AddContent(17, DisplayService.DisplayButton(userConfig, "delete", Icons.Delete));
+            builder.AddEventStopPropagationAttribute(21, "onclick", true);
+            builder.AddContent(22, DisplayService.DisplayButton(userConfig, "delete", Icons.Delete));
             builder.CloseElement();
         }
         builder.CloseElement();

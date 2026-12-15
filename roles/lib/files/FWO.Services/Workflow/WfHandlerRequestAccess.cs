@@ -120,10 +120,22 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Combines the request restriction with the visibility group filter, so that ticket list, deep link and reload
-        /// apply the same rules.
+        /// Combines the request restriction with the visibility group filter, and leaves out the tasks the provisioning
+        /// is writing (see <see cref="HidesAutomaticImplTasks"/>), so that ticket list, deep link and reload apply the
+        /// same rules.
         /// </summary>
         private Func<WfTicket, bool>? GetTicketFilter()
+        {
+            Func<WfTicket, bool>? accessFilter = GetAccessTicketFilter();
+            if (!HidesAutomaticImplTasks)
+            {
+                return accessFilter;
+            }
+            return ticket => (accessFilter == null || accessFilter(ticket)) && RemoveAutomaticImplTasks(ticket);
+        }
+
+        /// <summary>Combines the request restriction with the visibility group filter.</summary>
+        private Func<WfTicket, bool>? GetAccessTicketFilter()
         {
             Func<WfTicket, bool>? visibilityFilter = GetVisibilityTicketFilter();
             if (!RestrictToResponsibleRequests || userConfig.CanUseAnyRole(Roles.Admin))

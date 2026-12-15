@@ -64,6 +64,9 @@
 - Check Point importer: ICMPv6 services get protocol 58 and SCTP services protocol 132; before, both were imported without protocol (#5181)
   - SCTP services with ports now reach the flow data automatically; ICMPv6 services can be mapped manually under Settings > Flow > Service Objects
   - the first import after the upgrade reports the existing ICMPv6 and SCTP services of each Check Point management as changed once
+- flow sync fix: a network or service group whose members changed (e.g. a member got another IP address) is mapped to the flow group of its current members; before, it kept its old flow group, every new rule using it stayed out of the flow data, and Settings > Flow listed it as "Group without flow group although all members resolve". If the group then shares its flow group with other groups of the management, it is not leading there and the sync logs a warning, so that the leading group can be checked (#5989)
+  - mapped groups whose flow group still matches are not written again; flow accesses of rules that are already in the flow data keep the old flow group
+- Settings > Flow, "Create new" for an object without flow object: the selected objects come first in the table of their management, and for a service only services with its protocol are listed. The top of the dialog names the object it was opened for and, for a service, the protocol filter; that object is marked "source object" and stays selected (#5989)
 - Workflow review: the firewall write reads the uid of every rule it creates, changes or deletes from the answer of the firewall and stores it in the implementation task (#5980)
   - new column `additional_info` (JSON object of strings) of `request.impltask`, key `ImplementedRuleUids`; written only by the middleware
   - the list view of the review phase shows the uids as the left column of the table; tasks implemented manually or before the upgrade show none

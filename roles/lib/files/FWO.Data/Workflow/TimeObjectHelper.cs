@@ -112,6 +112,8 @@ namespace FWO.Data.Workflow
 
         /// <summary>
         /// Builds the conventional date-based fallback name of two clock readings using the configured precision.
+        /// An open start at date precision whose end lies within its day, such as the default end time of the editor,
+        /// is marked "&lt;=", because the object is still valid on that day; a midnight end stays exclusive ("&lt;").
         /// </summary>
         /// <param name="start">The start of the validity interval.</param>
         /// <param name="end">The end of the validity interval.</param>
@@ -135,7 +137,13 @@ namespace FWO.Data.Workflow
             {
                 return $">= {Format(start.Value)}";
             }
-            return end.HasValue ? $"< {Format(end.Value)}" : "";
+            if (!end.HasValue)
+            {
+                return "";
+            }
+            bool endsWithinDay = precision == FlowIntegrationTimePrecisionOptions.Date && end.Value.TimeOfDay != TimeSpan.Zero;
+            string endMarker = endsWithinDay ? "<=" : "<";
+            return $"{endMarker} {Format(end.Value)}";
         }
     }
 

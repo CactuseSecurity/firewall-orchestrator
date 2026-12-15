@@ -93,6 +93,22 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void BuildDateBasedName_MarksAnEndWithinTheLastDayAsInclusiveAtDatePrecision()
+        {
+            DateTime endOfDay = new(2026, 8, 2, 23, 59, 0);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(TimeObjectNamingHelper.BuildDateBasedName(null, endOfDay, FlowIntegrationTimePrecisionOptions.Date),
+                    Is.EqualTo("<= 2026-08-02"));
+                Assert.That(TimeObjectNamingHelper.BuildDateBasedName(null, endOfDay, FlowIntegrationTimePrecisionOptions.Minutes),
+                    Is.EqualTo("< 2026-08-02 23:59"));
+                Assert.That(TimeObjectNamingHelper.BuildDateBasedName(new DateTime(2026, 8, 1), endOfDay, FlowIntegrationTimePrecisionOptions.Date),
+                    Is.EqualTo("2026-08-01 - 2026-08-02"));
+            });
+        }
+
         [TestCase(FlowIntegrationTimePrecisionOptions.Date, "01.08.2026")]
         [TestCase(FlowIntegrationTimePrecisionOptions.Hours, "01.08.2026 8 h")]
         [TestCase(FlowIntegrationTimePrecisionOptions.Minutes, "01.08.2026 08:15")]

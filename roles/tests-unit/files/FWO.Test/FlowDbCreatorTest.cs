@@ -2226,6 +2226,29 @@ namespace FWO.Test
             });
         }
 
+        // The editor ends a date-precision period at 23:59 of the last day on the installation clock
+        [TestCase("Europe/Berlin", 2026, 7, 20, 21)]
+        [TestCase("America/New_York", 2026, 7, 21, 3)]
+        public void BuildFlowCreationPayloads_NamesAnEndOnlyDatePeriodAfterItsLastValidDay(string zoneId, int year, int month, int day, int utcHour)
+        {
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetEndDate = new DateTime(year, month, day, utcHour, 59, 0, DateTimeKind.Utc);
+            FlowTimeObjectSettings settings = new()
+            {
+                Precision = FlowIntegrationTimePrecisionOptions.Date,
+                EndOnly = true,
+                NameZone = TimeZoneInfo.FindSystemTimeZoneById(zoneId)
+            };
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, settings).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(payload.TimeEnd, Is.EqualTo(task.TargetEndDate));
+                Assert.That(payload.TimeName, Is.EqualTo("<= 2026-07-20"));
+            });
+        }
+
         [Test]
         public void BuildFlowCreationPayloads_DropsStartOfObjectTaskTimeElementWhenTimeObjectsAreEndOnly()
         {

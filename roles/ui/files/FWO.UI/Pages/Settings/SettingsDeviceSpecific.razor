@@ -45,9 +45,25 @@ else
 {
     <div class="row">
         <div class="col-sm-3 border-end">
-            <ul class="navbar-nav flex-column mb-3">
-                @RenderTreeNode(root)
-            </ul>
+            @{
+                DeviceSpecificTreeFilterResult treeFilter = DeviceSpecificTreeFilter.Apply(root, treeSearchTerm, NodeName);
+            }
+            <div class="py-2">
+                <input id="dssTreeSearch" type="search" class="form-control form-control-sm" placeholder="@userConfig.GetText("search")"
+                       aria-label="@userConfig.GetText("search")" @bind="treeSearchTerm" @bind:event="oninput" />
+            </div>
+            <div class="px-2 small" role="status" aria-live="polite">
+                @if (!treeFilter.HasMatches)
+                {
+                    <span>@(userConfig.GetText("no_search_results"))</span>
+                }
+            </div>
+            @if (treeFilter.HasMatches)
+            {
+                <ul class="navbar-nav flex-column mb-3">
+                    @RenderTreeNode(root, treeFilter)
+                </ul>
+            }
             <div class="text-muted small">
                 @(userConfig.GetText("dss_hierarchy_hint"))
             </div>
@@ -125,6 +141,7 @@ else
     private DeviceSpecificNode? root;
     private DeviceSpecificLevelForm? form;
     private readonly HashSet<string> expandedNodeIds = [];
+    private string treeSearchTerm = "";
     private string? pendingHighlightFieldId;
     private bool saving;
     private AutoPlanSettingsCheckResult? autoPlanCheck;
@@ -332,18 +349,19 @@ else
     /// <summary>Whether the local value of the field can be edited now: admin, not saving, and overridden at this level.</summary>
     private bool CanChangeLocalValue(DeviceSpecificFieldState state) => !saving && CanEdit && state.IsLocal;
 
-    private RenderFragment RenderTreeNode(DeviceSpecificNode node) =>
+    /// <summary>Renders a node of the tree and, while it is open, its children that pass the tree filter.</summary>
+    private RenderFragment RenderTreeNode(DeviceSpecificNode node, DeviceSpecificTreeFilterResult treeFilter) =>
         @<li class="nav-item @(node.Parent == null ? "" : "ms-2")">
             <button type="button" class="btn btn-sm w-100 text-start mb-1 @(form?.Node == node ? "btn-primary" : "btn-light")"
                     disabled="@(saving || (form?.HasChanges == true && form.Node != node))" @onclick="() => SelectNode(node)">
                 <span class="@NodeIcon(node.Level)"></span> @NodeName(node)
             </button>
-            @if (node.Children.Count > 0 && (node.Parent == null || expandedNodeIds.Contains(node.Id)))
+            @if (node.Children.Count > 0 && (node.Parent == null || expandedNodeIds.Contains(node.Id) || treeFilter.OpensNode(node)))
             {
                 <ul class="list-unstyled">
-                    @foreach (DeviceSpecificNode child in node.Children)
+                    @foreach (DeviceSpecificNode child in node.Children.Where(treeFilter.IsVisible))
                     {
-                        @RenderTreeNode(child)
+                        @RenderTreeNode(child, treeFilter)
                     }
                 </ul>
             }

@@ -1267,6 +1267,61 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Run_LogsRemappedGroupsThatBecomeDuplicates()
+        {
+            // two groups with the same members share one flow group; a member change moves both to a new flow group
+            NetworkObject oldMember = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject newMember = CreateNetworkObject(11, "src", "10.0.0.5", "10.0.0.5");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkObject leadingGroup = CreateNetworkGroup(10, "group-a", newMember);
+            NetworkObject otherGroup = CreateNetworkGroup(12, "group-b", newMember);
+            FlowNwObject oldFlowMember = CreateFlowNwObject(91, oldMember);
+            FlowNwGroup oldFlowGroup = CreateFlowNwGroup(301, leadingGroup, oldFlowMember);
+            leadingGroup.FlowNetworkGroupId = oldFlowGroup.Id;
+            otherGroup.FlowNetworkGroupId = oldFlowGroup.Id;
+            NetworkService service = CreateService(3, "https", 6, 443, 443);
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 8, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    NetworkObjects = [newMember, destination, leadingGroup, otherGroup],
+                    ServiceObjects = [service],
+                    Rules = [CreateRule(30, leadingGroup, destination, service)]
+                }
+            };
+            apiConn.FlowNetworkObjects.Add(oldFlowMember);
+            apiConn.FlowNetworkGroups.Add(oldFlowGroup);
+            FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[7]" });
+
+            TextWriter originalOut = Console.Out;
+            using StringWriter capturedOut = new();
+            Console.SetOut(capturedOut);
+            bool result;
+            try
+            {
+                result = await flowSync.Run();
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+
+            long newFlowGroupId = apiConn.FlowNetworkGroups.Single(flowGroup => flowGroup.Id != oldFlowGroup.Id).Id;
+            List<object> groupUpdates = [.. apiConn.NetworkObjectMappingUpdates.Where(update =>
+                GetVariable<object>(update, "_set").GetType().GetProperty("flow_nwgrp_id") != null)];
+            string log = capturedOut.ToString();
+            Assert.That(result, Is.True);
+            Assert.That(GetMappingUpdates(groupUpdates, "obj_id", "flow_nwgrp_id"),
+                Is.EquivalentTo(new[] { (10L, (long?)newFlowGroupId), (12L, (long?)newFlowGroupId) }));
+            Assert.That(groupUpdates.Select(update => GetVariable<bool>(GetVariable<object>(update, "_set"), "flow_active")), Is.All.False);
+            Assert.That(log, Does.Contain($"network group group-a (10) of management 7 changed its members and was mapped from flow group 301 to flow group {newFlowGroupId}"));
+            Assert.That(log, Does.Contain($"network group group-b (12) of management 7 changed its members and was mapped from flow group 301 to flow group {newFlowGroupId}"));
+        }
+
+        [Test]
         public void FlowSyncFlowData_IndexesExistingFlowObjectsAndReverseMappings()
         {
             string nwHash = FlowHashGenerator.GenerateNwObjectHash("10.0.0.1", "10.0.0.1");

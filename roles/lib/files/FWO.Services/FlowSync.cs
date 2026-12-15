@@ -684,6 +684,8 @@ namespace FWO.Services
 
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedGroups.Count} new flow network groups for management {mgmId}.");
             }
+            FlowGroupRemapLog.BuildDuplicateMessages(mgmId, "network group", newFLowMappings.Values.SelectMany(m => m))
+                .ForEach(message => Log.WriteWarning(LogMessageTitle, message));
 
             LogSkipped(mgmId, skippedNwGroups, "network groups", "contains non-technical or empty");
 
@@ -764,7 +766,9 @@ namespace FWO.Services
             {
                 Id = group.Id,
                 FlowId = existingFlowGroup?.Id, // will be updated after insertion if group is new
-                FlowActive = flowActive
+                FlowActive = flowActive,
+                PreviousFlowId = group.FlowNetworkGroupId,
+                Name = group.Name
             });
 
             return true;
@@ -805,6 +809,8 @@ namespace FWO.Services
 
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedGroups.Count} new flow service groups for management {mgmId}.");
             }
+            FlowGroupRemapLog.BuildDuplicateMessages(mgmId, "service group", newFLowMappings.Values.SelectMany(m => m))
+                .ForEach(message => Log.WriteWarning(LogMessageTitle, message));
 
             LogSkipped(mgmId, skippedSvcGroups, "service groups", "contains non-technical or empty");
 
@@ -885,7 +891,9 @@ namespace FWO.Services
             {
                 Id = group.Id,
                 FlowId = existingFlowGroup?.Id, // will be updated after insertion if group is new
-                FlowActive = flowActive
+                FlowActive = flowActive,
+                PreviousFlowId = group.FlowServiceGroupId,
+                Name = group.Name
             });
 
             return true;

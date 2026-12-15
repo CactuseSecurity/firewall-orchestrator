@@ -392,11 +392,14 @@ namespace FWO.ExternalSystems.FirewallWrite
                 : throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"{request.Operation} on '{request.Step.TargetName}' names no label.");
         }
 
-        private static FirewallStepResult Succeeded(RenderedFirewallRequest request, string message)
+        private static FirewallStepResult Succeeded(RenderedFirewallRequest request, string message, IReadOnlyList<string>? ruleUids = null)
         {
             Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': {message}");
-            return new FirewallStepResult(request.Operation, request.Step.TargetName, true, kStatusOk, message);
+            return new FirewallStepResult(request.Operation, request.Step.TargetName, true, kStatusOk, message, null, ruleUids);
         }
+
+        /// <summary>Creating a rule answers the rule with its "id".</summary>
+        protected override string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) => GuardicoreRules.Id(content);
 
         /// <summary>Returns the first non-empty list of failed items of a bulk response, null if there is none.</summary>
         private static JsonArray? FailedItems(JsonNode? content)

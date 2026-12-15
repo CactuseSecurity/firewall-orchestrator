@@ -201,6 +201,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -213,16 +214,20 @@ else
                 </div>
                 <div class="mt-3">
                     <div class="fw-bold mb-2">@(userConfig.GetText("management"))</div>
-                    @foreach (CustomTimeObjectSelection selection in customObjectSelections)
+                    @foreach (FlowCustomObjectSelection<TimeObject> selection in customObjectSelections)
                     {
                         <div class="border rounded p-2 mb-3">
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                                 <div class="fw-bold">@selection.Management.Name</div>
                                 <div class="text-muted small">
-                                    @($"{userConfig.GetText("current")}: {selection.SelectedObject?.Name ?? "-"}")
+                                    @($"{userConfig.GetText("current")}: {selection.Selected?.Name ?? "-"}")
                                     @if (selection.IsSuggested)
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
                                     }
                                 </div>
                             </div>
@@ -231,12 +236,12 @@ else
                                    Items="selection.Candidates"
                                    PageSize="5"
                                    ColumnReorder="false"
-                                   TableRowClass="@(timeObject => selection.SelectedObject?.Id == timeObject.Id ? "table-warning" : "")">
+                                   TableRowClass="@(timeObject => selection.IsSelected(timeObject) ? "table-warning" : "")">
                                 <Column TableItem="TimeObject" Title="@(userConfig.GetText("name"))" Field="@(timeObject => timeObject.Name)" Sortable="true" Filterable="true" />
                                 <Column TableItem="TimeObject" Title="@(userConfig.GetText("uid"))" Field="@(timeObject => timeObject.Uid)" Sortable="true" Filterable="true" />
                                 <Column TableItem="TimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == timeObject.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, timeObject)">
+                                        <button type="button" class="btn btn-sm @(selection.IsSelected(timeObject) ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => selection.Toggle(timeObject)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -279,7 +284,8 @@ else
     private List<FlowCustomObjectRow> customObjectRows = [];
     private FlowCustomObjectRow? catalogMappingsRow;
     private FlowSyncSkipCauseEntry? assignEntry;
-    private List<CustomTimeObjectSelection> customObjectSelections = [];
+    private List<FlowCustomObjectSelection<TimeObject>> customObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
     private bool CreateCustomObjectMode = false;
     private string newCustomObjectName = "";
     private bool newCustomObjectShowInRequestModule = false;
@@ -559,30 +565,29 @@ else
     {
         newCustomObjectName = "";
         newCustomObjectShowInRequestModule = false;
-        customObjectSelections = [.. customTimeManagements.Select(management => new CustomTimeObjectSelection
-        {
-            Management = management,
-            Candidates = [.. management.TimeObjects.Where(timeObject =>
-                timeObject.StartTime == null && timeObject.EndTime == null && timeObject.FlowTimeObjectId == null)]
-        }).Where(selection => selection.Candidates.Count > 0)];
+        createSourceEntry = null;
+        customObjectSelections = [.. customTimeManagements.Select(management => new FlowCustomObjectSelection<TimeObject>(
+            management,
+            [.. management.TimeObjects.Where(timeObject =>
+                timeObject.StartTime == null && timeObject.EndTime == null && timeObject.FlowTimeObjectId == null)],
+            timeObject => timeObject.Id)).Where(selection => selection.Candidates.Count > 0)];
         CreateCustomObjectMode = true;
     }
 
     /// <summary>
     /// Opens the custom time object dialog for a time object that keeps rules out of the flow data: the time object is
     /// selected for its management and gives the name, and time objects of other managements with the same name are
-    /// selected as suggestions.
+    /// selected as suggestions. The dialog names the time object, and the time object stays selected for its management.
     /// </summary>
     private void CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
         OpenCreateCustomObject();
         newCustomObjectName = entry.ObjectName;
-        foreach (CustomTimeObjectSelection selection in customObjectSelections)
+        createSourceEntry = entry;
+        foreach (FlowCustomObjectSelection<TimeObject> selection in customObjectSelections)
         {
-            TimeObject? ownObject = selection.Candidates.FirstOrDefault(timeObject => timeObject.Id == entry.ObjectId);
-            selection.SelectedObject = ownObject ??
-                FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName, timeObject => timeObject.Name, _ => true);
-            selection.IsSuggested = ownObject == null && selection.SelectedObject != null;
+            selection.SelectForSkipCause(entry.ObjectId, candidates =>
+                FlowSyncSkipCauseDisplay.FindSuggestion(candidates, entry.ObjectName, timeObject => timeObject.Name, _ => true));
         }
     }
 
@@ -710,12 +715,6 @@ else
         CreateCustomObjectMode = false;
     }
 
-    private static void SelectCustomObject(CustomTimeObjectSelection selection, TimeObject timeObject)
-    {
-        selection.SelectedObject = selection.SelectedObject?.Id == timeObject.Id ? null : timeObject;
-        selection.IsSuggested = false;
-    }
-
     /// <summary>
     /// Custom flow time objects without times, to which further time objects can be mapped.
     /// </summary>
@@ -730,7 +729,7 @@ else
     {
         try
         {
-            List<CustomTimeObjectSelection> selectedManagements = [.. customObjectSelections.Where(selection => selection.SelectedObject != null)];
+            List<FlowCustomObjectSelection<TimeObject>> selectedManagements = [.. customObjectSelections.Where(selection => selection.Selected != null)];
             if (string.IsNullOrWhiteSpace(newCustomObjectName))
             {
                 DisplayMessageInUi(null, userConfig.GetText("create_custom_time_object"), userConfig.GetText("E5121"), true);
@@ -746,11 +745,11 @@ else
             StateHasChanged();
 
             long targetId = await InsertCustomFlowTimeObject();
-            foreach (CustomTimeObjectSelection selection in selectedManagements)
+            foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
             {
                 TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
                 {
-                    timeObjId = selection.SelectedObject!.Id,
+                    timeObjId = selection.Selected!.Id,
                     flowTimeobjId = targetId,
                     activeOnMgm = true
                 });
@@ -799,13 +798,5 @@ else
         {
             await skipCauseList.RequestUpdate(managementIds);
         }
-    }
-
-    private sealed class CustomTimeObjectSelection
-    {
-        public Management Management { get; set; } = new();
-        public List<TimeObject> Candidates { get; set; } = [];
-        public TimeObject? SelectedObject { get; set; }
-        public bool IsSuggested { get; set; }
     }
 }

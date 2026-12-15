@@ -5,6 +5,7 @@ fragment networkObjectFlowSyncDetails on firewall_nw_object {
   obj_ip_end
   obj_uid
   removed
+  flow_nwgrp_id
   type: stm_obj_typ {
     name: obj_typ_name
   }

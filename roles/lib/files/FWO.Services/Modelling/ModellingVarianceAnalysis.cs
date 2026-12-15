@@ -405,7 +405,7 @@ namespace FWO.Services.Modelling
             }
             if (WritesLabels(mgt))
             {
-                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
+                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole, mgt) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
             }
             ModellingAppZone prodAppZone = new(prodAppRole);
             if (appZoneComparer.Equals(prodAppZone, modelledAppZone))

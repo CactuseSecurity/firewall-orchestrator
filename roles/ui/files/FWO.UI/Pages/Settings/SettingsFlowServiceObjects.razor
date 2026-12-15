@@ -166,6 +166,7 @@ else
         @if (CreateCustomObjectMode)
         {
             <form onsubmit="return false">
+                <FlowCreateFromSkipCauseInfo Entry="createSourceEntry" ProtocolFilter="@createProtocolFilter" />
                 <div class="form-group row">
                     <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
                     <div class="col-sm-8">
@@ -178,7 +179,7 @@ else
                 </div>
                 <div class="mt-3">
                     <div class="fw-bold mb-2">@(userConfig.GetText("management"))</div>
-                    @foreach (CustomObjectManagementSelection selection in customServiceObjectSelections)
+                    @foreach (FlowCustomObjectSelection<NetworkService> selection in customServiceObjectSelections)
                     {
                         <div class="border rounded p-2 mb-3">
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
@@ -188,6 +189,10 @@ else
                                     @if (selection.IsSuggested)
                                     {
                                         <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                    @if (selection.IsSource)
+                                    {
+                                        <span class="badge bg-primary ms-1">@(userConfig.GetText("source_object"))</span>
                                     }
                                 </div>
                             </div>
@@ -216,7 +221,7 @@ else
                                 </Column>
                                 <Column TableItem="NetworkService" Title="@(userConfig.GetText("actions"))" Field="@(service => service.Id)" Sortable="false" Filterable="false" Context="service">
                                     <Template>
-                                        <button type="button" class="btn btn-sm @(selection.SelectedService?.Id == service.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomService(selection, service)">
+                                        <button type="button" class="btn btn-sm @(selection.IsSelected(service) ? "btn-success" : "btn-outline-primary")" disabled="@selection.IsSource" @onclick:stopPropagation="true" @onclick="() => selection.Toggle(service)">
                                             @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
                                         </button>
                                     </Template>
@@ -292,7 +297,9 @@ else
     private List<Management> customServiceManagements = [];
     private List<Management> namingServiceManagements = [];
     private List<FlowSvcObjectDuplicateGroup> duplicateGroups = [];
-    private List<CustomObjectManagementSelection> customServiceObjectSelections = [];
+    private List<FlowCustomObjectSelection<NetworkService>> customServiceObjectSelections = [];
+    private FlowSyncSkipCauseEntry? createSourceEntry;
+    private string? createProtocolFilter;
     private FlowSyncSkipCauseList? skipCauseList;
     private List<FlowCustomObjectRow> customObjectRows = [];
     private FlowCustomObjectRow? catalogMappingsRow;
@@ -350,21 +357,22 @@ else
         try
         {
             await LoadServiceManagements();
+            createSourceEntry = null;
+            createProtocolFilter = null;
             NewCustomFlowSvcObject = new FlowSvcObject
             {
                 ShowInRequestModule = false
             };
             customServiceObjectSelections =
             [
-                .. customServiceManagements.Select(management => new CustomObjectManagementSelection
-                {
-                    Management = management,
-                    Candidates = [.. (management.Services ?? []).Where(service =>
+                .. customServiceManagements.Select(management => new FlowCustomObjectSelection<NetworkService>(
+                    management,
+                    [.. (management.Services ?? []).Where(service =>
                         service.FlowServiceObjectId == null &&
                         service.DestinationPort == null &&
                         !string.Equals(service.Type?.Name, ServiceType.Group, StringComparison.OrdinalIgnoreCase))],
-                    SelectedService = null
-                })
+                    service => service.Id,
+                    BuildCustomServiceSearchText))
             ];
             CreateCustomObjectMode = true;
         }
@@ -382,7 +390,9 @@ else
     /// <summary>
     /// Opens the custom object dialog for a service that keeps rules out of the flow data: the service is selected for
     /// its management and gives the name, and services of other managements with the same name and protocol are
-    /// selected as suggestions.
+    /// selected as suggestions. Only services with its protocol are listed, as services of different protocols cannot
+    /// be mapped to the same custom object. The dialog names the service and the protocol filter, and the service
+    /// stays selected for its management.
     /// </summary>
     private async Task CreateForSkipCause(FlowSyncSkipCauseEntry entry)
     {
@@ -391,18 +401,19 @@ else
         NetworkService? mappedService = customServiceObjectSelections
             .SelectMany(selection => selection.Candidates)
             .FirstOrDefault(service => service.Id == entry.ObjectId);
-        foreach (CustomObjectManagementSelection selection in customServiceObjectSelections)
+        int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
+        createSourceEntry = entry;
+        createProtocolFilter = protoId.HasValue
+            ? mappedService?.Protocol?.Name ?? entry.Service?.Protocol?.Name ?? protoId.Value.ToString()
+            : null;
+        foreach (FlowCustomObjectSelection<NetworkService> selection in customServiceObjectSelections)
         {
-            NetworkService? ownService = selection.Candidates.FirstOrDefault(service => service.Id == entry.ObjectId);
-            if (ownService != null)
+            if (protoId.HasValue)
             {
-                selection.SelectedService = ownService;
-                continue;
+                selection.RestrictCandidates(service => service.ProtoId == protoId);
             }
-            int? protoId = mappedService?.ProtoId ?? entry.Service?.ProtoId;
-            selection.SelectedService = FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName,
-                service => service.Name, service => service.ProtoId == protoId);
-            selection.IsSuggested = selection.SelectedService != null;
+            selection.SelectForSkipCause(entry.ObjectId, candidates => FlowSyncSkipCauseDisplay.FindSuggestion(candidates,
+                entry.ObjectName, service => service.Name, service => service.ProtoId == protoId));
         }
     }
 
@@ -662,17 +673,17 @@ else
                 return;
             }
 
-            List<CustomObjectManagementSelection> selectedManagements = [.. customServiceObjectSelections.Where(selection => selection.SelectedService != null)];
+            List<FlowCustomObjectSelection<NetworkService>> selectedManagements = [.. customServiceObjectSelections.Where(selection => selection.Selected != null)];
             if (selectedManagements.Count == 0)
             {
                 DisplayMessageInUi(null, userConfig.GetText("create_custom_service_object"), userConfig.GetText("E5122"), true);
                 return;
             }
 
-            if (!TryBuildCustomServiceSignature(selectedManagements[0].SelectedService!, out CustomServiceSignature firstSignature) ||
+            if (!TryBuildCustomServiceSignature(selectedManagements[0].Selected!, out CustomServiceSignature firstSignature) ||
                 selectedManagements.Any(selection =>
-                    selection.SelectedService == null ||
-                    !TryBuildCustomServiceSignature(selection.SelectedService, out CustomServiceSignature signature) ||
+                    selection.Selected == null ||
+                    !TryBuildCustomServiceSignature(selection.Selected, out CustomServiceSignature signature) ||
                     signature != firstSignature))
             {
                 DisplayMessageInUi(null, userConfig.GetText("create_custom_service_object"), userConfig.GetText("E5123"), true);
@@ -684,14 +695,14 @@ else
 
             FlowSvcObject targetObject = await GetOrCreateCustomFlowSvcObject(firstSignature);
 
-            foreach (CustomObjectManagementSelection selection in selectedManagements)
+            foreach (FlowCustomObjectSelection<NetworkService> selection in selectedManagements)
             {
                 // only one service per management is leading for a flow object; further ones are mapped in addition
                 bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.Service,
-                    selection.Management.Id, targetObject.Id, selection.SelectedService!.Id);
+                    selection.Management.Id, targetObject.Id, selection.Selected!.Id);
                 NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping, new
                 {
-                    svcId = selection.SelectedService.Id,
+                    svcId = selection.Selected.Id,
                     flowSvcobjId = targetObject.Id,
                     activeOnMgm = !hasOtherLeading
                 });
@@ -902,27 +913,21 @@ else
         }
     }
 
-    private static string GetCustomServiceSelectionLabel(CustomObjectManagementSelection selection)
+    private static string GetCustomServiceSelectionLabel(FlowCustomObjectSelection<NetworkService> selection)
     {
-        return selection.SelectedService != null
-            ? FlowAdminHelper.FormatNetworkServiceTechnicalDetails(selection.SelectedService)
+        return selection.Selected != null
+            ? FlowAdminHelper.FormatNetworkServiceTechnicalDetails(selection.Selected)
             : "-";
     }
 
-    private static string GetCustomServiceRowClass(CustomObjectManagementSelection selection, NetworkService service)
+    private static string GetCustomServiceRowClass(FlowCustomObjectSelection<NetworkService> selection, NetworkService service)
     {
-        return selection.SelectedService?.Id == service.Id ? "table-warning" : "";
+        return selection.IsSelected(service) ? "table-warning" : "";
     }
 
-    private void ClearCustomServiceSearch(CustomObjectManagementSelection selection)
+    private void ClearCustomServiceSearch(FlowCustomObjectSelection<NetworkService> selection)
     {
         selection.SearchText = "";
-    }
-
-    private void SelectCustomService(CustomObjectManagementSelection selection, NetworkService service)
-    {
-        selection.SelectedService = selection.SelectedService?.Id == service.Id ? null : service;
-        selection.IsSuggested = false;
     }
 
     private static string BuildCustomServiceSearchText(NetworkService service)
@@ -960,23 +965,6 @@ else
             destinationPortStart,
             destinationPortEnd);
         return true;
-    }
-
-    private sealed class CustomObjectManagementSelection
-    {
-        public Management Management { get; set; } = new();
-        public List<NetworkService> Candidates { get; set; } = [];
-        public NetworkService? SelectedService { get; set; }
-        public bool IsSuggested { get; set; }
-        public string SearchText { get; set; } = "";
-        /// <summary>
-        /// Returns the candidates matching the search text, or all of them without a search text.
-        /// </summary>
-        public List<NetworkService> GetFilteredCandidates() =>
-            string.IsNullOrWhiteSpace(SearchText)
-                ? Candidates
-                : [.. Candidates.Where(service => BuildCustomServiceSearchText(service)
-                    .Contains(SearchText.Trim().ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))];
     }
 
     private readonly record struct CustomServiceSignature(int ProtoId, int? DestinationPortStart, int? DestinationPortEnd);

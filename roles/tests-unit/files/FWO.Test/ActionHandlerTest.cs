@@ -4099,6 +4099,41 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AutoPromoteWithManualTaskSelection_InRequestPhase_PromotesNothing()
+        {
+            ActionHandlerTestApiConn apiConn = new()
+            {
+                States = [new WfState { Id = 1 }, new WfState { Id = 2 }]
+            };
+            List<(string Title, string Message, bool ErrorFlag)> messages = [];
+            WfHandler wfHandler = new((_, title, message, errorFlag) => messages.Add((title, message, errorFlag)),
+                new SimulatedUserConfig(), new System.Security.Claims.ClaimsPrincipal(), apiConn,
+                new MiddlewareClient("http://localhost/"), WorkflowPhases.request);
+            ActionHandler handler = new(apiConn, wfHandler, null, true);
+            await handler.Init();
+            WfTicket ticket = new() { StateId = 1 };
+            WfStateAction action = new()
+            {
+                Name = "Promote manual tasks",
+                ActionType = StateActionTypes.AutoPromote.ToString(),
+                ExternalParams = JsonSerializer.Serialize(new SimpleAutoPromoteParams
+                {
+                    ToStateId = 2,
+                    ConfirmUiMessage = true,
+                    TaskSelection = AutoPromoteTaskSelection.Manual
+                })
+            };
+
+            await handler.PerformAction(action, ticket, WfObjectScopes.Ticket);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ticket.StateId, Is.EqualTo(1));
+                Assert.That(messages, Is.Empty, "nothing was promoted, so nothing is confirmed");
+            });
+        }
+
+        [Test]
         public async Task BundleTasksWithConfirmation_DisplaysMessage()
         {
             WfReqTask first = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");

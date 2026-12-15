@@ -1,0 +1,370 @@
+using FWO.Data.Workflow;
+using FWO.Logging;
+using System.Collections.Frozen;
+
+namespace FWO.Services.Workflow
+{
+    /// <summary>
+    /// Promotion of a part of the tasks of a ticket or request task: only the tasks the acting user can see, and with the
+    /// task selection <see cref="AutoPromoteTaskSelection.Manual"/> only the tasks a person implements. The objects above the
+    /// promoted tasks follow their tasks, so a ticket with tasks left behind does not reach the requested state yet.
+    /// </summary>
+    public partial class WfHandler
+    {
+        private const string kSelectivePromotionLogTitle = "Selective promotion";
+
+        /// <summary>Text key of the message that no task could be promoted.</summary>
+        public const string kNoTasksToPromoteTextKey = "no_tasks_to_promote";
+
+        private static readonly FrozenSet<long> kNoReleasedImplTaskIds = FrozenSet<long>.Empty;
+
+        /// <summary>
+        /// Whether the handler acts for a calling user although it runs in the system context, as the middleware does for a
+        /// workflow action a user triggered. Promotions of several tasks then only move the tasks this user can see.
+        /// </summary>
+        public bool ActsForCaller { get; set; }
+
+        /// <summary>
+        /// Resolves the groups of the calling user where the handler does not know them, e.g. in the middleware, whose token
+        /// does not carry them. Only called if a task in question is assigned to a group.
+        /// </summary>
+        public Func<Task<List<string>>>? CallerGroupResolver { get; set; }
+
+        private bool callerGroupsResolved;
+
+        /// <summary>
+        /// Whether promotions of several tasks only move the tasks the acting user can see: in visibility based workflows,
+        /// for a user working in the UI and for a user whose action the middleware executes. Jobs without a calling user
+        /// move all tasks.
+        /// </summary>
+        private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && (!SystemContext || ActsForCaller);
+
+        /// <summary>
+        /// Promotion of the tasks of the active ticket.
+        /// </summary>
+        /// <param name="TargetStateId">Requested ticket state.</param>
+        /// <param name="ReadStateId">State the ticket was read in.</param>
+        /// <param name="Comment">Comment of the promotion, also written to approvals decided by it.</param>
+        /// <param name="StoredTicket">Ticket as stored before the promotion, with all its request tasks; null if not read.</param>
+        private sealed record TicketPromotionRequest(int TargetStateId, int ReadStateId, string? Comment, WfTicket? StoredTicket);
+
+        /// <summary>
+        /// Tasks the provisioning implements without a person: implementation tasks written to a firewall and request tasks
+        /// handed to an external ticket system as a whole.
+        /// </summary>
+        /// <param name="ImplTaskIds">Implementation tasks written to a firewall.</param>
+        /// <param name="ReqTaskIds">Request tasks handed to an external ticket system.</param>
+        private sealed record AutomaticProvisioning(FrozenSet<long> ImplTaskIds, FrozenSet<long> ReqTaskIds)
+        {
+            public static AutomaticProvisioning Of(ProvisioningWorkList workList)
+            {
+                FrozenSet<long> implTaskIds = workList.Items
+                    .Where(item => item.Way == ProvisioningWay.FirewallWrite && item.ImplTask != null)
+                    .Select(item => item.ImplTask!.Id)
+                    .ToFrozenSet();
+                FrozenSet<long> reqTaskIds = workList.Items
+                    .Where(item => item.Way == ProvisioningWay.ExternalTicketSystem)
+                    .Select(item => item.ReqTask.Id)
+                    .ToFrozenSet();
+                return new(implTaskIds, reqTaskIds);
+            }
+        }
+
+        /// <summary>
+        /// Auto-forward with the task selection <see cref="AutoPromoteTaskSelection.Manual"/>: promotes the tasks of a ticket
+        /// or request task a person implements into the target state; the request tasks and the ticket follow their tasks.
+        /// </summary>
+        /// <param name="statefulObject">Ticket or request task.</param>
+        /// <param name="scope">Scope of the object.</param>
+        /// <param name="toStateId">Target state of the tasks; the selection needs a fixed one.</param>
+        /// <returns>True if a task was promoted.</returns>
+        private async Task<bool> AutoPromoteManualTasks(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId)
+        {
+            bool supportedScope = scope == WfObjectScopes.Ticket || scope == WfObjectScopes.RequestTask;
+            if (toStateId == null || !supportedScope || Phase <= WorkflowPhases.approval)
+            {
+                Log.WriteWarning(kSelectivePromotionLogTitle, "The task selection \"manual\" needs a fixed target state, the scope ticket or " +
+                    $"request task and a phase after the approval; {scope} {GetStatefulObjectId(statefulObject)} in phase {Phase} is not promoted.");
+                return false;
+            }
+
+            if (scope == WfObjectScopes.Ticket)
+            {
+                SetTicketEnv((WfTicket)statefulObject);
+                statefulObject.StateId = toStateId.Value;
+                return await PromoteTasksAndTicket(statefulObject, AutoPromoteTaskSelection.Manual);
+            }
+            return await PromoteManualTasksOfRequestTask((WfReqTask)statefulObject, toStateId.Value);
+        }
+
+        /// <summary>
+        /// Promotes the tasks of a request task a person implements; the request task and the ticket follow.
+        /// </summary>
+        private async Task<bool> PromoteManualTasksOfRequestTask(WfReqTask reqTask, int targetStateId)
+        {
+            SetReqTaskEnv(reqTask);
+            WfReqTask ticketTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id) ?? reqTask;
+            int promotedCount = await PromoteManuallyImplementedTasks([ticketTask], targetStateId);
+            if (promotedCount == 0)
+            {
+                ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id);
+                return false;
+            }
+            await UpdateActTicketStateFromReqTasks();
+            return true;
+        }
+
+        /// <summary>
+        /// Promotes the tasks of the active ticket a person implements; the request tasks and the ticket follow.
+        /// </summary>
+        private async Task<bool> PromoteManualTasksOfActTicket(TicketPromotionRequest request)
+        {
+            // the ticket follows its tasks, so the requested state it may already hold is dropped
+            RestoreActTicketReadState(request.ReadStateId);
+            int promotedCount = await PromoteManuallyImplementedTasks([.. ActTicket.Tasks], request.TargetStateId, request.Comment);
+            if (promotedCount == 0)
+            {
+                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+                return false;
+            }
+            await UpdateActTicketStateFromReqTasks();
+            return true;
+        }
+
+        /// <summary>
+        /// Promotes the request tasks of the active ticket the acting user can see, with their approvals, and then the ticket:
+        /// into the requested state if no request task is left behind, otherwise into the state derived from its request tasks.
+        /// </summary>
+        private async Task<bool> PromoteVisibleTasksAndActTicket(TicketPromotionRequest request)
+        {
+            List<WfReqTask> tasksToPromote = await GetVisibleRequestTasks(ActTicket.Tasks);
+            if (tasksToPromote.Count == 0 && ActTicket.Tasks.Count > 0)
+            {
+                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+                return false;
+            }
+
+            // the request tasks promoted with the ticket in the planning phase are planned by the user
+            HashSet<long> promotedTaskIds = [.. tasksToPromote.Where(reqTask => reqTask.StateId < request.TargetStateId).Select(reqTask => reqTask.Id)];
+            await UpdateRequestTasksFromTicket(targetTicketStateId: request.TargetStateId, approvalComment: request.Comment,
+                storedTicket: request.StoredTicket, requestTasksToUpdate: tasksToPromote);
+            await UpgradeImplTaskStatesToReqTasksInPlanning(tasksToPromote);
+            bool promoted = await PersistActTicketAfterTaskPromotion(request, tasksToPromote);
+            // the request tasks are already stored in their new state, even if the ticket state was not
+            await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
+            return promoted;
+        }
+
+        /// <summary>
+        /// Persists the ticket after its request tasks were promoted: in the requested state if all its request tasks were
+        /// promoted, otherwise in the state derived from its request tasks.
+        /// </summary>
+        private async Task<bool> PersistActTicketAfterTaskPromotion(TicketPromotionRequest request, List<WfReqTask> promotedTasks)
+        {
+            List<long> leftBehindTaskIds = GetTaskIdsLeftBehind(request.StoredTicket, promotedTasks);
+            if (leftBehindTaskIds.Count == 0)
+            {
+                ActTicket.StateId = request.TargetStateId;
+                return await UpdateActTicketState();
+            }
+
+            Log.WriteDebug(kSelectivePromotionLogTitle, $"Ticket {ActTicket.Id}: request tasks {string.Join(", ", leftBehindTaskIds)} " +
+                "were not promoted, so the ticket follows its request tasks.");
+            RestoreActTicketReadState(request.ReadStateId);
+            await UpdateActTicketStateFromReqTasks();
+            return true;
+        }
+
+        /// <summary>
+        /// Gets the request tasks of the ticket that were not promoted. The stored ticket is compared, as the active ticket
+        /// of a user holds only the request tasks the user can see.
+        /// </summary>
+        private List<long> GetTaskIdsLeftBehind(WfTicket? storedTicket, List<WfReqTask> promotedTasks)
+        {
+            HashSet<long> promotedTaskIds = [.. promotedTasks.Select(task => task.Id)];
+            List<WfReqTask> allTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
+            return [.. allTasks.Select(task => task.Id).Where(taskId => !promotedTaskIds.Contains(taskId))];
+        }
+
+        /// <summary>
+        /// Sets the active ticket back to the state it was read in, without a state change, so that it follows its request
+        /// tasks from there instead of holding a requested state its tasks have not reached.
+        /// </summary>
+        private void RestoreActTicketReadState(int readStateId)
+        {
+            ActTicket.StateId = readStateId;
+            ActTicket.ResetStateChanged();
+        }
+
+        /// <summary>
+        /// Promotes the tasks of the given request tasks a person implements (see <see cref="AutoPromoteTaskSelection.Manual"/>)
+        /// that the acting user can see: their implementation tasks not provisioned automatically, and request tasks without
+        /// implementation tasks. Request tasks handed to an external ticket system are left to it. The request task of a
+        /// promoted implementation task follows its implementation tasks; the ticket is not updated, the caller lets it
+        /// follow once after all tasks.
+        /// </summary>
+        /// <param name="scopeTasks">Request tasks in the scope of the promotion.</param>
+        /// <param name="targetStateId">Target state of the tasks.</param>
+        /// <param name="approvalComment">Comment written to approvals decided by the promotion.</param>
+        /// <returns>The number of promoted tasks.</returns>
+        /// <exception cref="InvalidOperationException">The device specific settings could not be resolved; nothing is promoted.</exception>
+        private async Task<int> PromoteManuallyImplementedTasks(List<WfReqTask> scopeTasks, int targetStateId, string? approvalComment = null)
+        {
+            ResetImplTaskList();
+            ProvisioningWorkList workList = await BuildWorkList(ActTicket, scopeTasks, kNoReleasedImplTaskIds);
+            AutomaticProvisioning automatic = AutomaticProvisioning.Of(workList);
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(scopeTasks);
+            int promotedCount = 0;
+            foreach (WfReqTask reqTask in scopeTasks.OrderBy(task => task.TaskNumber))
+            {
+                if (automatic.ReqTaskIds.Contains(reqTask.Id))
+                {
+                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} is handed to an external ticket system; it is not promoted.");
+                    continue;
+                }
+                promotedCount += reqTask.ImplementationTasks.Count > 0
+                    ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, targetStateId, exclusiveVisibilityGroupIds)
+                    : await PromoteManualReqTask(reqTask, targetStateId, exclusiveVisibilityGroupIds, approvalComment);
+            }
+            return promotedCount;
+        }
+
+        /// <summary>
+        /// Promotes the implementation tasks of a request task that are not written to a firewall and that the acting user
+        /// can see; the request task and its pending approvals follow each of them, the ticket is left to the caller.
+        /// </summary>
+        /// <returns>The number of promoted implementation tasks.</returns>
+        private async Task<int> PromoteManualImplTasks(WfReqTask reqTask, FrozenSet<long> automaticImplTaskIds, int targetStateId,
+            HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            // taken before the loop, as each promotion replaces the task in the list of its request task
+            List<WfImplTask> implTasks = [.. reqTask.ImplementationTasks.Where(implTask => !automaticImplTaskIds.Contains(implTask.Id)
+                && implTask.StateId < targetStateId && IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds))];
+            int promotedCount = 0;
+            foreach (WfImplTask implTask in implTasks)
+            {
+                if (!TrySetImplTaskEnv(implTask))
+                {
+                    Log.WriteWarning(kSelectivePromotionLogTitle, $"Implementation task {implTask.Id} has the unknown task type {implTask.TaskType}; it is not promoted.");
+                    continue;
+                }
+                Log.WriteDebug(kSelectivePromotionLogTitle, $"Promoting implementation task {implTask.Id} of request task {reqTask.Id} " +
+                    $"from state {implTask.StateId} to {targetStateId}.");
+                ActImplTask.StateId = targetStateId;
+                // the ticket follows once after all tasks, see the callers of PromoteManuallyImplementedTasks
+                await PersistActImplTaskStateAndCascade(updateTicket: false);
+                ++promotedCount;
+            }
+            return promotedCount;
+        }
+
+        /// <summary>
+        /// Promotes a request task without implementation tasks, which a person implements as a whole, together with its
+        /// pending approvals, if the acting user can see it.
+        /// </summary>
+        /// <returns>1 if the request task was promoted, otherwise 0.</returns>
+        private async Task<int> PromoteManualReqTask(WfReqTask reqTask, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds,
+            string? approvalComment)
+        {
+            if (reqTask.StateId >= targetStateId || !IsReqTaskVisibleForPromotion(reqTask, exclusiveVisibilityGroupIds)
+                || !stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
+            {
+                return 0;
+            }
+            Log.WriteDebug(kSelectivePromotionLogTitle, $"Promoting request task {reqTask.Id} without implementation tasks from state {reqTask.StateId} to {targetStateId}.");
+            await UpdateReqTaskAndApprovalStatesFromTicket(reqTask, reqTaskMatrix, targetStateId, approvalComment: approvalComment);
+            return 1;
+        }
+
+        /// <summary>
+        /// Gets the request tasks the acting user can see, see <see cref="PromotesOnlyVisibleTasks"/>.
+        /// </summary>
+        private async Task<List<WfReqTask>> GetVisibleRequestTasks(List<WfReqTask> reqTasks)
+        {
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(reqTasks);
+            List<WfReqTask> visibleTasks = [.. reqTasks.Where(reqTask => IsReqTaskVisibleForPromotion(reqTask, exclusiveVisibilityGroupIds))];
+            if (visibleTasks.Count < reqTasks.Count)
+            {
+                Log.WriteDebug(kSelectivePromotionLogTitle, $"Ticket {ActTicket.Id}: {reqTasks.Count - visibleTasks.Count} of {reqTasks.Count} " +
+                    "request tasks are not visible to the acting user and are not promoted.");
+            }
+            return visibleTasks;
+        }
+
+        /// <summary>
+        /// Prepares the visibility check of the given request tasks: resolves the groups of the calling user if needed.
+        /// </summary>
+        /// <returns>The exclusive visibility groups of the workflow; empty if all tasks are promoted.</returns>
+        private async Task<HashSet<int>> PrepareVisibilityCheck(List<WfReqTask> reqTasks)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return [];
+            }
+            await ResolveCallerGroupsIfNeeded(reqTasks);
+            return GetWorkflowExclusiveVisibilityGroupIds();
+        }
+
+        /// <summary>
+        /// Resolves the groups of the calling user once, if a task is assigned to a group: a task assigned to a group of the
+        /// user is visible to the user like in the ticket list.
+        /// </summary>
+        private async Task ResolveCallerGroupsIfNeeded(List<WfReqTask> reqTasks)
+        {
+            if (callerGroupsResolved || CallerGroupResolver == null || !reqTasks.Any(HasGroupAssignment))
+            {
+                return;
+            }
+            callerGroupsResolved = true;
+            try
+            {
+                userConfig.User.Groups = await CallerGroupResolver();
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kSelectivePromotionLogTitle, "The groups of the calling user could not be resolved; tasks assigned to a " +
+                    $"group are only promoted if their state is visible to the user: {exception.Message}");
+            }
+        }
+
+        private static bool HasGroupAssignment(WfReqTask reqTask)
+        {
+            return !string.IsNullOrWhiteSpace(reqTask.AssignedGroup)
+                || reqTask.ImplementationTasks.Any(implTask => !string.IsNullOrWhiteSpace(implTask.AssignedGroup))
+                || reqTask.Approvals.Any(approval => !string.IsNullOrWhiteSpace(approval.AssignedGroup) || !string.IsNullOrWhiteSpace(approval.ApproverGroup));
+        }
+
+        /// <summary>
+        /// Whether the acting user can see the request task, with the rule of the ticket list: the request task, one of its
+        /// implementation tasks or one of its approvals is visible or assigned to the user.
+        /// </summary>
+        private bool IsReqTaskVisibleForPromotion(WfReqTask reqTask, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return true;
+            }
+            StateMatrix reqTaskMatrix = StateMatrix(reqTask.TaskType);
+            return CanViewReqTask(reqTask, exclusiveVisibilityGroupIds)
+                || reqTask.ImplementationTasks.Any(implTask => CanViewImplTask(implTask, exclusiveVisibilityGroupIds))
+                || reqTask.Approvals.Any(approval => CanViewApproval(approval, reqTaskMatrix, exclusiveVisibilityGroupIds));
+        }
+
+        private bool IsImplTaskVisibleForPromotion(WfImplTask implTask, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            return !PromotesOnlyVisibleTasks || CanViewImplTask(implTask, exclusiveVisibilityGroupIds);
+        }
+
+        /// <summary>
+        /// Tells the acting user that nothing was promoted; promotions without a calling user only log it.
+        /// </summary>
+        private void ReportNothingToPromote(WfObjectScopes scope, long objectId)
+        {
+            Log.WriteInfo(kSelectivePromotionLogTitle, $"No task of {scope} {objectId} could be promoted.");
+            if (!SystemContext || ActsForCaller)
+            {
+                DisplayMessage(null, userConfig.GetText("promote_ticket"), userConfig.GetText(kNoTasksToPromoteTextKey), false);
+            }
+        }
+    }
+}

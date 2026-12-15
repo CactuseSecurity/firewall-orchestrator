@@ -38,7 +38,8 @@ namespace FWO.Services.Workflow
                 return;
             }
 
-            if (!await wfHandler.AutoPromote(statefulObject, scope, toState))
+            AutoPromoteTaskSelection taskSelection = WfStateAction.GetAutoPromoteTaskSelection(action.ExternalParams);
+            if (!await wfHandler.AutoPromote(statefulObject, scope, toState, taskSelection))
             {
                 // nothing was moved (e.g. the ticket was changed concurrently), so there is nothing to document
                 return;

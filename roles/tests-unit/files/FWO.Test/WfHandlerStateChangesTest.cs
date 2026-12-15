@@ -19,8 +19,8 @@ namespace FWO.Test
     {
         private static readonly int[] kPromotedTaskStates = [2, 2];
         private static readonly int[] kApprovalOutcomeStates = [99, 610];
-        // triggerActions, targetTicketStateId, approvalComment, storedTicket of UpdateRequestTasksFromTicket
-        private static readonly object?[] kUpdateRequestTasksArguments = [true, null, null, null];
+        // triggerActions, targetTicketStateId, approvalComment, storedTicket, requestTasksToUpdate of UpdateRequestTasksFromTicket
+        private static readonly object?[] kUpdateRequestTasksArguments = [true, null, null, null, null];
 
         private static void SetMatrix(WfHandler handler, string taskType, StateMatrix matrix)
         {
@@ -1630,7 +1630,7 @@ namespace FWO.Test
             handler.ActTicket.Tasks.Add(reqTask);
 
             MethodInfo? method = typeof(WfHandler).GetMethod("UpdateRequestTasksFromTicket", BindingFlags.NonPublic | BindingFlags.Instance);
-            object[] arguments = [true, null!, null!, null!];
+            object[] arguments = [true, null!, null!, null!, null!];
             await (Task)(method?.Invoke(handler, arguments) ?? throw new InvalidOperationException("Method not found."));
 
             Assert.That(reqTask.StateId, Is.EqualTo(6));

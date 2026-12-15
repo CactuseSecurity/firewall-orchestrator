@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -5,6 +6,7 @@ using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Linq;
 
@@ -12,6 +14,50 @@ namespace FWO.Test
 {
     internal partial class UiFlowSettingsPagesTest
     {
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_ShowsSelectedServiceFirstAndOnlyItsProtocol()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            apiConnection.AddServicesBeforeFirstManagementServices(Enumerable.Range(1, 6).Select(index => new NetworkService
+            {
+                Id = 40 + index,
+                Name = $"Other {index}",
+                Uid = $"svc-other-{index}",
+                ProtoId = 6,
+                Type = new NetworkServiceType { Name = ServiceType.SimpleService }
+            }));
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+                Assert.That(component.Markup, Does.Not.Contain("svc-b"));
+                Assert.That(component.Markup, Does.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_KeepsTheSourceServiceSelected()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            IElement sourceButton = component.FindAll("tr.table-warning button")[0];
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+        }
+
         public static async Task FlowServiceObjectsPage_CustomDialogSearchAndFailedRequests_AreHandled()
         {
             await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
@@ -71,8 +117,9 @@ namespace FWO.Test
                 messages.Add((title, exception?.Message ?? message, isError))));
 
             await InvokePageMethod(component, "OpenCreateCustomObject");
-            object selection = ((System.Collections.IEnumerable)GetMember(component.Instance, "customServiceObjectSelections")!).Cast<object>().First();
-            await InvokePageMethod(component, "SelectCustomService", selection, candidate);
+            FlowCustomObjectSelection<NetworkService> selection =
+                ((List<FlowCustomObjectSelection<NetworkService>>)GetMember(component.Instance, "customServiceObjectSelections")!).First();
+            selection.Toggle(candidate);
             ((FlowSvcObject)GetMember(component.Instance, "NewCustomFlowSvcObject")!).Name = "Incomplete service";
             await InvokePageMethod(component, "SaveCustomObject");
 

@@ -6,6 +6,7 @@ using FWO.Data.DeviceSpecificSettings;
 using FWO.Logging;
 using RestSharp;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace FWO.ExternalSystems.FirewallWrite
@@ -22,8 +23,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// unchanged; a label that already has the target addresses is left alone, and a label read with fewer criteria than
     /// Guardicore counts for it is not written at all (see <see cref="GuardicoreLabelCriteria.IncompleteCriteria"/>),</item>
     /// <item>the static asset assignments of the labels FWO owns (app roles, app zones, network areas) are removed when the
-    /// label is written, those of other labels are kept; addresses to remove that no IP criterion holds fail the task
-    /// (see <see cref="GuardicoreLabelCriteria.PlanUpdate"/>),</item>
+    /// label is written, those of other labels are kept; addresses to remove that no IP criterion holds belong to assets
+    /// carrying the label: they leave it with an asset that no longer matches the label, and fail the task if the asset
+    /// still carries it (see <see cref="GuardicoreLabelCriteria.SplitNotRemovable"/>),</item>
     /// <item>the App label of an app is assigned statically to the assets of its app servers instead, see the asset part of
     /// this class,</item>
     /// <item>a label value is deleted by the rendered <see cref="FirewallWriteOperation.LabelDelete"/> call with its looked up id;
@@ -70,7 +72,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             (string user, string secret) = ExportCredentials();
             RestRequest request = new(GuardicoreWriteDefaults.kAuthenticatePath, Method.Post);
             request.AddHeader("Accept", "application/json");
-            request.AddStringBody(new JsonObject { ["username"] = user, ["password"] = secret }.ToJsonString(), ContentType.Json);
+            AddJsonContent(request, new JsonObject { ["username"] = user, ["password"] = secret }.ToJsonString());
             RestResponse response = await Send(request);
             if (!response.IsSuccessful)
             {
@@ -85,6 +87,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         protected override void AddAuthentication(RestRequest request)
         {
             request.AddHeader("Authorization", $"Bearer {token}");
+        }
+
+        /// <summary>
+        /// Adds a JSON body as UTF-8 bytes, which RestSharp sends with the plain content type "application/json". Some Centra
+        /// releases do not read a body sent as "application/json; charset=utf-8": the login then fails with 401 and the error
+        /// "Bad Request", as if user and password were missing.
+        /// </summary>
+        /// <param name="request">The request to add the body to.</param>
+        /// <param name="json">The JSON body.</param>
+        protected override void AddJsonContent(RestRequest request, string json)
+        {
+            request.AddBody(Encoding.UTF8.GetBytes(json), ContentType.Json);
         }
 
         /// <inheritdoc/>
@@ -204,7 +218,37 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 result = result with { Message = $"{renameNote} {result.Message}".Trim() };
             }
-            return result.Success && update.NotRemovable.Count > 0 ? NotRemovableFailure(request, result, update.NotRemovable) : result;
+            return result.Success && update.NotRemovable.Count > 0 ? await CheckNotRemovable(request, label, update, result) : result;
+        }
+
+        /// <summary>
+        /// Checks the addresses a label write could not remove against the assets holding them (see
+        /// <see cref="GuardicoreLabelCriteria.SplitNotRemovable"/>): addresses of assets that no longer match the label leave
+        /// it with them, which the step notes; addresses of assets that still carry the label fail it. If the assets cannot
+        /// be read, all these addresses fail the step.
+        /// </summary>
+        private async Task<FirewallStepResult> CheckNotRemovable(RenderedFirewallRequest request, JsonObject label, GuardicoreLabelUpdate update, FirewallStepResult written)
+        {
+            List<LabelAsset> assets;
+            try
+            {
+                assets = await ListAssets(request);
+            }
+            catch (FirewallWriteException exception)
+            {
+                Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': the assets holding the addresses to remove could not be read: {exception.Message}");
+                return NotRemovableFailure(request, written, update.NotRemovable, []);
+            }
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(label, update, assets);
+            if (split.Kept.Count > 0)
+            {
+                return NotRemovableFailure(request, written, split.Kept, split.KeepingAssets);
+            }
+            string leavingAssets = split.LeavingAssets.Count > 0 ? $" with their assets {string.Join(", ", split.LeavingAssets)}" : "";
+            string note = $"The addresses {string.Join(", ", split.Leaving.Select(IpAddressSet.Format))} leave the label{leavingAssets}, " +
+                "as no IP criterion of the label holds an address of these assets any more.";
+            Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': {note}");
+            return written with { Message = $"{written.Message} {note}".Trim() };
         }
 
         /// <summary>
@@ -221,7 +265,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             RestRequest renameRequest = new($"{GuardicoreWriteDefaults.kLabelsPath}/{Uri.EscapeDataString(labelId)}", Method.Put);
             renameRequest.AddQueryParameter(kAppendParameter, "true");
             JsonObject body = new() { ["key"] = key, ["value"] = value };
-            renameRequest.AddStringBody(body.ToJsonString(), ContentType.Json);
+            AddJsonContent(renameRequest, body.ToJsonString());
             Log.WriteDebug(kLogCategory, $"{request.Operation}: renaming label {labelId} to '{request.Step.TargetName}'");
             RestResponse response = await SendAuthenticated(renameRequest);
             return ToResult(request, response, IsSuccess(response));
@@ -233,7 +277,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             RestRequest updateRequest = new(GuardicoreWriteDefaults.kLabelsBulkPath, Method.Post);
             updateRequest.AddQueryParameter(kOverrideParameter, "true");
             updateRequest.AddQueryParameter(kAppendParameter, "false");
-            updateRequest.AddStringBody(GuardicoreLabelCriteria.UpdateJson(key, value, label, update.IpCriteria, !update.RemovesStaticAssignments), ContentType.Json);
+            AddJsonContent(updateRequest, GuardicoreLabelCriteria.UpdateJson(key, value, label, update.IpCriteria, !update.RemovesStaticAssignments));
             string staticNote = update.RemovesStaticAssignments ? " and removing its static asset assignments" : "";
             Log.WriteDebug(kLogCategory, $"{request.Operation}: replacing the criteria of label '{request.Step.TargetName}'{staticNote}");
             RestResponse response = await SendAuthenticated(updateRequest);
@@ -241,15 +285,22 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// The result of a label write that could not remove all requested addresses: they would be requested again
-        /// after every import, so the task fails and names them instead of reporting success.
+        /// The result of a label write that could not remove all requested addresses, as assets that still carry the label
+        /// hold them: they would be requested again after every import, so the task fails and names them and the assets
+        /// instead of reporting success.
         /// </summary>
-        private static FirewallStepResult NotRemovableFailure(RenderedFirewallRequest request, FirewallStepResult written, List<IpInterval> notRemovable)
+        /// <param name="request">The label write step.</param>
+        /// <param name="written">The result of the write.</param>
+        /// <param name="notRemovable">The addresses the label keeps.</param>
+        /// <param name="keepingAssets">Names of the assets holding them; empty if the assets could not be read.</param>
+        private static FirewallStepResult NotRemovableFailure(RenderedFirewallRequest request, FirewallStepResult written, List<IpInterval> notRemovable,
+            List<string> keepingAssets)
         {
             string addresses = string.Join(", ", notRemovable.Select(IpAddressSet.Format));
+            string assets = keepingAssets.Count > 0 ? $"the assets {string.Join(", ", keepingAssets)}" : "assets";
             string message = $"The label '{request.Step.TargetName}' keeps the addresses {addresses}: no IP criterion of the label holds them, so they belong " +
-                "to assets that carry the label through another of their addresses, an implicit criterion or a static assignment FWO does not remove. " +
-                "Add them to the modelled object or change these assets in Guardicore.";
+                $"to {assets} that carry the label through another of their addresses, a criterion other than an IP address, an implicit criterion " +
+                "or a static assignment FWO does not remove. Add them to the modelled object or change these assets in Guardicore.";
             Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
             FirewallWriteError error = new(FirewallWriteErrorKind.Unsupported, message, written.StatusCode, null, request.Operation);
             return written with { Success = false, Message = message, Error = error };

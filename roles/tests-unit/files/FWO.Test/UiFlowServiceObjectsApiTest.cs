@@ -108,6 +108,12 @@ namespace FWO.Test
             ]
         };
 
+        /// <summary>Places extra services before the original candidates for pagination tests.</summary>
+        public void AddServicesBeforeFirstManagementServices(IEnumerable<NetworkService> services)
+        {
+            managementOne.Services = [.. services, .. managementOne.Services];
+        }
+
         public FlowServiceObjectsCustomCreateApiConn(
             FlowSvcObject? existingFlowSvcObject = null,
             NetworkService? customServiceCandidate = null)

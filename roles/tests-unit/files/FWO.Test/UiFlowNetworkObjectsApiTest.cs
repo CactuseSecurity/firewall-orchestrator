@@ -19,6 +19,8 @@ namespace FWO.Test
         public int? BatchAffectedRowsOverride { get; set; }
         public string? FailingQuery { get; set; }
         public bool ReturnEmptyInsertResult { get; set; }
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
+        public bool OfferGlobalManagementForCustomObjects { get; set; }
 
         private readonly FlowNwObject flowNwObject = new()
         {
@@ -129,7 +131,13 @@ namespace FWO.Test
             if (query == FlowQueries.getFlowCustomObjectCandidates)
             {
                 CustomObjectCandidateQueryCount++;
-                return Task.FromResult((QueryResponseType)(object)new List<Management> { localManagement });
+                List<Management> candidates = OfferGlobalManagementForCustomObjects
+                    ? [localManagement, globalManagement] : [localManagement];
+                return Task.FromResult((QueryResponseType)(object)candidates);
+            }
+            if (query == FlowQueries.getFlowSyncSkipCauses)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
             }
             if (query == FlowQueries.getFlowCustomObjectNamingCandidates)
             {

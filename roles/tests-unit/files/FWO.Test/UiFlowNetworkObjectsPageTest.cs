@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -13,6 +14,43 @@ namespace FWO.Test
 {
     internal partial class UiFlowSettingsPagesTest
     {
+        [Test]
+        public async Task FlowNetworkObjectsPage_CreateForSkipCause_ShowsSourceObjectFirstAndKeepsItSelected()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
+            apiConnection.OfferGlobalManagementForCustomObjects = true;
+            apiConnection.SkipCauses =
+            [
+                new FlowSyncSkipCauseEntry
+                {
+                    Id = 1, ManagementId = 10, ReasonName = nameof(FlowSyncSkipReason.NetworkObjectWithoutIp),
+                    BlockedRuleCount = 2, Management = new Management { Id = 10, Name = "A Management" },
+                    NetworkObject = new NetworkObject { Id = 3, Name = "Second Local Object", Uid = "local-2", Type = new NetworkObjectType { Id = 1, Name = "host" } }
+                }
+            ];
+
+            IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            IElement sourceRow = component.FindAll("tr.table-warning")[0];
+            Assert.Multiple(() =>
+            {
+                Assert.That(sourceRow.TextContent, Does.Contain("local-2"));
+                Assert.That(sourceRow.ParentElement!.Children[0], Is.SameAs(sourceRow));
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Is.EqualTo(new List<string> { "Source object" }));
+                Assert.That(component.Markup, Does.Contain("Global Management"));
+            });
+
+            IElement sourceButton = sourceRow.QuerySelector("button")!;
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("local-2"));
+        }
+
         public static async Task FlowNetworkObjectsPage_EditingVisibilityAndCustomCreation_PersistChanges()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
@@ -152,7 +190,7 @@ namespace FWO.Test
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection, Roles.Modeller);
             IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
 
-            Assert.That(apiConnection.Queries, Is.All.EqualTo(FlowQueries.getFlowSyncSkipCauses));
+            Assert.That(apiConnection.Queries.All(query => query == FlowQueries.getFlowSyncSkipCauses || query == FlowQueries.getFlowSyncRequests), Is.True);
             Assert.That(GetMember(component.Instance, "workInProgress"), Is.False);
         }
 

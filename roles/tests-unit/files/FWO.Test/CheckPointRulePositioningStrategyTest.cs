@@ -23,6 +23,9 @@ using RulebaseGraphReadResult = FWO.Data.RulePositioning.PositioningResult<
 using CreationRuleNetworkResolutionResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Data.RulePositioning.CreationRuleNetworkInput,
     FWO.Compliance.RulePositioning.CreationRuleNetworkResolutionFailureCategory>;
+using CreationRuleServiceResolutionResult = FWO.Data.RulePositioning.PositioningResult<
+    System.Collections.Generic.IReadOnlyList<FWO.Data.NetworkService>,
+    FWO.Compliance.RulePositioning.CreationRuleServiceResolutionFailureCategory>;
 using CreationRuleZoneResolutionResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Compliance.RulePositioning.CreationRuleZoneInput,
     FWO.Compliance.RulePositioning.CreationRuleZoneResolutionFailureCategory>;
@@ -102,6 +105,7 @@ internal class CheckPointRulePositioningStrategyTest
         CheckPointPositioningRecipeCatalog catalog = new();
         CheckPointLayerGuardZonePairPositioningInput input = new(
             NetworkInput(),
+            RequestedServices(),
             new CheckPointLayerGuardSnapshot(kManagementId, kGatewayId, 1, []));
 
         CheckPointRecipeSelectionResult selected = catalog.SelectRecipe(kAlgorithm, input, "SECTION");
@@ -165,7 +169,8 @@ internal class CheckPointRulePositioningStrategyTest
         CheckPointRulePosition position = (CheckPointRulePosition)success.Position;
         Assert.Multiple(() =>
         {
-            Assert.That(order, Is.EqualTo(["graph", "network", "guard", "matrix", "resolve", "select", "execute"]));
+            Assert.That(order, Is.EqualTo(
+                ["graph", "network", "service", "guard", "matrix", "resolve", "select", "execute"]));
             Assert.That(fixture.Graph.CallCount, Is.EqualTo(1));
             Assert.That(fixture.Matrix.CallCount, Is.EqualTo(1));
             Assert.That(fixture.Resolver.CallCount, Is.EqualTo(1));
@@ -175,12 +180,15 @@ internal class CheckPointRulePositioningStrategyTest
             Assert.That(fixture.Graph.GatewayId, Is.EqualTo(kGatewayId));
             Assert.That(fixture.Network.RequestTask, Is.SameAs(context.ParentRequestTask));
             Assert.That(fixture.Network.TicketTasks, Is.SameAs(context.TicketRequestTasks));
+            Assert.That(fixture.Services.RequestTask, Is.SameAs(context.ParentRequestTask));
+            Assert.That(fixture.Services.TicketTasks, Is.SameAs(context.TicketRequestTasks));
             Assert.That(fixture.Guards.ImportId, Is.EqualTo(1));
             Assert.That(fixture.Resolver.NetworkInput, Is.SameAs(fixture.Network.Input));
             Assert.That(fixture.Matrix.Result.TryGetValue(out DesignatedZoneMatrixReadValue? matrixValue), Is.True);
             Assert.That(fixture.Resolver.Zones, Is.SameAs(matrixValue!.NetworkZones));
             Assert.That(fixture.Catalog.NormalizedSectionName, Is.EqualTo("[ZONE] -> [ZONE]"));
             Assert.That(fixture.Catalog.PositioningInput!.NetworkInput, Is.SameAs(fixture.Network.Input));
+            Assert.That(fixture.Catalog.PositioningInput.RequestedServices.Single().ProtoId, Is.EqualTo(6));
             Assert.That(fixture.Catalog.PositioningInput.GuardSnapshot, Is.SameAs(fixture.Guards.Snapshot));
             Assert.That(fixture.Catalog.SelectedAlgorithm, Is.EqualTo(kAlgorithm));
             Assert.That(fixture.ExecutionContext!.CalculationContext, Is.SameAs(context));
@@ -479,6 +487,30 @@ internal class CheckPointRulePositioningStrategyTest
         });
     }
 
+    [TestCase(CreationRuleServiceResolutionFailureCategory.InvalidInput, RulePositioningFailureCategory.InvalidInput)]
+    [TestCase(CreationRuleServiceResolutionFailureCategory.UnsupportedTask, RulePositioningFailureCategory.UnsupportedTask)]
+    [TestCase(CreationRuleServiceResolutionFailureCategory.GroupQueryFailed, RulePositioningFailureCategory.CalculationFailed)]
+    [TestCase(CreationRuleServiceResolutionFailureCategory.UnexpectedFailure, RulePositioningFailureCategory.CalculationFailed)]
+    public async Task CalculateAsync_MapsServiceFailuresAndStops(
+        CreationRuleServiceResolutionFailureCategory childCategory,
+        RulePositioningFailureCategory expected)
+    {
+        StrategyFixture fixture = new();
+        fixture.Services.Result = CreationRuleServiceResolutionResult.Failure(childCategory);
+
+        RulePositioningResult result = await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        AssertFailure(result, expected);
+        AssertKnownDiagnostic(result, "creation-rule services", childCategory, childCategory.GetDiagnostic());
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Services.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.Guards.CallCount, Is.Zero);
+            Assert.That(fixture.Matrix.CallCount, Is.Zero);
+        });
+    }
+
     [TestCase(CheckPointLayerGuardReadFailureCategory.InvalidInput, RulePositioningFailureCategory.InvalidInput)]
     [TestCase(CheckPointLayerGuardReadFailureCategory.ScopeMismatch, RulePositioningFailureCategory.InvalidInput)]
     [TestCase(CheckPointLayerGuardReadFailureCategory.InvalidGuardData, RulePositioningFailureCategory.CalculationFailed)]
@@ -711,8 +743,10 @@ internal class CheckPointRulePositioningStrategyTest
         DynamicZoneResolver resolver = new();
         RecordingCatalog catalog = new() { Recipe = StructuralRecipe() };
         RecordingNetworkResolver network = new(NetworkInput(), []);
+        RecordingServiceResolver services = new(RequestedServices(), []);
         RecordingGuardReader guards = new([]);
-        CheckPointRulePositioningStrategy strategy = new(graph, network, guards, matrix, resolver, catalog);
+        CheckPointRulePositioningStrategy strategy = new(
+            graph, network, services, guards, matrix, resolver, catalog);
         RulePositioningContext first = ValidContext(101, 201);
         RulePositioningContext second = ValidContext(102, 202);
 
@@ -728,6 +762,7 @@ internal class CheckPointRulePositioningStrategyTest
             Assert.That(reads, Is.EquivalentTo(new[] { (101, 201), (102, 202) }));
             Assert.That(matrix.CallCount, Is.EqualTo(2));
             Assert.That(network.CallCount, Is.EqualTo(2));
+            Assert.That(services.CallCount, Is.EqualTo(2));
             Assert.That(guards.CallCount, Is.EqualTo(2));
         });
     }
@@ -754,6 +789,9 @@ internal class CheckPointRulePositioningStrategyTest
                 service.ServiceType == typeof(ICheckPointPositioningRecipeCatalog)
                 && service.ImplementationType == typeof(CheckPointPositioningRecipeCatalog)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
+                service.ServiceType == typeof(ICreationRuleServiceResolver)
+                && service.ImplementationType == typeof(CreationRuleServiceResolver)));
+            Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
                 service.ServiceType == typeof(IRulePositioningWorkflowCaller)
                 && service.ImplementationType == typeof(RulePositioningWorkflowCaller)));
         });
@@ -774,17 +812,19 @@ internal class CheckPointRulePositioningStrategyTest
         Assert.Multiple(() =>
         {
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                null!, fixture.Network, fixture.Guards, fixture.Matrix, fixture.Resolver, fixture.Catalog));
+                null!, fixture.Network, fixture.Services, fixture.Guards, fixture.Matrix, fixture.Resolver, fixture.Catalog));
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                fixture.Graph, null!, fixture.Guards, fixture.Matrix, fixture.Resolver, fixture.Catalog));
+                fixture.Graph, null!, fixture.Services, fixture.Guards, fixture.Matrix, fixture.Resolver, fixture.Catalog));
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                fixture.Graph, fixture.Network, null!, fixture.Matrix, fixture.Resolver, fixture.Catalog));
+                fixture.Graph, fixture.Network, null!, fixture.Guards, fixture.Matrix, fixture.Resolver, fixture.Catalog));
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                fixture.Graph, fixture.Network, fixture.Guards, null!, fixture.Resolver, fixture.Catalog));
+                fixture.Graph, fixture.Network, fixture.Services, null!, fixture.Matrix, fixture.Resolver, fixture.Catalog));
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                fixture.Graph, fixture.Network, fixture.Guards, fixture.Matrix, null!, fixture.Catalog));
+                fixture.Graph, fixture.Network, fixture.Services, fixture.Guards, null!, fixture.Resolver, fixture.Catalog));
             Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
-                fixture.Graph, fixture.Network, fixture.Guards, fixture.Matrix, fixture.Resolver, null!));
+                fixture.Graph, fixture.Network, fixture.Services, fixture.Guards, fixture.Matrix, null!, fixture.Catalog));
+            Assert.Throws<ArgumentNullException>(() => new CheckPointRulePositioningStrategy(
+                fixture.Graph, fixture.Network, fixture.Services, fixture.Guards, fixture.Matrix, fixture.Resolver, null!));
         });
     }
 
@@ -861,6 +901,9 @@ internal class CheckPointRulePositioningStrategyTest
     private static CreationRuleNetworkInput NetworkInput() => new(
         [new IPAddressRange(IPAddress.Parse("10.0.0.1"))],
         [new IPAddressRange(IPAddress.Parse("10.0.1.1"))]);
+
+    private static IReadOnlyList<NetworkService> RequestedServices() =>
+        [new NetworkService { ProtoId = 6, DestinationPort = 443, DestinationPortEnd = 443 }];
 
     private static RulePositioningContext? InvalidContext(DirectInvalidContext invalid)
     {
@@ -943,6 +986,7 @@ internal class CheckPointRulePositioningStrategyTest
     {
         public RecordingGraphReader Graph { get; }
         public RecordingNetworkResolver Network { get; }
+        public RecordingServiceResolver Services { get; }
         public RecordingGuardReader Guards { get; }
         public RecordingMatrixReader Matrix { get; }
         public RecordingZoneResolver Resolver { get; }
@@ -975,13 +1019,14 @@ internal class CheckPointRulePositioningStrategyTest
                 RulebaseGraphReadResult.Success(new RulebaseGraphReadValue(
                     Snapshot(kManagementId, kGatewayId, "layer-default"), 1)), operationOrder);
             Network = new RecordingNetworkResolver(NetworkInput(), operationOrder);
+            Services = new RecordingServiceResolver(RequestedServices(), operationOrder);
             Guards = new RecordingGuardReader(operationOrder);
             Matrix = new RecordingMatrixReader(
                 DesignatedZoneMatrixReadResult.Success(new DesignatedZoneMatrixReadValue([])), operationOrder);
             Resolver = new RecordingZoneResolver(CreationRuleZoneResolutionResult.Success(ZoneInput()), operationOrder);
             Catalog = new RecordingCatalog(operationOrder) { Recipe = CreateDefaultRecipe() };
             Strategy = new CheckPointRulePositioningStrategy(
-                Graph, Network, Guards, Matrix, Resolver, Catalog);
+                Graph, Network, Services, Guards, Matrix, Resolver, Catalog);
 
             PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue> CreateDefaultRecipe()
             {
@@ -1028,6 +1073,35 @@ internal class CheckPointRulePositioningStrategyTest
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
             return Result;
+        }
+    }
+
+    private sealed class RecordingServiceResolver(
+        IReadOnlyList<NetworkService> services,
+        List<string> order) : ICreationRuleServiceResolver
+    {
+        public CreationRuleServiceResolutionResult Result { get; set; } =
+            CreationRuleServiceResolutionResult.Success(services);
+        public Exception? Exception { get; set; }
+        public int CallCount { get; private set; }
+        public WfReqTask? RequestTask { get; private set; }
+        public IReadOnlyCollection<WfReqTask>? TicketTasks { get; private set; }
+
+        public Task<CreationRuleServiceResolutionResult> ResolveAsync(
+            WfReqTask accessTask,
+            IReadOnlyCollection<WfReqTask> ticketTasks,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CallCount++;
+            RequestTask = accessTask;
+            TicketTasks = ticketTasks;
+            order.Add("service");
+            if (Exception != null)
+            {
+                throw Exception;
+            }
+            return Task.FromResult(Result);
         }
     }
 

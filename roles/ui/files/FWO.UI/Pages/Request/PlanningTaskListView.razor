@@ -12,7 +12,7 @@
 @* the tables come from all request tasks, so the tables and the mode button stay when only implementation tasks are shown *@
 @foreach (TaskListTable table in tables)
 {
-    <PlanningTaskListBody @key="table" Table="table" Mode="mode"
+    <PlanningTaskListBody @key="table" Table="table" Phase="Phase" Mode="mode"
         Rows="rowBuilder.Build(taskGroups, table, mode)"
         Columns="VisibleColumns(table, taskGroups)"
         HasActions="HasActions" RowActions="RowActions"

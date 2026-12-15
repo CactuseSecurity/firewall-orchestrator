@@ -244,6 +244,7 @@ INSERT INTO config_user_key (config_key) VALUES ('overviewDisplayLines');
 INSERT INTO config_user_key (config_key) VALUES ('modIconify');
 INSERT INTO config_user_key (config_key) VALUES ('resolveNetworkAreas');
 INSERT INTO config_user_key (config_key) VALUES ('reportingPersonalPreferredCollapseState');
+INSERT INTO config_user_key (config_key) VALUES ('reqTaskListUserColumnLayouts');
 
 INSERT INTO device_specific_config_node (node_type, object_key, display_name, sort_order)
 VALUES ('global', 'global', 'Global', 0)

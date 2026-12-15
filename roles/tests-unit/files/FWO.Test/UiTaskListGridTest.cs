@@ -1,3 +1,4 @@
+using FWO.Api.Client;
 using Bunit;
 using FWO.Config.Api;
 using FWO.Data;
@@ -21,8 +22,8 @@ internal sealed class UiTaskListGridTest
     private static readonly List<FancyColumn<GridRow>> kColumns =
     [
         new() { Key = ApprovalTaskListRowBuilder.kId, Title = "id", ValueSelector = row => row.Id, Reorderable = false },
-        new() { Key = ApprovalTaskListRowBuilder.kSource, Title = "source", ValueSelector = row => row.Source },
-        new() { Key = ApprovalTaskListRowBuilder.kService, Title = "service", ValueSelector = row => row.Service }
+        new() { Key = ApprovalTaskListRowBuilder.kSource, Title = "source", ValueSelector = row => row.Source, Hideable = true },
+        new() { Key = ApprovalTaskListRowBuilder.kService, Title = "service", ValueSelector = row => row.Service, Hideable = true }
     ];
 
     private RecordingSettingsApiConn configConnection = new();
@@ -46,6 +47,7 @@ internal sealed class UiTaskListGridTest
         BunitContext context = new();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddSingleton(userConfig);
+        context.Services.AddSingleton<ApiConnection>(configConnection);
         return context;
     }
 
@@ -53,28 +55,62 @@ internal sealed class UiTaskListGridTest
     {
         return context.Render<TaskListGrid<GridRow>>(parameters => parameters
             .Add(p => p.Table, TaskListTable.Access)
+            .Add(p => p.Phase, WorkflowPhases.approval)
             .Add(p => p.Items, kRows)
             .Add(p => p.Columns, kColumns));
     }
 
-    private static List<FancyColumnLayout> Layout(params string[] keys) => [.. keys.Select(key => new FancyColumnLayout(key, null))];
+    private static readonly List<FancyColumnLayout> kMovedLayout =
+    [
+        new(ApprovalTaskListRowBuilder.kId),
+        new(ApprovalTaskListRowBuilder.kService, 150),
+        new(ApprovalTaskListRowBuilder.kSource) { Hidden = true }
+    ];
+
+    private static readonly List<string> kMovedKeys =
+        [ApprovalTaskListRowBuilder.kId, ApprovalTaskListRowBuilder.kService, ApprovalTaskListRowBuilder.kSource];
+
+    private static readonly List<FancyColumnLayout> kPlanningLayout = [new(ApprovalTaskListRowBuilder.kId), new(ApprovalTaskListRowBuilder.kSource)];
 
     [Test]
-    public async Task Grid_KeepsAMovedColumnWithoutSavingIt()
+    public async Task Grid_SavesAMovedColumnAndKeepsTheTable()
     {
         await using BunitContext context = CreateContext();
         IRenderedComponent<TaskListGrid<GridRow>> grid = RenderGrid(context);
         FancyTable<GridRow> initialTable = grid.FindComponent<FancyTable<GridRow>>().Instance;
 
-        await grid.InvokeAsync(() => initialTable.ColumnLayoutChanged.InvokeAsync(
-            Layout(ApprovalTaskListRowBuilder.kId, ApprovalTaskListRowBuilder.kService, ApprovalTaskListRowBuilder.kSource)));
+        await grid.InvokeAsync(() => initialTable.ColumnLayoutChanged.InvokeAsync(kMovedLayout));
         grid.Render(parameters => parameters.Add(p => p.Columns, kColumns));
 
         Assert.Multiple(() =>
         {
             Assert.That(initialTable.EnableColumnReordering, Is.True);
             Assert.That(grid.FindComponent<FancyTable<GridRow>>().Instance, Is.SameAs(initialTable));
-            Assert.That(configConnection.UpsertConfigCallCount, Is.EqualTo(0));
+            Assert.That(configConnection.UpsertConfigCallCount, Is.EqualTo(1));
+            Assert.That(configConnection.LastUpsertConfigItems.Single().Key, Is.EqualTo("reqTaskListUserColumnLayouts"));
+            Assert.That(configConnection.LastUpsertConfigItems.Single().User, Is.EqualTo(42));
+            Assert.That(TaskListUserColumnLayout.Get(userConfig.ReqTaskListUserColumnLayouts, WorkflowPhases.approval, TaskListTable.Access),
+                Is.EqualTo(kMovedLayout));
+        });
+    }
+
+    [Test]
+    public async Task Grid_RestoresTheSavedLayoutOfItsPhase()
+    {
+        userConfig.ReqTaskListUserColumnLayouts = TaskListUserColumnLayout.Update(
+            TaskListUserColumnLayout.Update("", WorkflowPhases.approval, TaskListTable.Access, kMovedLayout),
+            WorkflowPhases.planning, TaskListTable.Access, kPlanningLayout);
+        await using BunitContext context = CreateContext();
+
+        IRenderedComponent<TaskListGrid<GridRow>> grid = RenderGrid(context);
+        FancyTable<GridRow> table = grid.FindComponent<FancyTable<GridRow>>().Instance;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(table.Columns.Select(column => column.Key), Is.EqualTo(kMovedKeys));
+            Assert.That(table.InitialColumnLayout, Is.EqualTo(kMovedLayout));
+            Assert.That(grid.FindAll($"th[data-column-key='{ApprovalTaskListRowBuilder.kSource}']"), Is.Empty);
+            Assert.That(grid.FindAll($"th[data-column-key='{ApprovalTaskListRowBuilder.kService}']"), Has.Count.EqualTo(1));
         });
     }
 

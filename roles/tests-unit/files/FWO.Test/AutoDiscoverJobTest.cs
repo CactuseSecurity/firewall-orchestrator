@@ -1,4 +1,5 @@
 using FWO.Api.Client.Queries;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.DeviceAutoDiscovery;
 using FWO.Middleware.Server.Jobs;
@@ -154,6 +155,119 @@ namespace FWO.Test
             await job.Execute(null!);
 
             Assert.That(job.FailureActionType, Is.EqualTo(nameof(ActionCode.DiscoveryProcessingFailed)));
+        }
+
+        [Test]
+        public async Task Execute_DeltaFailureIsReportedAsProcessingFailure()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new();
+            ScriptedAutoDiscoverJob job = new(apiConnection, [],
+                new DiscoveryProcessingException("Could not calculate autodiscovery changes.", new InvalidOperationException("lookup failed")));
+
+            await job.Execute(null!);
+
+            Assert.That(apiConnection.AlertDescriptions, Does.Contain(nameof(ActionCode.DiscoveryProcessingFailed)));
+        }
+
+        [Test]
+        public async Task Execute_CancellationDuringFailureAlertStopsBeforeNextManagement()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new() { ManagementCount = 2 };
+            using CancellationTokenSource cancellation = new();
+            FailureReportingAutoDiscoverJob job = new(apiConnection, new SimulatedGlobalConfig(), cancellation);
+
+            await job.Execute(null!, cancellation.Token);
+
+            Assert.That(job.DiscoveredManagementIds, Is.EqualTo(new List<int> { 1 }));
+            Assert.That(apiConnection.Queries, Does.Not.Contain(MonitorQueries.addLogEntry));
+        }
+
+        [Test]
+        public async Task Execute_LogPreparationFailureDoesNotSkipNextManagement()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new() { ManagementCount = 2 };
+            FailureTextGlobalConfig config = new();
+            FailureReportingAutoDiscoverJob job = new(apiConnection, config);
+
+            await job.Execute(null!);
+
+            Assert.That(job.DiscoveredManagementIds, Is.EqualTo(new List<int> { 1, 2 }));
+            Assert.That(config.FailureCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Execute_CancellationDuringFailureLogStopsBeforeNextManagement()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new() { ManagementCount = 2 };
+            using CancellationTokenSource cancellation = new();
+            FailureTextGlobalConfig config = new(cancellation);
+            FailureReportingAutoDiscoverJob job = new(apiConnection, config);
+
+            await job.Execute(null!, cancellation.Token);
+
+            Assert.That(job.DiscoveredManagementIds, Is.EqualTo(new List<int> { 1 }));
+        }
+
+        [Test]
+        public async Task SetAlert_UnknownActionReturnsStoredAlertIdWithoutPromptLog()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new();
+            FailureReportingAutoDiscoverJob job = new(apiConnection, new SimulatedGlobalConfig());
+
+            long? alertId = await job.SaveAction(new ActionItem
+            {
+                ActionType = "UnknownAction",
+                ManagementId = 1,
+                Supermanager = "mds-1"
+            });
+
+            Assert.That(alertId, Is.EqualTo(42));
+            Assert.That(apiConnection.Queries, Does.Contain(MonitorQueries.addAlert));
+        }
+
+        private sealed class FailureTextGlobalConfig(CancellationTokenSource? cancellation = null) : SimulatedGlobalConfig
+        {
+            public int FailureCount { get; private set; }
+
+            public override string GetText(string key)
+            {
+                if (key == "scheduled_autodiscovery" && FailureCount == 0)
+                {
+                    FailureCount++;
+                    if (cancellation != null)
+                    {
+                        cancellation.Cancel();
+                        throw new OperationCanceledException(cancellation.Token);
+                    }
+                    throw new InvalidOperationException("translation unavailable");
+                }
+                return base.GetText(key);
+            }
+        }
+
+        private sealed class FailureReportingAutoDiscoverJob(
+            ScriptedDiscoveryApiConnection apiConnection, GlobalConfig globalConfig, CancellationTokenSource? alertCancellation = null)
+            : AutoDiscoverJob(apiConnection, globalConfig)
+        {
+            public List<int> DiscoveredManagementIds { get; } = [];
+
+            public Task<long?> SaveAction(ActionItem action) => SetAlert(action);
+
+            protected override AutoDiscoveryBase CreateDiscovery(Management management)
+            {
+                DiscoveredManagementIds.Add(management.Id);
+                return new ScriptedDiscovery(management, apiConnection, [], new InvalidOperationException("discovery failed"), null);
+            }
+
+            protected override Task<long?> SetAlert(ActionItem action)
+            {
+                if (alertCancellation != null)
+                {
+                    alertCancellation.Cancel();
+                    throw new OperationCanceledException(alertCancellation.Token);
+                }
+                return base.SetAlert(action);
+            }
         }
 
         private sealed class ProcessingFailureAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)

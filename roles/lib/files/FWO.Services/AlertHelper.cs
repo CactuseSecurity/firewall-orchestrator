@@ -102,7 +102,8 @@ namespace FWO.Services
                         && (!additionalAlertData.CompareDesc || x.Description == description
                             || additionalAlertData.RelatedDescriptions?.Contains(x.Description ?? "") == true)
                         && (!additionalAlertData.CompareTitle || x.Title == title));
-                    foreach (Alert existingAlert in existingAlerts)
+                    // Failure alerts may have several related descriptions; other alerts retain the original one-match behavior.
+                    foreach (Alert existingAlert in additionalAlertData.RelatedDescriptions == null ? existingAlerts.Take(1) : existingAlerts)
                     {
                         await AcknowledgeAlert(apiConnection, existingAlert.Id, additionalAlertData.UserId);
                     }

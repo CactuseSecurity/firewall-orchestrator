@@ -96,6 +96,22 @@ namespace FWO.Test
             Assert.That(apiConnection.AcknowledgedIds, Is.EquivalentTo(new long[] { 11, 12 }));
         }
 
+        [Test]
+        public async Task SetAlert_WithoutRelatedDescriptionsAcknowledgesOnlyFirstMatch()
+        {
+            AlertApiFake apiConnection = new();
+            apiConnection.OpenAlerts.AddRange([
+                new Alert { Id = 21, AlertCode = AlertCode.Autodiscovery, ManagementId = 7, Description = nameof(ActionCode.AddGatewayToExistingManagement) },
+                new Alert { Id = 22, AlertCode = AlertCode.Autodiscovery, ManagementId = 7, Description = nameof(ActionCode.AddGatewayToExistingManagement) }
+            ]);
+
+            await AlertHelper.SetAlert(apiConnection, kAlertTitle, nameof(ActionCode.AddGatewayToExistingManagement),
+                GlobalConst.kAutodiscovery, AlertCode.Autodiscovery,
+                new AlertHelper.AdditionalAlertData { MgmtId = 7, CompareDesc = true });
+
+            Assert.That(apiConnection.AcknowledgedIds, Is.EqualTo(new long[] { 21 }));
+        }
+
         private sealed class AlertApiFake : SimulatedApiConnection
         {
             private static readonly ReturnId[] kAddedAlertIds = [new ReturnId { NewIdLong = 1 }];

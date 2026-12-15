@@ -105,10 +105,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetDeltas_ReportsLookupFailureAsNoChanges()
+        public void GetDeltas_ThrowsWhenStoredManagementLookupFails()
         {
             AutoDiscoveryBase discovery = new(CreateSuper(), new DiscoveryApi { FailManagementLookup = true }, true);
-            Assert.That(await discovery.GetDeltas([new Management { Name = "new" }]), Is.Empty);
+            DiscoveryProcessingException? error = Assert.ThrowsAsync<DiscoveryProcessingException>(
+                () => discovery.GetDeltas([new Management { Name = "new" }]));
+            Assert.That(error?.InnerException, Is.TypeOf<InvalidOperationException>());
         }
 
         [Test]

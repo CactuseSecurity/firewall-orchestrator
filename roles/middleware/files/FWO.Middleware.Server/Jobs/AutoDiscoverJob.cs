@@ -110,7 +110,7 @@ namespace FWO.Middleware.Server.Jobs
         /// <summary>Classifies failures by whether discovery had already returned changes.</summary>
         private static ActionCode FailureActionCode(Exception error, bool discoveryCompleted)
         {
-            if (discoveryCompleted)
+            if (discoveryCompleted || error is DiscoveryProcessingException)
             {
                 return ActionCode.DiscoveryProcessingFailed;
             }

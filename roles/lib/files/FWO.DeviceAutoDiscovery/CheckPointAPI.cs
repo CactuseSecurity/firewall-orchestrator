@@ -61,7 +61,7 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets the domains known to the Check Point management.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
-        /// <returns>The returned domains (possibly empty), or <see langword="null"/> when the query fails. Neither an empty nor a null MDS result is a complete discovery.</returns>
+        /// <returns>The returned domains (possibly empty), or <see langword="null"/> when the query fails or its result is incomplete. Neither an empty nor a null MDS result is a complete discovery.</returns>
         public async Task<List<Domain>?> GetDomains(string session)
         {
             List<Domain> domainList = [];
@@ -75,6 +75,8 @@ namespace FWO.DeviceAutoDiscovery
                 if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DomainList == null)
                     return null;
                 domainList.AddRange(response.Data.DomainList);
+                if (response.Data.Total == null)
+                    return response.Data.DomainList.Count < kPageSize ? domainList : null;
                 if (domainList.Count >= response.Data.Total)
                     break;
                 if (response.Data.DomainList.Count == 0)
@@ -87,7 +89,7 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets all gateways and management servers returned by Check Point.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
-        /// <returns>The returned devices, or <see langword="null"/> when the query fails.</returns>
+        /// <returns>The returned devices, or <see langword="null"/> when the query fails or its result is incomplete.</returns>
         public async Task<List<CpDevice>?> GetAllCpDevices(string session)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
@@ -103,6 +105,8 @@ namespace FWO.DeviceAutoDiscovery
                 if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DeviceList == null)
                     return null;
                 allDevices.AddRange(response.Data.DeviceList);
+                if (response.Data.Total == null)
+                    return response.Data.DeviceList.Count < kPageSize ? allDevices : null;
                 if (allDevices.Count >= response.Data.Total)
                     return allDevices;
                 if (response.Data.DeviceList.Count == 0)
@@ -256,7 +260,7 @@ namespace FWO.DeviceAutoDiscovery
         public List<Domain> DomainList { get; set; } = [];
 
         [JsonProperty("total"), JsonPropertyName("total")]
-        public int Total { get; set; }
+        public int? Total { get; set; }
     }
 
     public class Domain
@@ -298,7 +302,7 @@ namespace FWO.DeviceAutoDiscovery
         public List<CpDevice> DeviceList { get; set; } = [];
 
         [JsonProperty("total"), JsonPropertyName("total")]
-        public int Total { get; set; }
+        public int? Total { get; set; }
     }
 
     public class CpDevice

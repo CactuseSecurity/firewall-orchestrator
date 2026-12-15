@@ -94,6 +94,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FullPageWithoutTotalIsRejectedForDomainsAndDevices()
+        {
+            DiscoveryHttpHandler handler = new();
+            string fullPage = JsonSerializer.Serialize(new
+            {
+                objects = Enumerable.Range(1, 500).Select(number => new { name = $"object-{number}" })
+            });
+            handler.Responses.Enqueue((HttpStatusCode.OK, fullPage));
+            handler.Responses.Enqueue((HttpStatusCode.OK, fullPage));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That(await client.GetDomains("session"), Is.Null);
+            Assert.That(await client.GetAllCpDevices("session"), Is.Null);
+            Assert.That(handler.Requests, Has.Count.EqualTo(2));
+        }
+
+        [Test]
         public async Task Managers_FailedQueryReturnsNull()
         {
             DiscoveryHttpHandler handler = new();

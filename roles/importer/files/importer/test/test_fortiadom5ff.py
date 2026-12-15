@@ -223,6 +223,7 @@ def test_handle_svc_protocol_uses_any_protocol_for_ip_without_protocol_number():
 
     handle_svc_protocol({"protocol": FORTI_PROTOCOL_IP}, service_objects, "simple", "svc", "foreground", None)
 
+    assert len(service_objects) == 1
     assert service_objects[0]["ip_proto"] == -1
 
 
@@ -238,6 +239,7 @@ def test_handle_svc_protocol_uses_any_protocol_for_ip_protocol_number_zero():
         None,
     )
 
+    assert len(service_objects) == 1
     assert service_objects[0]["ip_proto"] == -1
     assert service_objects[0]["svc_port"] is None
     assert service_objects[0]["svc_port_end"] is None

@@ -8194,8 +8194,8 @@ INSERT INTO txt VALUES ('H5411d', 'German', 'Die pers&ouml;nliche Zeitzone gilt 
 INSERT INTO txt VALUES ('H5411d', 'English', 'Your time zone controls display and report time selection. Leave it at the installation default to follow global changes. The UTC offset can change with daylight saving time. Calendar dates stay the same.');
 INSERT INTO txt VALUES ('H5411e', 'German', 'Das Datums- und Zeitformat ist unabh&auml;ngig von der Sprache. JSON und CSV enthalten Zeitpunkte im ISO-8601-Format mit Offset.');
 INSERT INTO txt VALUES ('H5411e', 'English', 'Choose a date and time format independently of the language. JSON and CSV use ISO 8601 instants with offsets.');
-INSERT INTO txt VALUES ('H5411f', 'German', 'Datumsfilter f&uuml;r Zeitstempel im Monitoring und in &Auml;nderungsreports verwenden den ganzen Kalendertag in Ihrer Zeitzone. Bei der Zeitumstellung werden beide Vorkommen einer doppelten Stunde ber&uuml;cksichtigt.');
-INSERT INTO txt VALUES ('H5411f', 'English', 'Date filters for timestamps in monitoring and change reports cover the whole calendar day in your time zone. When the clock goes back, the filter includes both occurrences of the repeated hour.');
+INSERT INTO txt VALUES ('H5411f', 'German', 'Datumsfilter f&uuml;r Zeitstempel in Tabellen, z.B. im Monitoring, in &Auml;nderungsreports, in Tickets und im Report-Archiv, verwenden den ganzen Kalendertag in Ihrer Zeitzone. Bei der Zeitumstellung werden beide Vorkommen einer doppelten Stunde ber&uuml;cksichtigt.');
+INSERT INTO txt VALUES ('H5411f', 'English', 'Date filters for timestamps in tables, e.g. in monitoring, change reports, tickets and the report archive, cover the whole calendar day in your time zone. When the clock goes back, the filter includes both occurrences of the repeated hour.');
 INSERT INTO txt VALUES ('H5412', 'German',  'UI - Pro Abruf geholte Elemente: Definiert die (maximale) Anzahl der Objekte, die bei der Reporterzeugung, beim Aufbau der rechten Randleiste und beim Laden der Produktionsregeln f&uuml;r den Soll-Ist-Abgleich in einem Schritt geholt werden.
     Dies kann genutzt werden, um die Performanz zu optimieren, wenn n&ouml;tig.
 ');

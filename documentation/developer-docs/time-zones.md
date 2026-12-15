@@ -14,7 +14,7 @@ The installation setting is an IANA identifier such as `Europe/Berlin`. Personal
 
 For missing local times in the spring gap, `FwoTime.ToInstant` advances to the first valid minute. During the autumn overlap it picks the earlier occurrence. Polling intervals measure elapsed time. Calendar jobs use the installation clock. Vendor times with an explicit offset keep their instant. For unlabelled FortiManager and Check Point values, the importer uses the effective device-specific `managementTimeZone`, falling back to the installation zone. The settings page and the settings import only accept an IANA name or an empty value for it (`DeviceSpecificSettingValueRules`).
 
-Texts read by several people, such as notification mails and generated report names, use the calendar day or the clock of the installation zone. Comments and other per-user views use the reader's display zone and format.
+Texts read by several people, such as notification mails, interface decommission notes and generated report names, use the calendar day or the clock of the installation zone. Notification mails and decommission notes write that day in the installation's default date format, never in the author's personal format. Comments and other per-user views use the reader's display zone and format.
 
 ## Upgrading from 10.2
 

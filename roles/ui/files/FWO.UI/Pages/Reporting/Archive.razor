@@ -71,6 +71,7 @@
             </Column>
             <Column TableItem="ReportFile" Title="@(userConfig.GetText("template"))" Field="@(reportFile => reportFile.Template.Name)" Filterable="true"/>
             <Column TableItem="ReportFile" Title="@(userConfig.GetText("generation_date"))" Field="@(reportFile => reportFile.GenerationDateStart)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="ReportFile" /></CustomIFilters>
                 <Template>
                     @(userConfig.FormatTime(context.GenerationDateStart))
                 </Template>

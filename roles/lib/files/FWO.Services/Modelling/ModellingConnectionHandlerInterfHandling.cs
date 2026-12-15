@@ -1,5 +1,6 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
@@ -7,6 +8,7 @@ using FWO.Logging;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Components.Authorization;
+using System.Globalization;
 
 
 namespace FWO.Services.Modelling
@@ -83,8 +85,20 @@ namespace FWO.Services.Modelling
             return true;
         }
 
-        /// <summary>Shared decommission notes use the installation calendar in the configured date format.</summary>
-        internal string FormatDecommissionDate(DateTime instant) => userConfig.FormatDate(userConfig.InstallationDate(instant));
+        /// <summary>
+        /// Other users read the decommission note, so it shows the calendar day of the installation zone in the
+        /// installation's default date format, never in the author's personal one. Without a global configuration
+        /// the note falls back to ISO 8601, the default date format.
+        /// </summary>
+        internal string FormatDecommissionDate(DateTime instant)
+        {
+            GlobalConfig? globalConfig = userConfig.GlobalConfig;
+            if (globalConfig == null)
+            {
+                return userConfig.InstallationDate(instant).ToString("O", CultureInfo.InvariantCulture);
+            }
+            return globalConfig.FormatDate(globalConfig.InstallationDate(instant));
+        }
 
         /// <summary>Remove an interface and notify the owners of its dependent connections.</summary>
         public async Task DecommissionInterface(string reason, bool proposeAlternative, ModellingConnection? proposedInterface,

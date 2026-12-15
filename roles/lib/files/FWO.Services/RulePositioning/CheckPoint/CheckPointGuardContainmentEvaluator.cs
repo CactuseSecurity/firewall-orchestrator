@@ -29,26 +29,41 @@ internal static class CheckPointGuardContainmentEvaluator
         }
 
         List<IPAddressRange> definite = BuildDefiniteCoverage(side.Terms, cancellationToken);
+        List<IPAddressRange> uncovered = SubtractKnownCoverage(requestedRanges, definite, cancellationToken);
+        bool hasKnownOverlap = KnownCoverageOverlaps(requestedRanges, definite);
         if (side.IsNegated)
         {
-            if (requestedRanges.Any(requested => definite.Any(known => IpOperations.RangeOverlapExists(requested, known))))
+            if (uncovered.Count == 0)
             {
                 return CheckPointGuardContainmentResult.NotContained;
+            }
+            if (hasKnownOverlap)
+            {
+                return CheckPointGuardContainmentResult.Indeterminate;
             }
             return CouldUnknownOverlap(side.Terms, requestedRanges)
                 ? CheckPointGuardContainmentResult.Indeterminate
                 : CheckPointGuardContainmentResult.Contained;
         }
 
-        List<IPAddressRange> uncovered = SubtractKnownCoverage(requestedRanges, definite, cancellationToken);
         if (uncovered.Count == 0)
         {
             return CheckPointGuardContainmentResult.Contained;
+        }
+        if (hasKnownOverlap)
+        {
+            return CheckPointGuardContainmentResult.Indeterminate;
         }
         return CouldUnknownOverlap(side.Terms, uncovered)
             ? CheckPointGuardContainmentResult.Indeterminate
             : CheckPointGuardContainmentResult.NotContained;
     }
+
+    /// <summary>Checks whether any requested range overlaps known guard coverage.</summary>
+    private static bool KnownCoverageOverlaps(
+        IReadOnlyCollection<IPAddressRange> requested,
+        IReadOnlyCollection<IPAddressRange> coverage) =>
+        requested.Any(candidate => coverage.Any(known => IpOperations.RangeOverlapExists(candidate, known)));
 
     /// <summary>Unions per-term definite positive coverage without leaking exclusions across terms.</summary>
     private static List<IPAddressRange> BuildDefiniteCoverage(

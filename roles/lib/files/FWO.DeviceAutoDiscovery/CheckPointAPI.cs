@@ -61,7 +61,7 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets the domains known to the Check Point management.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
-        /// <returns>The returned domains, including a dummy standalone domain when the successful response is empty; <see langword="null"/> when the query fails. A null result must not be interpreted as no domains.</returns>
+        /// <returns>The returned domains (possibly empty), or <see langword="null"/> when the query fails. Neither an empty nor a null MDS result is a complete discovery.</returns>
         public async Task<List<Domain>?> GetDomains(string session)
         {
             List<Domain> domainList = [];
@@ -79,11 +79,6 @@ namespace FWO.DeviceAutoDiscovery
                     break;
                 if (response.Data.DomainList.Count == 0)
                     return null;
-            }
-            if (domainList.Count == 0)
-            {
-                Log.WriteDebug(Autodiscovery, "found no domains - assuming this is a standard management, adding dummy domain with empty name");
-                domainList.Add(new Domain { Name = "" });
             }
             return domainList;
         }

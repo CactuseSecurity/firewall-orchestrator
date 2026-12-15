@@ -182,6 +182,24 @@ namespace FWO.Test
         }
 
         [Test]
+        public void Run_ThrowsWhenMdsReportsNoDomains()
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            management.DomainUid = "known-domain-uid";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[],"total":0}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+            Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
+        }
+
+        [Test]
         public void Run_ThrowsWhenDomainGatewayQueryFails()
         {
             Management management = CreateManagement();
@@ -267,23 +285,53 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_FailedMdsUidLookupPreservesStoredUid()
+        public async Task Run_FailedMdsUidLookupPreservesStoredUidAndDiscoversDomains()
         {
             Management management = CreateManagement();
             management.Uid = "stored-uid";
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
             handler.Responses.Enqueue((HttpStatusCode.Forbidden, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
+            handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             DiscoveryApi api = new();
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            List<Management> changes = await discovery.Run();
             Assert.Multiple(() =>
             {
                 Assert.That(management.Uid, Is.EqualTo("stored-uid"));
                 Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.updateManagementUids));
-                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
+                Assert.That(changes.Single().Name, Is.EqualTo("mds__domain-1"));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task Run_StandaloneWithoutManagerUidStillDiscoversGateways()
+        {
+            Management management = CreateManagement(DeviceTypeIds.kCheckPointR8x);
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"gateway","uid":"gateway-uid","type":"simple-gateway"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            DiscoveryApi api = new();
+
+            List<Management> changes = await CreateDiscovery(management, api, handler).Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changes.Single().Devices.Single().Uid, Is.EqualTo("gateway-uid"));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.updateManagementUids));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
             });
         }
 

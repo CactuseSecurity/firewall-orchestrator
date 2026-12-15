@@ -40,7 +40,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Domains_EmptyListBecomesStandaloneAndErrorsReturnNull()
+        public async Task Domains_EmptyListStaysEmptyAndErrorsReturnNull()
         {
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[],"total":0}"""));
@@ -48,13 +48,13 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.BadRequest, "{}"));
             StubCheckPointClient client = CreateClient(handler);
 
-            List<Domain> standalone = (await client.GetDomains("session"))!;
+            List<Domain> emptyDomains = (await client.GetDomains("session"))!;
             List<Domain> domains = (await client.GetDomains("session"))!;
             List<Domain>? failed = await client.GetDomains("session");
 
             Assert.Multiple(() =>
             {
-                Assert.That(standalone.Single().Name, Is.Empty);
+                Assert.That(emptyDomains, Is.Empty);
                 Assert.That(domains.Single().Uid, Is.EqualTo("uid-1"));
                 Assert.That(domains.Single().DomainType, Is.EqualTo("domain"));
                 Assert.That(failed, Is.Null);

@@ -5,14 +5,10 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Monitoring;
-using FWO.Ui.Pages.Reporting.Reports;
-using FWO.Ui.Services;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -35,12 +31,6 @@ namespace FWO.Test
         {
             return typeof(MonitorWorkflow).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(typeof(MonitorWorkflow).FullName, name);
-        }
-
-        private static MethodInfo GetPrivateMethod<TComponent>(string name)
-        {
-            return typeof(TComponent).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                ?? throw new MissingMethodException(typeof(TComponent).FullName, name);
         }
 
         private static void InvokeAllowingUnrenderedStateHasChanged(MonitorWorkflow component, string methodName, params object[] args)
@@ -513,7 +503,7 @@ namespace FWO.Test
 
         private static BunitContext CreatePageContext(MonitorWorkflowApiConn apiConn)
         {
-            BunitContext context = CreatePopupContext(Roles.Admin, out _);
+            BunitContext context = UiMonitorWorkflowStateChangePopupTest.CreatePopupContext(Roles.Admin, out _);
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
             return context;
@@ -828,171 +818,6 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task ReportedTickets_RenderedForWorkflowMonitoring_ShowsAutoCreateButton()
-        {
-            await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddBlazorTable();
-            context.Services.AddSingleton<UserConfig>(new MonitorWorkflowUserConfig());
-            WfReqTask reqTask = new()
-            {
-                Id = 2,
-                TicketId = 1,
-                Title = "Req",
-                StateId = 3,
-                TaskType = WfTaskType.access.ToString()
-            };
-            reqTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
-            WfTicket ticket = new()
-            {
-                Id = 1,
-                Title = "Ticket",
-                StateId = 2,
-                Tasks = [reqTask]
-            };
-            bool autoCreateClicked = false;
-
-            IRenderedComponent<ReportedTickets> component = context.Render<ReportedTickets>(parameters => parameters
-                .Add(p => p.Tickets, [ticket])
-                .Add(p => p.StateNames, new Dictionary<int, string> { [2] = "Approved", [3] = "Implementation" })
-                .Add(p => p.SelectedReportType, ReportType.TicketReport)
-                .Add(p => p.DetailedView, true)
-                .Add(p => p.ShowFullTicket, true)
-                .Add(p => p.TaskTypes, [WfTaskType.access])
-                .Add(p => p.ShowStateChangeButtons, true)
-                .Add(p => p.SortDescendingById, true)
-                .Add(p => p.CanAutoCreateImplementationTasks, (Func<WfTicket, WfReqTask, bool>)((_, _) => true))
-                .Add(p => p.AutoCreateImplementationTasks, (Func<WfTicket, WfReqTask, Task>)((_, _) =>
-                {
-                    autoCreateClicked = true;
-                    return Task.CompletedTask;
-                })));
-
-            component.Find("tbody a").Click();
-
-            Assert.That(component.Markup, Does.Contain("Autocreate implementation tasks"));
-
-            component.Find("button.btn-warning").Click();
-
-            Assert.That(autoCreateClicked, Is.True);
-        }
-
-        [Test]
-        public void ReportedTickets_GetFlowBundleId_ReturnsStoredBundleId()
-        {
-            WfReqTask reqTask = new();
-            reqTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
-
-            MethodInfo method = GetPrivateMethod<ReportedTickets>("GetFlowBundleId");
-
-            Assert.That(method.Invoke(new ReportedTickets(), [reqTask]), Is.EqualTo("bundle-1-2"));
-        }
-
-        [Test]
-        public async Task StateChangePopup_UsesCallbacksAndResolvesStateNames()
-        {
-            bool applied = false;
-            bool closed = false;
-            MonitorWorkflowStateChangePopup popup = new();
-            SetProperty(popup, nameof(MonitorWorkflowStateChangePopup.Display), true);
-            SetProperty(popup, nameof(MonitorWorkflowStateChangePopup.StateNames), new Dictionary<int, string> { [3] = "Implementation" });
-            SetProperty(popup, nameof(MonitorWorkflowStateChangePopup.ApplyStateChange), (Func<Task>)(() =>
-            {
-                applied = true;
-                return Task.CompletedTask;
-            }));
-            SetProperty(popup, nameof(MonitorWorkflowStateChangePopup.CloseStateDialog), (Action)(() => closed = true));
-
-            string namedState = (string)GetPrivateMethod<MonitorWorkflowStateChangePopup>("StateIdToString").Invoke(popup, [3])!;
-            string fallbackState = (string)GetPrivateMethod<MonitorWorkflowStateChangePopup>("StateIdToString").Invoke(popup, [99])!;
-            await (Task)GetPrivateMethod<MonitorWorkflowStateChangePopup>("Apply").Invoke(popup, null)!;
-            GetPrivateMethod<MonitorWorkflowStateChangePopup>("Close").Invoke(popup, null);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(namedState, Is.EqualTo("Implementation"));
-                Assert.That(fallbackState, Is.EqualTo("99"));
-                Assert.That(applied, Is.True);
-                Assert.That(closed, Is.True);
-                Assert.That(typeof(MonitorWorkflowStateChangePopup).GetProperty(nameof(MonitorWorkflowStateChangePopup.Display))!.GetValue(popup), Is.False);
-            });
-        }
-
-        [Test]
-        public async Task StateChangePopup_RenderedVisible_ShowsStateModeAndHelp()
-        {
-            await using BunitContext context = CreatePopupContext(Roles.Admin, out _);
-
-            IRenderedComponent<MonitorWorkflowStateChangePopup> component = RenderStateChangePopup(context);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(component.Markup, Does.Contain("Change state: Ticket 42"));
-                Assert.That(component.Markup, Does.Contain("Promote to"));
-                Assert.That(component.Markup, Does.Contain("Implementation"));
-                Assert.That(component.Markup, Does.Contain("State change mode"));
-                Assert.That(component.Markup, Does.Contain("Local only"));
-                Assert.That(component.Markup, Does.Contain("Mode help"));
-            });
-        }
-
-        [Test]
-        public async Task StateChangePopup_RenderedHidden_DoesNotRenderPopupBody()
-        {
-            await using BunitContext context = CreatePopupContext(Roles.Admin, out _);
-
-            IRenderedComponent<MonitorWorkflowStateChangePopup> component = RenderStateChangePopup(context, display: false);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(component.Markup, Does.Not.Contain("Change state: Ticket 42"));
-                Assert.That(component.Markup, Does.Not.Contain("Promote to"));
-                Assert.That(component.FindAll("button"), Is.Empty);
-            });
-        }
-
-        [Test]
-        public async Task StateChangePopup_SaveAndCancelButtons_InvokeCallbacks()
-        {
-            await using BunitContext context = CreatePopupContext(Roles.Admin, out _);
-            bool applied = false;
-            bool closed = false;
-            IRenderedComponent<MonitorWorkflowStateChangePopup> component = RenderStateChangePopup(context,
-                applyStateChange: () =>
-                {
-                    applied = true;
-                    return Task.CompletedTask;
-                },
-                closeStateDialog: () => closed = true);
-
-            component.WaitForAssertion(() => Assert.That(component.Find("button.btn-primary").HasAttribute("disabled"), Is.False));
-            component.Find("button.btn-primary").Click();
-            component.Find("button.btn-secondary").Click();
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(applied, Is.True);
-                Assert.That(closed, Is.True);
-                Assert.That(component.Instance.Display, Is.False);
-            });
-        }
-
-        [TestCase(Roles.Auditor)]
-        public async Task StateChangePopup_NonAdminGetsDisabledSaveButton(string role)
-        {
-            await using BunitContext context = CreatePopupContext(role, out _);
-
-            IRenderedComponent<MonitorWorkflowStateChangePopup> component = RenderStateChangePopup(context);
-
-            component.WaitForAssertion(() =>
-            {
-                var saveButtons = component.FindAll("button.btn-primary");
-                Assert.That(saveButtons, Has.Count.EqualTo(1));
-                Assert.That(saveButtons[0].HasAttribute("disabled"), Is.True);
-            });
-        }
-
         private static void AssertPopup(MonitorWorkflow component, WfObjectScopes scope, string objectName, int targetStateId)
         {
             Assert.Multiple(() =>
@@ -1005,36 +830,6 @@ namespace FWO.Test
             });
         }
 
-        private static BunitContext CreatePopupContext(string role, out MonitorWorkflowUserConfig userConfig)
-        {
-            BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddAuthorizationCore();
-            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddScoped<DomEventService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
-            userConfig = new MonitorWorkflowUserConfig();
-            userConfig.User.Roles = [role];
-            userConfig.SetExecutionMode(role);
-            context.Services.AddSingleton<UserConfig>(userConfig);
-            return context;
-        }
-
-        private static IRenderedComponent<MonitorWorkflowStateChangePopup> RenderStateChangePopup(BunitContext context, bool display = true,
-            Func<Task>? applyStateChange = null, Action? closeStateDialog = null)
-        {
-            IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
-                .AddChildContent<MonitorWorkflowStateChangePopup>(child => child
-                    .Add(p => p.Display, display)
-                    .Add(p => p.ObjectName, "Ticket 42")
-                    .Add(p => p.TargetStateId, 3)
-                    .Add(p => p.StateChangeMode, MonitoringStateChangeMode.LocalOnly)
-                    .Add(p => p.AvailableTargetStateIds, [2, 3])
-                    .Add(p => p.StateNames, new Dictionary<int, string> { [2] = "Approved", [3] = "Implementation" })
-                    .Add(p => p.ApplyStateChange, applyStateChange ?? (() => Task.CompletedTask))
-                    .Add(p => p.CloseStateDialog, closeStateDialog ?? (() => { }))));
-            return wrapper.FindComponent<MonitorWorkflowStateChangePopup>();
-        }
     }
 
     internal sealed class MonitorWorkflowUserConfig : SimulatedUserConfig

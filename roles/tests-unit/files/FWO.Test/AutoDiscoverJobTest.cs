@@ -130,6 +130,39 @@ namespace FWO.Test
             Assert.That(apiConnection.AlertDescriptions, Does.Contain(ActionCode.WaitForTempLoginFailureToPass.ToString()));
         }
 
+        [Test]
+        public async Task Execute_AlertWriteFailureDoesNotSkipFollowingManagement()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new() { ManagementCount = 2 };
+            FailingAlertAutoDiscoverJob job = new(apiConnection);
+
+            await job.Execute(null!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(job.DiscoveredManagementIds, Is.EqualTo(new List<int> { 1, 2 }));
+                Assert.That(apiConnection.Queries, Does.Contain(MonitorQueries.addLogEntry));
+            });
+        }
+
+        private sealed class FailingAlertAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)
+            : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
+        {
+            public List<int> DiscoveredManagementIds { get; } = [];
+
+            protected override AutoDiscoveryBase CreateDiscovery(Management management)
+            {
+                DiscoveredManagementIds.Add(management.Id);
+                Exception? failure = management.Id == 1 ? new InvalidOperationException("discovery failed") : null;
+                return new ScriptedDiscovery(management, apiConnection, [], failure, null);
+            }
+
+            protected override Task<long?> SetAlert(ActionItem action)
+            {
+                throw new InvalidOperationException("alert write failed");
+            }
+        }
+
         private sealed class ScriptedAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection,
             List<Management> changes, Exception? failure = null, CancellationTokenSource? cancellationTokenSource = null)
             : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
@@ -158,6 +191,7 @@ namespace FWO.Test
 
         private sealed class ScriptedDiscoveryApiConnection : JobTestApiConnectionBase
         {
+            public int ManagementCount { get; init; } = 1;
             public List<string> AlertDescriptions { get; } = [];
 
             protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
@@ -165,11 +199,11 @@ namespace FWO.Test
             {
                 if (query == DeviceQueries.getManagementsDetails)
                 {
-                    List<Management> managements =
-                    [
-                        new() { Id = 1, Name = "mds", Hostname = "mds.example.test",
-                            DeviceType = new DeviceType { Id = 13, Name = "CheckPoint" } }
-                    ];
+                    List<Management> managements = [.. Enumerable.Range(1, ManagementCount).Select(id => new Management
+                    {
+                        Id = id, Name = $"mds-{id}", Hostname = "mds.example.test",
+                        DeviceType = new DeviceType { Id = 13, Name = "CheckPoint" }
+                    })];
                     return Task.FromResult((QueryResponseType)(object)managements);
                 }
                 if (query == MonitorQueries.addAlert)

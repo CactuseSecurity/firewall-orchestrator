@@ -401,11 +401,16 @@ namespace FWO.Test
         public async Task AnalyzeActions_DiscoveryQueryFailure_ShowsError()
         {
             Harness h = new();
-            h.SetActions(Action(ActionCode.DiscoveryQueryFailed, json: "Could not retrieve domains"));
+            ActionItem failedAction = Action(ActionCode.DiscoveryQueryFailed, json: "Could not retrieve domains");
+            failedAction.Supermanager = "mds-1";
+            h.SetActions(failedAction);
 
             await h.Call("AnalyzeActions");
 
-            Assert.That(h.Messages.Single().Message, Is.EqualTo(h.UserConfig.GetText("autodiscovery_query_failed")));
+            Assert.That(h.Messages.Single().Message,
+                Is.EqualTo(string.Format(h.UserConfig.GetText("autodiscovery_query_failed"), failedAction.Supermanager, failedAction.JsonData)));
+            Assert.That(h.Messages.Single().Message, Does.Contain("mds-1"));
+            Assert.That(h.Messages.Single().Message, Does.Contain("Could not retrieve domains"));
             Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("autodiscovery")));
         }
 

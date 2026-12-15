@@ -103,14 +103,44 @@ namespace FWO.Middleware.Server.Jobs
                     Supermanager = superManagement.Name,
                     JsonData = excMgm.Message
                 };
-                await SetAlert(actionException);
-                await AlertHelper.AddLogEntry(apiConnection, 1, globalConfig.GetText("scheduled_autodiscovery"),
-                    $"Ran into exception while handling management {superManagement.Name} (id: {superManagement.Id}): " + excMgm.Message,
-                    GlobalConst.kAutodiscovery, superManagement.Id);
+                await ReportDiscoveryFailure(superManagement, actionException, excMgm, cancellationToken);
             }
         }
 
-        private async Task<long?> SetAlert(ActionItem action)
+        /// <summary>Attempts to record a discovery failure without interrupting discovery of other managements.</summary>
+        private async Task ReportDiscoveryFailure(Management management, ActionItem action, Exception discoveryError, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await SetAlert(action);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception alertError)
+            {
+                Log.WriteError(LogMessageTitle, $"Could not record autodiscovery alert for management {management.Name} (id: {management.Id}).", alertError);
+            }
+
+            try
+            {
+                await AlertHelper.AddLogEntry(apiConnection, 1, globalConfig.GetText("scheduled_autodiscovery"),
+                    $"Ran into exception while handling management {management.Name} (id: {management.Id}): " + discoveryError.Message,
+                    GlobalConst.kAutodiscovery, management.Id);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception logError)
+            {
+                Log.WriteError(LogMessageTitle, $"Could not record autodiscovery log for management {management.Name} (id: {management.Id}).", logError);
+            }
+        }
+
+        /// <summary>Persists an autodiscovery alert and records its prompt log.</summary>
+        protected virtual async Task<long?> SetAlert(ActionItem action)
         {
             string title = "Supermanagement: " + action.Supermanager;
             lastMgmtAlertId = await AlertHelper.SetAlert(apiConnection, title, action.ActionType ?? "", GlobalConst.kAutodiscovery, AlertCode.Autodiscovery,

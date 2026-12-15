@@ -24,6 +24,11 @@ namespace FWO.DeviceAutoDiscovery
         protected virtual CheckPointClient CreateCheckPointClient(Management management) => new(management, CheckCertificates);
 
 
+        /// <summary>Discovers Check Point domains and gateways and calculates their changes.</summary>
+        /// <param name="cancellationToken">Stops discovery before incomplete results can become deltas.</param>
+        /// <returns>The management and gateway changes found by discovery.</returns>
+        /// <exception cref="InvalidOperationException">The management is missing or discovery returns incomplete results.</exception>
+        /// <exception cref="NotSupportedException">The management has an unsupported Check Point type.</exception>
         override public async Task<List<Management>> Run(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -67,8 +72,8 @@ namespace FWO.DeviceAutoDiscovery
                     Log.WriteWarning(Autodiscovery, $"skipping Check Point autodiscovery for unsupported device type id {SuperManagement.DeviceType.Id}");
                     throw new NotSupportedException($"Unsupported Check Point device type id {SuperManagement.DeviceType.Id}.");
                 }
-                // A failed MDS domain query must not be interpreted as a complete deletion.
-                if (domainList == null)
+                // A failed or empty MDS domain query must not be interpreted as a complete deletion.
+                if (domainList == null || (SuperManagement.DeviceType.Id == kMdsDeviceTypeId && domainList.Count == 0))
                 {
                     Log.WriteWarning(Autodiscovery, $"could not retrieve domains for {SuperManagement.Name}; aborting autodiscovery");
                     throw new InvalidOperationException($"Could not retrieve domains for Check Point management '{SuperManagement.Name}'.");
@@ -161,6 +166,11 @@ namespace FWO.DeviceAutoDiscovery
             return discoveredDevices;
         }
 
+        /// <summary>Updates the stored management UID when a lookup succeeds; otherwise keeps the stored value.</summary>
+        /// <param name="mgm">Management whose UID may be updated.</param>
+        /// <param name="restClientCP">Check Point client used for the lookup.</param>
+        /// <param name="sessionId">Current management session identifier.</param>
+        /// <returns>A task that completes after the lookup and any resulting update.</returns>
         private async Task UpdateMgmUids(Management mgm, CheckPointClient restClientCP, string sessionId)
         {
             string uid;
@@ -175,7 +185,8 @@ namespace FWO.DeviceAutoDiscovery
 
             if (string.IsNullOrEmpty(uid))
             {
-                throw new InvalidOperationException($"Could not retrieve UID for Check Point management '{mgm.Name}'.");
+                Log.WriteWarning(Autodiscovery, $"Could not retrieve UID for Check Point management '{mgm.Name}'; keeping the stored UID and continuing discovery.");
+                return;
             }
             mgm.Uid = uid;
 
@@ -225,6 +236,10 @@ namespace FWO.DeviceAutoDiscovery
             }
         }
 
+        /// <summary>Gets gateway devices for a domain, excluding Check Point management hosts and cluster members.</summary>
+        /// <param name="restClientCP">Check Point client used for the gateway query.</param>
+        /// <param name="sessionIdPerDomain">Session identifier for the selected domain.</param>
+        /// <returns>Gateway devices, or <see langword="null"/> if the query fails.</returns>
         private async Task<Device[]?> GetGateways(CheckPointClient restClientCP, string sessionIdPerDomain)
         {
             List<CpDevice>? devList = await restClientCP.GetGateways(@sessionIdPerDomain);

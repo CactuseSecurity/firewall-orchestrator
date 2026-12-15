@@ -265,7 +265,12 @@ namespace FWO.Services.Workflow
             }
 
             ActTicket = await dbAcc!.UpdateTicketInDb(ActTicket);
-            TicketList[TicketList.FindIndex(x => x.Id == ActTicket.Id)] = ActTicket;
+            // the ticket of a direct link may be saved before the ticket list is loaded; LoadTicketList keeps it then
+            int ticketIndex = TicketList.FindIndex(x => x.Id == ActTicket.Id);
+            if (ticketIndex >= 0)
+            {
+                TicketList[ticketIndex] = ActTicket;
+            }
         }
 
         private async Task AddNewTicket()
@@ -415,6 +420,19 @@ namespace FWO.Services.Workflow
             return !string.IsNullOrWhiteSpace(groupDn)
                 && (DistName.DnEquals(groupDn, userConfig.User.Dn)
                     || userConfig.User.Groups.Any(group => DistName.DnEquals(group, groupDn)));
+        }
+
+        /// <summary>
+        /// Narrows an already loaded ticket to what the user of this handler may see under the workflow visibility groups,
+        /// with the same rule as the ticket list of the UI: request tasks, approvals and implementation tasks in states
+        /// the user's groups do not cover are removed. Does nothing unless the workflow is visibility based.
+        /// Needs the state matrices, see <see cref="InitStateMatrices"/>.
+        /// </summary>
+        /// <param name="ticket">Fully loaded ticket; its task lists are narrowed in place.</param>
+        /// <returns>False if the user may not see the ticket at all.</returns>
+        public bool RestrictToVisibleParts(WfTicket ticket)
+        {
+            return ApplyVisibilityRestrictions(ticket);
         }
 
         private bool ApplyVisibilityRestrictions(WfTicket ticket)

@@ -38,7 +38,9 @@ namespace FWO.Data
 
         VarianceAnalysis = 71,
 
-        ComplianceCheck = 81
+        ComplianceCheck = 81,
+
+        FlowSyncSkippedRules = 91
     }
 
     public class Alert

@@ -347,11 +347,19 @@
     {
         foreach (TenantGateway tenGw in tenantDevices.TenantGateways)
         {
-            foreach (DeviceSelect dev in allDevs.SelectMany(mgm => mgm.Devices).Where(dev => dev.Id == tenGw.VisibleGateway.Id))
-            {
-                dev.Visible = true;
-                dev.Shared = tenGw.Shared;
-            }
+            SetGatewayVisible(allDevs, tenGw);
+        }
+    }
+
+    /// <summary>
+    /// Marks the gateway of the tenant gateway entry as visible for the tenant in the gateway selection, with its shared flag.
+    /// </summary>
+    private static void SetGatewayVisible(List<ManagementSelect> allDevs, TenantGateway tenGw)
+    {
+        foreach (DeviceSelect dev in allDevs.SelectMany(mgm => mgm.Devices).Where(dev => dev.Id == tenGw.VisibleGateway.Id))
+        {
+            dev.Visible = true;
+            dev.Shared = tenGw.Shared;
         }
     }
 

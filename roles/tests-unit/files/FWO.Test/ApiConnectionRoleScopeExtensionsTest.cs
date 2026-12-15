@@ -213,7 +213,7 @@ namespace FWO.Test
             public override void DisposeSubscriptions<T>()
             { }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             { }
         }
     }

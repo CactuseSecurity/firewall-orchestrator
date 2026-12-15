@@ -546,154 +546,202 @@
         }
     }
 
+    /// <summary>
+    /// Adds the dragged elements to the source of the connection.
+    /// </summary>
     private async Task HandleSrcDrop()
     {
-        if (ConnHandler is null)
+        await HandleNwDrop(Direction.Source);
+    }
+
+    /// <summary>
+    /// Adds the dragged elements to the destination of the connection.
+    /// </summary>
+    private async Task HandleDstDrop()
+    {
+        await HandleNwDrop(Direction.Destination);
+    }
+
+    /// <summary>
+    /// Adds the dragged interface or network elements to the source or destination of the connection.
+    /// The drag container is emptied in any case.
+    /// </summary>
+    private async Task HandleNwDrop(Direction direction)
+    {
+        if (ConnHandler is not null)
         {
-            Container.Clear();
-            return;
-        }
-        if(Container.ConnElement != null)
-        {
-            if (!ConnHandler.InterfaceAllowedWithNetworkArea(Container.ConnElement))
+            if (Container.ConnElement != null)
             {
-                DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
-                Container.Clear();
-                return;
+                await DropInterface(ConnHandler, Container.ConnElement);
             }
-
-            if(ConnHandler.ActConn.IsInterface)
+            else if (!NwDropForbidden(ConnHandler, direction))
             {
-                await ConnHandler.RequestReplaceInterface(Container.ConnElement);
-            }
-            else
-            {
-                ConnHandler.InterfaceToConn(Container.ConnElement);
-            }
-        }
-        else if(!ConnHandler.SrcDropForbidden())
-        {
-            if(Container.AppRoleElements.Count > 0)
-            {
-                if(ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(Direction.Source, Container.AppRoleElements))
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                ConnHandler.AppRolesToSource(Container.AppRoleElements);
-            }
-            if(Container.AreaElements.Count > 0)
-            {
-                if(ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(Direction.Source, Container.AreaElements))
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                if (!ConnHandler.IsNotInterfaceForeignToApp())
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                if (!ConnHandler.NetworkAreaUseAllowed(Container.AreaElements, Direction.Source, out (string Title, string Text) reason))
-                {
-                    DisplayMessageInUi(default, reason.Title, reason.Text, true);
-                    Container.Clear();
-                    return;
-                }
-
-                ConnHandler.AreasToSource(Container.AreaElements);
-            }
-            if(Container.NwGroupElements.Count > 0)
-            {
-                ConnHandler.NwGroupToSource(Container.NwGroupElements);
-            }
-            if(Container.AppServerElements.Count > 0)
-            {
-                ConnHandler.AppServerToSource(Container.AppServerElements);
+                DropNwElems(ConnHandler, direction);
             }
         }
         Container.Clear();
     }
 
-    private async Task HandleDstDrop()
+    /// <summary>
+    /// True if network elements must not be dropped into the given direction of the connection.
+    /// </summary>
+    private static bool NwDropForbidden(ModellingConnectionHandler connHandler, Direction direction)
     {
-        if (ConnHandler is null)
+        return direction == Direction.Source ? connHandler.SrcDropForbidden() : connHandler.DstDropForbidden();
+    }
+
+    /// <summary>
+    /// Uses a dropped interface in the connection: an interface replaces the interface it requests, any other connection
+    /// uses it. Shows a message and does nothing if the network areas of the connection do not allow the interface.
+    /// </summary>
+    private async Task DropInterface(ModellingConnectionHandler connHandler, ModellingConnection interf)
+    {
+        if (!connHandler.InterfaceAllowedWithNetworkArea(interf))
         {
-            Container.Clear();
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
             return;
         }
-        if(Container.ConnElement != null)
+
+        if(connHandler.ActConn.IsInterface)
         {
-            if (!ConnHandler.InterfaceAllowedWithNetworkArea(Container.ConnElement))
+            await connHandler.RequestReplaceInterface(interf);
+        }
+        else
+        {
+            connHandler.InterfaceToConn(interf);
+        }
+    }
+
+    /// <summary>
+    /// Adds the dragged app roles, areas, network groups and app servers in this order.
+    /// Stops at refused app roles or areas; a message is shown then.
+    /// </summary>
+    private void DropNwElems(ModellingConnectionHandler connHandler, Direction direction)
+    {
+        bool toSource = direction == Direction.Source;
+        if(Container.AppRoleElements.Count > 0)
+        {
+            if(!CommonServiceAllows(connHandler, () => connHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, Container.AppRoleElements)))
             {
-                DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
-                Container.Clear();
                 return;
             }
-
-            if(ConnHandler.ActConn.IsInterface)
-            {
-                await ConnHandler.RequestReplaceInterface(Container.ConnElement);
-            }
-            else
-            {
-                ConnHandler.InterfaceToConn(Container.ConnElement);
-            }
+            AddAppRoles(connHandler, Container.AppRoleElements, toSource);
         }
-        else if(!ConnHandler.DstDropForbidden())
+        if(Container.AreaElements.Count > 0)
         {
-            if(Container.AppRoleElements.Count > 0)
+            if(!DroppedAreasAllowed(connHandler, direction))
             {
-                if(ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(Direction.Destination, Container.AppRoleElements))
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                ConnHandler.AppRolesToDestination(Container.AppRoleElements);
+                return;
             }
-            if(Container.AreaElements.Count > 0)
-            {
-                if(ConnHandler.ActConn.IsCommonService && !ConnHandler.ComSvcContainsOnlyNetworkAreasInDirection(Direction.Destination, Container.AreaElements))
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                if (!ConnHandler.IsNotInterfaceForeignToApp())
-                {
-                    DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
-                    Container.Clear();
-                    return;
-                }
-
-                if (!ConnHandler.NetworkAreaUseAllowed(Container.AreaElements, Direction.Destination, out (string Title, string Text) reason))
-                {
-                    DisplayMessageInUi(default, reason.Title, reason.Text, true);
-                    Container.Clear();
-                    return;
-                }
-
-                ConnHandler.AreasToDestination(Container.AreaElements);
-            }
-            if(Container.NwGroupElements.Count > 0)
-            {
-                ConnHandler.NwGroupToDestination(Container.NwGroupElements);
-            }
-            if(Container.AppServerElements.Count > 0)
-            {
-                ConnHandler.AppServerToDestination(Container.AppServerElements);
-            }
+            AddAreas(connHandler, Container.AreaElements, toSource);
         }
-        Container.Clear();
+        if(Container.NwGroupElements.Count > 0)
+        {
+            AddNwGroups(connHandler, Container.NwGroupElements, toSource);
+        }
+        if(Container.AppServerElements.Count > 0)
+        {
+            AddAppServers(connHandler, Container.AppServerElements, toSource);
+        }
+    }
+
+    /// <summary>
+    /// A common service may only contain network areas in a direction.
+    /// </summary>
+    /// <param name="onlyNetworkAreas">Checks whether the direction would contain only network areas with the dropped elements;
+    /// only called for a common service.</param>
+    private bool CommonServiceAllows(ModellingConnectionHandler connHandler, Func<bool> onlyNetworkAreas)
+    {
+        if(connHandler.ActConn.IsCommonService && !onlyNetworkAreas())
+        {
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9031"), true);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Checks that the dragged network areas may be added to the given direction: a common service may only contain
+    /// network areas there, the connection must not be an interface of another app, and the network area settings must
+    /// allow them. Shows a message if not.
+    /// </summary>
+    private bool DroppedAreasAllowed(ModellingConnectionHandler connHandler, Direction direction)
+    {
+        if(!CommonServiceAllows(connHandler, () => connHandler.ComSvcContainsOnlyNetworkAreasInDirection(direction, Container.AreaElements)))
+        {
+            return false;
+        }
+        if (!connHandler.IsNotInterfaceForeignToApp())
+        {
+            DisplayMessageInUi(default, userConfig.GetText("edit_connection"), userConfig.GetText("U9024"), true);
+            return false;
+        }
+        if (!connHandler.NetworkAreaUseAllowed(Container.AreaElements, direction, out (string Title, string Text) reason))
+        {
+            DisplayMessageInUi(default, reason.Title, reason.Text, true);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Adds app roles to the source or the destination of the connection.
+    /// </summary>
+    private static void AddAppRoles(ModellingConnectionHandler connHandler, List<ModellingAppRole> appRoles, bool toSource)
+    {
+        if(toSource)
+        {
+            connHandler.AppRolesToSource(appRoles);
+        }
+        else
+        {
+            connHandler.AppRolesToDestination(appRoles);
+        }
+    }
+
+    /// <summary>
+    /// Adds network areas to the source or the destination of the connection.
+    /// </summary>
+    private static void AddAreas(ModellingConnectionHandler connHandler, List<ModellingNetworkArea> areas, bool toSource)
+    {
+        if(toSource)
+        {
+            connHandler.AreasToSource(areas);
+        }
+        else
+        {
+            connHandler.AreasToDestination(areas);
+        }
+    }
+
+    /// <summary>
+    /// Adds network groups to the source or the destination of the connection.
+    /// </summary>
+    private static void AddNwGroups(ModellingConnectionHandler connHandler, List<ModellingNwGroup> nwGroups, bool toSource)
+    {
+        if(toSource)
+        {
+            connHandler.NwGroupToSource(nwGroups);
+        }
+        else
+        {
+            connHandler.NwGroupToDestination(nwGroups);
+        }
+    }
+
+    /// <summary>
+    /// Adds app servers to the source or the destination of the connection.
+    /// </summary>
+    private static void AddAppServers(ModellingConnectionHandler connHandler, List<ModellingAppServer> appServers, bool toSource)
+    {
+        if(toSource)
+        {
+            connHandler.AppServerToSource(appServers);
+        }
+        else
+        {
+            connHandler.AppServerToDestination(appServers);
+        }
     }
 
     private async Task HandleSvcDrop()

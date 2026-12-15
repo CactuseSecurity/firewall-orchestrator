@@ -2,13 +2,13 @@
 
 @implements IDisposable
 
-<div class="w-100 card @Class" style="border: transparent;">
+<div class="w-100 card border-0 fwo-collapse @Class">
     <div class="btn-group btn-group-sm w-100">
         <button type="button" class="btn btn-@Style @HeaderClass" @onclick="ToggleCollapse"> <span class="@(show ? Icons.CollapseUp : Icons.CollapseDown)"></span> </button>
-        <div class="btn btn-sm btn-@Style @HeaderClass text-start" style="width: calc(100% - 50px) !important; opacity:0.65; cursor: default; pointer-events: none;">
+        <div class="btn btn-sm btn-@Style @HeaderClass text-start collapse-header-title">
           @if (UseHtmlTitle)
             {
-               <div style="pointer-events: auto;">
+               <div class="pe-auto">
                     @TitleWithHtml
                </div>
             }

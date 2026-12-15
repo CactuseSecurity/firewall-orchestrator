@@ -28,14 +28,14 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static readonly List<string> kExpectedKeys =
     [
         "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "rulesetNameFormat", "commonServiceRulesetNameFormat",
-        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride",
+        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride", "provisionNewRulesDisabled",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
         "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",
         "scUrl", "scCredential", "scLookupRequesterId",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "modellingCreateAppZones",
+        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
         "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),

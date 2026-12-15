@@ -160,7 +160,7 @@ namespace FWO.Test
             },
             lowestEndState: 100);
 
-            List<long> ticketIds = GetPrivatePropertyValue<List<long>>(component, "OpenRemovedTicketIds");
+            List<long> ticketIds = (List<long>)GetPrivateMethod("GetOpenRemovedTicketIds").Invoke(component, null)!;
 
             Assert.That(ticketIds, Is.EqualTo(new List<long> { 1001 }));
         }
@@ -185,7 +185,7 @@ namespace FWO.Test
             lowestEndState: 100);
 
             GetPrivateMethod("UpdateTicketStateFilter", typeof(string)).Invoke(component, ["10"]);
-            List<long> filteredTicketIds = GetPrivatePropertyValue<List<long>>(component, "OpenRemovedTicketIds");
+            List<long> filteredTicketIds = (List<long>)GetPrivateMethod("GetOpenRemovedTicketIds").Invoke(component, null)!;
 
             Assert.That(filteredTicketIds, Is.EqualTo(new List<long> { 1001 }));
         }
@@ -217,7 +217,7 @@ namespace FWO.Test
             GetPrivateMethod("BuildRequestedInterfaceRows").Invoke(component, null);
             GetPrivateMethod("RefreshDisplayedRequestedInterfaceRows").Invoke(component, null);
 
-            List<long> ticketIds = GetPrivatePropertyValue<List<long>>(component, "OpenRemovedTicketIds");
+            List<long> ticketIds = (List<long>)GetPrivateMethod("GetOpenRemovedTicketIds").Invoke(component, null)!;
 
             Assert.That(ticketIds, Is.EqualTo(new List<long> { 1001 }));
         }

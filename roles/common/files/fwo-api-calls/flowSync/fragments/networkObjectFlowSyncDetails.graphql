@@ -16,6 +16,8 @@ fragment networkObjectFlowSyncDetails on firewall_nw_object {
     id_flat: objgrp_flat_id
     byFlatId: objectByObjgrpFlatMemberId {
       obj_id
+      obj_name
+      obj_uid
       obj_ip
       obj_ip_end
       type: stm_obj_typ {

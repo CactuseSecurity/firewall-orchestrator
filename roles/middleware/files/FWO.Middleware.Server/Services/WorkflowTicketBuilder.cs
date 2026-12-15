@@ -30,7 +30,7 @@ internal sealed class WorkflowTicketBuilder
     /// Builds the ticket object that is persisted through the existing whole-ticket insert path.
     /// </summary>
     public WfTicket Build(CreateTicketRequest request, int ticketStateId, int requesterId, RuleTaskLookups lookups,
-        Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences)
+        Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences, string actualRequester = "")
     {
         TicketBuildContext context = new();
         IReadOnlyDictionary<string, string> timeObjectOriginSuffixes =
@@ -55,7 +55,7 @@ internal sealed class WorkflowTicketBuilder
             PreWorkflowTicketReference = request.PreWorkflowTicketReference,
             StateId = ticketStateId,
             Requester = BuildRequester(requesterId),
-            AdditionalInfo = BuildTicketAdditionalInfo(request),
+            AdditionalInfo = BuildTicketAdditionalInfo(request, actualRequester),
             Locked = true,
             Tasks = tasks
         };
@@ -153,13 +153,20 @@ internal sealed class WorkflowTicketBuilder
         };
     }
 
-    private static string BuildTicketAdditionalInfo(CreateTicketRequest request)
+    /// <summary>
+    /// Builds the ticket's additional info: the free-text contact and requestor of the request, and the
+    /// authenticated caller as actual requester, so that a requestor naming another person stays traceable.
+    /// </summary>
+    /// <param name="request">The high-level request payload.</param>
+    /// <param name="actualRequester">Dn (else login name) of the authenticated caller; empty for internal callers.</param>
+    private static string BuildTicketAdditionalInfo(CreateTicketRequest request, string actualRequester)
     {
         Dictionary<string, string> additionalInfo = [];
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactName, request.RuleContactName);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestContactId, request.RuleContactId);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorName, request.RequestorName);
         AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.RequestorId, request.RequestorId);
+        AddAdditionalInfoValue(additionalInfo, AdditionalInfoKeys.ActualRequester, actualRequester);
         return JsonSerializer.Serialize(additionalInfo);
     }
 
@@ -202,38 +209,109 @@ internal sealed class WorkflowTicketBuilder
             }
         }
 
-        for (int index = 0; index < request.AddressGroups.Count; index++)
-        {
-            try
-            {
-                CreateTicketRequest.CreateAddressGroupRequest addressGroup = request.AddressGroups[index];
-                AddEntity(entities, ParseLocalEntityId(addressGroup.Id, "address group"), WorkflowTicketEntity.FromAddressGroup(addressGroup));
-            }
-            catch (ArgumentException exception)
-            {
-                context.InvalidEntityIds.Add(request.AddressGroups[index].Id);
-                AddValidationError(context.ValidationErrors, $"addressGroups[{index}]", exception);
-            }
-        }
-
-        for (int index = 0; index < request.ServiceGroups.Count; index++)
-        {
-            try
-            {
-                CreateTicketRequest.CreateServiceGroupRequest serviceGroup = request.ServiceGroups[index];
-                AddEntity(entities, ParseLocalEntityId(serviceGroup.Id, "service group"), WorkflowTicketEntity.FromServiceGroup(serviceGroup));
-            }
-            catch (ArgumentException exception)
-            {
-                context.InvalidEntityIds.Add(request.ServiceGroups[index].Id);
-                AddValidationError(context.ValidationErrors, $"serviceGroups[{index}]", exception);
-            }
-        }
-
+        AddGroupEntities(request, entities, context);
         AddTimeObjectEntities(request, entities, context, timeObjectOriginSuffixes);
 
         return entities;
     }
+
+    /// <summary>
+    /// Adds the groups declared with the predicate <c>create</c> to the entity index. Groups with the predicate
+    /// <c>modify</c> are existing Flow groups: they are only checked for a positive id that is modified once.
+    /// </summary>
+    private static void AddGroupEntities(CreateTicketRequest request, Dictionary<long, WorkflowTicketEntity> entities,
+        TicketBuildContext context)
+    {
+        HashSet<long> modifiedAddressGroupIds = [];
+        for (int index = 0; index < request.AddressGroups.Count; index++)
+        {
+            CreateTicketRequest.CreateAddressGroupRequest addressGroup = request.AddressGroups[index];
+            string path = $"addressGroups[{index}]";
+            if (!IsGroupDeclaration(new(addressGroup.Predicate, addressGroup.Id, path), modifiedAddressGroupIds, context))
+            {
+                continue;
+            }
+
+            try
+            {
+                AddEntity(entities, ParseLocalEntityId(addressGroup.Id, "address group"), WorkflowTicketEntity.FromAddressGroup(addressGroup));
+            }
+            catch (ArgumentException exception)
+            {
+                context.InvalidEntityIds.Add(addressGroup.Id);
+                AddValidationError(context.ValidationErrors, path, exception);
+            }
+        }
+
+        HashSet<long> modifiedServiceGroupIds = [];
+        for (int index = 0; index < request.ServiceGroups.Count; index++)
+        {
+            CreateTicketRequest.CreateServiceGroupRequest serviceGroup = request.ServiceGroups[index];
+            string path = $"serviceGroups[{index}]";
+            if (!IsGroupDeclaration(new(serviceGroup.Predicate, serviceGroup.Id, path), modifiedServiceGroupIds, context))
+            {
+                continue;
+            }
+
+            try
+            {
+                AddEntity(entities, ParseLocalEntityId(serviceGroup.Id, "service group"), WorkflowTicketEntity.FromServiceGroup(serviceGroup));
+            }
+            catch (ArgumentException exception)
+            {
+                context.InvalidEntityIds.Add(serviceGroup.Id);
+                AddValidationError(context.ValidationErrors, path, exception);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks the predicate of a group entry. Returns true for a new group declaration (<c>create</c>); for
+    /// <c>modify</c> it checks the id of the existing group and returns false; an invalid predicate is reported.
+    /// </summary>
+    private static bool IsGroupDeclaration(GroupEntryReference entry, HashSet<long> modifiedGroupIds, TicketBuildContext context)
+    {
+        RequestAction requestAction;
+        try
+        {
+            requestAction = WorkflowTicketEntity.ResolveGroupRequestAction(entry.Predicate);
+        }
+        catch (ArgumentException exception)
+        {
+            if (entry.Id < 0)
+            {
+                context.InvalidEntityIds.Add(entry.Id);
+            }
+            AddValidationError(context.ValidationErrors, entry.Path, exception);
+            return false;
+        }
+
+        if (requestAction == RequestAction.create)
+        {
+            return true;
+        }
+
+        if (entry.Id <= 0)
+        {
+            context.ValidationErrors.Add(new RequestValidationError
+            {
+                Path = $"{entry.Path}.id",
+                Message = $"The group id '{entry.Id}' must be the positive id of an existing Flow group when the predicate is 'modify'."
+            });
+        }
+        else if (!modifiedGroupIds.Add(entry.Id))
+        {
+            context.ValidationErrors.Add(new RequestValidationError
+            {
+                Path = $"{entry.Path}.id",
+                Message = $"Flow group id {entry.Id} must not be modified more than once in one request."
+            });
+        }
+        return false;
+    }
+
+    /// <summary>The predicate, id and request path of one group entry.</summary>
+    private sealed record GroupEntryReference(string? Predicate, long Id, string Path);
 
     private static void AddTimeObjectEntities(CreateTicketRequest request,
         Dictionary<long, WorkflowTicketEntity> entities, TicketBuildContext context,
@@ -288,30 +366,59 @@ internal sealed class WorkflowTicketBuilder
         WorkflowTicketTaskContext taskContext = new(entities, ticketStateId, flowReferences, context);
         for (int index = 0; index < request.AddressGroups.Count; index++)
         {
+            CreateTicketRequest.CreateAddressGroupRequest group = request.AddressGroups[index];
+            string path = $"addressGroups[{index}]";
+            if (!WorkflowTicketEntity.TryResolveGroupRequestAction(group.Predicate, out RequestAction requestAction))
+            {
+                continue; // already reported by the entity index
+            }
+
             try
             {
-                tasks.Add(BuildNetworkGroupTask(request.AddressGroups[index], taskContext, context.TaskNumber++,
-                    $"addressGroups[{index}]"));
+                int taskNumber = context.TaskNumber++;
+                AddTask(tasks, requestAction == RequestAction.modify
+                    ? WorkflowTicketGroupModifyBuilder.BuildNetworkGroupModifyTask(group, taskContext, taskNumber, path)
+                    : BuildNetworkGroupTask(group, taskContext, taskNumber, path));
             }
             catch (ArgumentException exception)
             {
-                AddValidationError(context.ValidationErrors, $"addressGroups[{index}]", exception);
+                AddValidationError(context.ValidationErrors, path, exception);
             }
         }
 
         for (int index = 0; index < request.ServiceGroups.Count; index++)
         {
+            CreateTicketRequest.CreateServiceGroupRequest group = request.ServiceGroups[index];
+            string path = $"serviceGroups[{index}]";
+            if (!WorkflowTicketEntity.TryResolveGroupRequestAction(group.Predicate, out RequestAction requestAction))
+            {
+                continue; // already reported by the entity index
+            }
+
             try
             {
-                tasks.Add(BuildServiceGroupTask(request.ServiceGroups[index], taskContext, context.TaskNumber++,
-                    $"serviceGroups[{index}]"));
+                int taskNumber = context.TaskNumber++;
+                AddTask(tasks, requestAction == RequestAction.modify
+                    ? WorkflowTicketGroupModifyBuilder.BuildServiceGroupModifyTask(group, taskContext, taskNumber, path)
+                    : BuildServiceGroupTask(group, taskContext, taskNumber, path));
             }
             catch (ArgumentException exception)
             {
-                AddValidationError(context.ValidationErrors, $"serviceGroups[{index}]", exception);
+                AddValidationError(context.ValidationErrors, path, exception);
             }
         }
         return tasks;
+    }
+
+    /// <summary>
+    /// Adds a task unless building it failed; its validation errors are already reported.
+    /// </summary>
+    private static void AddTask(List<WfReqTask> tasks, WfReqTask? task)
+    {
+        if (task != null)
+        {
+            tasks.Add(task);
+        }
     }
 
     private static WfReqTask BuildNetworkGroupTask(CreateTicketRequest.CreateAddressGroupRequest group,
@@ -655,7 +762,11 @@ internal sealed class WorkflowTicketBuilder
         throw new ArgumentException($"Reference id {reference} is not valid for field '{field}'.");
     }
 
-    private static WfReqElement BuildGroupMemberElement(long memberId, Dictionary<long, WorkflowTicketEntity> entities, ElemFieldType field,
+    /// <summary>
+    /// Builds the element of one group member: an existing Flow object for a positive id, otherwise the object
+    /// declared in the request under the negative id.
+    /// </summary>
+    internal static WfReqElement BuildGroupMemberElement(long memberId, Dictionary<long, WorkflowTicketEntity> entities, ElemFieldType field,
         FlowReferenceCatalog flowReferences)
     {
         if (memberId > 0)
@@ -697,7 +808,11 @@ internal sealed class WorkflowTicketBuilder
         };
     }
 
-    private static string BuildGroupAdditionalInfo(string groupName, long groupId)
+    /// <summary>
+    /// Serializes the additional info of a group task: the group name and the group id (negative for a group
+    /// declared in the request, positive for an existing Flow group).
+    /// </summary>
+    internal static string BuildGroupAdditionalInfo(string groupName, long groupId)
     {
         Dictionary<string, string> additionalInfo = new()
         {
@@ -743,7 +858,10 @@ internal sealed class WorkflowTicketBuilder
         throw new ArgumentException($"Unknown request object id {id}.");
     }
 
-    private static WfApproval BuildApproval(int stateId)
+    /// <summary>
+    /// Builds the initial approval of a request task.
+    /// </summary>
+    internal static WfApproval BuildApproval(int stateId)
     {
         return new WfApproval
         {

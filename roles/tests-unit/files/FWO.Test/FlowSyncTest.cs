@@ -55,6 +55,11 @@ namespace FWO.Test
             public List<int> ManagementDataRequests { get; } = [];
             public List<(long ControlId, int MgmId)> CompletedImportControlUpdates { get; } = [];
             public Action? OnRemovedMappingsCleared { get; set; }
+            public List<Alert> Alerts { get; } = [];
+            public Dictionary<int, List<FlowSyncSkipCauseInsert>> StoredSkipCauses { get; } = [];
+            public List<FlowSyncRequest> Requests { get; set; } = [];
+            public List<(List<int> MgmIds, DateTime HandledUntil)> CompletedRequests { get; } = [];
+            public List<(int MgmId, bool? Succeeded)> StatusUpdates { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -260,6 +265,65 @@ namespace FWO.Test
                     CompletedImportControlId = GetVariable<long>(variables, "controlId");
                     CompletedImportControlUpdates.Add((CompletedImportControlId.Value, GetVariable<int>(variables, "mgmId")));
                     return Task.FromResult((T)(object)new MutationResult { AffectedRows = 1 });
+                }
+                if (query == FlowQueries.getFlowSyncRequests)
+                {
+                    return Task.FromResult((T)(object)Requests);
+                }
+                if (query == FlowQueries.setFlowSyncStarted)
+                {
+                    StatusUpdates.Add((GetVariable<int>(variables, "mgmId"), null));
+                    return Task.FromResult((T)new object());
+                }
+                if (query == FlowQueries.setFlowSyncFinished)
+                {
+                    StatusUpdates.Add((GetVariable<int>(variables, "mgmId"), GetVariable<bool>(variables, "succeeded")));
+                    return Task.FromResult((T)new object());
+                }
+                if (query == FlowQueries.deleteFlowSyncRequests)
+                {
+                    CompletedRequests.Add((GetVariable<List<int>>(variables, "mgmIds"), GetVariable<DateTime>(variables, "handledUntil")));
+                    return Task.FromResult((T)(object)new MutationResult { AffectedRows = 1 });
+                }
+                if (query == FlowQueries.replaceFlowSyncSkipCauses)
+                {
+                    int mgmId = GetVariable<int>(variables, "mgmId");
+                    // like the mutation, the result counts the deleted rows that blocked rules
+                    int previousBlockingCount = StoredSkipCauses.GetValueOrDefault(mgmId, []).Count(cause => cause.BlockedRuleCount > 0);
+                    StoredSkipCauses[mgmId] = GetVariable<List<FlowSyncSkipCauseInsert>>(variables, "causes");
+                    return Task.FromResult((T)(object)new MutationResult { AffectedRows = previousBlockingCount });
+                }
+                if (query == MonitorQueries.getLatestAlertByManagement)
+                {
+                    int mgmId = GetVariable<int>(variables, "mgmId");
+                    int alertCode = GetVariable<int>(variables, "alertCode");
+                    List<Alert> latest = [.. Alerts.Where(alert => alert.ManagementId == mgmId && (int?)alert.AlertCode == alertCode)
+                        .OrderByDescending(alert => alert.Id).Take(1)];
+                    return Task.FromResult((T)(object)latest);
+                }
+                if (query == MonitorQueries.getOpenAlerts)
+                {
+                    return Task.FromResult((T)(object)Alerts.Where(alert => alert.AckTimestamp == null).ToList());
+                }
+                if (query == MonitorQueries.addAlert)
+                {
+                    long alertId = Alerts.Count + 1;
+                    Alerts.Add(new Alert
+                    {
+                        Id = alertId,
+                        Source = GetVariable<string>(variables, "source"),
+                        Title = GetVariable<string>(variables, "title"),
+                        Description = GetVariable<string>(variables, "description"),
+                        ManagementId = GetVariable<int?>(variables, "mgmId"),
+                        AlertCode = (AlertCode)GetVariable<int>(variables, "alertCode")
+                    });
+                    return Task.FromResult((T)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { NewIdLong = alertId }] });
+                }
+                if (query == MonitorQueries.acknowledgeAlert)
+                {
+                    long alertId = GetVariable<long>(variables, "id");
+                    Alerts.Single(alert => alert.Id == alertId).AckTimestamp = GetVariable<DateTime>(variables, "ackTime");
+                    return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
                 }
 
                 throw new AssertionException($"Unexpected query: {query}");
@@ -711,6 +775,233 @@ namespace FWO.Test
             Assert.That(apiConn.InsertedServiceObjects[0].SvcObjHash, Is.EqualTo(expectedHash));
             Assert.That(apiConn.ServiceObjectMappingUpdates, Has.Count.EqualTo(1));
             Assert.That(apiConn.FlowServiceObjects.Single().Hash, Is.EqualTo(expectedHash));
+        }
+
+        [Test]
+        public async Task Run_SkipsRuleWithUnmappedProtocolOnlyServiceAndCompletesImport()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService icmp = new()
+            {
+                Id = 3,
+                Name = "icmp-echo",
+                ProtoId = 1,
+                Type = new NetworkServiceType { Name = "simple" }
+            };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    Name = "Branch-HAM",
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [icmp],
+                    Rules = [CreateRule(4, source, destination, icmp)]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            bool result = await flowSync.Run();
+
+            Assert.That(result, Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.InsertedServiceObjects, Is.Empty);
+                Assert.That(apiConn.InsertedAccesses, Is.Empty);
+                Assert.That(apiConn.RuleMappingUpdates, Is.Empty);
+                Assert.That(apiConn.CompletedImportControlId, Is.EqualTo(9));
+                Assert.That(apiConn.Alerts, Has.Count.EqualTo(1));
+                Assert.That(apiConn.Alerts[0].Source, Is.EqualTo(GlobalConst.kFlowSync));
+                Assert.That(apiConn.Alerts[0].AlertCode, Is.EqualTo(AlertCode.FlowSyncSkippedRules));
+                Assert.That(apiConn.Alerts[0].ManagementId, Is.EqualTo(7));
+                Assert.That(apiConn.Alerts[0].Description, Does.StartWith("1 rule of management \"Branch-HAM\" cannot be added"));
+                Assert.That(apiConn.Alerts[0].Description, Does.Contain("service \"icmp-echo\" (1 rule)"));
+                Assert.That(apiConn.StoredSkipCauses[7].Single().ServiceId, Is.EqualTo(3));
+                Assert.That(apiConn.StoredSkipCauses[7].Single().Rules.Data.Single().RuleId, Is.EqualTo(4));
+            });
+        }
+
+        [Test]
+        public async Task Run_WritesAlertOnlyWhenSkippedObjectsChangeAndAcknowledgesItWhenResolved()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService icmp = new() { Id = 3, Name = "icmp-echo", ProtoId = 1, Type = new NetworkServiceType { Name = "simple" } };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    Name = "Branch-HAM",
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [icmp],
+                    Rules = [CreateRule(4, source, destination, icmp)]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            apiConn.PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.PendingImports = [new ImportControl { ControlId = 10, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.ManagementData.Rules = [];
+            apiConn.PendingImports = [new ImportControl { ControlId = 11, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.PendingImports = [new ImportControl { ControlId = 12, MgmId = 7 }];
+            await flowSync.Run();
+
+            Assert.That(apiConn.Alerts, Has.Count.EqualTo(1));
+            Assert.That(apiConn.Alerts[0].Description, Does.StartWith("1 rule of management \"Branch-HAM\" cannot be added to the flow data,"));
+            Assert.That(apiConn.Alerts[0].AckTimestamp, Is.Not.Null);
+            // the unmapped service stays listed, without blocked rules
+            FlowSyncSkipCauseInsert storedCause = apiConn.StoredSkipCauses[7].Single();
+            Assert.That(storedCause.ServiceId, Is.EqualTo(3));
+            Assert.That(storedCause.BlockedRuleCount, Is.Zero);
+            Assert.That(storedCause.Rules.Data, Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_StoresMappableObjectsThatNoRuleUsesWithoutAlert()
+        {
+            NetworkObject withoutIp = new() { Id = 5, Name = "dyn-object", Uid = "dyn-1", Type = new NetworkObjectType { Name = "dynamic_net_obj" } };
+            NetworkObject host = CreateNetworkObject(1, "host", "10.0.0.1", "10.0.0.1");
+            NetworkObject emptyGroup = new() { Id = 6, Name = "empty-group", Uid = "grp-1", Type = new NetworkObjectType { Name = ObjectType.Group }, ObjectGroupFlats = [] };
+            NetworkService icmp = new() { Id = 3, Name = "icmp-echo", ProtoId = 1, Type = new NetworkServiceType { Name = "simple" } };
+            NetworkService http = new() { Id = 4, Name = "http", ProtoId = 6, DestinationPort = 80, DestinationPortEnd = 80, Type = new NetworkServiceType { Name = "simple" } };
+            TimeObject recurring = new() { Id = 8, Name = "weekdays", Uid = "time-1" };
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }],
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    Name = "Branch-HAM",
+                    NetworkObjects = [withoutIp, host, emptyGroup],
+                    ServiceObjects = [icmp, http],
+                    TimeObjects = [recurring]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            await flowSync.Run();
+
+            List<FlowSyncSkipCauseInsert> stored = apiConn.StoredSkipCauses[7];
+            Assert.Multiple(() =>
+            {
+                // the empty group cannot be mapped and blocks no rule, so it is not listed
+                Assert.That(stored.Select(cause => cause.NetworkObjectId).OfType<long>(), Is.EquivalentTo(new List<long> { 5 }));
+                Assert.That(stored.Select(cause => cause.ServiceId).OfType<long>(), Is.EquivalentTo(new List<long> { 3 }));
+                Assert.That(stored.Select(cause => cause.TimeObjectId).OfType<long>(), Is.EquivalentTo(new List<long> { 8 }));
+                Assert.That(stored.All(cause => cause.BlockedRuleCount == 0), Is.True);
+                Assert.That(apiConn.Alerts, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Run_WritesAlertAgainWhenAResolvedSituationReturns()
+        {
+            NetworkObject source = CreateNetworkObject(1, "src", "10.0.0.1", "10.0.0.1");
+            NetworkObject destination = CreateNetworkObject(2, "dst", "10.0.1.1", "10.0.1.1");
+            NetworkService icmp = new() { Id = 3, Name = "icmp-echo", ProtoId = 1, Type = new NetworkServiceType { Name = "simple" } };
+            Rule rule = CreateRule(4, source, destination, icmp);
+            FlowSyncTestApiConn apiConn = new()
+            {
+                ManagementData = new FlowSyncManagementData
+                {
+                    Id = 7,
+                    Name = "Branch-HAM",
+                    NetworkObjects = [source, destination],
+                    ServiceObjects = [icmp],
+                    Rules = [rule]
+                }
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            apiConn.PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.ManagementData.Rules = [];
+            apiConn.PendingImports = [new ImportControl { ControlId = 10, MgmId = 7 }];
+            await flowSync.Run();
+            apiConn.ManagementData.Rules = [rule];
+            apiConn.PendingImports = [new ImportControl { ControlId = 11, MgmId = 7 }];
+            await flowSync.Run();
+
+            Assert.That(apiConn.Alerts, Has.Count.EqualTo(2));
+            Assert.That(apiConn.Alerts[1].Description, Is.EqualTo(apiConn.Alerts[0].Description));
+            Assert.That(apiConn.Alerts[1].AckTimestamp, Is.Null);
+        }
+
+        [Test]
+        public async Task Run_SynchronizesDueRequestedManagementWithoutPendingImportAndCompletesTheRequest()
+        {
+            FlowSyncTestApiConn apiConn = new()
+            {
+                ManagementData = new FlowSyncManagementData { Id = 7, Name = "Branch-HAM" },
+                Requests = [new FlowSyncRequest { ManagementId = 7, FirstRequestedAt = DateTime.UtcNow, LastRequestedAt = DateTime.UtcNow, RunNow = true }]
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            bool result = await flowSync.Run(FlowSyncRunMode.RequestsOnly);
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.ManagementDataRequests, Is.EqualTo(new List<int> { 7 }));
+            Assert.That(apiConn.CompletedImportControlUpdates, Is.Empty);
+            Assert.That(apiConn.CompletedRequests.Single().MgmIds, Is.EqualTo(new List<int> { 7 }));
+        }
+
+        [Test]
+        public async Task Run_RecordsStartAndEndOfEachManagementSync()
+        {
+            FlowSyncTestApiConn apiConn = new()
+            {
+                ManagementDataById = { [7] = new FlowSyncManagementData { Id = 7, Name = "Branch-HAM" } },
+                Requests =
+                [
+                    new FlowSyncRequest { ManagementId = 7, FirstRequestedAt = DateTime.UtcNow, LastRequestedAt = DateTime.UtcNow, RunNow = true },
+                    new FlowSyncRequest { ManagementId = 8, FirstRequestedAt = DateTime.UtcNow, LastRequestedAt = DateTime.UtcNow, RunNow = true }
+                ]
+            };
+            apiConn.ManagementIdsWithoutData.Add(8);
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            await flowSync.Run(FlowSyncRunMode.RequestsOnly);
+
+            Assert.That(apiConn.StatusUpdates, Is.EqualTo(new List<(int, bool?)> { (7, null), (7, true), (8, null), (8, false) }));
+        }
+
+        [Test]
+        public async Task Run_InRequestsOnlyModeDoesNothingWithoutDueRequests()
+        {
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }],
+                Requests = [new FlowSyncRequest { ManagementId = 7, FirstRequestedAt = DateTime.UtcNow, LastRequestedAt = DateTime.UtcNow }]
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            bool result = await flowSync.Run(FlowSyncRunMode.RequestsOnly);
+
+            Assert.That(result, Is.False);
+            Assert.That(apiConn.ManagementDataRequests, Is.Empty);
+            Assert.That(apiConn.CompletedImportControlUpdates, Is.Empty);
+        }
+
+        [Test]
+        public async Task Run_InRequestsOnlyModeCompletesOnlyPendingImportsOfRequestedManagements()
+        {
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 9, MgmId = 7 }, new ImportControl { ControlId = 10, MgmId = 8 }],
+                Requests = [new FlowSyncRequest { ManagementId = 8, FirstRequestedAt = DateTime.UtcNow, LastRequestedAt = DateTime.UtcNow, RunNow = true }]
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            await flowSync.Run(FlowSyncRunMode.RequestsOnly);
+
+            Assert.That(apiConn.ManagementDataRequests, Is.EqualTo(new List<int> { 8 }));
+            Assert.That(apiConn.CompletedImportControlUpdates, Is.EqualTo(new[] { (10L, 8) }));
         }
 
         [Test]

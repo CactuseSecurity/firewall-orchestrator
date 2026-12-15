@@ -114,7 +114,7 @@
 }
 
 .custom-modal-footer {
-    background-color: rgba(255, 255, 255, 1);
+    background-color: var(--fwo-surface);
     padding-top: 1em;
     padding-bottom: 1em;
     padding-left: 1em;
@@ -128,7 +128,7 @@
     /* No padding: the header owns the whole top strip of the popup (see .popup-header), the body
         holds the side padding (see .modal-body below). */
     padding: 0;
-    background-color: rgba(255, 255, 255, 1);
+    background-color: var(--fwo-surface);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -232,8 +232,9 @@
     height: 1rem;
     cursor: nwse-resize;
     touch-action: none;
-    background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0.35) 58%,
-        transparent 58%, transparent 70%, rgba(0, 0, 0, 0.35) 70%, rgba(0, 0, 0, 0.35) 78%, transparent 78%);
+    --fwo-grip: color-mix(in srgb, var(--fwo-text) 35%, transparent);
+    background: linear-gradient(135deg, transparent 50%, var(--fwo-grip) 50%, var(--fwo-grip) 58%,
+        transparent 58%, transparent 70%, var(--fwo-grip) 70%, var(--fwo-grip) 78%, transparent 78%);
 }
 
 .popup-movable .modal-header {

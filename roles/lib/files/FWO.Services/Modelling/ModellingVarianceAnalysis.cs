@@ -251,7 +251,6 @@ namespace FWO.Services.Modelling
             List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
             if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
             {
-                await LoadManagementSettings();
                 await GetNwObjectsProductionState(cancellationToken);
                 PreAnalyseAllAppRoles(connectionsToCompare);
             }
@@ -282,7 +281,6 @@ namespace FWO.Services.Modelling
         {
             appServerComparer = new(namingConvention);
             await InitManagements();
-            await LoadManagementSettings();
             await LoadAreas();
             await GetModelledRulesProductionState(new() { AnalyseRemainingRules = false, AllowWaitForRuleOwnerMapping = allowWait }, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);
@@ -407,7 +405,7 @@ namespace FWO.Services.Modelling
             }
             if (WritesLabels(mgt))
             {
-                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
+                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole, mgt) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
             }
             ModellingAppZone prodAppZone = new(prodAppRole);
             if (appZoneComparer.Equals(prodAppZone, modelledAppZone))

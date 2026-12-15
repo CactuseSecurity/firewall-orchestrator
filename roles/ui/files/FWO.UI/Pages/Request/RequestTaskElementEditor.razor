@@ -838,9 +838,9 @@ else if (WfObjectTaskHelper.IsObjectTask(TaskType))
     {
         return requestAction switch
         {
-            nameof(RequestAction.delete) => "text-bg-danger",
+            nameof(RequestAction.delete) => "bg-danger",
             nameof(RequestAction.unchanged) => "text-bg-secondary",
-            _ => "text-bg-success"
+            _ => "bg-success"
         };
     }
 

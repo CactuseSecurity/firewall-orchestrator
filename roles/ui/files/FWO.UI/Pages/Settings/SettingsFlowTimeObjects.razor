@@ -14,14 +14,17 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("time_objects"))</h3>
+    <h3>@(userConfig.GetText("flow_time_objects"))</h3>
     <HelpLink Page="settings/flows/timeobjects" />
 </div>
 
+<FlowSyncSkipCauseList @ref="skipCauseList" Kind="FlowSyncSkipCauseKind.TimeObject" WriteAllowed="WriteAllowed"
+                       OnAssign="OpenAssignSkipCause" OnCreate="CreateForSkipCause" OnUpdated="Refresh" />
+
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_time_objects"))</h4>
 </div>
-<div class="text-muted small mb-2">@DuplicateGroups.Count</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
 @if (DuplicateGroups.Count > 0)
 {
@@ -33,7 +36,7 @@
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("flow_object"))" Field="@(group => group.FlowTimeObjectName)" Sortable="true" Filterable="true" Context="group">
             <Template>
                 <div>@($"{group.FlowTimeObjectName} (#{group.FlowTimeObjectId})")</div>
-                <div class="text-muted small">@BuildFlowTimeObjectTechnicalDetails(group.FlowTimeObjectId)</div>
+                <div class="text-muted small">@($"{userConfig.GetText("time_span")}: {BuildFlowTimeObjectTechnicalDetails(group.FlowTimeObjectId)}")</div>
             </Template>
         </Column>
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("management"))" Field="@(group => group.ManagementName)" Sortable="true" Filterable="true" />
@@ -45,7 +48,7 @@
         <Column TableItem="FlowTimeObjectDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -57,17 +60,21 @@ else
     <div class="text-muted small mb-3">@(userConfig.GetText("no_duplicate_conflicts"))</div>
 }
 
+<FlowCustomObjectList DetailsTextKey="time_span" Title="@(userConfig.GetText("custom_time_objects"))" CreateTextKey="create_custom_time_object"
+                      Rows="customObjectRows" WriteAllowed="WriteAllowed" OnCreate="OpenCreateCustomObject" OnEdit="EditCustomObject"
+                      OnMakeLeading="MakeLeading" OnRemoveMapping="RemoveMapping" />
+
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_time_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_time_objects"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowTimeObjects, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowTimeObjects(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(FilteredFlowTimeObjects, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForObjects(GetFilteredFlowTimeObjects(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -76,21 +83,27 @@ else
         </button>
     </div>
 </div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
 
 <FlowObjectTable TItem="FlowTimeObject"
-                 FilteredItems="FilteredFlowTimeObjects"
-                 FilteredCount="FilteredFlowTimeObjects.Count"
+                 FilteredItems="GetFilteredFlowTimeObjects()"
                  TotalCount="flowTimeObjects.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="objectSearchText">
     <ChildContent>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditTimeObject(timeObject)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditTimeObject(timeObject)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(timeObject.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("id"))" Field="@(timeObject => timeObject.Id)" Sortable="true" Filterable="true" />
@@ -101,11 +114,12 @@ else
                 @timeObject.ShowInRequestModule.ShowAsHtml()
             </Template>
         </Column>
-        <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("details"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
+        <Column TableItem="FlowTimeObject" Title="@(userConfig.GetText("time_span"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
                 @FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(timeObject)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowTimeObject" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -146,9 +160,15 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="time_span" ExplanationTextKey="U5035"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
+<FlowAssignToCustomObjectDialog Show="@(assignEntry != null)" Entry="assignEntry" Candidates="customObjectRows" WriteAllowed="WriteAllowed"
+                                OnAssign="AssignSkipCause" OnClose="CloseAssign" />
+
 <FlowDuplicateResolver TItem="TimeObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_time_objects"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -159,15 +179,15 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowTimeObjectName (#@SelectedDuplicateGroup.FlowTimeObjectId)</div>
-            <div class="text-muted small">@BuildFlowTimeObjectTechnicalDetails(SelectedDuplicateGroup.FlowTimeObjectId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("time_span")}: {BuildFlowTimeObjectTechnicalDetails(SelectedDuplicateGroup.FlowTimeObjectId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="TimeObject" Title="@(userConfig.GetText("uid"))" Field="@(timeObject => timeObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="TimeObject" Title="@(userConfig.GetText("details"))" Field="@(timeObject => timeObject.Name)" Sortable="false" Filterable="false" Context="timeObject">
+        <Column TableItem="TimeObject" Title="@(userConfig.GetText("time_span_uid"))" Field="@(timeObject => timeObject.Name)" Sortable="false" Filterable="false" Context="timeObject">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(timeObject) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(timeObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatTimeObjectTechnicalDetails(timeObject)
                 </span>
             </Template>
@@ -175,6 +195,75 @@ else
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowDuplicateResolver>
+
+<PopUp Title="@(userConfig.GetText("create_custom_time_object"))" Show="@CreateCustomObjectMode" Size=PopupSize.XLarge OnClose="CloseCreateCustomObject">
+    <Body>
+        @if (CreateCustomObjectMode)
+        {
+            <form onsubmit="return false">
+                <div class="form-group row">
+                    <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
+                    <div class="col-sm-8">
+                        <input type="text" class="form-control form-control-sm" @bind="newCustomObjectName" />
+                    </div>
+                </div>
+                <div class="form-check form-check-inline mt-3">
+                    <input class="form-check-input" id="customFlowTimeObjectShowInRequestModule" type="checkbox" @bind="newCustomObjectShowInRequestModule">
+                    <label class="form-check-label" for="customFlowTimeObjectShowInRequestModule"><small>@(userConfig.GetText("show_in_request_module"))</small></label>
+                </div>
+                <div class="mt-3">
+                    <div class="fw-bold mb-2">@(userConfig.GetText("management"))</div>
+                    @foreach (CustomTimeObjectSelection selection in customObjectSelections)
+                    {
+                        <div class="border rounded p-2 mb-3">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <div class="fw-bold">@selection.Management.Name</div>
+                                <div class="text-muted small">
+                                    @($"{userConfig.GetText("current")}: {selection.SelectedObject?.Name ?? "-"}")
+                                    @if (selection.IsSuggested)
+                                    {
+                                        <span class="badge bg-warning ms-1">@(userConfig.GetText("suggested"))</span>
+                                    }
+                                </div>
+                            </div>
+                            <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+                                   TableItem="TimeObject"
+                                   Items="selection.Candidates"
+                                   PageSize="5"
+                                   ColumnReorder="false"
+                                   TableRowClass="@(timeObject => selection.SelectedObject?.Id == timeObject.Id ? "table-warning" : "")">
+                                <Column TableItem="TimeObject" Title="@(userConfig.GetText("name"))" Field="@(timeObject => timeObject.Name)" Sortable="true" Filterable="true" />
+                                <Column TableItem="TimeObject" Title="@(userConfig.GetText("uid"))" Field="@(timeObject => timeObject.Uid)" Sortable="true" Filterable="true" />
+                                <Column TableItem="TimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Filterable="false" Context="timeObject">
+                                    <Template>
+                                        <button type="button" class="btn btn-sm @(selection.SelectedObject?.Id == timeObject.Id ? "btn-success" : "btn-outline-primary")" @onclick:stopPropagation="true" @onclick="() => SelectCustomObject(selection, timeObject)">
+                                            @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                                        </button>
+                                    </Template>
+                                </Column>
+                                <Pager ShowPageNumber="true" ShowTotalCount="true" />
+                            </Table>
+                        </div>
+                    }
+                </div>
+            </form>
+        }
+    </Body>
+    <Footer>
+        <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(workInProgress || !WriteAllowed)" @onclick="SaveCustomObject">
+                @if (workInProgress)
+                {
+                    <Loading CssClass="me-1" />
+                }
+                @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseCreateCustomObject">
+                @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))
+            </button>
+        </div>
+    </Footer>
+</PopUp>
 
 @code
 {
@@ -186,6 +275,15 @@ else
     private List<Management> customTimeManagements = [];
     private List<FlowTimeObjectDuplicateGroup> duplicateGroups = [];
     private FlowTimeObjectDuplicateGroup? SelectedDuplicateGroup;
+    private FlowSyncSkipCauseList? skipCauseList;
+    private List<FlowCustomObjectRow> customObjectRows = [];
+    private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowSyncSkipCauseEntry? assignEntry;
+    private List<CustomTimeObjectSelection> customObjectSelections = [];
+    private bool CreateCustomObjectMode = false;
+    private string newCustomObjectName = "";
+    private bool newCustomObjectShowInRequestModule = false;
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -220,6 +318,8 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowTimeObjects, customTimeManagements);
+            coverage = FlowManagementCoverage.Build(customTimeManagements, management => (management.TimeObjects ?? []).Select(member => member.FlowTimeObjectId));
+            RebuildMappingRows();
 
             workInProgress = false;
         }
@@ -235,7 +335,10 @@ else
     private List<FlowTimeObjectDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowTimeObject> FilteredFlowTimeObjects =>
+    /// <summary>
+    /// Returns the time objects matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowTimeObject> GetFilteredFlowTimeObjects() =>
         string.IsNullOrWhiteSpace(objectSearchText)
             ? flowTimeObjects
             : [.. flowTimeObjects.Where(timeObject => BuildFlowTimeObjectSearchText(timeObject)
@@ -297,9 +400,11 @@ else
                 UpdateCustomTimeObjectInCatalog(updatedTimeObject);
             }
             await BackfillMissingFlowTimeObjectName(selectedTimeObject.Name);
+            await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowTimeObjects, customTimeManagements);
+            RebuildMappingRows();
             workInProgress = false;
         }
         catch (Exception exception)
@@ -441,5 +546,263 @@ else
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Opens the custom time object dialog. It offers the time objects without times that are not mapped yet, per
+    /// management; managements without such time objects are left out.
+    /// </summary>
+    private void OpenCreateCustomObject()
+    {
+        newCustomObjectName = "";
+        newCustomObjectShowInRequestModule = false;
+        customObjectSelections = [.. customTimeManagements.Select(management => new CustomTimeObjectSelection
+        {
+            Management = management,
+            Candidates = [.. management.TimeObjects.Where(timeObject =>
+                timeObject.StartTime == null && timeObject.EndTime == null && timeObject.FlowTimeObjectId == null)]
+        }).Where(selection => selection.Candidates.Count > 0)];
+        CreateCustomObjectMode = true;
+    }
+
+    /// <summary>
+    /// Opens the custom time object dialog for a time object that keeps rules out of the flow data: the time object is
+    /// selected for its management and gives the name, and time objects of other managements with the same name are
+    /// selected as suggestions.
+    /// </summary>
+    private void CreateForSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        OpenCreateCustomObject();
+        newCustomObjectName = entry.ObjectName;
+        foreach (CustomTimeObjectSelection selection in customObjectSelections)
+        {
+            TimeObject? ownObject = selection.Candidates.FirstOrDefault(timeObject => timeObject.Id == entry.ObjectId);
+            selection.SelectedObject = ownObject ??
+                FlowSyncSkipCauseDisplay.FindSuggestion(selection.Candidates, entry.ObjectName, timeObject => timeObject.Name, _ => true);
+            selection.IsSuggested = ownObject == null && selection.SelectedObject != null;
+        }
+    }
+
+    /// <summary>
+    /// Builds the rows of the custom objects and of the open catalog mappings again from the loaded objects.
+    /// </summary>
+    private void RebuildMappingRows()
+    {
+        customObjectRows = BuildObjectRows(GetExistingCustomFlowTimeObjects());
+        catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+    }
+
+    /// <summary>
+    /// The row of the given flow object with its mapped objects, e.g. for the mappings of the catalog.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowObjectId)
+    {
+        return flowObjectId == null ? null : BuildObjectRows(flowTimeObjects.Where(flowObject => flowObject.Id == flowObjectId)).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowObjectId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowObjectId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    /// <summary>
+    /// Rows of the given flow objects with the objects mapped to them.
+    /// </summary>
+    private List<FlowCustomObjectRow> BuildObjectRows(IEnumerable<FlowTimeObject> flowObjects)
+    {
+        return FlowCustomObjectRows.Build(
+            flowObjects.Select(flowObject => new FlowCustomObjectRow
+            {
+                FlowObjectId = flowObject.Id,
+                Name = flowObject.Name ?? "",
+                Details = FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(flowObject),
+                ShowInRequestModule = flowObject.ShowInRequestModule
+            }),
+            customTimeManagements.SelectMany(management => management.TimeObjects
+                .Where(timeObject => timeObject.FlowTimeObjectId != null)
+                .Select(timeObject => FlowObjectMappingRow.Create(management, timeObject.FlowTimeObjectId!.Value, timeObject.Id, timeObject.Name, timeObject.Uid, timeObject.FlowActive))));
+    }
+
+    private void OpenAssignSkipCause(FlowSyncSkipCauseEntry entry)
+    {
+        assignEntry = entry;
+    }
+
+    private void CloseAssign()
+    {
+        assignEntry = null;
+    }
+
+
+    /// <summary>
+    /// Maps the time object of the selected entry to an existing custom time object. If its management already has a
+    /// leading time object for that custom object, it is mapped as additional time object.
+    /// </summary>
+    private async Task AssignSkipCause(FlowCustomObjectRow row)
+    {
+        try
+        {
+            if (assignEntry == null)
+            {
+                return;
+            }
+            int ownerManagementId = customTimeManagements
+                .FirstOrDefault(management => management.TimeObjects.Any(timeObject => timeObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row);
+            await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
+            assignEntry = null;
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("assign_to_existing"), "", true);
+        }
+    }
+
+    private void EditCustomObject(FlowCustomObjectRow row)
+    {
+        FlowTimeObject? flowObject = flowTimeObjects.FirstOrDefault(timeObject => timeObject.Id == row.FlowObjectId);
+        if (flowObject != null)
+        {
+            EditTimeObject(flowObject);
+        }
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
+    }
+
+    private async Task RemoveMapping(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            await RequestFlowSync(managementIds);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("remove_mapping"), "", true);
+        }
+    }
+
+    private void CloseCreateCustomObject()
+    {
+        CreateCustomObjectMode = false;
+    }
+
+    private static void SelectCustomObject(CustomTimeObjectSelection selection, TimeObject timeObject)
+    {
+        selection.SelectedObject = selection.SelectedObject?.Id == timeObject.Id ? null : timeObject;
+        selection.IsSuggested = false;
+    }
+
+    /// <summary>
+    /// Custom flow time objects without times, to which further time objects can be mapped.
+    /// </summary>
+    private List<FlowTimeObject> GetExistingCustomFlowTimeObjects() =>
+        [.. flowTimeObjects.Where(flowObject => flowObject.RemovedDate == null && flowObject.StartTime == null && flowObject.EndTime == null)];
+
+    /// <summary>
+    /// Maps the selected time objects to a new custom flow time object without times. Its random hash marks it as
+    /// mapped manually.
+    /// </summary>
+    private async Task SaveCustomObject()
+    {
+        try
+        {
+            List<CustomTimeObjectSelection> selectedManagements = [.. customObjectSelections.Where(selection => selection.SelectedObject != null)];
+            if (string.IsNullOrWhiteSpace(newCustomObjectName))
+            {
+                DisplayMessageInUi(null, userConfig.GetText("create_custom_time_object"), userConfig.GetText("E5121"), true);
+                return;
+            }
+            if (selectedManagements.Count == 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("create_custom_time_object"), userConfig.GetText("E5122"), true);
+                return;
+            }
+
+            workInProgress = true;
+            StateHasChanged();
+
+            long targetId = await InsertCustomFlowTimeObject();
+            foreach (CustomTimeObjectSelection selection in selectedManagements)
+            {
+                TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                {
+                    timeObjId = selection.SelectedObject!.Id,
+                    flowTimeobjId = targetId,
+                    activeOnMgm = true
+                });
+                UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+            }
+            await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
+
+            CreateCustomObjectMode = false;
+            await Refresh();
+            workInProgress = false;
+        }
+        catch (Exception exception)
+        {
+            workInProgress = false;
+            DisplayMessageInUi(exception, userConfig.GetText("create_custom_time_object"), "", true);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task<long> InsertCustomFlowTimeObject()
+    {
+        FlowTimeObjectInsertResult createdObjects = await apiConnection.SendQueryAsync<FlowTimeObjectInsertResult>(FlowQueries.insertFlowTimeObjects, new
+        {
+            objects = new[]
+            {
+                new
+                {
+                    name = newCustomObjectName.Trim(),
+                    timeobj_hash = FlowHashGenerator.GenerateRandomHash(),
+                    state = FlowState.Implemented,
+                    show_in_request_module = newCustomObjectShowInRequestModule
+                }
+            }
+        });
+        FlowTimeObject createdObject = createdObjects.Returning.FirstOrDefault() ?? throw new InvalidOperationException("Created flow object not returned by API.");
+        return createdObject.Id;
+    }
+
+    /// <summary>
+    /// Requests a flow sync of the managements whose mappings changed, so that their rules reach the flow data soon.
+    /// </summary>
+    private async Task RequestFlowSync(IEnumerable<int> managementIds)
+    {
+        if (skipCauseList != null)
+        {
+            await skipCauseList.RequestUpdate(managementIds);
+        }
+    }
+
+    private sealed class CustomTimeObjectSelection
+    {
+        public Management Management { get; set; } = new();
+        public List<TimeObject> Candidates { get; set; } = [];
+        public TimeObject? SelectedObject { get; set; }
+        public bool IsSuggested { get; set; }
     }
 }

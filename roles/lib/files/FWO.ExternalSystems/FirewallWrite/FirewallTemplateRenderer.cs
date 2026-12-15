@@ -152,7 +152,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>Text values are inserted into JSON strings, JSON values as they are; '@' only occurs inside JSON strings.</summary>
-        private static string EncodeForJson(FirewallPlaceholderValue value)
+        internal static string EncodeForJson(FirewallPlaceholderValue value)
         {
             string encoded = value.IsJson ? value.Value : JsonEncodedText.Encode(value.Value).Value;
             return encoded.Replace(kAtSign, kJsonEscapedAtSign);

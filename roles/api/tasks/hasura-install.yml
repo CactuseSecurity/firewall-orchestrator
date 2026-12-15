@@ -21,6 +21,9 @@
     api_user_password: "{{ api_user_password['content'] | b64decode | trim }}"
   no_log: true
 
+- name: copy the JWT public key from the middleware host
+  include_tasks: "{{ role_path }}/../common/tasks/fetch-jwt-public-key.yml"
+
 - name: read jwt public key from file as JWT secret
   slurp:
     src: "{{ jwt_public_key_file }}"

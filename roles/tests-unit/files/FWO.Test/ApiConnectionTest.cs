@@ -114,6 +114,61 @@ namespace FWO.Test
             Assert.That(connection.DisposeCount, Is.EqualTo(1));
         }
 
+        [Test]
+        public void DisposeAfterDisposeIsSuppressedForTheFinalizerPath()
+        {
+            TrackingApiConnection connection = new();
+
+            connection.Dispose();
+            connection.DisposeFromFinalizerPath();
+
+            Assert.That(connection.DisposeCount, Is.EqualTo(1));
+            Assert.That(connection.LastDisposing, Is.True);
+        }
+
+        [Test]
+        public void FinalizerPathDisposesWithoutManagedResources()
+        {
+            TrackingApiConnection connection = new();
+
+            connection.DisposeFromFinalizerPath();
+
+            Assert.That(connection.DisposeCount, Is.EqualTo(1));
+            Assert.That(connection.LastDisposing, Is.False);
+        }
+
+        /// <summary>
+        /// ApiConnection and ApiSubscription guarantee that DisposeResources runs only once. An override of
+        /// Dispose(bool) would bypass that guard, so every derived class must override DisposeResources instead.
+        /// </summary>
+        [Test]
+        public void NoDerivedClassOverridesTheDisposeGuard()
+        {
+            Type[] baseTypes = [typeof(ApiConnection), typeof(ApiSubscription)];
+            IEnumerable<Type> derivedTypes = AppDomain.CurrentDomain.GetAssemblies()
+                .Where(assembly => assembly.GetName().Name?.StartsWith("FWO", StringComparison.Ordinal) == true)
+                .SelectMany(GetLoadableTypes)
+                .Where(type => baseTypes.Any(baseType => type != baseType && baseType.IsAssignableFrom(type)));
+
+            List<string> overridingTypes = [.. derivedTypes
+                .Where(type => type.GetMethod("Dispose", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly, [typeof(bool)]) != null)
+                .Select(type => type.FullName ?? type.Name)];
+
+            Assert.That(overridingTypes, Is.Empty);
+        }
+
+        private static IEnumerable<Type> GetLoadableTypes(System.Reflection.Assembly assembly)
+        {
+            try
+            {
+                return assembly.GetTypes();
+            }
+            catch (System.Reflection.ReflectionTypeLoadException exception)
+            {
+                return exception.Types.OfType<Type>();
+            }
+        }
+
         private static ClaimsPrincipal CreateUser(string role)
         {
             return new ClaimsPrincipal(new ClaimsIdentity(
@@ -173,9 +228,17 @@ namespace FWO.Test
                 ActiveRole = previousRoles.TryPop(out string? previousRole) ? previousRole : "";
             }
 
-            protected override void Dispose(bool disposing)
+            public bool? LastDisposing { get; private set; }
+
+            public void DisposeFromFinalizerPath()
+            {
+                Dispose(false);
+            }
+
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
+                LastDisposing = disposing;
             }
 
             public override void DisposeSubscriptions<T>()

@@ -1,0 +1,14 @@
+mutation setFlowNwObjectLeading($mgmId: Int!, $objectId: bigint!, $flowObjectId: bigint!) {
+  update_firewall_nw_object(
+    where: { mgm_id: { _eq: $mgmId }, flow_nwobj_id: { _eq: $flowObjectId }, flow_active: { _eq: true }, obj_id: { _neq: $objectId } }
+    _set: { flow_active: false }
+  ) {
+    affected_rows
+  }
+  leading: update_firewall_nw_object(
+    where: { obj_id: { _eq: $objectId }, flow_nwobj_id: { _eq: $flowObjectId } }
+    _set: { flow_active: true }
+  ) {
+    affected_rows
+  }
+}

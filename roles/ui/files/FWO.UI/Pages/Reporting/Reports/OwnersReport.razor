@@ -20,7 +20,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach (FwoOwner owner in Owners)
+            @foreach (FwoOwner owner in GetSortedOwners())
             {
                 <tr>
                     <td>@owner.ExtAppId</td>
@@ -48,7 +48,10 @@
 
     private List<OwnerLifeCycleState> ownerLifeCycleStates = [];
     private List<OwnerResponsibleType> ownerResponsibleTypes = [];
-    private List<FwoOwner> Owners => [.. OwnerData
+    /// <summary>
+    /// Returns the owners of the report, sorted by external app id and name.
+    /// </summary>
+    private List<FwoOwner> GetSortedOwners() => [.. OwnerData
         .Select(ownerReport => ownerReport.Owner)
         .OrderBy(owner => owner.ExtAppId ?? "")
         .ThenBy(owner => owner.Name)];

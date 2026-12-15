@@ -34,6 +34,46 @@ Runs on pushes to `main` and `develop` and on manual dispatch. It analyzes the p
 uses the product version from `inventory/group_vars/all.yml` as the Sonar project version, so that
 the "previous version" new code baseline advances with each release.
 
+## Analysis scope
+
+Both workflows pass `sonar.exclusions` from the job variable `SONAR_EXCLUSIONS` to the scanner. A value passed to the
+scanner replaces the `sonar.exclusions` setting of the SonarCloud project, so the variable must contain every exclusion,
+including the ones of the project setting. Excluded are:
+
+| Pattern | Reason |
+| --- | --- |
+| `.agents/**` | the shared agent instructions (submodule), not product code; also excluded in the project setting |
+| `roles/database/files/upgrade/8.*.sql` | shipped upgrade scripts, which must never change (see the `fwo-installer` skill). The idempotent SQL redefines the functions and views they create. |
+| `roles/ui/files/FWO.UI/wwwroot/css/bootstrap-icons/**` | vendored third-party files |
+
+Keep the value identical in both workflows. [`scripts/ci/test_sonar_workflow_config.py`](../../../scripts/ci/test_sonar_workflow_config.py)
+checks that, that both scanner calls pass it, that every pattern matches an existing file, and that the newest upgrade
+script is still analyzed. Only exclude the upgrade scripts of a major version once no further upgrade script of that
+version can be added. Like every change to `sonarcloud-pr.yml`, a change of the exclusions reaches the pull request
+analysis only with the next merge to `main`.
+
+## Quality gate
+
+The pull request analysis only knows new code, so a quality gate on pull requests can only check new-code conditions
+(among others at least 80% coverage and no new issues). To keep the whole code base clean as well, the quality gate of
+the project also has conditions on overall code. The branch analysis of `main` evaluates them. `develop` is a
+short-lived branch for SonarCloud, because its name does not match the long-lived branch pattern of the project
+(`(branch|release)-.*`), so SonarCloud only reports its new code and does not evaluate overall-code conditions there.
+
+The quality gate and the branch pattern are settings in SonarCloud, not in the repository. Changing them needs the
+*Administer* permission of the organization or the project; `SONAR_TOKEN` deliberately does not have it.
+
+- **Overall-code conditions:** *Organization → Quality Gates*. Copy the gate the project uses and add conditions on
+  *Overall Code*: issues greater than 0, reliability, security and maintainability rating worse than A, security
+  hotspots reviewed less than 100%, coverage less than 80%, duplicated lines greater than 3%. Assign the copy to the
+  project under *Project → Administration → Quality Gate*. Keep the existing new-code conditions.
+- **Full analysis of `develop` (optional):** *Project → Administration → Branches and Pull Requests*, long-lived branch
+  pattern `(branch|release)-.*|develop|main`. `develop` then shows all issues of the branch and its pushes fail on the
+  overall-code conditions as well.
+
+Security hotspots are reviewed in SonarCloud (*Security Hotspots* tab). A hotspot that is not a vulnerability is marked
+*Safe* there with a short reason; a change of the code does not close it.
+
 ## Pull request analysis (`sonarcloud-pr.yml`)
 
 Runs on `pull_request_target` (`opened`, `synchronize`, `reopened`, `ready_for_review`) and

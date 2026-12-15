@@ -7,6 +7,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getNodeWithAncestors;
         public static readonly string getNodeById;
         public static readonly string getNodesByNaturalKeys;
+        public static readonly string getOverridesByNodeIds;
         public static readonly string getAllNodes;
         public static readonly string getNodesUsingCredential;
         public static readonly string upsertNode;
@@ -26,6 +27,7 @@ namespace FWO.Api.Client.Queries
                 getNodeWithAncestors = GetQueryText("deviceSpecificSettings/getNodeWithAncestors.graphql");
                 getNodeById = GetQueryText("deviceSpecificSettings/getNodeById.graphql");
                 getNodesByNaturalKeys = GetQueryText("deviceSpecificSettings/getNodesByNaturalKeys.graphql");
+                getOverridesByNodeIds = GetQueryText("deviceSpecificSettings/getOverridesByNodeIds.graphql");
                 getAllNodes = GetQueryText("deviceSpecificSettings/getAllNodes.graphql");
                 getNodesUsingCredential = GetQueryText("deviceSpecificSettings/getNodesUsingCredential.graphql");
                 upsertNode = GetQueryText("deviceSpecificSettings/upsertNode.graphql");

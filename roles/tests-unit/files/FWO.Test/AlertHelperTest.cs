@@ -74,11 +74,37 @@ namespace FWO.Test
                 new AlertHelper.AdditionalAlertData { JsonData = jsonData });
         }
 
+        [Test]
+        public async Task SetAlert_AcknowledgesRelatedFailureDescriptionsWithoutAcknowledgingActions()
+        {
+            AlertApiFake apiConnection = new();
+            apiConnection.OpenAlerts.AddRange([
+                new Alert { Id = 11, AlertCode = AlertCode.Autodiscovery, ManagementId = 7, Description = nameof(ActionCode.WaitForTempLoginFailureToPass) },
+                new Alert { Id = 12, AlertCode = AlertCode.Autodiscovery, ManagementId = 7, Description = nameof(ActionCode.DiscoveryQueryFailed) },
+                new Alert { Id = 13, AlertCode = AlertCode.Autodiscovery, ManagementId = 7, Description = nameof(ActionCode.AddManagement) }
+            ]);
+
+            await AlertHelper.SetAlert(apiConnection, kAlertTitle, nameof(ActionCode.DiscoveryProcessingFailed),
+                GlobalConst.kAutodiscovery, AlertCode.Autodiscovery,
+                new AlertHelper.AdditionalAlertData
+                {
+                    MgmtId = 7,
+                    CompareDesc = true,
+                    RelatedDescriptions = [nameof(ActionCode.WaitForTempLoginFailureToPass), nameof(ActionCode.DiscoveryQueryFailed)]
+                });
+
+            Assert.That(apiConnection.AcknowledgedIds, Is.EquivalentTo(new long[] { 11, 12 }));
+        }
+
         private sealed class AlertApiFake : SimulatedApiConnection
         {
             private static readonly ReturnId[] kAddedAlertIds = [new ReturnId { NewIdLong = 1 }];
 
             public bool ThrowOnAddAlert { get; init; }
+
+            public List<Alert> OpenAlerts { get; } = [];
+
+            public List<long> AcknowledgedIds { get; } = [];
 
             public object? StoredJsonData { get; private set; }
 
@@ -87,7 +113,13 @@ namespace FWO.Test
             {
                 if (query == MonitorQueries.getOpenAlerts)
                 {
-                    return Task.FromResult((QueryResponseType)(object)new List<Alert>());
+                    return Task.FromResult((QueryResponseType)(object)OpenAlerts);
+                }
+                if (query == MonitorQueries.acknowledgeAlert)
+                {
+                    AcknowledgedIds.Add((long)(variables?.GetType().GetProperty("id")?.GetValue(variables)
+                        ?? throw new AssertionException("Missing alert id")));
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 if (query == MonitorQueries.addAlert)
                 {

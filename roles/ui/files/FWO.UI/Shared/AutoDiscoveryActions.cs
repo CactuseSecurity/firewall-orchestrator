@@ -44,8 +44,10 @@ namespace FWO.Ui.Shared
                     AnalyzeDeleteGateway(action);
                     break;
                 case ActionCode.DiscoveryQueryFailed:
+                case ActionCode.DiscoveryProcessingFailed:
                     DisplayMessageInUi(null, userConfig.GetText("autodiscovery"),
-                        string.Format(userConfig.GetText("autodiscovery_query_failed"), action.Supermanager, action.JsonData), true);
+                        string.Format(userConfig.GetText("autodiscovery_query_failed"),
+                            action.Supermanager?.Replace("Supermanagement: ", "", StringComparison.Ordinal), action.JsonData), true);
                     break;
                 default:
                     // WaitForTempLoginFailureToPass: nothing to display

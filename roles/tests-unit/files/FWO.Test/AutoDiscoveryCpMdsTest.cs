@@ -194,7 +194,8 @@ namespace FWO.Test
             DiscoveryApi api = new();
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            InvalidOperationException? error = Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            Assert.That(error?.Message, Does.Contain("reported no domains"));
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
             Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
         }

@@ -65,10 +65,12 @@ namespace FWO.Middleware.Server.Jobs
         /// <summary>Discovers one management, records its changes, and reports failures without stopping other managements.</summary>
         private async Task ProcessManagement(Management superManagement, CancellationToken cancellationToken)
         {
+            bool discoveryCompleted = false;
             try
             {
                 AutoDiscoveryBase autodiscovery = CreateDiscovery(superManagement);
                 List<Management> diffList = await autodiscovery.Run(cancellationToken);
+                discoveryCompleted = true;
                 List<ActionItem> actions = autodiscovery.ConvertToActions(diffList);
                 int changeCounter = 0;
 
@@ -96,15 +98,25 @@ namespace FWO.Middleware.Server.Jobs
                 ActionItem actionException = new()
                 {
                     Number = 0,
-                    ActionType = (excMgm is MailKit.Security.AuthenticationException
-                        ? ActionCode.WaitForTempLoginFailureToPass
-                        : ActionCode.DiscoveryQueryFailed).ToString(),
+                    ActionType = FailureActionCode(excMgm, discoveryCompleted).ToString(),
                     ManagementId = superManagement.Id,
                     Supermanager = superManagement.Name,
                     JsonData = excMgm.Message
                 };
                 await ReportDiscoveryFailure(superManagement, actionException, excMgm, cancellationToken);
             }
+        }
+
+        /// <summary>Classifies failures by whether discovery had already returned changes.</summary>
+        private static ActionCode FailureActionCode(Exception error, bool discoveryCompleted)
+        {
+            if (discoveryCompleted)
+            {
+                return ActionCode.DiscoveryProcessingFailed;
+            }
+            return error is MailKit.Security.AuthenticationException
+                ? ActionCode.WaitForTempLoginFailureToPass
+                : ActionCode.DiscoveryQueryFailed;
         }
 
         /// <summary>Attempts to record a discovery failure without interrupting discovery of other managements.</summary>
@@ -150,7 +162,11 @@ namespace FWO.Middleware.Server.Jobs
                     JsonData = action.JsonData?.ToString(),
                     DevId = action.DeviceId,
                     RefAlertId = action.RefAlertId,
-                    CompareDesc = true
+                    CompareDesc = true,
+                    RelatedDescriptions = action.ActionType is nameof(ActionCode.DiscoveryQueryFailed)
+                        or nameof(ActionCode.DiscoveryProcessingFailed) or nameof(ActionCode.WaitForTempLoginFailureToPass)
+                        ? [nameof(ActionCode.DiscoveryQueryFailed), nameof(ActionCode.DiscoveryProcessingFailed), nameof(ActionCode.WaitForTempLoginFailureToPass)]
+                        : null
                 });
             if (!AutodiscoveryLogMapper.TryMapPromptAction(action, out AutodiscoveryLogMapper.PromptLogData? logData))
             {

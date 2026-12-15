@@ -145,6 +145,37 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task Execute_ActionAlertFailureIsReportedAsProcessingFailure()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new();
+            ProcessingFailureAutoDiscoverJob job = new(apiConnection);
+
+            await job.Execute(null!);
+
+            Assert.That(job.FailureActionType, Is.EqualTo(nameof(ActionCode.DiscoveryProcessingFailed)));
+        }
+
+        private sealed class ProcessingFailureAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)
+            : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
+        {
+            public string? FailureActionType { get; private set; }
+
+            protected override AutoDiscoveryBase CreateDiscovery(Management management) =>
+                new ScriptedDiscovery(management, apiConnection,
+                    [new Management { Name = "new-domain", DeviceType = new DeviceType { Id = 9 }, Devices = [] }], null, null);
+
+            protected override Task<long?> SetAlert(ActionItem action)
+            {
+                if (action.ActionType == nameof(ActionCode.AddManagement))
+                {
+                    throw new InvalidOperationException("alert write failed");
+                }
+                FailureActionType = action.ActionType;
+                return Task.FromResult<long?>(null);
+            }
+        }
+
         private sealed class FailingAlertAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)
             : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
         {

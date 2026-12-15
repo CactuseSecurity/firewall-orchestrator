@@ -10,7 +10,8 @@ namespace FWO.Data
         ReactivateManagement,
         ReactivateGateway,
         WaitForTempLoginFailureToPass,
-        DiscoveryQueryFailed
+        DiscoveryQueryFailed,
+        DiscoveryProcessingFailed
     }
 
     public class ActionItem

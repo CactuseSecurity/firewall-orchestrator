@@ -397,19 +397,21 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task AnalyzeActions_DiscoveryQueryFailure_ShowsError()
+        [TestCase(ActionCode.DiscoveryQueryFailed)]
+        [TestCase(ActionCode.DiscoveryProcessingFailed)]
+        public async Task AnalyzeActions_DiscoveryFailure_ShowsManagementAndError(ActionCode code)
         {
             Harness h = new();
-            ActionItem failedAction = Action(ActionCode.DiscoveryQueryFailed, json: "Could not retrieve domains");
-            failedAction.Supermanager = "mds-1";
+            ActionItem failedAction = Action(code, json: "Could not retrieve domains");
+            failedAction.Supermanager = "Supermanagement: mds-1";
             h.SetActions(failedAction);
 
             await h.Call("AnalyzeActions");
 
             Assert.That(h.Messages.Single().Message,
-                Is.EqualTo(string.Format(h.UserConfig.GetText("autodiscovery_query_failed"), failedAction.Supermanager, failedAction.JsonData)));
+                Is.EqualTo(string.Format(h.UserConfig.GetText("autodiscovery_query_failed"), "mds-1", failedAction.JsonData)));
             Assert.That(h.Messages.Single().Message, Does.Contain("mds-1"));
+            Assert.That(h.Messages.Single().Message, Does.Not.Contain("Supermanagement:"));
             Assert.That(h.Messages.Single().Message, Does.Contain("Could not retrieve domains"));
             Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("autodiscovery")));
         }

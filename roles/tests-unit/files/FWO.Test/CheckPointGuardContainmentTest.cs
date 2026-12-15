@@ -9,7 +9,7 @@ namespace FWO.Test;
 internal class CheckPointGuardContainmentTest
 {
     [TestCase("10.0.0.0-10.0.0.255", "10.0.0.10-10.0.0.20", CheckPointGuardContainmentResult.Contained)]
-    [TestCase("10.0.0.10-10.0.0.20", "10.0.0.0-10.0.0.255", CheckPointGuardContainmentResult.NotContained)]
+    [TestCase("10.0.0.10-10.0.0.20", "10.0.0.0-10.0.0.255", CheckPointGuardContainmentResult.Indeterminate)]
     [TestCase("10.0.0.0-10.0.0.9", "10.0.0.10-10.0.0.20", CheckPointGuardContainmentResult.NotContained)]
     [TestCase("2001:db8::/120", "2001:db8::10/124", CheckPointGuardContainmentResult.Contained)]
     public void PositiveKnownCoverage_ReturnsExpected(
@@ -147,6 +147,18 @@ internal class CheckPointGuardContainmentTest
             Assert.That(CheckPointGuardContainmentEvaluator.Evaluate(side, [Range("10.0.0.21")]),
                 Is.EqualTo(CheckPointGuardContainmentResult.Contained));
         });
+    }
+
+    [Test]
+    public void NegatedGuard_PartialExcludedOverlapIsIndeterminate()
+    {
+        CheckPointGuardSide side = Side(true, [Term([Range("10.0.0.0/25")])]);
+
+        CheckPointGuardContainmentResult result = CheckPointGuardContainmentEvaluator.Evaluate(
+            side,
+            [Range("10.0.0.0/24")]);
+
+        Assert.That(result, Is.EqualTo(CheckPointGuardContainmentResult.Indeterminate));
     }
 
     [TestCase(false, CheckPointGuardContainmentResult.Contained)]

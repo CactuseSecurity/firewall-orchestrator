@@ -130,6 +130,53 @@ public class PositioningServiceSemanticsTest
     }
 
     [Test]
+    public void EvaluateGuardCoverage_PartialPortRangeOverlapIsIndeterminate()
+    {
+        PositioningServiceContainmentResult result = PositioningServiceSemantics.EvaluateGuardCoverage(
+            [Service(6, 7999, 8080)],
+            [Service(6, 8000, 8100)]);
+
+        Assert.That(result, Is.EqualTo(PositioningServiceContainmentResult.Indeterminate));
+    }
+
+    [Test]
+    public void EvaluateGuardCoverage_MixedContainedAndDisjointServicesIsIndeterminate()
+    {
+        PositioningServiceContainmentResult result = PositioningServiceSemantics.EvaluateGuardCoverage(
+            [Service(6, 80, 80), Service(6, 443, 443)],
+            [Service(6, 443, 443)]);
+
+        Assert.That(result, Is.EqualTo(PositioningServiceContainmentResult.Indeterminate));
+    }
+
+    [Test]
+    public void EvaluateGuardCoverage_RequestedAnyAgainstRestrictedGuardIsIndeterminate()
+    {
+        PositioningServiceContainmentResult result = PositioningServiceSemantics.EvaluateGuardCoverage(
+            [Service(GlobalConst.kAnyIpProtocolId, null, null)],
+            [Service(6, 443, 443)]);
+
+        Assert.That(result, Is.EqualTo(PositioningServiceContainmentResult.Indeterminate));
+    }
+
+    [TestCase(6, 80, 80, 6, 443, 443)]
+    [TestCase(6, 80, 80, 17, 53, 53)]
+    public void EvaluateGuardCoverage_DisjointServicesAreNotContained(
+        int requestedProtocol,
+        int requestedPort,
+        int requestedPortEnd,
+        int guardProtocol,
+        int guardPort,
+        int guardPortEnd)
+    {
+        PositioningServiceContainmentResult result = PositioningServiceSemantics.EvaluateGuardCoverage(
+            [Service(requestedProtocol, requestedPort, requestedPortEnd)],
+            [Service(guardProtocol, guardPort, guardPortEnd)]);
+
+        Assert.That(result, Is.EqualTo(PositioningServiceContainmentResult.NotContained));
+    }
+
+    [Test]
     public void GuardCovers_RequestedAnyRequiresGuardAny()
     {
         List<NetworkService> requested = [Service(GlobalConst.kAnyIpProtocolId, null, null)];

@@ -200,7 +200,7 @@ public class CheckPointLayerGuardZonePairRecipeTest
     }
 
     [Test]
-    public async Task GuardBlock_RejectsGuardMissingOneRequestedService()
+    public async Task GuardBlock_PartialServiceOverlapIsIndeterminate()
     {
         RulebaseGraphSnapshot graph = Graph("[SOURCE] -> [DESTINATION]");
         CheckPointLayerGuard guard = GuardWithServices(
@@ -213,7 +213,27 @@ public class CheckPointLayerGuardZonePairRecipeTest
             await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
                 Context(graph, input), [], CancellationToken.None);
 
-        Assert.That(result.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeNotFound));
+        Assert.That(result.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeIndeterminate));
+    }
+
+    [Test]
+    public async Task GuardBlock_PartialServiceOverlapDoesNotSelectLaterAnyGuard()
+    {
+        RulebaseGraphSnapshot graph = GraphWithTwoInlineLayers();
+        CheckPointLayerGuard https = GuardWithServices(
+            10, 1, 2, "10.0.0.0/24", "20.0.0.0/24", Service(6, 443, 443));
+        CheckPointLayerGuard any = GuardWithServices(
+            11, 1, 4, "10.0.0.0/24", "20.0.0.0/24",
+            Service(GlobalConst.kAnyIpProtocolId, null, null));
+        CheckPointLayerGuardZonePairPositioningInput input = InputWithServices(
+            graph, [Service(6, 80, 80), Service(6, 443, 443)], https, any);
+
+        PositioningBlockFailure<CheckPointBlockValue> result =
+            (PositioningBlockFailure<CheckPointBlockValue>)
+            await new CheckPointLayerGuardScopeBlock().EvaluateAsync(
+                Context(graph, input), [], CancellationToken.None);
+
+        Assert.That(result.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeIndeterminate));
     }
 
     private static PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue> Success(

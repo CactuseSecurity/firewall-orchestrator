@@ -82,20 +82,31 @@ public static class PositioningServiceSemantics
             return PositioningServiceContainmentResult.Contained;
         }
 
-        PositioningServiceContainmentResult result = PositioningServiceContainmentResult.Contained;
+        bool hasContainedService = false;
+        bool hasNotContainedService = false;
         foreach (NetworkService requested in requestedServices)
         {
             PositioningServiceContainmentResult requestedResult = EvaluateRequestedService(requested, guardServices);
-            if (requestedResult == PositioningServiceContainmentResult.NotContained)
+            if (requestedResult == PositioningServiceContainmentResult.Indeterminate)
             {
                 return requestedResult;
             }
-            if (requestedResult == PositioningServiceContainmentResult.Indeterminate)
+            if (requestedResult == PositioningServiceContainmentResult.Contained)
             {
-                result = requestedResult;
+                hasContainedService = true;
+            }
+            else
+            {
+                hasNotContainedService = true;
+            }
+            if (hasContainedService && hasNotContainedService)
+            {
+                return PositioningServiceContainmentResult.Indeterminate;
             }
         }
-        return result;
+        return hasContainedService
+            ? PositioningServiceContainmentResult.Contained
+            : PositioningServiceContainmentResult.NotContained;
     }
 
     /// <summary>Evaluates one requested service against guards of the same protocol.</summary>
@@ -105,7 +116,7 @@ public static class PositioningServiceSemantics
     {
         if (IsCanonicalAny(requested))
         {
-            return PositioningServiceContainmentResult.NotContained;
+            return PositioningServiceContainmentResult.Indeterminate;
         }
 
         List<NetworkService> sameProtocol = [.. guardServices.Where(guard => guard.ProtoId == requested.ProtoId)];
@@ -117,9 +128,28 @@ public static class PositioningServiceSemantics
         {
             return PositioningServiceContainmentResult.Indeterminate;
         }
-        return IsPortRangeCovered(requested, sameProtocol)
-            ? PositioningServiceContainmentResult.Contained
+        if (IsPortRangeCovered(requested, sameProtocol))
+        {
+            return PositioningServiceContainmentResult.Contained;
+        }
+        return PortRangeOverlaps(requested, sameProtocol)
+            ? PositioningServiceContainmentResult.Indeterminate
             : PositioningServiceContainmentResult.NotContained;
+    }
+
+    /// <summary>Checks whether any same-protocol guard destination-port range overlaps the request.</summary>
+    private static bool PortRangeOverlaps(
+        NetworkService requested,
+        IReadOnlyCollection<NetworkService> guardServices)
+    {
+        int requestedStart = requested.DestinationPort!.Value;
+        int requestedEnd = requested.DestinationPortEnd ?? requestedStart;
+        return guardServices.Any(guard =>
+        {
+            int guardStart = guard.DestinationPort!.Value;
+            int guardEnd = guard.DestinationPortEnd ?? guardStart;
+            return guardStart <= requestedEnd && guardEnd >= requestedStart;
+        });
     }
 
     /// <summary>Checks coverage by the union of same-protocol guard destination-port ranges.</summary>

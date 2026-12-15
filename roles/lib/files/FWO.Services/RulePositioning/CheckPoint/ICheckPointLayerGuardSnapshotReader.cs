@@ -22,6 +22,8 @@ public static class CheckPointLayerGuardReadFailureDiagnostics
         CheckPointLayerGuardReadFailureCategory.InvalidInput => "The layer-guard request is invalid.",
         CheckPointLayerGuardReadFailureCategory.ScopeMismatch => "The layer-guard scope does not match the rulebase graph.",
         CheckPointLayerGuardReadFailureCategory.InvalidGuardData => "The imported layer-guard data is invalid.",
+        CheckPointLayerGuardReadFailureCategory.ServiceResolutionFailed =>
+            "The imported layer-guard services could not be resolved.",
         _ => "The imported layer guards could not be loaded."
     };
 }
@@ -32,5 +34,6 @@ public enum CheckPointLayerGuardReadFailureCategory
     InvalidInput,
     ScopeMismatch,
     InvalidGuardData,
+    ServiceResolutionFailed,
     QueryFailed
 }

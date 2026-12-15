@@ -71,7 +71,7 @@ namespace FWO.Ui.Services
         /// <param name="implColumns">The columns needed by the implementation tasks of the table (see
         /// <see cref="ImplementationColumnsFor"/>); null for a table without implementation tasks.</param>
         /// <param name="showRuleUid">Shows the rule uid in the access table (see <see cref="ApprovalTaskListRowBuilder.ShowsRuleUid"/>).</param>
-        /// <param name="showImplementedRules">Whether the uids of the implemented rules are shown next to the rule columns (review phase).</param>
+        /// <param name="showImplementedRules">Whether the uids of the implemented rules are shown as the left column (review phase).</param>
         public static List<TaskListColumn> VisibleColumns(TaskListTable table, PlanningTaskListMode mode,
             AccessTaskFieldVisibilityConfig visibility, ObjectTaskFieldVisibilityConfig? objectVisibility = null,
             PlanningImplColumns? implColumns = null, bool showRuleUid = false, bool showImplementedRules = false)
@@ -185,8 +185,8 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Adds the uids of the implemented rules after the device, if requested and the table has the device column:
-        /// the access table always, the other tables if they hold rule implementation tasks.
+        /// Adds the uids of the implemented rules as the left column of the table, right after the id, if requested and
+        /// the table has rule implementation tasks: the access table always, the other tables if they hold any.
         /// </summary>
         /// <param name="columns">The columns to add to.</param>
         /// <param name="table">The table.</param>
@@ -199,8 +199,8 @@ namespace FWO.Ui.Services
             {
                 return;
             }
-            int deviceIndex = columns.FindIndex(column => column.Key == kDevice);
-            columns.Insert(deviceIndex < 0 ? columns.Count : deviceIndex + 1, new(kImplementedRuleUids, kImplementedRuleUids));
+            int idIndex = columns.FindIndex(column => column.Key == ApprovalTaskListRowBuilder.kId);
+            columns.Insert(idIndex + 1, new(kImplementedRuleUids, kImplementedRuleUids));
         }
 
         /// <summary>
@@ -334,7 +334,7 @@ namespace FWO.Ui.Services
                 cells[kDevice] = Cell(implLogic.DeviceName(implementationTask, requestTask),
                     canEdit ? () => implActions.EditDevice(implementationTask, requestTask) : null);
                 cells[ApprovalTaskListRowBuilder.kRuleUid] = ReadOnly(PlanningImplTaskDisplayLogic.RuleUid(implementationTask));
-                cells[kImplementedRuleUids] = new([.. implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid))], null);
+                cells[kImplementedRuleUids] = new([.. implementationTask.GetImplementedRuleUids().Where(uid => !string.IsNullOrWhiteSpace(uid))], null);
             }
             if (!PlanningImplTaskDisplayLogic.IsRuleTask(implementationTask))
             {

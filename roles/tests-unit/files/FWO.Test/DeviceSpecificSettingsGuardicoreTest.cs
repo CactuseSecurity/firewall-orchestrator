@@ -28,7 +28,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static readonly List<string> kExpectedKeys =
     [
         "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "rulesetNameFormat", "commonServiceRulesetNameFormat",
-        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride",
+        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride", "provisionNewRulesDisabled",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
         "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",

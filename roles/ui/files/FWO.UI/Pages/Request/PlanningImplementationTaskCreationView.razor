@@ -68,7 +68,10 @@
         await InvokeAsync(StateHasChanged);
         try
         {
-            await WfHandler.AddImplTask();
+            if (!await WfHandler.AddImplTask())
+            {
+                return;
+            }
             Close();
             await ResetParent();
         }

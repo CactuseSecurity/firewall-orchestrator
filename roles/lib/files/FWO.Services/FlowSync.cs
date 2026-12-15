@@ -684,6 +684,8 @@ namespace FWO.Services
 
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedGroups.Count} new flow network groups for management {mgmId}.");
             }
+            FlowGroupRemapLog.BuildDuplicateMessages(mgmId, "network group", newFLowMappings.Values.SelectMany(m => m))
+                .ForEach(message => Log.WriteWarning(LogMessageTitle, message));
 
             LogSkipped(mgmId, skippedNwGroups, "network groups", "contains non-technical or empty");
 
@@ -706,7 +708,8 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds or reuses a flow network group and prepares mapping updates for the normalized group.
+        /// Builds or reuses a flow network group and prepares mapping updates for the normalized group. A mapped group
+        /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
         private static bool TryBuildNwGroup(NetworkObject group, FlowSyncFlowData flowData, Dictionary<string, FlowNwGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
         {
@@ -717,6 +720,10 @@ namespace FWO.Services
 
             var hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
             var alreadyExists = flowData.NwGroups.TryGetValue(hash, out var existingFlowGroup);
+            if (existingFlowGroup != null && existingFlowGroup.Id == group.FlowNetworkGroupId)
+            {
+                return true;
+            }
             var alreadyBeingInserted = pendingInserts.TryGetValue(hash, out var pendingInsert);
 
             if (!alreadyExists && !alreadyBeingInserted)
@@ -759,7 +766,9 @@ namespace FWO.Services
             {
                 Id = group.Id,
                 FlowId = existingFlowGroup?.Id, // will be updated after insertion if group is new
-                FlowActive = flowActive
+                FlowActive = flowActive,
+                PreviousFlowId = group.FlowNetworkGroupId,
+                Name = group.Name
             });
 
             return true;
@@ -800,6 +809,8 @@ namespace FWO.Services
 
                 Log.WriteInfo(LogMessageTitle, $"Inserted {insertedGroups.Count} new flow service groups for management {mgmId}.");
             }
+            FlowGroupRemapLog.BuildDuplicateMessages(mgmId, "service group", newFLowMappings.Values.SelectMany(m => m))
+                .ForEach(message => Log.WriteWarning(LogMessageTitle, message));
 
             LogSkipped(mgmId, skippedSvcGroups, "service groups", "contains non-technical or empty");
 
@@ -822,7 +833,8 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Builds or reuses a flow service group and prepares mapping updates for the normalized group.
+        /// Builds or reuses a flow service group and prepares mapping updates for the normalized group. A mapped group
+        /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
         private static bool TryBuildSvcGroup(NetworkService group, FlowSyncFlowData flowData, Dictionary<string, FlowSvcGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
         {
@@ -833,6 +845,10 @@ namespace FWO.Services
 
             var hash = FlowHashGenerator.GenerateGroupHash(memberHashes);
             var alreadyExists = flowData.SvcGroups.TryGetValue(hash, out var existingFlowGroup);
+            if (existingFlowGroup != null && existingFlowGroup.Id == group.FlowServiceGroupId)
+            {
+                return true;
+            }
             var alreadyBeingInserted = pendingInserts.TryGetValue(hash, out var pendingInsert);
 
             if (!alreadyExists && !alreadyBeingInserted)
@@ -875,7 +891,9 @@ namespace FWO.Services
             {
                 Id = group.Id,
                 FlowId = existingFlowGroup?.Id, // will be updated after insertion if group is new
-                FlowActive = flowActive
+                FlowActive = flowActive,
+                PreviousFlowId = group.FlowServiceGroupId,
+                Name = group.Name
             });
 
             return true;

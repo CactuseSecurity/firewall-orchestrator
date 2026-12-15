@@ -1,8 +1,11 @@
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using FWO.Services.Workflow;
 using NUnit.Framework;
+using System.Text.Json.Nodes;
+using static FWO.Test.FirewallWriteTestSupport;
 
 namespace FWO.Test
 {
@@ -18,6 +21,7 @@ namespace FWO.Test
         private const int kManualManagementId = 3;
         private const int kExternalWithoutSystemManagementId = 4;
         private const int kGatewayWithoutRuleWritesId = 5;
+        private const int kOutsideManagementId = 6;
         private const int kOpenStateId = 210;
         private const int kEndStateId = 249;
         private const int kDoneStateId = 631;
@@ -82,6 +86,14 @@ namespace FWO.Test
                 return TargetManagements.TryGetValue(implTask.Id, out int? managementId) ? managementId : implTask.ManagementId ?? reqTask.ManagementId;
             }
 
+            /// <summary>Target managements that lie outside the management of every request task; all others lie within.</summary>
+            public HashSet<int> OutsideRequestManagement { get; } = [];
+
+            public bool IsWithinRequestManagement(WfReqTask reqTask, int targetManagementId)
+            {
+                return !OutsideRequestManagement.Contains(targetManagementId);
+            }
+
             public ProvisioningImplementationMode GetImplementationMode(int managementId, bool isRuleTask)
             {
                 return managementId switch
@@ -114,6 +126,14 @@ namespace FWO.Test
             public bool NewRulesNeedPosition(int gatewayId)
             {
                 return !GatewaysWithoutPositioning.Contains(gatewayId);
+            }
+
+            /// <summary>Gateways whose new rules are provisioned disabled.</summary>
+            public HashSet<int> GatewaysWithNewRulesDisabled { get; } = [];
+
+            public bool ProvisionsNewRulesDisabled(int gatewayId)
+            {
+                return GatewaysWithNewRulesDisabled.Contains(gatewayId);
             }
 
             public ExternalTicketSystemKind GetExternalTicketSystem(int managementId)
@@ -217,6 +237,64 @@ namespace FWO.Test
                 Assert.That(items.Select(item => item.IsFinished), Is.EqualTo(kExampleFinished));
                 Assert.That(workList.Next?.ImplTask?.Id, Is.EqualTo(11));
                 Assert.That(workList.Gaps, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Build_ObjectImplTaskOutsideRequestManagement_IsReportedAndWaitedFor()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(reqTask, 11, 1, kOutsideManagementId);
+            FixedModes modes = new();
+            modes.OutsideRequestManagement.Add(kOutsideManagementId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                AssertOnlyWaitsFor(workList, 11);
+                Assert.That(workList.Gaps.Single().ManagementId, Is.EqualTo(kOutsideManagementId));
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain($"lies outside management {kAutomaticManagementId}"));
+            });
+        }
+
+        /// <summary>
+        /// A rule implementation task on a gateway of another management, e.g. a Guardicore dummy gateway under a Check
+        /// Point request task, is not written although that gateway is set to Automatic.
+        /// </summary>
+        [Test]
+        public void Build_RuleImplTaskOutsideRequestManagement_IsNotWritten()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId, nameof(WfTaskType.access));
+            WfImplTask implTask = AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            FixedModes modes = new();
+            modes.TargetManagements[implTask.Id] = kOutsideManagementId;
+            modes.OutsideRequestManagement.Add(kOutsideManagementId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                AssertOnlyWaitsFor(workList, 11);
+                Assert.That(workList.Gaps.Single().Reason, Does.Contain($"gateway {kAutomaticManagementId} of management {kOutsideManagementId}"));
+            });
+        }
+
+        [Test]
+        public void Build_FinishedImplTaskOutsideRequestManagement_IsNotReported()
+        {
+            WfReqTask reqTask = ReqTask(1, 1, kAutomaticManagementId);
+            AddImplTask(reqTask, 11, 1, kOutsideManagementId, kDoneStateId);
+            FixedModes modes = new();
+            modes.OutsideRequestManagement.Add(kOutsideManagementId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(workList.Gaps, Is.Empty);
+                Assert.That(workList.Items.Single().IsFinished, Is.True);
+                Assert.That(workList.Next, Is.Null);
             });
         }
 
@@ -833,6 +911,92 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Gateways whose new rules are provisioned disabled differently do not share a rule, as it is written with the
+        /// settings of the writer's gateway only; either writer order leaves each gateway with a rule of its own state.
+        /// </summary>
+        [TestCase(kAutomaticManagementId)]
+        [TestCase(kSecondAutomaticGatewayId)]
+        public async Task Build_NewRulesOfGatewaysWithDifferentDisabledSetting_AreWrittenSeparately(int gatewayWithNewRulesDisabled)
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.Add(gatewayWithNewRulesDisabled);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+
+            foreach (int gatewayId in kSharedRuleGateways)
+            {
+                ProvisioningWorkItem item = BuildWith(modes, reqTask).Next!;
+                Assert.That(item.ImplTask!.DeviceId, Is.EqualTo(gatewayId));
+                Assert.That(item.Rule?.CoveredTaskNumbers, Is.Empty);
+                bool disabled = gatewayId == gatewayWithNewRulesDisabled;
+                JsonNode body = await WriteCheckPointRule(item, disabled);
+                Assert.That(body["install-on"]!.AsArray().Single()!.GetValue<string>(), Is.EqualTo($"uid-{gatewayId}"));
+                Assert.That(body["enabled"]?.GetValue<bool>() ?? true, Is.EqualTo(!disabled));
+                item.ImplTask.StateId = kDoneStateId;
+            }
+        }
+
+        /// <summary>Render the work list's rule using the default install-on setting and capture the vendor request.</summary>
+        private static async Task<JsonNode> WriteCheckPointRule(ProvisioningWorkItem item, bool disabled)
+        {
+            FirewallWriteContext context = Context(FirewallVendors.kCheckPointR8x,
+                new GatewayDeviceSpecificSettings { ProvisionNewRulesDisabled = disabled });
+            WfImplTask task = item.ImplTask!;
+            context.Gateway!.Id = task.DeviceId!.Value;
+            context.Gateway.Uid = $"uid-{task.DeviceId}";
+            context.Management.Id = kAutomaticManagementId;
+            task.Title = "new rule";
+            task.RuleAction = 1;
+            task.ImplElements = [Network("src", null), Network("dst", null, field: ElemFieldType.destination), Service("https", 6, 443)];
+            FirewallSimulation simulation = new() { Handler = request => Ok(request.Resource == "login" ? "{\"sid\":\"sid-1\"}" : "{}") };
+            FirewallWriter writer = new(new FixedFirewallWriteDataSource(context), new SimulatedFirewallWriteClientFactory(simulation));
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(task, item.Rule!.InstallOnGatewayIds, item.Rule.RestrictToGateways);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            return JsonNode.Parse(simulation.Requests.Single(request => request.Resource == "add-access-rule").Body!)!;
+        }
+
+        /// <summary>Gateways with the same setting still share a restricted rule within a mixed layer.</summary>
+        [Test]
+        public void Build_MixedLayerRestrictsBothSharedAndIndividualRules()
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.Add(kThirdAutomaticGatewayId);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+            AddRuleImplTask(reqTask, 13, kThirdAutomaticGatewayId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.That(workList.Items.Select(item => item.Rule?.RestrictToGateways), Is.All.True);
+            Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleGateways));
+            Assert.That(workList.Items[1].Rule, Is.SameAs(workList.Items[0].Rule));
+            Assert.That(workList.Items[2].Rule?.InstallOnGatewayIds.Single(), Is.EqualTo(kThirdAutomaticGatewayId));
+        }
+
+        [Test]
+        public void Build_NewRulesOfGatewaysWithTheSameDisabledSetting_AreWrittenOnce()
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.UnionWith(kSharedRuleGateways);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kSecondAutomaticGatewayId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleGateways));
+                Assert.That(workList.Items[0].Rule?.RestrictToGateways, Is.False);
+                Assert.That(workList.Items[1].Rule, Is.SameAs(workList.Items[0].Rule));
+            }
+        }
+
         [Test]
         public void Build_NewRulesOfDifferentRequestTasks_AreWrittenSeparately()
         {
@@ -863,6 +1027,23 @@ namespace FWO.Test
                 Assert.That(notReleased.Items.Select(item => item.Rule), Is.All.Null);
                 Assert.That(released.Items[0].Rule?.InstallOnGatewayIds, Is.EqualTo(kSharedRuleWithReleasedManualGateway));
             }
+        }
+
+        /// <summary>A manual task can limit automatic targets without joining the write.</summary>
+        [Test]
+        public void Build_ManualPilotGatewayIsExcludedFromAutomaticRule()
+        {
+            FixedModes modes = new();
+            modes.GatewaysWithNewRulesDisabled.Add(kManualManagementId);
+            WfReqTask reqTask = NewRuleTask(1, 1);
+            AddRuleImplTask(reqTask, 11, kAutomaticManagementId);
+            AddRuleImplTask(reqTask, 12, kManualManagementId);
+
+            ProvisioningWorkList workList = BuildWith(modes, reqTask);
+
+            Assert.That(workList.Items[0].Rule?.RestrictToGateways, Is.True);
+            Assert.That(workList.Items[0].Rule?.InstallOnGatewayIds.Single(), Is.EqualTo(kAutomaticManagementId));
+            Assert.That(workList.Items[1].Rule, Is.Null);
         }
 
         [Test]

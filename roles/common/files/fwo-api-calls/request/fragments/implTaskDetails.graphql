@@ -32,6 +32,7 @@ fragment implTaskDetails on request_impltask {
   target_end_date
   free_text
   rule_position
+  additional_info
   elements: elements {
     id
     implementation_task_id

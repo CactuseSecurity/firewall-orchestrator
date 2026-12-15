@@ -400,6 +400,28 @@ namespace FWO.Test
             Assert.That(html.DisplaySourceLabelsHeader(), Is.Empty);
         }
 
+        [TestCase('I')]
+        [TestCase('D')]
+        public void LabelColumns_OfChangesSkipTheMissingRuleVersion(char changeAction)
+        {
+            RuleChangeDisplayHtml html = new(new SimulatedUserConfig());
+            Rule labelledRule = new() { SourceLabels = kOneGroup };
+            // the API delivers null for the old version of an added rule and for the new version of a deleted rule
+            RuleChange change = changeAction == 'I'
+                ? new() { ChangeAction = changeAction, OldRule = null!, NewRule = labelledRule }
+                : new() { ChangeAction = changeAction, OldRule = labelledRule, NewRule = null! };
+            List<RuleChange> changes = [change];
+
+            html.SetLabelPresence(changes);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(html.DisplaySourceLabelsHeader(), Is.Not.Empty);
+                Assert.That(html.DisplayDestinationLabelsHeader(), Is.Empty);
+                Assert.That(html.DisplayRuleLabelsHeader(), Is.Empty);
+            });
+        }
+
         [Test]
         public void RuleWithoutRuleLabels_IsSerializedWithoutThem()
         {

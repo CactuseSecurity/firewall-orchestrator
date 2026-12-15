@@ -60,12 +60,14 @@ namespace FWO.Ui.Display
 
         /// <summary>
         /// Notes which kinds of labels the rules before and after the reported changes carry.
+        /// An added rule has no old version and a deleted rule no new version: the API delivers null for them.
         /// </summary>
         /// <param name="ruleChanges">All rule changes of the report.</param>
         public void SetLabelPresence(IEnumerable<RuleChange> ruleChanges)
         {
             List<RuleChange> changes = [.. ruleChanges];
-            SetLabelPresence(changes.Select(change => change.OldRule).Concat(changes.Select(change => change.NewRule)));
+            List<Rule?> ruleVersions = [.. changes.Select(change => change.OldRule), .. changes.Select(change => change.NewRule)];
+            SetLabelPresence(ruleVersions.OfType<Rule>());
         }
 
         /// <summary>

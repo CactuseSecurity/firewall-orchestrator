@@ -3,6 +3,7 @@ using FWO.Data;
 using FWO.Data.Report;
 using FWO.Report;
 using FWO.Report.Filter;
+using Newtonsoft.Json;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -21,6 +22,26 @@ namespace FWO.Test
         private const string NewServiceName = "ServiceWithFilledFields";
         private const string NewServiceComment = "ServiceCommentAfterChange";
         private const string NewServiceUid = "ServiceUidAfterChange";
+        private const string kAddedRuleName = "AddedRule";
+        private const string kDeletedRuleName = "DeletedRule";
+
+        // rule changes as the changes report query delivers them: an added rule has no old and a deleted rule no new version
+        private const string kRuleChangesFromApi = $$"""
+            [
+                {
+                    "import": { "time": "2023-04-05T12:00:00" },
+                    "change_action": "I",
+                    "old": null,
+                    "new": { "rule_id": 1, "rule_uid": "uid-added", "rule_name": "{{kAddedRuleName}}", "rule_action": "accept" }
+                },
+                {
+                    "import": { "time": "2023-04-05T12:00:00" },
+                    "change_action": "D",
+                    "old": { "rule_id": 2, "rule_uid": "uid-deleted", "rule_name": "{{kDeletedRuleName}}", "rule_action": "drop" },
+                    "new": null
+                }
+            ]
+            """;
 
         private readonly SimulatedUserConfig userConfig = new();
         private readonly DynGraphqlQuery query = new("TestFilter")
@@ -94,6 +115,43 @@ namespace FWO.Test
         }
 
         [Test]
+        public void RuleChangesFromApi_LackTheMissingRuleVersion()
+        {
+            RuleChange[] ruleChanges = DeserializeRuleChangesFromApi();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ruleChanges[0].OldRule, Is.Null);
+                Assert.That(ruleChanges[1].NewRule, Is.Null);
+            });
+        }
+
+        [Test]
+        public void Exports_RenderAddedAndDeletedRules_WhenTheMissingRuleVersionIsNull()
+        {
+            ReportChanges changes = new(query, userConfig, ReportType.Changes, timeFilter, true)
+            {
+                ReportData = ConstructRuleChangeReportFromApi()
+            };
+            ReportChanges resolvedChanges = new(query, userConfig, ReportType.ResolvedChanges, timeFilter, true)
+            {
+                ReportData = ConstructRuleChangeReportFromApi()
+            };
+
+            // the html body is what the import change notifications with layout "html in email" contain
+            List<string> reports = [changes.ExportToHtml(), changes.ExportToHtmlBody(), resolvedChanges.ExportToCsv(), resolvedChanges.ExportToJson()];
+
+            Assert.Multiple(() =>
+            {
+                foreach (string report in reports)
+                {
+                    Assert.That(report, Does.Contain(kAddedRuleName));
+                    Assert.That(report, Does.Contain(kDeletedRuleName));
+                }
+            });
+        }
+
+        [Test]
         public void ExportToHtml_RendersChangedObject_WhenAllValuesStayNull()
         {
             ReportChanges reportChanges = new(query, userConfig, ReportType.Changes, timeFilter, true)
@@ -129,6 +187,29 @@ namespace FWO.Test
                 Assert.That(report, Does.Not.Contain($"{userConfig.GetText("deleted")}:"));
                 Assert.That(report, Does.Not.Contain($"{userConfig.GetText("added")}:"));
             });
+        }
+
+        private static RuleChange[] DeserializeRuleChangesFromApi()
+        {
+            return JsonConvert.DeserializeObject<RuleChange[]>(kRuleChangesFromApi) ?? [];
+        }
+
+        private static ReportData ConstructRuleChangeReportFromApi()
+        {
+            return new ReportData()
+            {
+                ManagementData =
+                [
+                    new ()
+                    {
+                        Name = "TestMgt",
+                        Devices = [ new () { Name = "TestDev" } ],
+                        RuleChanges = DeserializeRuleChangesFromApi(),
+                        ObjectChanges = [],
+                        ServiceChanges = []
+                    }
+                ]
+            };
         }
 
         private static ReportData ConstructChangeReportWithNullFields()

@@ -62,10 +62,7 @@ namespace FWO.Middleware.Server.Services
         protected override int SleepTime => globalConfig.FlowSyncSleepTime;
 
         /// <inheritdoc />
-        protected override DateTime StartAt => timeProvider.GetUtcNow().LocalDateTime.AddSeconds(1);
-
-        /// <inheritdoc />
-        protected override DateTime? StartAtScheduleKey => null;
+        protected override DateTime? StartAt => null;
 
         /// <inheritdoc />
         protected override TimeSpan Interval => TimeSpan.FromSeconds(globalConfig.FlowSyncSleepTime);

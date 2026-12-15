@@ -285,7 +285,7 @@
     private async Task OnAddReportScheduleButtonClick()
     {
         DateTime local = FwoTime.Local(DateTime.UtcNow, userConfig.InstallationZone());
-        actDate = actTime = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0);
+        actDate = actTime = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0, DateTimeKind.Unspecified);
         reportScheduleInEdit = new ReportSchedule()
         {
             RepeatInterval = SchedulerInterval.Never,

@@ -19,8 +19,7 @@ public partial class DynGraphqlQuery
     private DateOnly InstallationToday() => DateOnly.FromDateTime(FwoTime.Local(DateTime.UtcNow, InstallationZone));
 
     /// <summary>Legacy templates can carry an installation clock reading without an offset.</summary>
-    public string FixedInstant(DateTime value) => value.Kind == DateTimeKind.Unspecified
-        ? FwoTime.Iso(FwoTime.ToInstant(value, InstallationZone).UtcDateTime) : FwoTime.Iso(value);
+    public string FixedInstant(DateTime value) => FwoTime.Iso(TimeFilter.FixedUtc(value, InstallationZone));
 
     /// <summary>Interpret relative ranges on the user's calendar and convert each boundary separately across DST.</summary>
     public (string Start, string Stop) ResolveUtcRange(TimeFilter filter, DateTime? nowUtc = null)

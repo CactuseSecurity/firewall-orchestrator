@@ -137,15 +137,15 @@ namespace FWO.Report.Filter.FilterTypes
                         }
                         else if (TimeFilter.OpenStart)
                         {
-                            DisplayedTimeSelection = userConfig?.GetText("until") + " " + (userConfig?.FormatTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
+                            DisplayedTimeSelection = userConfig?.GetText("until") + " " + (userConfig?.FormatReportTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
                         }
                         else if (TimeFilter.OpenEnd)
                         {
-                            DisplayedTimeSelection = userConfig?.GetText("from") + " " + (userConfig?.FormatTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime));
+                            DisplayedTimeSelection = userConfig?.GetText("from") + " " + (userConfig?.FormatReportTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime));
                         }
                         else
                         {
-                            DisplayedTimeSelection = (userConfig?.FormatTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime)) + " - " + (userConfig?.FormatTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
+                            DisplayedTimeSelection = (userConfig?.FormatReportTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime)) + " - " + (userConfig?.FormatReportTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
                         }
                         break;
                     default:
@@ -162,7 +162,7 @@ namespace FWO.Report.Filter.FilterTypes
                 }
                 else
                 {
-                    DisplayedTimeSelection = (userConfig?.FormatTime(TimeFilter.ReportTime) ?? FwoTime.Iso(TimeFilter.ReportTime));
+                    DisplayedTimeSelection = (userConfig?.FormatReportTime(TimeFilter.ReportTime) ?? FwoTime.Iso(TimeFilter.ReportTime));
                 }
             }
             return true;

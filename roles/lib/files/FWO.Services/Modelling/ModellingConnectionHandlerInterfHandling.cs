@@ -83,11 +83,15 @@ namespace FWO.Services.Modelling
             return true;
         }
 
+        /// <summary>Shared decommission notes use the installation calendar in the configured date format.</summary>
+        internal string FormatDecommissionDate(DateTime instant) => userConfig.FormatDate(userConfig.InstallationDate(instant));
+
+        /// <summary>Remove an interface and notify the owners of its dependent connections.</summary>
         public async Task DecommissionInterface(string reason, bool proposeAlternative, ModellingConnection? proposedInterface,
             MiddlewareClient middlewareClient)
         {
             ActConn.Removed = true;
-            ActConn.Reason += $"<br>{DateTime.UtcNow:dd.MM.yyyy} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
+            ActConn.Reason += $"<br>{FormatDecommissionDate(DateTime.UtcNow)} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
             await Save(true, true);
             await RemoveFromAllSelections();
 

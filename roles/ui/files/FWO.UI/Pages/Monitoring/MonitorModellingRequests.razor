@@ -54,9 +54,11 @@ else if (InitComplete && accessAllowed)
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("ticket_status"))" Field="@(x => x.StateName)" Sortable="true" Filterable="true" />
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("open_tasks"))" Field="@(x => x.OpenTaskCount)" Sortable="true" Filterable="true" />
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.CreatedAt)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="OwnerRequestStatus" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.CreatedAt)</Template>
             </Column>
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("completion_date"))" Field="@(x => x.CompletedAt)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="OwnerRequestStatus" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.CompletedAt)</Template>
             </Column>
             <Pager ShowPageNumber="true" ShowTotalCount="true" />

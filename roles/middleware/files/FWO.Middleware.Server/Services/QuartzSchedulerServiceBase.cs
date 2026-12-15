@@ -61,9 +61,9 @@ namespace FWO.Middleware.Server.Services
         protected abstract int SleepTime { get; }
 
         /// <summary>
-        /// Configured start time for this scheduler.
+        /// Installation clock reading, or null for polling jobs that start immediately after scheduling.
         /// </summary>
-        protected abstract DateTime StartAt { get; }
+        protected abstract DateTime? StartAt { get; }
 
         /// <summary>
         /// Interval for this scheduler based on configuration.
@@ -74,11 +74,6 @@ namespace FWO.Middleware.Server.Services
         /// Flag to decide whether the scheduler is active.
         /// </summary>
         protected virtual bool IsActive => true;
-
-        /// <summary>
-        /// Configured start time value used to detect schedule changes.
-        /// </summary>
-        protected virtual DateTime? StartAtScheduleKey => StartAt;
 
         /// <summary>
         /// Log suffix for the interval (e.g., "h", "m", "s").
@@ -153,7 +148,7 @@ namespace FWO.Middleware.Server.Services
 
         private ScheduleFingerprint GetScheduleFingerprint()
         {
-            return new ScheduleFingerprint(IsActive, SleepTime, StartAtScheduleKey, Interval, globalConfig.InstallationTimeZone);
+            return new ScheduleFingerprint(IsActive, SleepTime, StartAt, Interval, globalConfig.InstallationTimeZone);
         }
 
         private async Task ScheduleJob()
@@ -196,20 +191,33 @@ namespace FWO.Middleware.Server.Services
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             TimeZoneInfo zone = globalConfig.InstallationZone(timeProvider.LocalTimeZone);
-            ITrigger trigger = WallClockSchedule.CreateTrigger(triggerKey, jobKey, StartAt, Interval, now, zone);
+            DateTime? start = StartAt;
+            ITrigger trigger = start.HasValue
+                ? WallClockSchedule.CreateTrigger(triggerKey, jobKey, start.Value, Interval, now, zone)
+                : CreatePollingTrigger(triggerKey, jobKey, now);
 
             await scheduler.ScheduleJob(trigger);
-            ITrigger? firstRun = WallClockSchedule.FirstRunInGap(trigger, StartAt, Interval, now, zone);
+            ITrigger? firstRun = start.HasValue ? WallClockSchedule.FirstRunInGap(trigger, start.Value, Interval, now, zone) : null;
             if (firstRun != null)
             {
                 await scheduler.ScheduleJob(firstRun);
             }
 
+            WallClockScheduleKind kind = start.HasValue ? WallClockSchedule.GetScheduleKind(Interval) : WallClockScheduleKind.FixedInterval;
             Log.WriteInfo(
                 options.SchedulerName,
                 $"Trigger scheduled. Start: {WallClockSchedule.FormatNextFireTime(firstRun ?? trigger, now, zone)}, " +
-                $"Interval: {SleepTime}{IntervalLogSuffix}, Schedule: {WallClockSchedule.GetScheduleKind(Interval)}");
+                $"Interval: {SleepTime}{IntervalLogSuffix}, Schedule: {kind}");
         }
+
+        /// <summary>Poll after one second and repeat in elapsed time, independent of host and installation clocks.</summary>
+        private ITrigger CreatePollingTrigger(TriggerKey triggerKey, JobKey jobKey, DateTimeOffset now) =>
+            TriggerBuilder.Create()
+                .WithIdentity(triggerKey)
+                .ForJob(jobKey)
+                .StartAt(now.AddSeconds(1))
+                .WithSimpleSchedule(schedule => schedule.WithInterval(Interval).RepeatForever())
+                .Build();
 
         private void FireAndForget(Task task, string failureMessage)
         {

@@ -46,6 +46,9 @@ public partial class ConfigData
     /// <summary>Format the calendar day of an instant in the user's display zone and date format.</summary>
     public string FormatDay(DateTime instant) => FormatDate(DisplayDate(instant));
 
+    /// <summary>Show a fixed report selection in the display zone, including legacy installation times.</summary>
+    public string FormatReportTime(DateTime selection) => FormatTime(FWO.Data.Report.TimeFilter.FixedUtc(selection, InstallationZone()));
+
     /// <summary>Show a recurring wall clock without shifting it to a personal zone.</summary>
     public string FormatWallClock(DateTime value) =>
         value.ToString(DatePattern() + (DateTimeFormat == "mdy" ? " hh:mm:ss tt" : " HH:mm:ss"), CultureInfo.InvariantCulture);

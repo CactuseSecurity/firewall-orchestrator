@@ -91,11 +91,13 @@ else
             </Column>
         }
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("created"))" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true">
+            <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
             <Template>@userConfig.FormatTime(context.CreationDate)</Template>
         </Column>
         @if (Overview)
         {
             <Column TableItem="WfTicket" Title="@(userConfig.GetText("closed"))" Field="@(x => x.CompletionDate)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.CompletionDate)</Template>
             </Column>
         }

@@ -26,7 +26,8 @@ BEGIN
         ('public.management', 'mgm_create', 'database'),
         ('public.management', 'mgm_update', 'database'),
         ('public.management', 'last_import_attempt', 'importer'),
-        ('public.tenant', 'tenant_create', 'database'),
+        -- Middleware and UI supplied their local clock. Rows using the database default have no writer marker.
+        ('public.tenant', 'tenant_create', 'installation'),
         ('public.tenant_network', 'tenant_net_create', 'database'),
         ('public.import_control', 'start_time', 'database'),
         ('public.import_control', 'stop_time', 'mixed'),

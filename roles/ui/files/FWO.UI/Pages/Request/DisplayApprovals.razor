@@ -37,6 +37,7 @@
                         </Template>
                     </Column>                    
                     <Column TableItem="WfApproval" Title="@(userConfig.GetText("opened"))" Field="@(x => x.DateOpened)" Sortable="true" Filterable="true">
+                        <CustomIFilters><DisplayDateFilter TableItem="WfApproval" /></CustomIFilters>
                         <Template>@userConfig.FormatTime(context.DateOpened)</Template>
                     </Column>
                     @if (TicketFieldVisibility.ShowDeadline)
@@ -49,6 +50,7 @@
                         </Template>
                     </Column>
                     <Column TableItem="WfApproval" Title="@(userConfig.GetText("approved"))" Field="@(x => x.ApprovalDate)" Sortable="true" Filterable="true">
+                        <CustomIFilters><DisplayDateFilter TableItem="WfApproval" /></CustomIFilters>
                         <Template>@userConfig.FormatTime(context.ApprovalDate)</Template>
                     </Column>
                     <Column TableItem="WfApproval" Title="@(userConfig.GetText("approver"))" Field="@(x => x.ApproverDn)" Sortable="true" Filterable="true" >

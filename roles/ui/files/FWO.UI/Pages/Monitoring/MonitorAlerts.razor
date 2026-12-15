@@ -17,6 +17,7 @@
         <Table PageSize="PageSize" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="Alert" Items="alertEntrys">
             <Column TableItem="Alert" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)"  Sortable="true" Filterable="true"/>
             <Column TableItem="Alert" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.Timestamp)"  Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="Alert" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.Timestamp)</Template>
             </Column>
             <Column TableItem="Alert" Title="@(userConfig.GetText("source"))" Field="@(x => x.Source)" Sortable="true" Filterable="true"/>
@@ -35,6 +36,7 @@
                 </Template>
             </Column>
             <Column TableItem="Alert" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.AckTimestamp)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="Alert" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.AckTimestamp)</Template>
             </Column>
             <Pager ShowPageNumber="true" ShowTotalCount="true" />

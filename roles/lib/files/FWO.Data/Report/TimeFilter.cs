@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
+using FWO.Basics;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 
 
 namespace FWO.Data.Report
@@ -35,6 +37,8 @@ namespace FWO.Data.Report
         [JsonProperty("shortcut"), JsonPropertyName("shortcut")]
         public string TimeShortcut { get; set; } = "now";
 
+        // Preserve offset-free legacy readings even when the GraphQL serializer normalizes other dates to UTC.
+        [Newtonsoft.Json.JsonConverter(typeof(IsoDateTimeConverter))]
         [JsonProperty("report_time"), JsonPropertyName("report_time")]
         public DateTime ReportTime { get; set; } = DateTime.UtcNow;
 
@@ -51,17 +55,23 @@ namespace FWO.Data.Report
         [JsonProperty("interval"), JsonPropertyName("interval")]
         public SchedulerInterval Interval { get; set; } = SchedulerInterval.Days;
 
+        [Newtonsoft.Json.JsonConverter(typeof(IsoDateTimeConverter))]
         [JsonProperty("start_time"), JsonPropertyName("start_time")]
         public DateTime StartTime { get; set; } = DateTime.UtcNow;
 
         [JsonProperty("open_start"), JsonPropertyName("open_start")]
         public bool OpenStart { get; set; } = false;
 
+        [Newtonsoft.Json.JsonConverter(typeof(IsoDateTimeConverter))]
         [JsonProperty("end_time"), JsonPropertyName("end_time")]
         public DateTime EndTime { get; set; } = DateTime.UtcNow;
 
         [JsonProperty("open_end"), JsonPropertyName("open_end")]
         public bool OpenEnd { get; set; } = false;
+
+        /// <summary>Only legacy fixed times without an offset refer to the installation clock.</summary>
+        public static DateTime FixedUtc(DateTime value, TimeZoneInfo installationZone) =>
+            value.Kind == DateTimeKind.Unspecified ? FwoTime.ToInstant(value, installationZone).UtcDateTime : FwoTime.Utc(value);
 
         public TimeFilter()
         { }

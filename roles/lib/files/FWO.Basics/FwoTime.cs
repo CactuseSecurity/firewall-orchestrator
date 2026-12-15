@@ -49,7 +49,7 @@ public static class FwoTime
         DateTime local = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
         if (zone.IsInvalidTime(local))
         {
-            local = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0);
+            local = new DateTime(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0, DateTimeKind.Unspecified);
             for (int minute = 0; minute < kMaxGapMinutes && zone.IsInvalidTime(local); minute++)
             {
                 local = local.AddMinutes(1);

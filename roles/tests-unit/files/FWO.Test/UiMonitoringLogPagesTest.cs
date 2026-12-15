@@ -118,6 +118,35 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>Exercise the actual BlazorTable filter and keep the original timestamp as the sort key.</summary>
+        [Test]
+        public async Task MonitorAllFiltersTheDisplayedDayAndRetainsUtcSorting()
+        {
+            MonitorTestApiConn api = RenderApiConn();
+            LogEntry entry = CreateLogEntry(1, "monitor");
+            entry.Timestamp = new DateTime(2026, 7, 14, 22, 30, 0, DateTimeKind.Utc);
+            api.LogEntries.Add(entry);
+            SimulatedUserConfig config = new() { UserTimeZone = "Europe/Berlin", InstallationTimeZone = "America/New_York" };
+            using TestSetup<MonitorAll> setup = RenderComponent<MonitorAll>(api, config);
+            var column = setup.Rendered.FindComponents<BlazorTable.Column<LogEntry>>().Single(c => c.Instance.Title == config.GetText("timestamp"));
+            await setup.Rendered.InvokeAsync(() => column.Instance.ToggleFilter());
+            var editor = setup.Rendered.FindComponent<DisplayDateFilter<LogEntry>>();
+            Assert.That(setup.Rendered.FindAll("input[type=date]"), Has.Count.EqualTo(1));
+            editor.Find("input[type=text]").Focus();
+            string onOrAfter = config.GetText("filter_op_greater_than_or_equal");
+            editor.FindAll("button.dropdown-item").Single(option => option.TextContent.Trim() == onOrAfter).Click();
+            editor.Find("input[type=date]").Change("2026-07-15");
+            setup.Rendered.Find(".popover-body button.btn-primary").Click();
+
+            Assert.That(column.Instance.Filter.Compile()(entry), Is.True);
+            Assert.That(column.Instance.Filter.Compile()(new LogEntry { Timestamp = entry.Timestamp.AddHours(-1) }), Is.False);
+            Assert.That(column.Instance.Filter.Compile()(new LogEntry { Timestamp = entry.Timestamp.AddDays(1) }), Is.True);
+            Assert.That(column.Instance.Field.Compile()(entry), Is.EqualTo(entry.Timestamp));
+            await setup.Rendered.InvokeAsync(() => column.Instance.ToggleFilter());
+            Assert.That(setup.Rendered.Find("input[type=date]").GetAttribute("value"), Is.EqualTo("2026-07-15"));
+            Assert.That(setup.Rendered.Find(".popover-body input[type=text]").GetAttribute("value"), Is.EqualTo(onOrAfter));
+        }
+
         [Test]
         public void MonitorEmailLog_LoadsNotificationLogEntries()
         {

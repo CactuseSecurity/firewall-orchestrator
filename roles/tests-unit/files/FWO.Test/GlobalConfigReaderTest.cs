@@ -234,7 +234,7 @@ namespace FWO.Test
         private static bool LimitCoversSelectedKeys(string apiCall)
         {
             Match limit = kLimit.Match(apiCall);
-            return !limit.Success || int.Parse(limit.Groups[1].Value, CultureInfo.InvariantCulture) >= kSelectedKey.Matches(apiCall).Count;
+            return !limit.Success || int.Parse(limit.Groups[1].Value, CultureInfo.InvariantCulture) >= kSelectedKey.Count(apiCall);
         }
 
         /// <summary>

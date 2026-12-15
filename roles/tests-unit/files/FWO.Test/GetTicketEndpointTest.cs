@@ -146,7 +146,9 @@ internal class GetTicketEndpointTest
         {
             Assert.That(result.Errors.Select(error => error.Path), Is.EquivalentTo(kMultipleErrorPaths));
             Assert.That(result.Errors.Single(error => error.Path == "ticketId").Message, Does.Contain("greater than 0"));
-            Assert.That(result.Errors.Single(error => error.Path == "options.filter.unknownFilterKey").Message, Does.Contain("'taskType'"));
+            string help = result.Errors.Single(error => error.Path == "options.filter.unknownFilterKey").Message;
+            Assert.That(help, Does.Contain("'taskType'").And.Contain("without an offset are treated as UTC").And.Not.Contain("wall clock"));
+            Assert.That(help.Split("Z or an explicit offset").Length - 1, Is.EqualTo(5));
         });
     }
 

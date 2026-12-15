@@ -51,6 +51,7 @@
                 </Template>
             </Column>
             <Column TableItem="OwnerTicket" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.Ticket.CreationDate)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="OwnerTicket" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.Ticket.CreationDate)</Template>
             </Column>
             <Pager ShowPageNumber="true" ShowTotalCount="true" />

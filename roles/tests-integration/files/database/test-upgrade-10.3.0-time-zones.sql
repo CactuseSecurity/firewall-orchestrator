@@ -10,6 +10,7 @@ CREATE SCHEMA firewall;
 CREATE SCHEMA request;
 CREATE TABLE public.config (config_key text, config_value text, config_user integer, PRIMARY KEY (config_key, config_user));
 CREATE TABLE public.config_user_key (config_key text PRIMARY KEY);
+CREATE TABLE public.tenant (tenant_create timestamp DEFAULT now());
 CREATE TABLE public.import_control (import_type_id integer, start_time timestamp DEFAULT now(), stop_time timestamp);
 CREATE TABLE public.changelog_rule (change_time timestamp, docu_time timestamp);
 CREATE TABLE firewall.rule_metadata (rule_first_hit timestamp, rule_last_hit timestamp);
@@ -34,6 +35,7 @@ INSERT INTO public.changelog_rule VALUES ('2026-07-14 06:05', '2026-07-14 12:00'
 INSERT INTO firewall.rule_metadata VALUES (NULL, '2026-07-14 10:02');
 INSERT INTO request.ticket VALUES ('2026-07-14 11:00', '2026-07-14 12:05', '2026-07-14 23:59');
 INSERT INTO public.report_schedule VALUES ('2026-07-14 09:00');
+INSERT INTO public.tenant VALUES ('2026-07-14 12:00');
 
 -- @run-upgrade-10.3.0
 
@@ -43,6 +45,10 @@ UPDATE config SET config_value = 'Europe/Paris' WHERE config_key = 'installation
 
 DO $test$
 BEGIN
+    IF NOT EXISTS (SELECT FROM tenant WHERE tenant_create = timestamptz '2026-07-14 10:00Z'
+            AND pg_typeof(tenant_create) = 'timestamptz'::regtype) THEN
+        RAISE EXCEPTION 'Tenant creation must use the historical application clock';
+    END IF;
     IF (SELECT count(*) FROM import_control WHERE stop_time - start_time = interval '5 minutes'
           AND start_time = timestamptz '2026-07-14 10:00Z') <> 6
         OR (SELECT count(*) FROM import_control WHERE stop_time IS NULL) <> 1 THEN

@@ -127,7 +127,7 @@ internal class WorkflowChangeHistoryControllerTest
             Assert.That(errors.Errors.Single(error => error.Path == "ticketId").Message,
                 Does.Contain("must be greater than 0"));
             Assert.That(errors.Errors.Single(error => error.Path == "options.filter.changer").Message,
-                Does.Contain("'changeUserName'"));
+                Does.Contain("'changeUserName'").And.Contain("Z or an explicit offset").And.Contain("without an offset are treated as UTC").And.Not.Contain("wall clock"));
         });
     }
 

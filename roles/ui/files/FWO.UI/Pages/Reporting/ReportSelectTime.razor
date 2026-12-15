@@ -65,7 +65,7 @@
                                 <input id="startTimeDate" type="date" class="form-control form-control-sm" @bind="actStartDate" />
                             </div>
                             <div class="col-sm-3">
-                                <input id="startTime" type="time" step="60" class="form-control form-control-sm" @bind="actStartTime" />
+                                <input id="startTime" type="time" step="60" class="form-control form-control-sm" @bind="actStartTime" @bind:format="HH:mm" />
                             </div>
                             <div class="col-sm-3">
                                 <input class="form-check-input" id="openStart" type="checkbox" @bind="ActTimeFilter.OpenStart" >
@@ -78,7 +78,7 @@
                                 <input id="endTimeDate" type="date" class="form-control form-control-sm" @bind="actEndDate" />
                             </div>
                             <div class="col-sm-3">
-                                <input id="endTime" type="time" step="60" class="form-control form-control-sm" @bind="actEndTime" />
+                                <input id="endTime" type="time" step="60" class="form-control form-control-sm" @bind="actEndTime" @bind:format="HH:mm" />
                             </div>
                             <div class="col-sm-3">
                                 <input class="form-check-input" id="openEnd" type="checkbox" @bind="ActTimeFilter.OpenEnd" >
@@ -118,7 +118,7 @@
                                 <input id="reportTimeDate" type="date" class="form-control form-control-sm" @bind="actDate" />
                             </div>
                             <div class="col-sm-4">
-                                <input id="reportTime" type="time" step="60" class="form-control form-control-sm" @bind="actTime" />
+                                <input id="reportTime" type="time" step="60" class="form-control form-control-sm" @bind="actTime" @bind:format="HH:mm" />
                             </div>
                         </div>
                     </div>
@@ -181,11 +181,16 @@
     }
 
     /// <summary>Old templates were entered in the installation zone. New selections are UTC.</summary>
-    private DateTime EditorTime(DateTime value)
+    private DateTime EditorTime(DateTime value) =>
+        FwoTime.Local(TimeFilter.FixedUtc(value, userConfig.InstallationZone()), userConfig.DisplayZone());
+
+    /// <summary>Keep the original occurrence of a repeated hour unless this particular input changed.</summary>
+    private DateTime SelectedInstant(DateTime original, DateTime date, DateTime time)
     {
-        DateTime instant = value.Kind == DateTimeKind.Unspecified
-            ? FwoTime.ToInstant(value, userConfig.InstallationZone()).UtcDateTime : value;
-        return FwoTime.Local(instant, userConfig.DisplayZone());
+        DateTime selection = date.Date.Add(time.TimeOfDay);
+        DateTime instant = TimeFilter.FixedUtc(original, userConfig.InstallationZone());
+        TimeZoneInfo zone = userConfig.DisplayZone();
+        return selection == FwoTime.Local(instant, zone) ? instant : FwoTime.ToInstant(selection, zone).UtcDateTime;
     }
 
     private void Close()
@@ -208,8 +213,8 @@
                     SavedTimeFilter.Interval = ActTimeFilter.Interval;
                     break;
                 case TimeRangeType.Fixeddates:
-                    ActTimeFilter.StartTime = FwoTime.ToInstant(actStartDate.Date.Add(actStartTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
-                    ActTimeFilter.EndTime = FwoTime.ToInstant(actEndDate.Date.Add(actEndTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
+                    ActTimeFilter.StartTime = SelectedInstant(ActTimeFilter.StartTime, actStartDate, actStartTime);
+                    ActTimeFilter.EndTime = SelectedInstant(ActTimeFilter.EndTime, actEndDate, actEndTime);
                     if(checkTimeRange())
                     {
                         SavedTimeFilter.StartTime = ActTimeFilter.StartTime;
@@ -232,7 +237,7 @@
             }
             else
             {
-                ActTimeFilter.ReportTime = FwoTime.ToInstant(actDate.Date.Add(actTime.TimeOfDay), userConfig.DisplayZone()).UtcDateTime;
+                ActTimeFilter.ReportTime = SelectedInstant(ActTimeFilter.ReportTime, actDate, actTime);
                 SavedTimeFilter.ReportTime = ActTimeFilter.ReportTime;
             }
             SavedTimeFilter.IsShortcut = ActTimeFilter.IsShortcut;

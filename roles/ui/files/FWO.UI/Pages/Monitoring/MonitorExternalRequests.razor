@@ -74,6 +74,7 @@
             <Column TableItem="ExternalRequest" Title="@(userConfig.GetText("state"))" Field="@(x => x.ExtRequestState)" Sortable="true" Filterable="true" />
             <Column TableItem="ExternalRequest" Title="@(userConfig.GetText("ext_ticket_number"))" Field="@(x => x.ExtTicketId)" Sortable="true" Filterable="true" />
             <Column TableItem="ExternalRequest" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true">
+                <CustomIFilters><DisplayDateFilter TableItem="ExternalRequest" /></CustomIFilters>
                 <Template>@userConfig.FormatTime(context.CreationDate)</Template>
             </Column>
             <Pager ShowPageNumber="true" ShowTotalCount="true" />

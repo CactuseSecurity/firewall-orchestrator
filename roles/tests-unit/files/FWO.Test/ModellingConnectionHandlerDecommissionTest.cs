@@ -93,6 +93,18 @@ namespace FWO.Test
             ClassicAssert.IsTrue(apiConnection.RemovedSelectedConnections.Contains(interfaceConn.Id));
         }
 
+        /// <summary>The installation day can differ from both UTC and the author's display day.</summary>
+        [Test]
+        public void DecommissionDateUsesTheInstallationDayAndConfiguredFormat()
+        {
+            SimulatedUserConfig config = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York", DateTimeFormat = "mdy" };
+            FwoOwner owner = new() { Id = 1 };
+            ModellingConnection connection = new() { App = owner, AppId = owner.Id, IsInterface = true };
+            TestableModellingConnectionHandler handler = new(new(), config, owner, [connection], connection, DefaultInit.DoNothing);
+
+            Assert.That(handler.FormatDecommissionDate(new DateTime(2026, 7, 14, 22, 30, 0, DateTimeKind.Utc)), Is.EqualTo("07/15/2026"));
+        }
+
         [Test]
         public async Task NotifyUsers_FailureDoesNotClaimExactRecipientCount()
         {

@@ -32,7 +32,8 @@ Both historical overrides default to the installation zone. The upgrade uses exp
 
 | Source | Legacy columns |
 | --- | --- |
-| PostgreSQL session | `device.dev_create/dev_update`, `management.mgm_create/mgm_update`, `tenant.tenant_create`, `tenant_network.tenant_net_create`, `import_control.start_time`, `log_data_issue.issue_timestamp`, `alert.alert_timestamp`, `change_history.change_time`, `compliance.policy.created_date`, `creation_date` on modelling nwgroup, connection and service_group, `ext_request.create_date`, `request.approval.date_opened`, `request.ticket.date_created` |
+| PostgreSQL session | `device.dev_create/dev_update`, `management.mgm_create/mgm_update`, `tenant_network.tenant_net_create`, `import_control.start_time`, `log_data_issue.issue_timestamp`, `alert.alert_timestamp`, `change_history.change_time`, `compliance.policy.created_date`, `creation_date` on modelling nwgroup, connection and service_group, `ext_request.create_date`, `request.approval.date_opened`, `request.ticket.date_created` |
+| Application clock | `tenant.tenant_create` uses the installation zone because the middleware and UI supplied local times. Rows created with the database default carry no writer marker and receive the same conversion. If the zones differed, identify those rows from deployment records and correct their clock readings before upgrading. |
 | Importer host | `management.last_import_attempt`, `change_time` on import_changelog and changelog_object, changelog_service, changelog_user, changelog_rule |
 | UTC | `firewall.rule_metadata.rule_first_hit/rule_last_hit` |
 | Mixed | `import_control.stop_time` uses UTC for types 2, 3 and 4, importer time for 1 and 5, and installation time otherwise. `alert.ack_timestamp` has no reliable writer identifier and uses installation time. |

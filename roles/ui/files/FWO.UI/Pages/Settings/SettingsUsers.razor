@@ -75,6 +75,7 @@
             </Template>
         </Column>
         <Column TableItem="UiUser" Title="@(userConfig.GetText("last_login"))" Field="@(x => x.LastLogin)" Sortable="true" Filterable="true">
+            <CustomIFilters><DisplayDateFilter TableItem="UiUser" /></CustomIFilters>
             <Template>@userConfig.FormatTime(context.LastLogin)</Template>
         </Column>
         <Column TableItem="UiUser" Title="@(userConfig.GetText("last_pw_change"))" Field="@(x => x.LastPasswordChange)" Sortable="true" Filterable="true" >

@@ -405,14 +405,14 @@
                     }
                     else if (reportTemplateInEdit.ReportParams.TimeFilter.OpenStart)
                     {
-                        return userConfig.GetText("until") + " " + userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
+                        return userConfig.GetText("until") + " " + userConfig.FormatReportTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
                     }
                     else if (reportTemplateInEdit.ReportParams.TimeFilter.OpenEnd)
                     {
-                        return userConfig.GetText("from") + " " + userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime);
+                        return userConfig.GetText("from") + " " + userConfig.FormatReportTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime);
                     }
-                    return userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime) + " - " +
-                    userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
+                    return userConfig.FormatReportTime(reportTemplateInEdit.ReportParams.TimeFilter.StartTime) + " - " +
+                    userConfig.FormatReportTime(reportTemplateInEdit.ReportParams.TimeFilter.EndTime);
                 default:
                     return "";
             }
@@ -425,7 +425,7 @@
             }
             else
             {
-                return userConfig.FormatTime(reportTemplateInEdit.ReportParams.TimeFilter.ReportTime);
+                return userConfig.FormatReportTime(reportTemplateInEdit.ReportParams.TimeFilter.ReportTime);
             }
         }
     }

@@ -408,8 +408,8 @@ namespace FWO.Test
             Rule labelledRule = new() { SourceLabels = kOneGroup };
             // the API delivers null for the old version of an added rule and for the new version of a deleted rule
             RuleChange change = changeAction == 'I'
-                ? new() { ChangeAction = changeAction, OldRule = null!, NewRule = labelledRule }
-                : new() { ChangeAction = changeAction, OldRule = labelledRule, NewRule = null! };
+                ? new() { ChangeAction = changeAction, OldRule = null, NewRule = labelledRule }
+                : new() { ChangeAction = changeAction, OldRule = labelledRule, NewRule = null };
             List<RuleChange> changes = [change];
 
             html.SetLabelPresence(changes);

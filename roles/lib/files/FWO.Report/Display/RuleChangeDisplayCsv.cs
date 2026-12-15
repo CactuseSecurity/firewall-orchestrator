@@ -76,9 +76,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayName(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayName(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayName(ruleChange.OldRule), DisplayName(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayName(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayName(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayName(ruleChange.OldRuleOrEmpty()), DisplayName(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -87,9 +87,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayName(objectChange.OldObject));
-                case 'I': return OutputCsv(DisplayName(objectChange.NewObject));
-                case 'C': return OutputCsv(DisplayDiff(DisplayName(objectChange.OldObject), DisplayName(objectChange.NewObject)));
+                case 'D': return OutputCsv(DisplayName(objectChange.OldObjectOrEmpty()));
+                case 'I': return OutputCsv(DisplayName(objectChange.NewObjectOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayName(objectChange.OldObjectOrEmpty()), DisplayName(objectChange.NewObjectOrEmpty())));
                 default: return ",";
             }
         }
@@ -97,9 +97,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayName(serviceChange.OldService));
-                case 'I': return OutputCsv(DisplayName(serviceChange.NewService));
-                case 'C': return OutputCsv(DisplayDiff(DisplayName(serviceChange.OldService), DisplayName(serviceChange.NewService)));
+                case 'D': return OutputCsv(DisplayName(serviceChange.OldServiceOrEmpty()));
+                case 'I': return OutputCsv(DisplayName(serviceChange.NewServiceOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayName(serviceChange.OldServiceOrEmpty()), DisplayName(serviceChange.NewServiceOrEmpty())));
                 default: return ",";
             }
         }
@@ -107,9 +107,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayName(userChange.OldUser));
-                case 'I': return OutputCsv(DisplayName(userChange.NewUser));
-                case 'C': return OutputCsv(DisplayDiff(DisplayName(userChange.OldUser), DisplayName(userChange.NewUser)));
+                case 'D': return OutputCsv(DisplayName(userChange.OldUserOrEmpty()));
+                case 'I': return OutputCsv(DisplayName(userChange.NewUserOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayName(userChange.OldUserOrEmpty()), DisplayName(userChange.NewUserOrEmpty())));
                 default: return ",";
             }
         }
@@ -142,9 +142,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return displayLabels(ruleChange.OldRule);
-                case 'I': return displayLabels(ruleChange.NewRule);
-                case 'C': return DisplayDiff(displayLabels(ruleChange.OldRule), displayLabels(ruleChange.NewRule));
+                case 'D': return displayLabels(ruleChange.OldRuleOrEmpty());
+                case 'I': return displayLabels(ruleChange.NewRuleOrEmpty());
+                case 'C': return DisplayDiff(displayLabels(ruleChange.OldRuleOrEmpty()), displayLabels(ruleChange.NewRuleOrEmpty()));
                 default: return "";
             }
         }
@@ -153,9 +153,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(ListFirewallZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray()));
-                case 'I': return OutputCsv(ListFirewallZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray()));
-                case 'C': return OutputCsv(DisplayDiff(ListFirewallZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray())));
+                case 'D': return OutputCsv(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray()));
+                case 'I': return OutputCsv(ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray()));
+                case 'C': return OutputCsv(DisplayDiff(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray())));
                 default: return ",";
             }
         }
@@ -164,9 +164,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplaySource(ruleChange.OldRule, reportType));
-                case 'I': return OutputCsv(DisplaySource(ruleChange.NewRule, reportType));
-                case 'C': return OutputCsv(DisplayArrayDiff(DisplaySource(ruleChange.OldRule, reportType), DisplaySource(ruleChange.NewRule, reportType), ruleChange.OldRule.SourceNegated, ruleChange.NewRule.SourceNegated));
+                case 'D': return OutputCsv(DisplaySource(ruleChange.OldRuleOrEmpty(), reportType));
+                case 'I': return OutputCsv(DisplaySource(ruleChange.NewRuleOrEmpty(), reportType));
+                case 'C': return OutputCsv(DisplayArrayDiff(DisplaySource(ruleChange.OldRuleOrEmpty(), reportType), DisplaySource(ruleChange.NewRuleOrEmpty(), reportType), ruleChange.OldRuleOrEmpty().SourceNegated, ruleChange.NewRuleOrEmpty().SourceNegated));
                 default: return ",";
             }
         }
@@ -175,9 +175,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(ListFirewallZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray()));
-                case 'I': return OutputCsv(ListFirewallZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray()));
-                case 'C': return OutputCsv(DisplayDiff(ListFirewallZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray())));
+                case 'D': return OutputCsv(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray()));
+                case 'I': return OutputCsv(ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray()));
+                case 'C': return OutputCsv(DisplayDiff(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray())));
                 default: return ",";
             }
         }
@@ -186,9 +186,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayDestination(ruleChange.OldRule, reportType));
-                case 'I': return OutputCsv(DisplayDestination(ruleChange.NewRule, reportType));
-                case 'C': return OutputCsv(DisplayArrayDiff(DisplayDestination(ruleChange.OldRule, reportType), DisplayDestination(ruleChange.NewRule, reportType), ruleChange.OldRule.DestinationNegated, ruleChange.NewRule.DestinationNegated));
+                case 'D': return OutputCsv(DisplayDestination(ruleChange.OldRuleOrEmpty(), reportType));
+                case 'I': return OutputCsv(DisplayDestination(ruleChange.NewRuleOrEmpty(), reportType));
+                case 'C': return OutputCsv(DisplayArrayDiff(DisplayDestination(ruleChange.OldRuleOrEmpty(), reportType), DisplayDestination(ruleChange.NewRuleOrEmpty(), reportType), ruleChange.OldRuleOrEmpty().DestinationNegated, ruleChange.NewRuleOrEmpty().DestinationNegated));
                 default: return ",";
             }
         }
@@ -197,9 +197,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayServices(ruleChange.OldRule, reportType));
-                case 'I': return OutputCsv(DisplayServices(ruleChange.NewRule, reportType));
-                case 'C': return OutputCsv(DisplayArrayDiff(DisplayServices(ruleChange.OldRule, reportType), DisplayServices(ruleChange.NewRule, reportType), ruleChange.OldRule.ServiceNegated, ruleChange.NewRule.ServiceNegated));
+                case 'D': return OutputCsv(DisplayServices(ruleChange.OldRuleOrEmpty(), reportType));
+                case 'I': return OutputCsv(DisplayServices(ruleChange.NewRuleOrEmpty(), reportType));
+                case 'C': return OutputCsv(DisplayArrayDiff(DisplayServices(ruleChange.OldRuleOrEmpty(), reportType), DisplayServices(ruleChange.NewRuleOrEmpty(), reportType), ruleChange.OldRuleOrEmpty().ServiceNegated, ruleChange.NewRuleOrEmpty().ServiceNegated));
                 default: return ",";
             }
         }
@@ -208,9 +208,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayAction(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayAction(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayAction(ruleChange.OldRule), DisplayAction(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayAction(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayAction(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayAction(ruleChange.OldRuleOrEmpty()), DisplayAction(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -219,9 +219,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayTrack(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayTrack(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayTrack(ruleChange.OldRule), DisplayTrack(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayTrack(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayTrack(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayTrack(ruleChange.OldRuleOrEmpty()), DisplayTrack(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -230,9 +230,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayEnabled(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayEnabled(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayEnabled(ruleChange.OldRule), DisplayEnabled(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayEnabled(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayEnabled(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayEnabled(ruleChange.OldRuleOrEmpty()), DisplayEnabled(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -241,9 +241,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayEnforcingGateways(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayEnforcingGateways(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayEnforcingGateways(ruleChange.OldRule), DisplayEnforcingGateways(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayEnforcingGateways(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayEnforcingGateways(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayEnforcingGateways(ruleChange.OldRuleOrEmpty()), DisplayEnforcingGateways(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -252,9 +252,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayUid(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayUid(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayUid(ruleChange.OldRule), DisplayUid(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayUid(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayUid(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayUid(ruleChange.OldRuleOrEmpty()), DisplayUid(ruleChange.NewRuleOrEmpty())));
                 default: return ",";
             }
         }
@@ -262,9 +262,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayUid(objectChange.OldObject));
-                case 'I': return OutputCsv(DisplayUid(objectChange.NewObject));
-                case 'C': return OutputCsv(DisplayDiff(DisplayUid(objectChange.OldObject), DisplayUid(objectChange.NewObject)));
+                case 'D': return OutputCsv(DisplayUid(objectChange.OldObjectOrEmpty()));
+                case 'I': return OutputCsv(DisplayUid(objectChange.NewObjectOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayUid(objectChange.OldObjectOrEmpty()), DisplayUid(objectChange.NewObjectOrEmpty())));
                 default: return ",";
             }
         }
@@ -272,9 +272,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayUid(serviceChange.OldService));
-                case 'I': return OutputCsv(DisplayUid(serviceChange.NewService));
-                case 'C': return OutputCsv(DisplayDiff(DisplayUid(serviceChange.OldService), DisplayUid(serviceChange.NewService)));
+                case 'D': return OutputCsv(DisplayUid(serviceChange.OldServiceOrEmpty()));
+                case 'I': return OutputCsv(DisplayUid(serviceChange.NewServiceOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayUid(serviceChange.OldServiceOrEmpty()), DisplayUid(serviceChange.NewServiceOrEmpty())));
                 default: return ",";
             }
         }
@@ -283,9 +283,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayComment(ruleChange.OldRule));
-                case 'I': return OutputCsv(DisplayComment(ruleChange.NewRule));
-                case 'C': return OutputCsv(DisplayDiff(DisplayComment(ruleChange.OldRule), DisplayComment(ruleChange.NewRule)));
+                case 'D': return OutputCsv(DisplayComment(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputCsv(DisplayComment(ruleChange.NewRuleOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayComment(ruleChange.OldRuleOrEmpty()), DisplayComment(ruleChange.NewRuleOrEmpty())));
                 default: return "";
             }
         }
@@ -294,9 +294,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayComment(objectChange.OldObject));
-                case 'I': return OutputCsv(DisplayComment(objectChange.NewObject));
-                case 'C': return OutputCsv(DisplayDiff(DisplayComment(objectChange.OldObject), DisplayComment(objectChange.NewObject)));
+                case 'D': return OutputCsv(DisplayComment(objectChange.OldObjectOrEmpty()));
+                case 'I': return OutputCsv(DisplayComment(objectChange.NewObjectOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayComment(objectChange.OldObjectOrEmpty()), DisplayComment(objectChange.NewObjectOrEmpty())));
                 default: return "";
             }
         }
@@ -304,9 +304,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayComment(serviceChange.OldService));
-                case 'I': return OutputCsv(DisplayComment(serviceChange.NewService));
-                case 'C': return OutputCsv(DisplayDiff(DisplayComment(serviceChange.OldService), DisplayComment(serviceChange.NewService)));
+                case 'D': return OutputCsv(DisplayComment(serviceChange.OldServiceOrEmpty()));
+                case 'I': return OutputCsv(DisplayComment(serviceChange.NewServiceOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayComment(serviceChange.OldServiceOrEmpty()), DisplayComment(serviceChange.NewServiceOrEmpty())));
                 default: return "";
             }
         }
@@ -315,9 +315,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayComment(userChange.OldUser));
-                case 'I': return OutputCsv(DisplayComment(userChange.NewUser));
-                case 'C': return OutputCsv(DisplayDiff(DisplayComment(userChange.OldUser), DisplayComment(userChange.NewUser)));
+                case 'D': return OutputCsv(DisplayComment(userChange.OldUserOrEmpty()));
+                case 'I': return OutputCsv(DisplayComment(userChange.NewUserOrEmpty()));
+                case 'C': return OutputCsv(DisplayDiff(DisplayComment(userChange.OldUserOrEmpty()), DisplayComment(userChange.NewUserOrEmpty())));
                 default: return "";
             }
         }
@@ -326,9 +326,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(objectChange.OldObject.Type.Name);
-                case 'I': return OutputCsv(objectChange.NewObject.Type.Name);
-                case 'C': return OutputCsv(DisplayDiff(objectChange.OldObject.Type.Name, objectChange.NewObject.Type.Name));
+                case 'D': return OutputCsv(objectChange.OldObjectOrEmpty().Type.Name);
+                case 'I': return OutputCsv(objectChange.NewObjectOrEmpty().Type.Name);
+                case 'C': return OutputCsv(DisplayDiff(objectChange.OldObjectOrEmpty().Type.Name, objectChange.NewObjectOrEmpty().Type.Name));
                 default: return "";
             }
         }
@@ -337,9 +337,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true));
-                case 'I': return OutputCsv(NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true));
-                case 'C': return OutputCsv(DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true)));
+                case 'D': return OutputCsv(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true));
+                case 'I': return OutputCsv(NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true));
+                case 'C': return OutputCsv(DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true)));
                 default: return "";
             }
         }
@@ -347,9 +347,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayBase.MemberNamesAsCSV(objectChange.OldObject.MemberNames));
-                case 'I': return OutputCsv(DisplayBase.MemberNamesAsCSV(objectChange.NewObject.MemberNames));
-                case 'C': return OutputCsv(DisplayDiff(DisplayBase.MemberNamesAsCSV(objectChange.OldObject.MemberNames), DisplayBase.MemberNamesAsCSV(objectChange.NewObject.MemberNames)));
+                case 'D': return OutputCsv(DisplayBase.MemberNamesAsCSV(objectChange.OldObjectOrEmpty().MemberNames));
+                case 'I': return OutputCsv(DisplayBase.MemberNamesAsCSV(objectChange.NewObjectOrEmpty().MemberNames));
+                case 'C': return OutputCsv(DisplayDiff(DisplayBase.MemberNamesAsCSV(objectChange.OldObjectOrEmpty().MemberNames), DisplayBase.MemberNamesAsCSV(objectChange.NewObjectOrEmpty().MemberNames)));
                 default: return "";
             }
         }
@@ -358,9 +358,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayBase.MemberNamesAsCSV(serviceChange.OldService.MemberNames));
-                case 'I': return OutputCsv(DisplayBase.MemberNamesAsCSV(serviceChange.NewService.MemberNames));
-                case 'C': return OutputCsv(DisplayDiff(DisplayBase.MemberNamesAsCSV(serviceChange.OldService.MemberNames), DisplayBase.MemberNamesAsCSV(serviceChange.NewService.MemberNames)));
+                case 'D': return OutputCsv(DisplayBase.MemberNamesAsCSV(serviceChange.OldServiceOrEmpty().MemberNames));
+                case 'I': return OutputCsv(DisplayBase.MemberNamesAsCSV(serviceChange.NewServiceOrEmpty().MemberNames));
+                case 'C': return OutputCsv(DisplayDiff(DisplayBase.MemberNamesAsCSV(serviceChange.OldServiceOrEmpty().MemberNames), DisplayBase.MemberNamesAsCSV(serviceChange.NewServiceOrEmpty().MemberNames)));
                 default: return "";
             }
         }
@@ -369,9 +369,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(serviceChange.OldService.Type.Name);
-                case 'I': return OutputCsv(serviceChange.NewService.Type.Name);
-                case 'C': return OutputCsv(DisplayDiff(serviceChange.OldService.Type.Name, serviceChange.NewService.Type.Name));
+                case 'D': return OutputCsv(serviceChange.OldServiceOrEmpty().Type.Name);
+                case 'I': return OutputCsv(serviceChange.NewServiceOrEmpty().Type.Name);
+                case 'C': return OutputCsv(DisplayDiff(serviceChange.OldServiceOrEmpty().Type.Name, serviceChange.NewServiceOrEmpty().Type.Name));
                 default: return "";
             }
         }
@@ -380,9 +380,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(serviceChange.OldService.Protocol?.Name ?? "");
-                case 'I': return OutputCsv(serviceChange.NewService.Protocol?.Name ?? "");
-                case 'C': return OutputCsv(DisplayDiff(serviceChange.OldService.Protocol?.Name ?? "", serviceChange.NewService.Protocol?.Name ?? ""));
+                case 'D': return OutputCsv(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? "");
+                case 'I': return OutputCsv(serviceChange.NewServiceOrEmpty().Protocol?.Name ?? "");
+                case 'C': return OutputCsv(DisplayDiff(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? "", serviceChange.NewServiceOrEmpty().Protocol?.Name ?? ""));
                 default: return "";
             }
         }
@@ -391,9 +391,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputCsv(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true));
-                case 'I': return OutputCsv(DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true));
-                case 'C': return OutputCsv(DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true), (DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true))));
+                case 'D': return OutputCsv(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true));
+                case 'I': return OutputCsv(DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true));
+                case 'C': return OutputCsv(DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true), (DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true))));
                 default: return "";
             }
         }

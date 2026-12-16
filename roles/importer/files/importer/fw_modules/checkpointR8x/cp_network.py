@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import fwo_const
@@ -12,7 +12,7 @@ from fwo_base import cidr_to_range
 from fwo_const import ANY_IP_END, ANY_IP_START, LIST_DELIMITER
 from fwo_log import FWOLogger
 from models.networkobject import NETWORK_OBJECT_TYPES_WITHOUT_STATIC_IP
-from models.time_object import TimeObject
+from models.time_object import TimeObject, vendor_instant
 from services.service_provider import ServiceProvider
 
 # object types whose addresses are only known at runtime or cannot be expressed as members; importing them as
@@ -277,23 +277,17 @@ def make_host(ip_in: str) -> str | None:
     return None
 
 
-def convert_timestamp(timestamp: str) -> str:
-    """
-    In CP, time objects' time stamps are interpreted per-gateway for their local time zone. This means, the timestamps
-    we get from api, even though with explicit utc time zone, will not necessarily match the actual point-in-time used
-    after installation on gw. We assume the gw time zone is the same as the importer time zone and convert all timestamps
-    to utc based on that assumption.
-    """
+def convert_timestamp(timestamp: str, zone_name: str = "UTC") -> str:
+    """Interpret offset-free Check Point times in the management zone."""
     try:
-        local_time = datetime.fromisoformat(timestamp)  # interpret timestamp in local timezone
-        utc_time = local_time.astimezone(timezone.utc)
-        return utc_time.isoformat()
+        local_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        return vendor_instant(local_time, zone_name).isoformat()
     except ValueError:
         FWOLogger.warning(f"Failed to parse timestamp '{timestamp}', leaving it unchanged")
         return timestamp
 
 
-def normalize_time_objects(full_config: dict[str, Any], config2import: dict[str, Any]):
+def normalize_time_objects(full_config: dict[str, Any], config2import: dict[str, Any], zone_name: str = "UTC") -> None:
     time_objects: list[dict[str, Any]] = []
 
     for obj_dict in full_config["objects"]:
@@ -304,8 +298,8 @@ def normalize_time_objects(full_config: dict[str, Any], config2import: dict[str,
                 TimeObject(
                     time_obj_uid=obj["uid"],
                     time_obj_name=obj["name"],
-                    start_time=None if obj["start-now"] else convert_timestamp(obj["start"]["iso-8601"]),
-                    end_time=None if obj["end-never"] else convert_timestamp(obj["end"]["iso-8601"]),
+                    start_time=None if obj["start-now"] else convert_timestamp(obj["start"]["iso-8601"], zone_name),
+                    end_time=None if obj["end-never"] else convert_timestamp(obj["end"]["iso-8601"], zone_name),
                 ).model_dump()  # TODO: rework dicts to models everywhere
                 for obj in chunk.get("objects", [])
             )

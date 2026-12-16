@@ -103,7 +103,7 @@ namespace FWO.Config.Api.Data
         public int AutoDiscoverSleepTime { get; set; } = 24;
 
         [JsonProperty("autoDiscoverStartAt"), JsonPropertyName("autoDiscoverStartAt")]
-        public DateTime AutoDiscoverStartAt { get; set; } = DateTime.Now;
+        public DateTime AutoDiscoverStartAt { get; set; }
 
         [JsonProperty("fwApiElementsPerFetch"), JsonPropertyName("fwApiElementsPerFetch")]
         public int FwApiElementsPerFetch { get; set; } = 150;
@@ -141,7 +141,7 @@ namespace FWO.Config.Api.Data
         public int ImpChangeNotifySleepTime { get; set; } = 60;
 
         [JsonProperty("impChangeNotifyStartAt"), JsonPropertyName("impChangeNotifyStartAt")]
-        public DateTime ImpChangeNotifyStartAt { get; set; } = DateTime.Now;
+        public DateTime ImpChangeNotifyStartAt { get; set; }
 
         [JsonProperty("updateRuleOwnerMappingSleepTime"), JsonPropertyName("updateRuleOwnerMappingSleepTime")]
         public int UpdateRuleOwnerMappingSleepTime { get; set; } = 60;
@@ -207,7 +207,7 @@ namespace FWO.Config.Api.Data
         public int MessageViewTime { get; set; } = 7;
 
         [JsonProperty("dailyCheckStartAt"), JsonPropertyName("dailyCheckStartAt")]
-        public DateTime DailyCheckStartAt { get; set; } = DateTime.Now;
+        public DateTime DailyCheckStartAt { get; set; }
 
         [JsonProperty("dailyCheckModules"), JsonPropertyName("dailyCheckModules")]
         public string DailyCheckModules { get; set; } = "";
@@ -254,10 +254,10 @@ namespace FWO.Config.Api.Data
         public int ImportAppDataSleepTime { get; set; } = 24;
 
         [JsonProperty("importAppDataStartAt"), JsonPropertyName("importAppDataStartAt")]
-        public DateTime ImportAppDataStartAt { get; set; } = DateTime.Now;
+        public DateTime ImportAppDataStartAt { get; set; }
 
         [JsonProperty("importLogDataStartAt"), JsonPropertyName("importLogDataStartAt")]
-        public DateTime ImportLogDataStartAt { get; set; } = DateTime.Now;
+        public DateTime ImportLogDataStartAt { get; set; }
 
         [JsonProperty("importRuleHitsSleepTime"), JsonPropertyName("importRuleHitsSleepTime")]
         public int ImportRuleHitsSleepTime { get; set; } = 1;
@@ -266,7 +266,7 @@ namespace FWO.Config.Api.Data
         public RuleHitImportIntervalUnit ImportRuleHitsSleepTimeUnit { get; set; } = RuleHitImportIntervalUnit.Days;
 
         [JsonProperty("importRuleHitsStartAt"), JsonPropertyName("importRuleHitsStartAt")]
-        public DateTime ImportRuleHitsStartAt { get; set; } = DateTime.Now.Date;
+        public DateTime ImportRuleHitsStartAt { get; set; }
 
         [JsonProperty(nameof(OwnerSoruceMappingID)), JsonPropertyName(nameof(OwnerSoruceMappingID))]
         public int OwnerSoruceMappingID { get; set; } = 0;
@@ -293,7 +293,7 @@ namespace FWO.Config.Api.Data
         public int ImportSubnetDataSleepTime { get; set; } = 24;
 
         [JsonProperty("importSubnetDataStartAt"), JsonPropertyName("importSubnetDataStartAt")]
-        public DateTime ImportSubnetDataStartAt { get; set; } = DateTime.Now;
+        public DateTime ImportSubnetDataStartAt { get; set; }
 
         [JsonProperty("modIconify"), JsonPropertyName("modIconify"), UserConfigData]
         public bool ModIconify { get; set; } = true;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -114,7 +115,7 @@ class TestManagementAndConfigQueries:
         variables = _passed_variables(api)
         assert variables["mgmId"] == MGM_ID
         assert variables["success"] is True
-        assert "timeStamp" in variables
+        assert datetime.fromisoformat(variables["timeStamp"]).utcoffset() == timedelta(0)
 
     def test_call_delegates_to_api(self, fwo_api_call: FwoApiCall, api: MagicMock) -> None:
         api.call.return_value = {"data": {"x": 1}}
@@ -245,6 +246,7 @@ class TestImportLock:
         assert variables["changesFound"] is True
         assert variables["policyChangesFound"] is True
         assert variables["changeNumber"] == 2
+        assert "stopTime" not in variables
 
     def test_unlock_import_logs_api_errors(
         self, fwo_api_call: FwoApiCall, api: MagicMock, import_state: ImportState, mocker: MockerFixture
@@ -478,6 +480,8 @@ class TestAlerts:
 
         assert _passed_variables(api, 0) == {"mgmId": MGM_ID, "alertCode": IMPORT_ERROR_ALERT_CODE, "currentAlertId": 0}
         assert [_passed_variables(api, index)["alertId"] for index in (1, 2)] == [5, 6]
+        for index in (1, 2):
+            assert datetime.fromisoformat(_passed_variables(api, index)["ackTimeStamp"]).utcoffset() == timedelta(0)
 
     def test_set_alert_stops_without_existing_alert_data(self, fwo_api_call: FwoApiCall, api: MagicMock) -> None:
         api.call.side_effect = [{"data": {"insert_alert": {"returning": [{"newIdLong": 9}]}}}, {"errors": []}]

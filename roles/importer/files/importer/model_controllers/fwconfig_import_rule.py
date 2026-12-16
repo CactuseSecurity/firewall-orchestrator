@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import fwo_const
@@ -1304,7 +1304,7 @@ class FwConfigImportRule:
         """
         change_logger = ChangeLogger()
         changelog_rule_insert_objects: list[dict[str, Any]] = []
-        import_time = datetime.now().isoformat()
+        import_time = datetime.now(timezone.utc).isoformat()
         change_typ = 3
         if self.import_details.state.is_initial_import or self.import_details.state.is_clearing_import:
             change_typ = 2  # initial - to be ignored in change reports

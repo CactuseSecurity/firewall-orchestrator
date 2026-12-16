@@ -13,6 +13,7 @@ using FWO.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace FWO.Middleware.Server.Controllers;
@@ -423,7 +424,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
             Reason = requestTask?.Reason ?? ticket?.Reason ?? connection.Reason ?? "",
             UserName = requesterName,
             RequesterName = requesterDisplayName,
-            RequestDate = ticket?.CreationDate.ToString("dd.MM.yyyy") ?? ""
+            RequestDate = ticket != null ? globalConfig.InstallationDate(ticket.CreationDate).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : ""
         };
     }
 

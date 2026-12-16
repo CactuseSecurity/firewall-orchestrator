@@ -464,7 +464,7 @@ namespace FWO.Services.Modelling
             {
                 var rebuildVariables = new
                 {
-                    rebuildCutoff = DateTime.Now.AddHours(-kRuleOwnerRebuildMaxAgeHours).ToString("yyyy-MM-dd HH:mm:ss")
+                    rebuildCutoff = DateTime.UtcNow.AddHours(-kRuleOwnerRebuildMaxAgeHours).ToString("O")
                 };
                 var mappingVariables = new
                 {
@@ -749,7 +749,7 @@ namespace FWO.Services.Modelling
             {
                 var Variables = new
                 {
-                    time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                    time = DateTime.UtcNow.ToString("O"),
                     mgmIds = mgtId
                 };
 

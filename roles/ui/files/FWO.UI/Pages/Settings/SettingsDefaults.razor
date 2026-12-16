@@ -52,6 +52,14 @@
                 </Dropdown>
             </div>
         </SettingsRow>
+        <SettingsRow LabelKey="installationTimeZone" TooltipKey="H5411c" Marked="true">
+            <div class="settings-input-md">
+                <Dropdown Id="installationTimeZone" ElementType="string" Elements="FwoTime.ZoneNames"
+                          ElementToString="@(zone => zone)" @bind-SelectedElement="configData.InstallationTimeZone">
+                    <ElementTemplate Context="zone">@zone</ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
         <SettingsRow LabelKey="maxMessages" TooltipKey="maxMessages" Marked="true" LabelFor="maxMessages">
             <input id="maxMessages" type="number" class="form-control form-control-sm settings-input-sm" @bind="configData!.MaxMessages">
         </SettingsRow>
@@ -252,8 +260,8 @@ else
     private ConfigData? configData;
     private Language selectedLanguage = new Language();
     private SettingsTheme? themeSettings;
-    private DateTime autoDiscStartDate = DateTime.Today;
-    private DateTime autoDiscStartTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+    private DateTime autoDiscStartDate;
+    private DateTime autoDiscStartTime;
     private List<Module> availableModules { get; set; } = [];
     private List<DailyCheckModule> dailyCheckModules { get; set; } = [];
     private Dictionary<Module, bool> modulesVisibleDict = [];

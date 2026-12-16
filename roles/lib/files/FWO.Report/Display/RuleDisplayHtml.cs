@@ -13,8 +13,8 @@ namespace FWO.Ui.Display
         public string DisplayRuleTime(Rule rule)
         {
             // Quick implementation to satisfy current requirements: use only the first time object with an EndTime.
-            DateTimeOffset? firstEndTime = rule.RuleTimes.FirstOrDefault(ruleTime => ruleTime.TimeObj?.EndTime != null)?.TimeObj?.EndTime;
-            return firstEndTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? "";
+            DateTime? firstEndTime = rule.RuleTimes.FirstOrDefault(ruleTime => ruleTime.TimeObj?.EndTime != null)?.TimeObj?.EndTime;
+            return firstEndTime.HasValue ? userConfig.FormatTime(firstEndTime.Value) : "";
         }
 
         /// <summary>
@@ -271,10 +271,10 @@ namespace FWO.Ui.Display
             return $"<tr><td class=\"bg-gray\" colspan=\"{ColumnCount}\"><b>{HtmlOutputEncoder.EncodeText(rule.SectionHeader)}</b></td></tr>";
         }
 
-        public static string DisplayNextRecert(RuleMetadata ruleMetadata)
+        public static string DisplayNextRecert(RuleMetadata ruleMetadata, UserConfig userConfig)
         {
             int count = 0;
-            return string.Join("", Array.ConvertAll<Recertification, string>(ruleMetadata.RuleRecertification.ToArray(), recert => GetNextRecertDateString(CountString(ruleMetadata.RuleRecertification.Count > 1, ++count), recert).ToString()));
+            return string.Join("", Array.ConvertAll<Recertification, string>(ruleMetadata.RuleRecertification.ToArray(), recert => GetNextRecertDateString(CountString(ruleMetadata.RuleRecertification.Count > 1, ++count), recert, userConfig)));
         }
 
         public static string DisplayOwner(RuleMetadata ruleMetadata)
@@ -289,9 +289,12 @@ namespace FWO.Ui.Display
             return string.Join("", Array.ConvertAll<Recertification, string>(ruleMetadata.RuleRecertification.ToArray(), recert => GetIpMatchDisplayString(CountString(ruleMetadata.RuleRecertification.Count > 1, ++count), recert).ToString()));
         }
 
-        public static string DisplayLastHit(RuleMetadata ruleMetadata)
+        public static string DisplayLastHit(RuleMetadata ruleMetadata) => DisplayLastHitDate(ruleMetadata, null);
+
+        /// <summary>Show the last hit date in the selected display zone.</summary>
+        public static string DisplayLastHitDate(RuleMetadata ruleMetadata, UserConfig? config)
         {
-            return ruleMetadata.LastHit == null ? "" : FormatHitDate(ruleMetadata.LastHit.Value);
+            return ruleMetadata.LastHit == null ? "" : FormatHitDate(ruleMetadata.LastHit.Value, config);
         }
 
         /// <summary>
@@ -305,19 +308,20 @@ namespace FWO.Ui.Display
         {
             if (gateway is not GatewayHitContext hitContext)
             {
-                return DisplayLastHit(ruleMetadata);
+                return DisplayLastHitDate(ruleMetadata, userConfig);
             }
             if (!hitContext.SupportsRuleHits)
             {
                 return HtmlOutputEncoder.EncodeText(userConfig.GetText("rule_hits_unsupported"));
             }
             DateTime? gatewayLastHit = ruleMetadata.GetGatewayLastHit(hitContext.DeviceId);
-            return gatewayLastHit == null ? HtmlOutputEncoder.EncodeText(userConfig.GetText("no_rule_hits")) : FormatHitDate(gatewayLastHit.Value);
+            return gatewayLastHit == null ? HtmlOutputEncoder.EncodeText(userConfig.GetText("no_rule_hits")) : FormatHitDate(gatewayLastHit.Value, userConfig);
         }
 
-        private static string FormatHitDate(DateTime lastHit)
+        private static string FormatHitDate(DateTime lastHit, UserConfig? config)
         {
-            return DateOnly.FromDateTime(lastHit).ToString("yyyy-MM-dd");
+            return config == null ? DateOnly.FromDateTime(lastHit).ToString("yyyy-MM-dd")
+                : config.FormatDate(DateOnly.FromDateTime(FwoTime.Local(lastHit, config.DisplayZone())));
         }
 
         public static string DisplayLastRecertifier(RuleMetadata ruleMetadata)
@@ -432,14 +436,14 @@ namespace FWO.Ui.Display
             return result.ToString();
         }
 
-        private static string GetNextRecertDateString(string countString, Recertification recert)
+        private static string GetNextRecertDateString(string countString, Recertification recert, UserConfig userConfig)
         {
             string color = "";
             string dateOnly = "-";
             if (recert.NextRecertDate != null)
             {
-                dateOnly = DateOnly.FromDateTime((DateTime)recert.NextRecertDate).ToString("yyyy-MM-dd");
-                if (recert.NextRecertDate < DateTime.Now)
+                dateOnly = userConfig.FormatDate(recert.NextRecertDay);
+                if (recert.NextRecertDay < userConfig.Today())
                 {
                     color = $" style=\"{GlobalConst.kStyleHighlightedRed}\"";
                 }

@@ -272,7 +272,7 @@ namespace FWO.Middleware.Server
         protected static void LogFileHash(string title, string filePath)
         {
             string sha256 = ImportPathPolicy.CalculateSha256(filePath);
-            Log.WriteInfo(title, $"Import file '{filePath}' sha256={sha256} at {DateTimeOffset.Now:O}");
+            Log.WriteInfo(title, $"Import file '{filePath}' sha256={sha256} at {DateTimeOffset.UtcNow:O}");
         }
 
         /// <summary>

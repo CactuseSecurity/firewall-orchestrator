@@ -392,7 +392,7 @@ namespace FWO.Middleware.Server
                 existingApp.DecommDate,
                 GetOwnerLifeCycleState(existingApp.OwnerLifeCycleStateId),
                 GetOwnerLifeCycleState(ownerLifeCycleStateId),
-                DateTime.UtcNow);
+                globalConfig.Today().ToDateTime(TimeOnly.MinValue));
         }
 
         private DateTime? GetDecommDateForNewOwner(int? ownerLifeCycleStateId)
@@ -401,7 +401,7 @@ namespace FWO.Middleware.Server
                 null,
                 null,
                 GetOwnerLifeCycleState(ownerLifeCycleStateId),
-                DateTime.UtcNow);
+                globalConfig.Today().ToDateTime(TimeOnly.MinValue));
         }
 
         private async Task<string?> NormalizeImportedUserReference(ModellingImportAppData incomingApp, string? importedIdentifier, string fieldName)
@@ -558,7 +558,7 @@ namespace FWO.Middleware.Server
                 importSource = incomingApp.ImportSource,
                 commSvcPossible = false,
                 recertActive = incomingApp.RecertActive,
-                decommDate = GetDecommDateForNewOwner(ownerLifeCycleStateId)
+                decommDate = FWO.Basics.FwoTime.CalendarDate(GetDecommDateForNewOwner(ownerLifeCycleStateId))
             };
             ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(OwnerQueries.newOwner, variables)).ReturnIds;
             if (returnIds != null)
@@ -587,7 +587,7 @@ namespace FWO.Middleware.Server
                 additionalInfo = incomingApp.AdditionalInformation,
                 recertInterval = incomingApp.RecertInterval ?? globalConfig.RecertificationPeriod,
                 ownerLifeCycleStateId,
-                decommDate = GetDecommDateAfterLifecycleChange(existingApp, ownerLifeCycleStateId),
+                decommDate = FWO.Basics.FwoTime.CalendarDate(GetDecommDateAfterLifecycleChange(existingApp, ownerLifeCycleStateId)),
                 commSvcPossible = existingApp.CommSvcPossible,
                 recertActive = incomingApp.RecertActive || existingApp.RecertActive
             };

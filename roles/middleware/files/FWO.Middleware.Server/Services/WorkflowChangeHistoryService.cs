@@ -232,7 +232,7 @@ public sealed class WorkflowChangeHistoryService
             .Select(entry => new ManualImplementationTaskChangeResponse
             {
                 ImplementationTaskId = entry.ObjectId,
-                ChangeTime = WallClockTimestamp.NormalizeStored(entry.ChangeTime),
+                ChangeTime = FWO.Basics.FwoTime.Utc(entry.ChangeTime),
                 ChangeUserId = entry.ChangerId,
                 ChangeUserName = entry.GetAuthenticatedChangerName(),
                 ChangeContent = entry.ChangeText ?? string.Empty,
@@ -289,7 +289,7 @@ public sealed class WorkflowChangeHistoryService
     {
         return new AuditProofCriticalChangeResponse
         {
-            ChangeTime = WallClockTimestamp.NormalizeStored(entry.ChangeTime),
+            ChangeTime = FWO.Basics.FwoTime.Utc(entry.ChangeTime),
             ChangeUserName = entry.GetAuthenticatedChangerName(),
             ChangeUserId = entry.ChangerId,
             ChangeContent = entry.ChangeText ?? string.Empty
@@ -303,7 +303,7 @@ public sealed class WorkflowChangeHistoryService
             return true;
         }
 
-        return WallClockTimestamp.Matches(change.ChangeTime, filter.ChangeTime)
+        return FWO.Basics.FwoTime.Matches(change.ChangeTime, filter.ChangeTime)
             && MatchesText(change.ChangeUserName, filter.ChangeUserName)
             && MatchesText(change.ChangeContent, filter.ChangeContent);
     }

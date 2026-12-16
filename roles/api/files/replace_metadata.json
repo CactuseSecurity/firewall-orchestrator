@@ -11868,6 +11868,7 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "importerHostName",
+                          "managementTimeZone",
                           "sshLegacyKeyExchange"
                         ]
                       }

@@ -56,7 +56,7 @@ namespace FWO.Report.Filter.Ast
 
         private void ExtractUnusedFilter(DynGraphqlQuery query)
         {
-            string QueryVarName = AddVariable<DateTime>(query, "cut", Operator.Kind, DateTime.Now.AddDays(-semanticValue));
+            string QueryVarName = AddVariable<DateTime>(query, "cut", Operator.Kind, DateTime.UtcNow.AddDays(-semanticValue));
             query.RuleWhereStatement += $@"rule_metadatum: {{_or: [
                     {{_and: [{{rule_last_hit: {{_is_null: false}} }}, {{rule_last_hit: {{_lte: ${QueryVarName} }} }} ] }},
                     {{ rule_last_hit: {{_is_null: true}} }} 

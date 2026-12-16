@@ -140,7 +140,7 @@ namespace FWO.Middleware.Server
             RecertCheckParams checkParams = (owner.RecertCheckParamString != null && owner.RecertCheckParamString != "" ?
                 System.Text.Json.JsonSerializer.Deserialize<RecertCheckParams>(owner.RecertCheckParamString) :
                 globCheckParams) ?? throw new ArgumentException("Config Parameters not set.");
-            DateTime lastCheck = owner.LastRecertCheck ?? DateTime.MinValue;
+            DateTime lastCheck = owner.LastRecertCheck is DateTime last ? FwoTime.Local(last, globalConfig.InstallationZone()).Date : DateTime.MinValue;
             DateTime nextCheck = checkParams.RecertCheckInterval switch
             {
                 SchedulerInterval.Days => lastCheck.AddDays(checkParams.RecertCheckOffset),
@@ -148,7 +148,7 @@ namespace FWO.Middleware.Server
                 SchedulerInterval.Months => CalcForMonths(lastCheck, checkParams),
                 _ => throw new NotSupportedException("Time interval is not supported.")
             };
-            if (nextCheck <= DateTime.Today)
+            if (DateOnly.FromDateTime(nextCheck) <= globalConfig.Today())
             {
                 return true;
             }
@@ -208,7 +208,7 @@ namespace FWO.Middleware.Server
             List<Rule> overdueRecerts = [];
             foreach (Rule rule in openRecerts)
             {
-                if (rule.Metadata.RuleRecertification.Count > 0 && rule.Metadata.RuleRecertification[0].NextRecertDate >= DateTime.Now)
+                if (rule.Metadata.RuleRecertification.Count > 0 && rule.Metadata.RuleRecertification[0].NextRecertDay >= globalConfig.Today())
                 {
                     upcomingRecerts.Add(rule);
                 }
@@ -348,7 +348,7 @@ namespace FWO.Middleware.Server
 
         private string PrepareOwnerBody(FwoOwner owner, bool isHtmlBody)
         {
-            string msgText = owner.NextRecertDate >= DateTime.Today ? globalConfig.RecCheckEmailUpcomingText : globalConfig.RecCheckEmailOverdueText;
+            string msgText = owner.NextRecertDay >= globalConfig.Today() ? globalConfig.RecCheckEmailUpcomingText : globalConfig.RecCheckEmailOverdueText;
             return msgText.Replace(Placeholder.APPNAME, ForBody(owner.Name, isHtmlBody));
         }
 
@@ -372,7 +372,7 @@ namespace FWO.Middleware.Server
             var Variables = new
             {
                 id = owner.Id,
-                lastRecertCheck = DateTime.Now
+                lastRecertCheck = DateTime.UtcNow
             };
             await apiConnectionMiddlewareServer.SendQueryAsync<object>(OwnerQueries.setOwnerLastCheck, Variables);
         }

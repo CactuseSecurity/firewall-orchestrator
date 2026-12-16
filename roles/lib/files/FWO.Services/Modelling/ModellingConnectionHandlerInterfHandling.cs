@@ -1,5 +1,6 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
@@ -7,6 +8,7 @@ using FWO.Logging;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Components.Authorization;
+using System.Globalization;
 
 
 namespace FWO.Services.Modelling
@@ -83,11 +85,27 @@ namespace FWO.Services.Modelling
             return true;
         }
 
+        /// <summary>
+        /// Other users read the decommission note, so it shows the calendar day of the installation zone in the
+        /// installation's default date format, never in the author's personal one. Without a global configuration
+        /// the note falls back to ISO 8601, the default date format.
+        /// </summary>
+        internal string FormatDecommissionDate(DateTime instant)
+        {
+            GlobalConfig? globalConfig = userConfig.GlobalConfig;
+            if (globalConfig == null)
+            {
+                return userConfig.InstallationDate(instant).ToString("O", CultureInfo.InvariantCulture);
+            }
+            return globalConfig.FormatDate(globalConfig.InstallationDate(instant));
+        }
+
+        /// <summary>Remove an interface and notify the owners of its dependent connections.</summary>
         public async Task DecommissionInterface(string reason, bool proposeAlternative, ModellingConnection? proposedInterface,
             MiddlewareClient middlewareClient)
         {
             ActConn.Removed = true;
-            ActConn.Reason += $"<br>{DateTime.Now:dd.MM.yyyy} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
+            ActConn.Reason += $"<br>{FormatDecommissionDate(DateTime.UtcNow)} {userConfig.User.Name}: {userConfig.GetText("decomm_interface")}: {reason}";
             await Save(true, true);
             await RemoveFromAllSelections();
 
@@ -429,7 +447,7 @@ namespace FWO.Services.Modelling
                     id = ActConn.Id,
                     reason = ActConn.Reason,
                     connProp = ActConn.Properties,
-                    removalDate = DateTime.Now
+                    removalDate = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionDecommission, Variables);
                 await LogChange(ModellingTypes.ChangeType.Decommission, ModellingTypes.ModObjectType.Connection, ActConn.Id,

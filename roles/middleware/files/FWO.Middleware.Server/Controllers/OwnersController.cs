@@ -242,9 +242,9 @@ public class OwnersController(ApiConnection apiConnection, GlobalConfig globalCo
         response.LastRecertified = owner.LastRecertified;
         response.LastRecertifier = owner.LastRecertifierId;
         response.LastRecertifierDn = owner.LastRecertifierDn;
-        response.NextRecertDate = owner.NextRecertDate;
+        response.NextRecertDate = owner.NextRecertDay;
         response.RecertActive = owner.RecertActive;
-        response.DecommDate = owner.DecommDate;
+        response.DecommDate = owner.DecommissionDay;
         response.AdditionalInfo = owner.AdditionalInfo;
     }
 

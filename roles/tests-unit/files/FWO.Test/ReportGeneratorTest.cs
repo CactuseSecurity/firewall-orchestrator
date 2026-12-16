@@ -204,16 +204,17 @@ namespace FWO.Test
         [Test]
         public async Task GenerateFromTemplate_OwnerRecertificationClassifiesEffectiveRecertDates()
         {
-            DateTime now = DateTime.Now;
+            SimulatedUserConfig config = new() { InstallationTimeZone = "America/New_York" };
+            DateTime now = config.Today().ToDateTime(TimeOnly.MinValue);
             FwoOwner overdue = BuildOwner(1, now.AddDays(-1));
-            FwoOwner upcoming = BuildOwner(2, now.AddDays(5));
-            FwoOwner future = BuildOwner(3, now.AddDays(30));
+            FwoOwner upcoming = BuildOwner(2, now.AddDays(7));
+            FwoOwner future = BuildOwner(3, now.AddDays(8));
             FwoOwner inactive = BuildOwner(4, now.AddDays(-10), recertActive: false);
             List<FwoOwner> recertOwners = [overdue, upcoming, future, inactive];
             ReportTemplate template = BuildTemplate(ReportType.OwnerRecertification);
-            template.ReportParams.RecertFilter.RecertificationDisplayPeriod = 10;
+            template.ReportParams.RecertFilter.RecertificationDisplayPeriod = 7;
 
-            ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, new ReportGeneratorApiConnection(recertOwners), new SimulatedUserConfig(), DisplayNothing);
+            ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, new ReportGeneratorApiConnection(recertOwners), config, DisplayNothing);
 
             Assert.That(report, Is.Not.Null);
             Assert.Multiple(() =>
@@ -223,7 +224,7 @@ namespace FWO.Test
                 Assert.That(future.RecertOverdue, Is.False);
                 Assert.That(future.RecertUpcoming, Is.False);
                 Assert.That(inactive.RecertOverdue, Is.False);
-                Assert.That(report!.ReportData.RecertificationDisplayPeriod, Is.EqualTo(10));
+                Assert.That(report!.ReportData.RecertificationDisplayPeriod, Is.EqualTo(7));
             });
         }
 

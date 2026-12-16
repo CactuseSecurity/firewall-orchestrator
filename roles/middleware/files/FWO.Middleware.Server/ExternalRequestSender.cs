@@ -174,7 +174,7 @@ namespace FWO.Middleware.Server
             await UpdateRequestCreation(request);
             // finishing the request ends its block of the ticket (one active request per ticket)
             await apiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestFinal,
-                new { id = request.Id, extRequestState = request.ExtRequestState, finishDate = DateTime.Now });
+                new { id = request.Id, extRequestState = request.ExtRequestState, finishDate = DateTime.UtcNow });
         }
 
         /// <summary>Releases the lock of a request taken for this run.</summary>

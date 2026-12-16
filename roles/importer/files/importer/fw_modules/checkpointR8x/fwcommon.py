@@ -253,7 +253,9 @@ def normalize_single_manager_config(
     FWOLogger.info("completed normalizing network objects")
     cp_service.normalize_service_objects(native_config, normalized_config_dict, import_state.import_id)
     FWOLogger.info("completed normalizing service objects")
-    cp_network.normalize_time_objects(native_config, normalized_config_dict)
+    cp_network.normalize_time_objects(
+        native_config, normalized_config_dict, import_state.mgm_details.management_time_zone
+    )
     FWOLogger.info("completed normalizing time objects")
     cp_gateway.normalize_gateways(native_config, import_state, normalized_config_dict)
 

@@ -42,7 +42,7 @@ namespace FWO.Recert
                 ownerId = owner?.Id ?? 0,
                 userDn = userConfig.User.Dn,
                 recertified = rule.Metadata.Recert,
-                recertDate = DateTime.Now,
+                recertDate = DateTime.UtcNow,
                 comment,
                 ownerRecertId = owner?.LastRecertId == 0 ? null : owner?.LastRecertId
             };
@@ -57,8 +57,8 @@ namespace FWO.Recert
         private async Task<FwoOwner> RecertifyOwner(FwoOwner owner, string? comment = "", bool initialRecert = false)
         {
             FwoOwner recertifiedOwner = new(owner);
-            DateTime recertDate = DateTime.Now;
-            DateTime? nextRecertDate = CalcNextRecertDate(owner, recertDate, initialRecert);
+            DateTime recertDate = DateTime.UtcNow;
+            DateOnly? nextRecertDate = CalcNextRecertDate(owner, recertDate, initialRecert);
             var recertVariables = new
             {
                 ownerId = owner.Id,
@@ -75,17 +75,17 @@ namespace FWO.Recert
                 recertifiedOwner.LastRecertified = recertDate;
                 recertifiedOwner.LastRecertifierId = initialRecert ? null : userConfig.User.DbId;
                 recertifiedOwner.LastRecertifierDn = initialRecert ? userConfig.InitialRecertifier : userConfig.User.Dn;
-                recertifiedOwner.NextRecertDate = nextRecertDate;
+                recertifiedOwner.NextRecertDay = nextRecertDate;
                 await UpdateRecertifiedOwner(recertifiedOwner);
             }
             return recertifiedOwner;
         }
 
-        private DateTime? CalcNextRecertDate(FwoOwner owner, DateTime recertDate, bool initial)
+        private DateOnly? CalcNextRecertDate(FwoOwner owner, DateTime recertDate, bool initial)
         {
             int nextRegularCertInterval = owner.RecertInterval ?? userConfig.RecertificationPeriod;
             int recertInterval = initial ? Math.Min(userConfig.InitialRecertificationPeriod, nextRegularCertInterval) : nextRegularCertInterval;
-            return recertInterval > 0 ? recertDate.AddDays(recertInterval) : null;
+            return recertInterval > 0 ? DateOnly.FromDateTime(FWO.Basics.FwoTime.Local(recertDate, userConfig.InstallationZone())).AddDays(recertInterval) : null;
         }
 
         private async Task UpdateRecertifiedOwner(FwoOwner owner)
@@ -96,7 +96,7 @@ namespace FWO.Recert
                 lastRecert = owner.LastRecertified,
                 lastRecertifierId = owner.LastRecertifierId,
                 lastRecertifierDn = owner.LastRecertifierDn,
-                nextRecertDate = owner.NextRecertDate
+                nextRecertDate = owner.NextRecertDay
             };
             await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.setOwnerLastRecert, ownerVariables);
         }
@@ -108,10 +108,10 @@ namespace FWO.Recert
                 ruleMetadataId = rule.Metadata.Id,
                 ruleId = rule.Id,
                 ownerId = owner?.Id ?? 0,
-                nextRecertDate = owner?.NextRecertDate,
+                nextRecertDate = owner?.NextRecertDay,
                 userDn = userConfig.User.Dn,
                 recertified = true,
-                recertDate = DateTime.Now,
+                recertDate = DateTime.UtcNow,
                 comment,
                 ownerRecertId = owner?.LastRecertId
             };
@@ -127,7 +127,7 @@ namespace FWO.Recert
                 ruleId = rule.Id,
                 ipMatch = rule.IpMatch != "" ? rule.IpMatch : null,
                 ownerId = owner?.Id ?? 0,
-                nextRecertDate = DateTime.Now.AddDays(recertInterval)
+                nextRecertDate = userConfig.Today().AddDays(recertInterval)
             };
             await apiConnection.SendQueryAsync<object>(RecertQueries.prepareNextRecertification, prepvariables);
         }

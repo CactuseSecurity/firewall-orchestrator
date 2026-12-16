@@ -20,7 +20,7 @@ from model_controllers.rule_hit_extractor import extract_rule_hits
 from models.fw_common import FwCommon
 from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
-from models.time_object import TimeObject
+from models.time_object import TimeObject, vendor_instant
 from utils.conversion_utils import convert_list_to_dict
 
 if TYPE_CHECKING:
@@ -65,7 +65,7 @@ def get_config(
     if not config_in.native_config:
         raise ImportError("native config missing")
 
-    normalized_managers = normalize_config(config_in.native_config)
+    normalized_managers = normalize_config(config_in.native_config, import_state.state.mgm_details.management_time_zone)
     FWOLogger.info("completed getting config")
     return 0, normalized_managers
 
@@ -192,7 +192,7 @@ def get_arbitrary_vdom(adom_device_vdom_structure: dict[str, dict[str, dict[str,
     return None
 
 
-def normalize_config(native_config: dict[str, Any]) -> FwConfigManagerListController:
+def normalize_config(native_config: dict[str, Any], zone_name: str = "UTC") -> FwConfigManagerListController:
     manager_list = FwConfigManagerListController()
 
     if "domains" not in native_config:
@@ -218,6 +218,7 @@ def normalize_config(native_config: dict[str, Any]) -> FwConfigManagerListContro
             normalized_config_adom,
             normalized_config_global,
             is_global_loop_iteration,
+            zone_name,
         )
 
         raw_time_objects = normalized_config_adom.get("time_objects")
@@ -277,7 +278,8 @@ def normalize_single_manager_config(
     normalized_config_adom: dict[str, Any],
     normalized_config_global: dict[str, Any],
     is_global_loop_iteration: bool,
-):
+    zone_name: str = "UTC",
+) -> None:
     current_nw_obj_types = deepcopy(nw_obj_types)
     current_svc_obj_types = deepcopy(svc_obj_types)
     if native_config["is-super-manager"]:
@@ -306,7 +308,7 @@ def normalize_single_manager_config(
         is_global_loop_iteration,
     )
     FWOLogger.info("completed normalizing rulebases for manager: " + native_config.get("domain_name", ""))
-    normalize_time_objects(native_config, normalized_config_adom)
+    normalize_time_objects(native_config, normalized_config_adom, zone_name)
     FWOLogger.info("completed normalizing time objects for manager: " + native_config.get("domain_name", ""))
 
     normalize_gateways(native_config, normalized_config_adom)
@@ -579,12 +581,14 @@ def normalize_links(rulebase_links: list[dict[str, Any]]) -> list[dict[str, Any]
     return rulebase_links
 
 
-def normalize_time_objects(native_config: dict[str, Any], normalized_config_adom: dict[str, Any]):
+def normalize_time_objects(
+    native_config: dict[str, Any], normalized_config_adom: dict[str, Any], zone_name: str = "UTC"
+) -> None:
     time_object_by_uid: dict[str, TimeObject] = {}
 
     # Get time objects from native
     time_objects_from_native = [
-        to_time_object(item)
+        to_time_object(item, zone_name)
         for native_time_object in native_config.get("time_objects", [])
         for item in native_time_object.get("data", [])
     ]
@@ -608,7 +612,7 @@ def normalize_time_objects(native_config: dict[str, Any], normalized_config_adom
     normalized_config_adom.update({"time_objects": time_object_by_uid})
 
 
-def to_time_object(d: dict[str, Any]) -> TimeObject:
+def to_time_object(d: dict[str, Any], zone_name: str = "UTC") -> TimeObject:
     def parse_schedule_timestamp(value: list[str] | str | None, field_name: str) -> str | None:
         # format is like: "start": ["12:00", "2026/02/17"]
         # or: "start": "00:00 2020/01/01"
@@ -627,9 +631,8 @@ def to_time_object(d: dict[str, Any]) -> TimeObject:
         time_part, date_part = value
         # format needs to be like 1970-01-01T00:00:00+00:00 (including tz info)
         try:
-            # we do not get tz info from fortimanager, so we assume firewall tz = system tz
-            dt = datetime.strptime(date_part + " " + time_part, "%Y/%m/%d %H:%M").astimezone()
-            return dt.isoformat(timespec="seconds")
+            local_time = datetime.strptime(f"{date_part} {time_part}", "%Y/%m/%d %H:%M")  # noqa: DTZ007 - vendor_instant resolves the configured zone
+            return vendor_instant(local_time, zone_name).isoformat(timespec="seconds")
         except ValueError as e:
             FWOLogger.warning(f"Error parsing date/time for {field_name} in time object {d.get('name', '')}: {e}")
             return None

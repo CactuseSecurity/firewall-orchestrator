@@ -1,3 +1,4 @@
+using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -5,8 +6,11 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.Middleware.Client;
 using FWO.Ui.Pages.Monitoring;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Collections;
 using System.Reflection;
@@ -311,6 +315,57 @@ namespace FWO.Test
                 Assert.That(GetRowProperty<long>(rows[1]!, "TicketId"), Is.EqualTo(200));
                 Assert.That(GetRowProperty<string>(rows[1]!, "Status"), Is.EqualTo("U9026"));
                 Assert.That(GetRowProperty<string>(rows[1]!, "StateName"), Is.EqualTo("Open"));
+            });
+        }
+
+        [Test]
+        public async Task Table_ShowsCreationAndCompletionInTheZoneAndFormatOfTheUser()
+        {
+            MonitorModellingRequestsApiConn apiConn = new()
+            {
+                Owners = [new FwoOwner { Id = 2, Name = "Zulu" }],
+                LatestTickets =
+                [
+                    new OwnerTicket
+                    {
+                        Owner = new FwoOwner { Id = 2, Name = "Zulu" },
+                        Ticket = new WfTicket
+                        {
+                            Id = 200,
+                            StateId = 5,
+                            CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc),
+                            CompletionDate = new DateTime(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc)
+                        }
+                    }
+                ]
+            };
+            apiConn.States.Add(new WfState { Id = 5, Name = "Open" });
+            MonitorModellingRequestsUserConfig userConfig = new()
+            {
+                ModIntegrationMode = ModIntegrationMode.WorkflowNotifications,
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            };
+            userConfig.User.Roles = [Roles.Admin];
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<ApiConnection>(apiConn);
+            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            IRenderedComponent<CascadingAuthenticationState> page = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<MonitorModellingRequests>());
+
+            page.WaitForState(() => page.Markup.Contains("Zulu"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
+                Assert.That(page.Markup, Does.Contain("12/15/2026 04:00:00 AM -05:00"));
             });
         }
 
@@ -939,7 +994,7 @@ namespace FWO.Test
                 Assert.That(GetVariable<long>(updateVars, "id"), Is.EqualTo(77));
                 Assert.That(GetVariable<int>(updateVars, "state"), Is.EqualTo(8));
                 Assert.That(GetVariable<DateTime?>(updateVars, "closed"), Is.EqualTo(new DateTime(2026, 5, 17)));
-                Assert.That(GetVariable<DateTime?>(updateVars, "deadline"), Is.EqualTo(new DateTime(2026, 6, 1)));
+                Assert.That(GetVariable<DateOnly?>(updateVars, "deadline"), Is.EqualTo(DateOnly.FromDateTime(new DateTime(2026, 6, 1))));
                 Assert.That(GetVariable<int?>(updateVars, "priority"), Is.EqualTo(3));
                 Assert.That(GetPrivateProperty<bool>(component, "ChangeTicketStateMode"), Is.False);
             });
@@ -979,6 +1034,7 @@ namespace FWO.Test
         public List<object> Variables { get; } = [];
         public List<FwoOwner> Owners { get; set; } = [];
         public List<OwnerTicket> LatestTickets { get; set; } = [];
+        public List<WfState> States { get; } = [];
         public List<ModellingConnection> Connections { get; } = [];
         public List<ModellingConnection> WorkflowConnections { get; } = [];
         public Dictionary<int, ModellingConnection> WorkflowConnectionsById { get; } = [];
@@ -1014,6 +1070,14 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(List<OwnerTicket>) && query == MonitorQueries.getLatestOwnerTickets)
             {
                 return Task.FromResult((QueryResponseType)(object)LatestTickets);
+            }
+            if (typeof(QueryResponseType) == typeof(List<WfState>) && query == RequestQueries.getStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)States);
+            }
+            if (typeof(QueryResponseType) == typeof(List<WfExtState>) && query == RequestQueries.getExtStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<WfExtState>());
             }
             if (typeof(QueryResponseType) == typeof(List<ModellingConnection>) && query == ModellingQueries.getConnections)
             {

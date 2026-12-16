@@ -17330,18 +17330,9 @@
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "user_id": {
-                                "_eq": "X-Hasura-User-Id"
-                              }
-                            },
-                            {
-                              "user_id": {
-                                "_is_null": true
-                              }
-                            }
-                          ]
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
                         }
                       ]
                     },
@@ -17382,7 +17373,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17413,17 +17408,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17454,17 +17450,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17495,17 +17492,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17536,10 +17534,7 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 }
@@ -21957,7 +21952,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -21974,10 +21973,7 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
@@ -22006,7 +22002,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22023,17 +22023,18 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22050,16 +22051,17 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22076,16 +22078,17 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22102,10 +22105,7 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],
@@ -22603,7 +22603,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22616,16 +22620,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_id",
@@ -22638,17 +22643,18 @@
                       "report_schedule_repetitions",
                       "report_template_id",
                       "report_schedule_start_time"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22661,16 +22667,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22683,16 +22690,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22705,10 +22713,7 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],
@@ -23472,7 +23477,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23482,16 +23491,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23501,17 +23511,18 @@
                       "report_parameters",
                       "report_template_comment",
                       "report_template_create"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23521,16 +23532,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23540,16 +23552,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23559,10 +23572,7 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],

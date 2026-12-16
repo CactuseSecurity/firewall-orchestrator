@@ -733,6 +733,35 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A promotion that moves nothing sets the ticket back to the state it was read in: no request task the user can
+        /// see, or only request tasks whose promotable implementation tasks are already in the target state.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AllSelection_NothingMoved_TicketKeepsItsReadState(bool visibleTaskAlreadyThere)
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(VisibilityBased: true, SystemContext: true, ActsForCaller: true));
+            WfReqTask reqTask = ReqTask(1, visibleTaskAlreadyThere ? kOpenState : kHiddenState, kManualManagementId, kManualManagementId);
+            if (visibleTaskAlreadyThere)
+            {
+                reqTask.ImplementationTasks[0].StateId = kImplementedState;
+                reqTask.ImplementationTasks[1].StateId = kHiddenState;
+            }
+            WfTicket ticket = Ticket(handler, reqTask);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.False);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kOpenState));
+                Assert.That(handler.ActTicket.StateChanged(), Is.False);
+            });
+        }
+
+        /// <summary>
         /// A button of a person leaves a task the provisioning is writing to the provisioning, also where every task is
         /// loaded; the actions of a state event move it like any other task.
         /// </summary>

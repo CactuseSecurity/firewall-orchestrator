@@ -72,7 +72,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Persists the state of an implementation task. A task the provisioning wrote, or that reached the end state of
         /// the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be
-        /// corrected, it is implemented by a person.
+        /// corrected, it is implemented by a person. The mark is looked up in the stored task as well, as the given one
+        /// may have been loaded before the provisioning marked it, e.g. in the monitoring.
         /// </summary>
         private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
             NotificationPlaceholderData? placeholderData = null)
@@ -81,11 +82,20 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
+            // loaded here instead of in the state update, which takes it over
+            storedTicket ??= await dbAcc.LoadPreviousTicket(implTask.TicketId);
             await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
-            if (implTask.IsImplementedAutomatically() && IsImplTaskFinished(implTask))
+            bool marked = implTask.IsImplementedAutomatically() || StoredImplTask(storedTicket, implTask.Id)?.IsImplementedAutomatically() == true;
+            if (marked && IsImplTaskFinished(implTask))
             {
                 await WriteMarks(implTask.TicketId, [(implTask, false)]);
             }
+        }
+
+        /// <summary>The stored version of an implementation task; null if the ticket was not read or the task is not stored.</summary>
+        private static WfImplTask? StoredImplTask(WfTicket? storedTicket, long implTaskId)
+        {
+            return storedTicket?.Tasks.SelectMany(reqTask => reqTask.ImplementationTasks).FirstOrDefault(implTask => implTask.Id == implTaskId);
         }
 
         /// <summary>Whether an implementation task reached the end state of the implementation phase of its task type.</summary>
@@ -96,7 +106,9 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Writes the changed marks; a task keeps its loaded mark if its write fails. A failure is only logged.
+        /// Writes the changed marks into the stored additional info, so that the values written since the task was loaded,
+        /// e.g. the uids of the rules a firewall write answered, are kept; a mark already stored is not written again. The
+        /// loaded task takes over the mark only; it keeps its loaded mark if its write fails. A failure is only logged.
         /// </summary>
         /// <returns>The number of marks written.</returns>
         private async Task<int> WriteMarks(long ticketId, List<(WfImplTask ImplTask, bool Automatic)> changes)
@@ -112,12 +124,18 @@ namespace FWO.Services.Workflow
                 WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
                 foreach ((WfImplTask implTask, bool automatic) in changes)
                 {
+                    WfImplTask? storedTask = StoredImplTask(storedTicket, implTask.Id);
+                    if (storedTask?.IsImplementedAutomatically() == automatic)
+                    {
+                        implTask.SetImplementedAutomatically(automatic);
+                        continue;
+                    }
                     // a copy, so that the loaded task keeps its previous mark if the write fails
-                    WfImplTask markedImplTask = new(implTask) { TicketId = ticketId };
+                    WfImplTask markedImplTask = new(storedTask ?? implTask) { TicketId = ticketId };
                     markedImplTask.SetImplementedAutomatically(automatic);
                     if (await dbAcc.UpdateImplTaskAdditionalInfo(markedImplTask, storedTicket))
                     {
-                        implTask.AdditionalInfo = markedImplTask.AdditionalInfo;
+                        implTask.SetImplementedAutomatically(automatic);
                         written++;
                     }
                 }

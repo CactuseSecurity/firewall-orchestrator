@@ -204,6 +204,56 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A failure after the request was stored, e.g. a lost answer, leaves the marks: the request writes the tasks.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_FailureAfterTheRequestWasStored_KeepsTheMarks()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket) { FailedRequestIsStored = true };
+            apiConnection.FailingQueries.Add(ExtRequestQueries.addExtRequest);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConnection.UnfinishedRequests, Has.Count.EqualTo(1));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+            }
+        }
+
+        /// <summary>If the running requests cannot be read after a failure, the tasks are handed back, so that none stays hidden.</summary>
+        [Test]
+        public async Task StartProvisioning_FailureAndRunningRequestsUnreadable_HandsTheMarkedTasksBack()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.FailingQueries.Add(ExtRequestQueries.addExtRequest);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            int unfinishedQueries = 0;
+            apiConnection.QueryHook = query =>
+            {
+                // the first read decides whether the provisioning is blocked, the second one fails
+                if (query == ExtRequestQueries.getUnfinishedRequestsOfTicket && ++unfinishedQueries > 1)
+                {
+                    throw new InvalidOperationException("The query failed.");
+                }
+            };
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
         [Test]
         public async Task StartProvisioning_StopAfterAWriteWhoseTaskStaysOpen_HandsAllOpenTasksBack()
         {
@@ -237,6 +287,36 @@ namespace FWO.Test
                 Assert.That(result, Is.True);
                 Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
                 Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// An admin closing a request while another request of the ticket carries the provisioning on, e.g. a request
+        /// that had already finished, hands back only the task of the closed request; a single task written by its button
+        /// carries nothing on, so all tasks are handed back beside it.
+        /// </summary>
+        [TestCase("{}", false)]
+        [TestCase("{\"SingleImplTask\":[1]}", true)]
+        public async Task PatchStateByAdmin_AnotherRequestRuns_HandsBackOnlyWhatNoRequestWrites(string runningVariables, bool allHandedBack)
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest
+            {
+                Id = 99,
+                TicketId = kTicketId,
+                ExtRequestState = ExtStates.ExtReqInProgress.ToString(),
+                ExtQueryVariables = runningVariables
+            });
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.PatchStateByAdmin(Request(ExtStates.ExtReqDiscarded.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False, "the task of the closed request");
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.EqualTo(!allHandedBack));
             }
         }
 

@@ -83,8 +83,8 @@ namespace FWO.Middleware.Server
                 Log.WriteError(kProvisioningLogTitle, $"Provisioning of ticket {ticketId} failed: ", exception);
                 if (markedTicket != null)
                 {
-                    // no request writes the marked tasks, and none is left to correct in the monitoring
-                    await wfHandler.ClearAutomaticImplementationMarks(markedTicket);
+                    // the marked tasks are handed back unless the request was created before the failure and writes them
+                    await HandBackMarkedTasks(markedTicket);
                 }
                 return false;
             }
@@ -227,6 +227,37 @@ namespace FWO.Middleware.Server
             // nothing of the ticket is written any more, so its open tasks are left to a person
             await wfHandler.ClearAutomaticImplementationMarks(ticket);
             return true;
+        }
+
+        /// <summary>
+        /// Hands the marked tasks of a ticket back to a person, as the provisioning no longer writes them. While another
+        /// request of the ticket still carries the provisioning on, its tasks stay marked: only the task of the stopped
+        /// request, if any, is handed back. If the requests cannot be read, all tasks are handed back, so that none stays
+        /// hidden without a request writing it.
+        /// </summary>
+        /// <param name="ticket">Ticket with its stored marks.</param>
+        /// <param name="stoppedRequest">The request that stopped, e.g. discarded by an admin; null if none was created.</param>
+        private async Task HandBackMarkedTasks(WfTicket ticket, ExternalRequest? stoppedRequest = null)
+        {
+            bool provisioningRuns = false;
+            try
+            {
+                provisioningRuns = (await GetUnfinishedRequests(ticket.Id))
+                    .Exists(request => request.Id != stoppedRequest?.Id && CarriesProvisioningOn(request));
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kProvisioningLogTitle, $"The running requests of ticket {ticket.Id} could not be read; all its tasks are handed back.", exception);
+            }
+            if (!provisioningRuns)
+            {
+                await wfHandler.ClearAutomaticImplementationMarks(ticket);
+                return;
+            }
+            if (stoppedRequest?.ImplTaskId != null)
+            {
+                await wfHandler.ClearAutomaticImplementationMarks(ticket, stoppedRequest.ImplTaskId);
+            }
         }
 
         /// <summary>Reports a problem with an implementation task with a warning and a workflow alert on its management.</summary>

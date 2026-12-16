@@ -189,7 +189,7 @@ namespace FWO.Services.Workflow
             List<WfReqTask> visibleTasks = await GetVisibleRequestTasks(ActTicket.Tasks);
             if (visibleTasks.Count == 0 && ActTicket.Tasks.Count > 0)
             {
-                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+                ReportNothingPromotedInActTicket(request);
                 return false;
             }
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(visibleTasks);
@@ -205,7 +205,7 @@ namespace FWO.Services.Workflow
             HashSet<long> partlyPromotedTaskIds = await PromoteLoadedImplTasks(partlyPromotableTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
             if (tasksToPromote.Count == 0 && partlyPromotableTasks.Count > 0 && partlyPromotedTaskIds.Count == 0)
             {
-                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+                ReportNothingPromotedInActTicket(request);
                 return false;
             }
             // a request task whose implementation tasks the user promoted is planned by the user as well
@@ -214,6 +214,16 @@ namespace FWO.Services.Workflow
             // the request tasks are already stored in their new state, even if the ticket state was not
             await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
             return promoted;
+        }
+
+        /// <summary>
+        /// Tells the acting user that no task of the active ticket was promoted, and sets the ticket back to the state it
+        /// was read in, as it holds the requested state already.
+        /// </summary>
+        private void ReportNothingPromotedInActTicket(TicketPromotionRequest request)
+        {
+            RestoreActTicketReadState(request.ReadStateId);
+            ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
         }
 
         /// <summary>

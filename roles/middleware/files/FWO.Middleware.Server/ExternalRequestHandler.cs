@@ -170,7 +170,9 @@ namespace FWO.Middleware.Server
         /// Patches the state of a request as an admin decided in the monitoring. A request closed in a final state, e.g.
         /// discarded, stops the provisioning of its ticket, as nothing follows it, so the open tasks of the ticket are no
         /// longer marked as written automatically and are shown to the users implementing tasks by hand. This needs the
-        /// state to be stored: a request whose state could not be written is still processed.
+        /// state to be stored: a request whose state could not be written is still processed. If another request of the
+        /// ticket still carries the provisioning on, e.g. as the admin closed a request that had already finished, only
+        /// the task of the closed request is handed back.
         /// </summary>
         /// <param name="externalRequest">Request with the new state.</param>
         /// <returns>True if the state was patched.</returns>
@@ -179,7 +181,7 @@ namespace FWO.Middleware.Server
             (bool patched, bool stateStored) = await TryPatchState(externalRequest);
             if (patched && stateStored && kFinalRequestStates.Contains(externalRequest.ExtRequestState))
             {
-                await HandBackTasksOfStoppedProvisioning(externalRequest.TicketId);
+                await HandBackTasksOfStoppedProvisioning(externalRequest);
             }
             return patched;
         }
@@ -205,20 +207,23 @@ namespace FWO.Middleware.Server
             }
         }
 
-        /// <summary>Removes the marks of the open tasks of a ticket whose provisioning stopped; a failure is only logged.</summary>
-        private async Task HandBackTasksOfStoppedProvisioning(long ticketId)
+        /// <summary>
+        /// Removes the marks of the open tasks of a ticket whose request stopped, see <see cref="HandBackMarkedTasks"/>; a
+        /// failure is only logged.
+        /// </summary>
+        private async Task HandBackTasksOfStoppedProvisioning(ExternalRequest stoppedRequest)
         {
             try
             {
-                WfTicket? ticket = await InitAndResolve(ticketId);
+                WfTicket? ticket = await InitAndResolve(stoppedRequest.TicketId);
                 if (ticket != null)
                 {
-                    await wfHandler.ClearAutomaticImplementationMarks(ticket);
+                    await HandBackMarkedTasks(ticket, stoppedRequest);
                 }
             }
             catch (Exception exception)
             {
-                Log.WriteError("Patch External Request State", $"The tasks of ticket {ticketId} could not be handed back to a person: ", exception);
+                Log.WriteError("Patch External Request State", $"The tasks of ticket {stoppedRequest.TicketId} could not be handed back to a person: ", exception);
             }
         }
 

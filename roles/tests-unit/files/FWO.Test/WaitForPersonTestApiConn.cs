@@ -42,11 +42,30 @@ namespace FWO.Test
         /// <summary>Queries that fail with an exception.</summary>
         public HashSet<string> FailingQueries { get; } = [];
 
+        /// <summary>
+        /// Whether a failing addExtRequest stores the request before it fails, as after a lost answer: the request is then
+        /// among the <see cref="UnfinishedRequests"/>.
+        /// </summary>
+        public bool FailedRequestIsStored { get; init; }
+
+        /// <summary>Called with each query before it is answered; may throw to let a single call fail.</summary>
+        public Action<string>? QueryHook { get; set; }
+
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Calls.Add((query, variables));
+            QueryHook?.Invoke(query);
             if (FailingQueries.Contains(query))
             {
+                if (FailedRequestIsStored && query == ExtRequestQueries.addExtRequest)
+                {
+                    UnfinishedRequests.Add(new ExternalRequest
+                    {
+                        Id = 100,
+                        TicketId = Convert.ToInt64(Variable(variables, "ticketId") ?? 0L),
+                        ExtQueryVariables = Variable(variables, "extQueryVariables")?.ToString() ?? ""
+                    });
+                }
                 throw new InvalidOperationException("The query failed.");
             }
             if (query == ExtRequestQueries.getAndLockOpenRequests)

@@ -370,6 +370,80 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A task loaded before the firewall write answered, e.g. in the monitoring, loses its mark in the stored
+        /// additional info: the rule uids stored since it was loaded are kept, and the loaded copy only takes the mark.
+        /// </summary>
+        [Test]
+        public async Task PersistImplTaskState_LoadedBeforeTheRuleUidsWereStored_KeepsTheStoredValues()
+        {
+            WfImplTask loaded = ImplTask(10, true, kImplementedState);
+            loaded.TicketId = kTicketId;
+            WfImplTask stored = ImplTask(10, true);
+            stored.SetImplementedRuleUids(["uid-1"]);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, stored)));
+            WfHandler handler = CreateMiddlewareHandler(api);
+
+            await InvokePersistImplTaskState(handler, loaded);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.WrittenAdditionalInfos, Has.Count.EqualTo(1));
+                Assert.That(api.WrittenAdditionalInfos[0], Does.Contain("uid-1"));
+                Assert.That(api.WrittenAdditionalInfos[0], Does.Not.Contain(AdditionalInfoKeys.ImplementedAutomatically));
+                Assert.That(loaded.IsImplementedAutomatically(), Is.False);
+                Assert.That(loaded.GetImplementedRuleUids(), Is.Empty, "the loaded copy only takes the mark");
+            }
+        }
+
+        /// <summary>
+        /// A task loaded before the provisioning marked it loses the stored mark at the end state, so that it is not
+        /// hidden when the review sends it back to an open state.
+        /// </summary>
+        [Test]
+        public async Task PersistImplTaskState_LoadedBeforeItWasMarked_ClearsTheStoredMark()
+        {
+            WfImplTask loaded = ImplTask(10, false, kImplementedState);
+            loaded.TicketId = kTicketId;
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            WfHandler handler = CreateMiddlewareHandler(api);
+
+            await InvokePersistImplTaskState(handler, loaded);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 10 }));
+                Assert.That(api.WrittenAdditionalInfos[0], Does.Not.Contain(AdditionalInfoKeys.ImplementedAutomatically));
+            }
+        }
+
+        /// <summary>A mark already stored, e.g. by another handler, is not written again; the loaded copy takes it over.</summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_MarkAlreadyStored_WritesNothing()
+        {
+            WfImplTask loaded = ImplTask(10, false);
+            WfReqTask reqTask = ReqTask(1, loaded);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, loaded, null, false));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(Ticket(reqTask), workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.Zero);
+                Assert.That(api.UpdatedImplTaskIds, Is.Empty);
+                Assert.That(loaded.IsImplementedAutomatically(), Is.True);
+            }
+        }
+
+        private static async Task InvokePersistImplTaskState(WfHandler handler, WfImplTask implTask)
+        {
+            MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
+            await (Task)method.Invoke(handler, [implTask, false, null, null])!;
+        }
+
         [Test]
         public void ImplementedAutomatically_RemovingTheMark_KeepsTheOtherValues()
         {
@@ -411,6 +485,9 @@ namespace FWO.Test
         {
             public List<long> UpdatedImplTaskIds { get; } = [];
 
+            /// <summary>The additional info of each write, in the order of <see cref="UpdatedImplTaskIds"/>.</summary>
+            public List<string> WrittenAdditionalInfos { get; } = [];
+
             public bool RefusesUpdates { get; init; }
 
             public int QueryCount { get; private set; }
@@ -434,6 +511,7 @@ namespace FWO.Test
                 {
                     long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
                     UpdatedImplTaskIds.Add(id);
+                    WrittenAdditionalInfos.Add(variables?.GetType().GetProperty("additionalInfo")?.GetValue(variables)?.ToString() ?? "");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = RefusesUpdates ? -1 : id });
                 }
                 if (typeof(T) == typeof(ReturnIdWrapper))

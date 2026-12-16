@@ -4,7 +4,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Logging;
 using FWO.Services;
-using FWO.Services.FlowSync;
+using FWO.Services.Flow;
 using Quartz;
 
 namespace FWO.Middleware.Server.Jobs

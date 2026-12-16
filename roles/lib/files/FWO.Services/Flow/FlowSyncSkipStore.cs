@@ -4,7 +4,7 @@ using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Logging;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Stores the objects of a management that have no flow object (flow.sync_skip_cause with the blocked rules in

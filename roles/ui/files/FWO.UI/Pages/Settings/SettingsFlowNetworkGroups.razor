@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -359,7 +360,7 @@ else
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }
-            await BackfillMissingFlowNwGroupName(selectedObject.Name);
+            await NameFlowObjectIfMissing();
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwGroups, customObjectManagements);
@@ -469,7 +470,11 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowNwGroupName(string? selectedName)
+    /// <summary>
+    /// Names the flow object of the resolved duplicate if it has no name yet, with the same rules as the flow sync: the
+    /// leading object of the highest-ranked management gives the name.
+    /// </summary>
+    private async Task NameFlowObjectIfMissing()
     {
         if (SelectedDuplicateGroup == null)
         {
@@ -482,26 +487,12 @@ else
             return;
         }
 
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(
-            flowNwGroup.Name,
-            selectedName,
-            SelectedDuplicateGroup.ManagementId,
-            customObjectManagements
-                .Where(management => management.Objects.Any(nwObject => nwObject.FlowNetworkGroupId == flowNwGroup.Id))
-                .Select(management => management.Id),
+        string? newName = await new FlowNaming(apiConnection).ApplyMissingNameAsync(FlowNamingKind.NetworkGroup, flowNwGroup.Id,
             FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking));
-        if (string.IsNullOrWhiteSpace(resolvedName))
+        if (newName != null)
         {
-            return;
+            flowNwGroup.Name = newName;
         }
-
-        FlowNwGroup updatedGroup = await apiConnection.SendQueryAsync<FlowNwGroup>(FlowMutations.updateFlowNwGroup, new
-        {
-            nwgroupId = flowNwGroup.Id,
-            name = resolvedName,
-            showInRequestModule = flowNwGroup.ShowInRequestModule
-        });
-        ReplaceFlowNwGroupInCatalog(updatedGroup);
     }
 
     private void ReplaceFlowNwGroupInCatalog(FlowNwGroup updatedGroup)

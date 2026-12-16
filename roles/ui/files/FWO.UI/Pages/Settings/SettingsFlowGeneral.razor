@@ -5,7 +5,7 @@
 @using FWO.Config.Api.Data
 @using FWO.Data
 @using FWO.Data.Flow
-@using FWO.Services.FlowSync
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -235,9 +235,9 @@
             StateHasChanged();
 
             await SaveNamingManagementRankingAsync();
-            await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds());
+            FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds());
 
-            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), userConfig.GetText("U5301"), false);
+            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), $"{userConfig.GetText("U5301")} {FormatRenamedCount(result)}", false);
             workInProgress = false;
         }
         catch (Exception exception)
@@ -261,15 +261,13 @@
         await globalConfig.WriteToDatabase(configData, apiConnection);
     }
 
+    /// <summary>
+    /// Shows the saved ranking, followed by the other managements by id. Without a saved ranking this is the order by id,
+    /// which the flow sync uses as well.
+    /// </summary>
     private void InitializeNamingManagementRanking()
     {
-        if (configData == null)
-        {
-            namingManagementRanking = [.. selectableManagements];
-            return;
-        }
-
-        List<int> preferredManagementRanking = FlowNamingHelper.ParseManagementRanking(configData.FlowNamingSourceManagementRanking);
+        List<int> preferredManagementRanking = FlowNamingHelper.ParseManagementRanking(configData?.FlowNamingSourceManagementRanking);
         List<int> normalizedRanking = FlowNamingHelper.NormalizeManagementRanking(
             preferredManagementRanking,
             selectableManagements.Select(management => management.Id));
@@ -279,6 +277,11 @@
             .Select(managementId => managementById.GetValueOrDefault(managementId))
             .Where(management => management != null)
             .Select(management => management!)];
+    }
+
+    private string FormatRenamedCount(FlowNamingResult result)
+    {
+        return userConfig.GetText("U5338").Replace("@@COUNT@@", result.UpdatedCount.ToString());
     }
 
     private List<int> GetNamingManagementRankingIds()
@@ -317,10 +320,11 @@
             workInProgress = true;
             StateHasChanged();
 
-            await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds(), overwrite: true);
+            FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds(), overwrite: true);
 
             workInProgress = false;
             await Refresh();
+            DisplayMessageInUi(null, userConfig.GetText("recalculate_flow_names"), FormatRenamedCount(result), false);
         }
         catch (Exception exception)
         {

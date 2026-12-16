@@ -1,5 +1,5 @@
-query getFlowSvcGroupNamingCandidates {
-  flow_svcgroup {
+query getFlowSvcGroupNamingCandidates($where: flow_svcgroup_bool_exp!) {
+  flow_svcgroup(where: $where) {
     id: svcgrp_id
     name
     mappings: services(where: {removed: {_is_null: true}}, order_by: [{mgm_id: asc}, {svc_name: asc}, {svc_id: asc}]) {

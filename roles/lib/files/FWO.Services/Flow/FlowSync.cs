@@ -6,7 +6,7 @@ using FWO.Data.Flow;
 using FWO.Config.Api;
 using FWO.Logging;
 
-namespace FWO.Services.FlowSync
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Synchronizes normalized firewall objects and rules to flow database tables.
@@ -136,7 +136,7 @@ namespace FWO.Services.FlowSync
                 return false;
             }
             var mgmIdsBySuperMgmId = await apiConnection.SendQueryAsync<List<SuperMgmToMgmsMapping>>(DeviceQueries.getMgmIdsBySuperMgmId) ?? [];
-            FlowSyncRunPlan plan = FlowSyncRunPlan.Build(mode, pendingImports, dueRequestedManagementIds, mgmIdsBySuperMgmId, globalConfig.FlowNamingSourceManagementRanking);
+            FlowSyncRunPlan plan = FlowSyncRunPlan.Build(mode, pendingImports, dueRequestedManagementIds, mgmIdsBySuperMgmId);
 
             if (plan.IsEmpty)
             {
@@ -165,8 +165,7 @@ namespace FWO.Services.FlowSync
                 throw;
             }
 
-            await new FlowNaming(apiConnection).ApplyNamesAsync(
-                FlowNamingHelper.ParseManagementRanking(globalConfig.FlowNamingSourceManagementRanking));
+            await ApplyFlowObjectNamesAsync();
             await CompletePendingImportsAsync(plan.PendingImportsByManagement, plan.SuperMgmToSubMgmIds, successfullySyncedManagementIds);
             await CompleteRequestsAsync(plan.RequestedManagementIds, runStartUtc);
             bool hasSuccessfulSync = successfullySyncedManagementIds.Count > 0;
@@ -176,6 +175,28 @@ namespace FWO.Services.FlowSync
                 $"{string.Join(", ", successfullySyncedManagementIds)}" + (failedManagementIds.Count > 0 ? $", failed for {string.Join(", ", failedManagementIds)}." : "."));
 
             return hasSuccessfulSync;
+        }
+
+        /// <summary>
+        /// Names the flow objects that have no name yet, after all managements of the run are synchronized, so that the
+        /// management ranking decides the name and not the order of synchronization. A failure is logged and does not stop
+        /// completing the imports; the next run names the remaining flow objects.
+        /// </summary>
+        private async Task ApplyFlowObjectNamesAsync()
+        {
+            try
+            {
+                FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(
+                    FlowNamingHelper.ParseManagementRanking(globalConfig.FlowNamingSourceManagementRanking));
+                if (result.UpdatedCount > 0)
+                {
+                    Log.WriteInfo(LogMessageTitle, $"Named {result.UpdatedCount} flow objects.");
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(LogMessageTitle, "Naming the flow objects failed. The next flow sync tries again.", exception);
+            }
         }
 
         /// <summary>

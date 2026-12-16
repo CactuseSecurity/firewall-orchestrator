@@ -4,7 +4,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
-using FWO.Services.FlowSync;
+using FWO.Services.Flow;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -37,6 +37,7 @@ namespace FWO.Test
             public List<FlowNamingCandidate> ServiceNamingCandidates { get; } = [];
             public List<FlowNamingCandidate> ServiceGroupNamingCandidates { get; } = [];
             public List<FlowNamingCandidate> TimeNamingCandidates { get; } = [];
+            public bool FailsNaming { get; set; }
             public List<(long Id, string Name)> UpdatedFlowObjectNames { get; } = [];
             public List<(string Mutation, string Name)> UpdatedFlowNames { get; } = [];
             public List<FlowNwObjectInsert> InsertedNetworkObjects { get; } = [];
@@ -124,6 +125,10 @@ namespace FWO.Test
                 }
                 if (query == FlowQueries.getFlowNwObjectNamingCandidates)
                 {
+                    if (FailsNaming)
+                    {
+                        throw new InvalidOperationException("naming query failed");
+                    }
                     return Task.FromResult((T)(object)NetworkNamingCandidates);
                 }
                 if (query == FlowQueries.getFlowNwGroupNamingCandidates)
@@ -1869,30 +1874,61 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_DoesNotNameImportedObjectsWhenNoRankingIsSaved()
+        public async Task Run_NamesByLowestManagementIdWhenNoRankingIsSaved()
         {
             FlowSyncTestApiConn apiConn = new()
             {
-                PendingImports =
-                [
-                    new ImportControl { ControlId = 10, MgmId = 1 }
-                ],
+                PendingImports = [new ImportControl { ControlId = 10, MgmId = 2 }],
                 ManagementDataById =
                 {
-                    [1] = new FlowSyncManagementData
+                    [2] = new FlowSyncManagementData
                     {
-                        Id = 1,
-                        NetworkObjects = [CreateNetworkObject(1, "unnamed-source", "10.0.0.1", "10.0.0.1")]
+                        Id = 2,
+                        NetworkObjects = [CreateNetworkObject(1, "second-name", "10.0.0.1", "10.0.0.1")]
                     }
                 }
             };
+            apiConn.NetworkNamingCandidates.Add(new FlowNamingCandidate
+            {
+                Id = 101,
+                Name = null,
+                Mappings =
+                [
+                    new FlowNamingMapping { ManagementId = 2, Name = "second-name", FlowActive = true },
+                    new FlowNamingMapping { ManagementId = 1, Name = "first-name", FlowActive = true }
+                ]
+            });
             FlowSync flowSync = new(apiConn, new GlobalConfig { FlowNamingSourceManagementRanking = "[]" });
 
             bool result = await flowSync.Run();
 
             Assert.That(result, Is.True);
-            Assert.That(apiConn.InsertedNetworkObjects, Has.Count.EqualTo(1));
             Assert.That(apiConn.InsertedNetworkObjects[0].Name, Is.Null);
+            Assert.That(apiConn.UpdatedFlowObjectNames, Is.EqualTo(new List<(long Id, string Name)> { (101, "first-name") }));
+        }
+
+        [Test]
+        public async Task Run_CompletesImportsWhenNamingFails()
+        {
+            FlowSyncTestApiConn apiConn = new()
+            {
+                PendingImports = [new ImportControl { ControlId = 10, MgmId = 1 }],
+                ManagementDataById =
+                {
+                    [1] = new FlowSyncManagementData
+                    {
+                        Id = 1,
+                        NetworkObjects = [CreateNetworkObject(1, "source-name", "10.0.0.1", "10.0.0.1")]
+                    }
+                },
+                FailsNaming = true
+            };
+            FlowSync flowSync = new(apiConn, new GlobalConfig());
+
+            bool result = await flowSync.Run();
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.CompletedImportControlUpdates, Is.EqualTo(new List<(long ControlId, int MgmId)> { (10, 1) }));
         }
 
         [Test]

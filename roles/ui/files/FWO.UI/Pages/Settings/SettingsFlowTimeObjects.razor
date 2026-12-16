@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -405,7 +406,7 @@ else
                 });
                 UpdateCustomTimeObjectInCatalog(updatedTimeObject);
             }
-            await BackfillMissingFlowTimeObjectName(selectedTimeObject.Name);
+            await NameFlowObjectIfMissing();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
@@ -512,7 +513,11 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowTimeObjectName(string? selectedName)
+    /// <summary>
+    /// Names the flow object of the resolved duplicate if it has no name yet, with the same rules as the flow sync: the
+    /// leading object of the highest-ranked management gives the name.
+    /// </summary>
+    private async Task NameFlowObjectIfMissing()
     {
         if (SelectedDuplicateGroup == null)
         {
@@ -525,26 +530,12 @@ else
             return;
         }
 
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(
-            flowTimeObject.Name,
-            selectedName,
-            SelectedDuplicateGroup.ManagementId,
-            customTimeManagements
-                .Where(management => management.TimeObjects.Any(timeObject => timeObject.FlowTimeObjectId == flowTimeObject.Id))
-                .Select(management => management.Id),
+        string? newName = await new FlowNaming(apiConnection).ApplyMissingNameAsync(FlowNamingKind.TimeObject, flowTimeObject.Id,
             FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking));
-        if (string.IsNullOrWhiteSpace(resolvedName))
+        if (newName != null)
         {
-            return;
+            flowTimeObject.Name = newName;
         }
-
-        FlowTimeObject updatedObject = await apiConnection.SendQueryAsync<FlowTimeObject>(FlowMutations.updateFlowTimeObject, new
-        {
-            timeobjId = flowTimeObject.Id,
-            name = resolvedName,
-            showInRequestModule = flowTimeObject.ShowInRequestModule
-        });
-        ReplaceFlowTimeObjectInCatalog(updatedObject);
     }
 
     private void ReplaceFlowTimeObjectInCatalog(FlowTimeObject updatedObject)

@@ -6,7 +6,7 @@ using FWO.Data;
 using FWO.Middleware.Server.Jobs;
 using FWO.Data.Flow;
 using FWO.Services;
-using FWO.Services.FlowSync;
+using FWO.Services.Flow;
 using NSubstitute;
 using NUnit.Framework;
 using Quartz;

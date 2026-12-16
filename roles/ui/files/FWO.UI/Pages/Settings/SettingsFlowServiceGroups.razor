@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -361,7 +362,7 @@ else
                 });
                 UpdateCustomServiceInCatalog(updatedService);
             }
-            await BackfillMissingFlowSvcGroupName(selectedService.Name);
+            await NameFlowObjectIfMissing();
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcGroups, customServiceManagements);
@@ -471,7 +472,11 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowSvcGroupName(string? selectedName)
+    /// <summary>
+    /// Names the flow object of the resolved duplicate if it has no name yet, with the same rules as the flow sync: the
+    /// leading object of the highest-ranked management gives the name.
+    /// </summary>
+    private async Task NameFlowObjectIfMissing()
     {
         if (SelectedDuplicateGroup == null)
         {
@@ -484,26 +489,12 @@ else
             return;
         }
 
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(
-            flowSvcGroup.Name,
-            selectedName,
-            SelectedDuplicateGroup.ManagementId,
-            customServiceManagements
-                .Where(management => management.Services.Any(service => service.FlowServiceGroupId == flowSvcGroup.Id))
-                .Select(management => management.Id),
+        string? newName = await new FlowNaming(apiConnection).ApplyMissingNameAsync(FlowNamingKind.ServiceGroup, flowSvcGroup.Id,
             FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking));
-        if (string.IsNullOrWhiteSpace(resolvedName))
+        if (newName != null)
         {
-            return;
+            flowSvcGroup.Name = newName;
         }
-
-        FlowSvcGroup updatedGroup = await apiConnection.SendQueryAsync<FlowSvcGroup>(FlowMutations.updateFlowSvcGroup, new
-        {
-            svcgroupId = flowSvcGroup.Id,
-            name = resolvedName,
-            showInRequestModule = flowSvcGroup.ShowInRequestModule
-        });
-        ReplaceFlowSvcGroupInCatalog(updatedGroup);
     }
 
     private void ReplaceFlowSvcGroupInCatalog(FlowSvcGroup updatedGroup)

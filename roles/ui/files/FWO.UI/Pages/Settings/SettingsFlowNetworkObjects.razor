@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -428,7 +429,7 @@ else
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }
-            await BackfillMissingFlowNwObjectName(selectedObject.Name);
+            await NameFlowObjectIfMissing();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
@@ -658,7 +659,11 @@ else
         });
     }
 
-    private async Task BackfillMissingFlowNwObjectName(string? selectedName)
+    /// <summary>
+    /// Names the flow object of the resolved duplicate if it has no name yet, with the same rules as the flow sync: the
+    /// leading object of the highest-ranked management gives the name.
+    /// </summary>
+    private async Task NameFlowObjectIfMissing()
     {
         if (SelectedDuplicateGroup == null)
         {
@@ -671,26 +676,12 @@ else
             return;
         }
 
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(
-            flowNwObject.Name,
-            selectedName,
-            SelectedDuplicateGroup.ManagementId,
-            namingObjectManagements
-                .Where(management => management.Objects.Any(nwObject => nwObject.FlowNetworkObjectId == flowNwObject.Id))
-                .Select(management => management.Id),
+        string? newName = await new FlowNaming(apiConnection).ApplyMissingNameAsync(FlowNamingKind.NetworkObject, flowNwObject.Id,
             FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking));
-        if (string.IsNullOrWhiteSpace(resolvedName))
+        if (newName != null)
         {
-            return;
+            flowNwObject.Name = newName;
         }
-
-        FlowNwObject updatedObject = await apiConnection.SendQueryAsync<FlowNwObject>(FlowMutations.updateFlowNwObject, new
-        {
-            nwobjId = flowNwObject.Id,
-            name = resolvedName,
-            showInRequestModule = flowNwObject.ShowInRequestModule
-        });
-        ReplaceFlowObjectInCatalog(updatedObject);
     }
 
     private void ReplaceFlowObjectInCatalog(FlowNwObject updatedObject)

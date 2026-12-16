@@ -127,16 +127,7 @@ def update_config_with_fortinet_api_call(
     while returned_new_objects:
         if pages_read >= MAX_PAGINATION_PAGES:
             raise FwoImporterError(f"pagination of fortinet api call {api_path} exceeded {MAX_PAGINATION_PAGES} pages")
-        range_ = [offset, limit]
-        if payload == {}:
-            payload = {"params": [{"range": range_}]}
-        elif "params" in payload and len(payload["params"]) > 0:
-            payload["params"][0].update({"range": range_})
-
-        # adding options
-        if len(options) > 0:
-            payload["params"][0].update({"option": options})
-
+        payload = set_page_in_payload(payload, [offset, limit], options)
         result = fortinet_api_call(sid, api_base_url, api_path, payload=payload, method=method)
         pages_read += 1
         if len(result) > limit:
@@ -151,6 +142,18 @@ def update_config_with_fortinet_api_call(
     full_result = parse_special_fortinet_api_results(result_name, full_result)
 
     config_json.append({"type": result_name, "data": full_result})
+
+
+def set_page_in_payload(payload: dict[str, Any], page_range: list[int], options: list[Any]) -> dict[str, Any]:
+    """Set the page range and the options of a paged fortinet api call in the first params entry of the payload."""
+    if payload == {}:
+        payload = {"params": [{"range": page_range}]}
+    elif "params" in payload and len(payload["params"]) > 0:
+        payload["params"][0].update({"range": page_range})
+
+    if len(options) > 0:
+        payload["params"][0].update({"option": options})
+    return payload
 
 
 def parse_special_fortinet_api_results(result_name: str, full_result: list[Any]) -> list[Any]:

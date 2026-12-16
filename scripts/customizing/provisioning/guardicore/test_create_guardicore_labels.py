@@ -192,7 +192,7 @@ def test_fetch_existing_guardicore_labels_reads_paginated_list(monkeypatch: Monk
 
     assert pairs == {("AppRole", "Role A"), ("AppZone", "Zone B"), ("AppRole", "Role C")}
     assert len(fake_session.calls) == EXPECTED_FETCH_CALLS, "paged until the documented total"
-    assert "expand" not in fake_session.calls[0][1]
+    assert all("expand" not in params for _, params, _ in fake_session.calls)
 
 
 def test_label_paging_reads_the_documented_and_the_older_total():

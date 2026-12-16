@@ -99,7 +99,7 @@ def test_normalize_vip_object_with_extip_range_and_host_mappedip_does_not_leak_e
     normalize_vip_object(obj_orig, obj, nw_objects)
 
     assert obj["obj_nat_ip_end"] == "10.0.0.1"
-    nat_obj = nw_objects[0]
+    [nat_obj] = nw_objects
     assert nat_obj["obj_ip_end"] == "10.0.0.1"
     assert nat_obj["obj_name"] == "10.0.0.1_NatNwObj"
 
@@ -116,7 +116,8 @@ def test_normalize_vip_object_with_associated_interface_sets_nat_obj_zone():
 
     normalize_vip_object(obj_orig, obj, nw_objects)
 
-    assert nw_objects[0]["obj_zone"] == "port1"
+    [nat_obj] = nw_objects
+    assert nat_obj["obj_zone"] == "port1"
 
 
 def test_normalize_vip_object_does_not_append_duplicate_nat_object():
@@ -154,7 +155,8 @@ def test_normalize_vip_object_nat_ip_with_range_mappedip_sets_range_fields():
 def normalize_address(obj_orig: dict[str, Any]) -> dict[str, Any]:
     nw_objects: list[dict[str, Any]] = []
     normalize_network_object(obj_orig, nw_objects, {}, {}, {}, "/pm/config/adom/a/obj/firewall/address")
-    return nw_objects[0]
+    [nw_object] = nw_objects
+    return nw_object
 
 
 @pytest.mark.parametrize(

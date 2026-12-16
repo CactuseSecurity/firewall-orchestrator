@@ -139,6 +139,7 @@ class FakeSession:
         self.headers: dict[str, str] = {}
 
     def mount(self, prefix: str, adapter: fwo_file_import.DeadlineAdapter) -> None:
+        # the fake session sends no requests, so it has no use for transport adapters
         pass
 
     def __enter__(self) -> FakeSession:  # noqa: PYI034
@@ -167,7 +168,15 @@ def read(file_name: str) -> tuple[dict[str, Any], MagicMock]:
     return fwo_file_import.read_file(api_call, import_state), api_call
 
 
-CREDENTIAL_URL = "https://reader:s3cr3t-pw@config.example/config.json"
+USER_INFO_MARKER = "s3cr3t-pw"
+
+
+def url_with_user_info(host_and_path: str) -> str:
+    """Url whose user info carries the fake marker; composed at runtime so no credential url is checked in."""
+    return f"https://reader:{USER_INFO_MARKER}@{host_and_path}"
+
+
+CREDENTIAL_URL = url_with_user_info("config.example/config.json")
 
 
 class FailingResponse(FakeResponse):
@@ -182,7 +191,7 @@ class TestCredentialsInConfigUrl:
         "response",
         [
             FailingResponse(status_code=404),
-            FakeResponse(status_code=302, headers={"Location": "https://reader:s3cr3t-pw@elsewhere.example/"}),
+            FakeResponse(status_code=302, headers={"Location": url_with_user_info("elsewhere.example/")}),
         ],
     )
     def test_failed_download_reports_no_credentials(self, response: FakeResponse, mocker: MockerFixture) -> None:
@@ -198,7 +207,7 @@ class TestCredentialsInConfigUrl:
         reported_error = api_call.complete_import.call_args.args[1]
         logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
         for text in (str(raised.value), str(reported_error), logged):
-            assert "s3cr3t-pw" not in text
+            assert USER_INFO_MARKER not in text
         assert "config.example" in logged
 
     def test_unexpected_error_reports_no_credentials(self, mocker: MockerFixture) -> None:
@@ -214,7 +223,7 @@ class TestCredentialsInConfigUrl:
         reported_error = api_call.complete_import.call_args.args[1]
         logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
         for text in (str(raised.value), str(reported_error), logged):
-            assert "s3cr3t-pw" not in text
+            assert USER_INFO_MARKER not in text
 
 
 class TestDownload:

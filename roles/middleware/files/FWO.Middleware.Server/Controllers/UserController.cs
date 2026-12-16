@@ -296,35 +296,50 @@ namespace FWO.Middleware.Server.Controllers
 
             if (userLdap.IsWritable())
             {
-                // counted like the logins of the user; the throttle does not count attempts without a name, so the
-                // DN stands in for a user whose name is not known
-                string throttleKey = string.IsNullOrWhiteSpace(user.Name) ? user.Dn : user.Name;
-                using LoginAttempt? attempt = loginThrottle.BeginAttempt(throttleKey, HttpContext?.Connection.RemoteIpAddress);
-                if (attempt == null)
-                {
-                    Log.WriteWarning("ChangePassword", $"Password change of user {user.DbId} refused: login limit exceeded.");
-                    if (HttpContext != null)
-                    {
-                        HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
-                    }
-                    return StatusCode(StatusCodes.Status429TooManyRequests, "Too many failed attempts, please retry later.");
-                }
-                errorMsg = await userLdap.ChangePassword(user.Dn, parameters.OldPassword, parameters.NewPassword);
-                if (errorMsg == Ldap.kWrongOldPassword)
-                {
-                    attempt.RecordFailure();
-                    Log.WriteAudit("ChangePassword", $"Wrong old password for the password change of user {user.DbId}.");
-                }
-                if (errorMsg == "")
-                {
-                    // a session of the old password must not survive the change; only the caller's own session is kept
-                    string keptRefreshToken = IsCallerUser(User, user.DbId) ? currentRefreshToken : "";
-                    await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}");
-                    await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId);
-                }
+                return await ChangePasswordInLdap(userLdap, user, parameters, currentRefreshToken);
             }
 
             // Return status and result
+            return errorMsg;
+        }
+
+        /// <summary>
+        /// Changes the password of the user in its writable LDAP, throttled like the logins of the user.
+        /// A successful change revokes the other sessions of the user and records the change.
+        /// </summary>
+        /// <param name="userLdap">writable LDAP of the user</param>
+        /// <param name="user">user whose password is changed</param>
+        /// <param name="parameters">old and new password</param>
+        /// <param name="currentRefreshToken">refresh token of the caller's session, kept if the caller is the user</param>
+        /// <returns>error message, empty if Ok, or 429 if the login limit of the user is exceeded</returns>
+        private async Task<ActionResult<string>> ChangePasswordInLdap(Ldap userLdap, UiUser user, UserChangePasswordParameters parameters, string currentRefreshToken)
+        {
+            // counted like the logins of the user; the throttle does not count attempts without a name, so the
+            // DN stands in for a user whose name is not known
+            string throttleKey = string.IsNullOrWhiteSpace(user.Name) ? user.Dn : user.Name;
+            using LoginAttempt? attempt = loginThrottle.BeginAttempt(throttleKey, HttpContext?.Connection.RemoteIpAddress);
+            if (attempt == null)
+            {
+                Log.WriteWarning("ChangePassword", $"Password change of user {user.DbId} refused: login limit exceeded.");
+                if (HttpContext != null)
+                {
+                    HttpContext.Response.Headers.RetryAfter = LoginThrottle.kRetryAfterSeconds.ToString();
+                }
+                return StatusCode(StatusCodes.Status429TooManyRequests, "Too many failed attempts, please retry later.");
+            }
+            string errorMsg = await userLdap.ChangePassword(user.Dn, parameters.OldPassword, parameters.NewPassword);
+            if (errorMsg == Ldap.kWrongOldPassword)
+            {
+                attempt.RecordFailure();
+                Log.WriteAudit("ChangePassword", $"Wrong old password for the password change of user {user.DbId}.");
+            }
+            if (errorMsg == "")
+            {
+                // a session of the old password must not survive the change; only the caller's own session is kept
+                string keptRefreshToken = IsCallerUser(User, user.DbId) ? currentRefreshToken : "";
+                await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}");
+                await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId);
+            }
             return errorMsg;
         }
 

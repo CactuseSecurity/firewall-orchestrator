@@ -188,3 +188,28 @@ class TestFortiManagerRangeListing:
             )
 
         api_call.assert_not_called()
+
+
+class TestSetPageInPayload:
+    def test_builds_params_for_an_empty_payload(self) -> None:
+        payload = fmgr_getter.set_page_in_payload({}, [0, 50], [])
+
+        assert payload == {"params": [{"range": [0, 50]}]}
+
+    def test_updates_the_range_and_keeps_the_other_params(self) -> None:
+        payload: dict[str, Any] = {"params": [{"filter": ["name", "==", "x"], "range": [0, 50]}]}
+
+        result = fmgr_getter.set_page_in_payload(payload, [50, 50], [])
+
+        assert result is payload
+        assert result["params"][0] == {"filter": ["name", "==", "x"], "range": [50, 50]}
+
+    def test_adds_the_options(self) -> None:
+        payload = fmgr_getter.set_page_in_payload({}, [0, 50], ["scope member"])
+
+        assert payload["params"][0] == {"range": [0, 50], "option": ["scope member"]}
+
+    def test_leaves_a_payload_without_params_unchanged(self) -> None:
+        payload = fmgr_getter.set_page_in_payload({"data": {"x": 1}}, [0, 50], [])
+
+        assert payload == {"data": {"x": 1}}

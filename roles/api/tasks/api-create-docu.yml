@@ -10,7 +10,7 @@
     state: directory
     owner: "{{ fworch_user }}"
     group: "{{ fworch_group }}"
-    mode: "0755"
+    mode: "0750"
   become: true
 
 # installed for the service account only, not globally as root, and in a fixed version: the package runs with

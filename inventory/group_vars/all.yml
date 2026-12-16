@@ -716,7 +716,7 @@ importer_password_file: "{{ fworch_secrets_dir }}/importer_pwd"
 importer_testonly_password: "not4production"
 # hasura admin secret (and with it the main key) of testkeys installations; defined for all hosts, as every host
 # checks on upgrade that no test secret survived a switch to testkeys=false (roles/common/tasks/check-test-secrets.yml)
-api_hasura_admin_test_password: "not4production"
+api_hasura_admin_test_password: "not4production"  # NOSONAR - test-only value, refused on production installations
 
 ### dotnet
 dotnet_deb_name: "packages-microsoft-prod.deb"

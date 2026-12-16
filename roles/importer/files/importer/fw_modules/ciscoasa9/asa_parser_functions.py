@@ -29,6 +29,7 @@ from fw_modules.ciscoasa9.asa_models import (
 from fwo_log import FWOLogger
 
 MAX_IP_PROTOCOL_NUMBER = 255
+DESCRIPTION_PREFIX = "description "
 
 
 def clean_numbered_lines(text: str) -> list[tuple[int, str]]:
@@ -67,7 +68,7 @@ def consume_block(lines: list[str], start_idx: int) -> tuple[list[str], int]:
 
 def _find_description(blocks: list[str]) -> str | None:
     """Helper to find description line in a block."""
-    return _find_line_with_prefix(list(blocks), "description ")
+    return _find_line_with_prefix(list(blocks), DESCRIPTION_PREFIX)
 
 
 def _find_line_with_prefix(block: list[str], prefix: str, only_first: bool = False) -> str | None:
@@ -108,7 +109,7 @@ def parse_interface_block(block: list[str]) -> Interface:
     sec = _find_line_with_prefix(blocks, "security-level ", only_first=True)
     sec = int(sec) if sec is not None else 0
     ip, mask = _parse_interface_block_find_ip_address(blocks, "ip address ")
-    desc = _find_line_with_prefix(blocks, "description ")
+    desc = _find_line_with_prefix(blocks, DESCRIPTION_PREFIX)
     # All non-consumed lines remain in blocks as additional
 
     # Defaults for missing bits
@@ -268,7 +269,7 @@ def parse_network_object_group_block(block: list[str]) -> AsaNetworkObjectGroup:
 
 
 def _is_description(line: str) -> bool:
-    return line.lower().startswith("description ")
+    return line.lower().startswith(DESCRIPTION_PREFIX)
 
 
 def unsupported_group_member(group_kind: str, group_name: str, line: str) -> AsaConfigParseError:

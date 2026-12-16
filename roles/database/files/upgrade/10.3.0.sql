@@ -7,6 +7,11 @@ DECLARE
     importer_zone text := COALESCE(NULLIF(current_setting('fwo.importer_zone', true), ''), installation_zone);
     obj record;
     statement text;
+    k_lock_timeout CONSTANT text := '5s';
+    k_lock_retry_pause CONSTANT double precision := 2;
+    k_max_lock_attempts CONSTANT integer := 30;
+    lock_attempt integer := 0;
+    previous_lock_timeout text := current_setting('lock_timeout');
 BEGIN
     IF EXISTS (SELECT 1 FROM unnest(ARRAY[installation_zone, database_zone, importer_zone]) z
                WHERE NOT EXISTS (SELECT FROM pg_timezone_names WHERE name = z)) THEN
@@ -105,9 +110,30 @@ BEGIN
          'v_excluded_dst_ips','v_rule_with_src_owner','v_rule_with_dst_owner','v_rule_with_ip_owner',
          'view_rule_with_owner']) WITH ORDINALITY AS names(name, seq)
     JOIN pg_class c ON c.oid = to_regclass('public.' || names.name) AND relkind IN ('v','m');
-    FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq DESC LOOP
-        EXECUTE format('DROP %s %s', obj.kind, obj.target);
+    -- The upgrade runs while the old API, middleware and UI still read these relations. A reader holding one of them
+    -- while it waits for one the rewrite already holds deadlocks with it. So drop the views and lock all tables first,
+    -- all or nothing, before the first rewrite, and try again after a pause while they stay in use.
+    LOOP
+        BEGIN
+            PERFORM set_config('lock_timeout', k_lock_timeout, true);
+            FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq DESC LOOP
+                EXECUTE format('DROP %s %s', obj.kind, obj.target);
+            END LOOP;
+            EXECUTE (SELECT format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE',
+                                   string_agg(DISTINCT target::text, ', ' ORDER BY target::text))
+                     FROM fwo_time_columns);
+            EXIT;
+        EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+            lock_attempt := lock_attempt + 1;
+            IF lock_attempt >= k_max_lock_attempts THEN
+                RAISE EXCEPTION 'The tables of the time zone migration stay in use, % attempts to lock them failed',
+                    lock_attempt
+                    USING HINT = 'Stop the API, middleware, UI and importer services and run the upgrade again.';
+            END IF;
+            PERFORM pg_sleep(k_lock_retry_pause);
+        END;
     END LOOP;
+    PERFORM set_config('lock_timeout', previous_lock_timeout, true);
 
     FOR obj IN
         SELECT target, string_agg(

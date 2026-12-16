@@ -40,6 +40,26 @@ namespace FWO.Test
 
         private static readonly List<string> kInjectedAttributes = ["onerror", "onmouseover", "onclick", "style", "id", "class", "src", "href"];
 
+        /// <summary>Deeper than the 128 levels Markdig allows.</summary>
+        private const int kTooDeepNesting = 200;
+
+        /// <summary>Deep, but still within the levels Markdig allows.</summary>
+        private const int kDeepNesting = 100;
+
+        private static readonly List<string> kPlainTextClasses = [AiAnswerMarkdown.kPlainTextClass];
+
+        /// <summary>A second line after the nesting, with markup that must stay text.</summary>
+        private const string kSecondLine = "\n<img src=x onerror=alert(1)> & \"done\"";
+
+        private static readonly List<string> kTooDeeplyNestedAnswers =
+        [
+            Repeat("> ", kTooDeepNesting) + "quote" + kSecondLine,
+            Repeat("[", kTooDeepNesting) + "x" + kSecondLine,
+            Repeat("- ", kTooDeepNesting) + "item" + kSecondLine,
+            string.Concat(Enumerable.Range(0, kTooDeepNesting).Select(level => new string(' ', 2 * level) + "- item\n")) + kSecondLine,
+            Repeat("*a ", kTooDeepNesting) + "x" + Repeat(" a*", kTooDeepNesting) + kSecondLine
+        ];
+
         [TestCase(null)]
         [TestCase("")]
         public void ToHtml_ReturnsNothingForNoAnswer(string? markdown)
@@ -239,6 +259,58 @@ namespace FWO.Test
                 Assert.That(body.QuerySelector("h1")?.TextContent, Is.EqualTo("Login"));
                 Assert.That(body.QuerySelectorAll("[id]"), Is.Empty);
             });
+        }
+
+        [TestCase("```d-none position-fixed top-0\nx\n```")]
+        [TestCase("~~~d-none\nx\n~~~")]
+        [TestCase("```x\"onmouseover=\"alert(1)\nx\n```")]
+        [TestCase("```x&#32;d-none&#9;position-fixed\nx\n```")]
+        public void ToHtml_GivesACodeBlockNoClassFromItsInfoString(string markdown)
+        {
+            // Markdig makes the info string of a fence a class "language-<info>". The prefix is no protection: entities
+            // are decoded after the info string is split at whitespace, so "&#32;" would add the class "d-none".
+            IElement body = Parse(AiAnswerMarkdown.ToHtml(markdown));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(body.QuerySelector("pre code")?.TextContent, Is.EqualTo("x\n"));
+                AssertNoInjectedAttributes(body);
+            });
+        }
+
+        [TestCaseSource(nameof(kTooDeeplyNestedAnswers))]
+        public void ToHtml_ShowsATooDeeplyNestedAnswerAsPlainText(string markdown)
+        {
+            string html = "";
+            Assert.DoesNotThrow(() => html = AiAnswerMarkdown.ToHtml(markdown));
+
+            IElement body = Parse(html);
+            Assert.Multiple(() =>
+            {
+                Assert.That(body.Children.Select(element => element.ClassName), Is.EqualTo(kPlainTextClasses));
+                Assert.That(body.QuerySelector("p")?.TextContent, Is.EqualTo(markdown));
+                Assert.That(body.QuerySelectorAll("img, blockquote, ul, a, em"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void ToHtml_RendersDeepButAllowedNestingAsMarkdown()
+        {
+            IElement body = Parse(AiAnswerMarkdown.ToHtml(Repeat(">", kDeepNesting) + " quote"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(body.QuerySelectorAll("blockquote"), Has.Length.EqualTo(kDeepNesting));
+                Assert.That(body.QuerySelectorAll($".{AiAnswerMarkdown.kPlainTextClass}"), Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// Repeats a piece of Markdown.
+        /// </summary>
+        private static string Repeat(string markdown, int count)
+        {
+            return string.Concat(Enumerable.Repeat(markdown, count));
         }
 
         /// <summary>

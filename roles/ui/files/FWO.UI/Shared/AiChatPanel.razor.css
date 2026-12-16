@@ -28,6 +28,11 @@
     margin-bottom: 0;
 }
 
+/* An answer Markdig cannot render is plain text (AiAnswerMarkdown.kPlainTextClass), its line breaks are kept. */
+.ai-chat-text ::deep .ai-chat-plain-text {
+    white-space: pre-wrap;
+}
+
 .ai-chat-text ::deep pre {
     overflow-x: auto;
     padding: 0.25rem;

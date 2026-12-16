@@ -269,6 +269,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public void Answer_NestedTooDeeplyForMarkdownIsShownAsPlainText()
+        {
+            // Markdig refuses more than 128 levels; the answer must not break the render of the panel.
+            string nestedAnswer = string.Concat(Enumerable.Repeat("> ", 200)) + "quote";
+            chat.ChatClient = CreateAnsweringClient(nestedAnswer);
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+            panel.Find(kInput).Input(kQuestion);
+
+            panel.Find(kSendButton).Click();
+
+            WaitUntil(panel, () => panel.FindAll(kAnswerText).Count == 1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(panel.Find($"{kAnswerText} .{AiAnswerMarkdown.kPlainTextClass}").TextContent, Is.EqualTo(nestedAnswer));
+                Assert.That(panel.FindAll($"{kAnswerText} blockquote"), Is.Empty);
+            });
+        }
+
+        [Test]
         public void Answer_KeepsTheLineBreaksOfTheModel()
         {
             IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();

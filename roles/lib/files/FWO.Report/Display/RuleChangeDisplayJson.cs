@@ -85,9 +85,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayName(ruleChange.OldRule.Name);
-                case 'I': return DisplayName(ruleChange.NewRule.Name);
-                case 'C': return DisplayName(DisplayDiff(ruleChange.OldRule.Name, ruleChange.NewRule.Name));
+                case 'D': return DisplayName(ruleChange.OldRuleOrEmpty().Name);
+                case 'I': return DisplayName(ruleChange.NewRuleOrEmpty().Name);
+                case 'C': return DisplayName(DisplayDiff(ruleChange.OldRuleOrEmpty().Name, ruleChange.NewRuleOrEmpty().Name));
                 default: return "";
             }
         }
@@ -95,9 +95,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayName(objectChange.OldObject.Name);
-                case 'I': return DisplayName(objectChange.NewObject.Name);
-                case 'C': return DisplayName(DisplayDiff(objectChange.OldObject.Name, objectChange.NewObject.Name));
+                case 'D': return DisplayName(objectChange.OldObjectOrEmpty().Name);
+                case 'I': return DisplayName(objectChange.NewObjectOrEmpty().Name);
+                case 'C': return DisplayName(DisplayDiff(objectChange.OldObjectOrEmpty().Name, objectChange.NewObjectOrEmpty().Name));
                 default: return "";
             }
         }
@@ -105,9 +105,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayName(serviceChange.OldService.Name);
-                case 'I': return DisplayName(serviceChange.NewService.Name);
-                case 'C': return DisplayName(DisplayDiff(serviceChange.OldService.Name, serviceChange.NewService.Name));
+                case 'D': return DisplayName(serviceChange.OldServiceOrEmpty().Name);
+                case 'I': return DisplayName(serviceChange.NewServiceOrEmpty().Name);
+                case 'C': return DisplayName(DisplayDiff(serviceChange.OldServiceOrEmpty().Name, serviceChange.NewServiceOrEmpty().Name));
                 default: return "";
             }
         }
@@ -115,9 +115,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return DisplayName(userChange.OldUser.Name);
-                case 'I': return DisplayName(userChange.NewUser.Name);
-                case 'C': return DisplayName(DisplayDiff(userChange.OldUser.Name, userChange.NewUser.Name));
+                case 'D': return DisplayName(userChange.OldUserOrEmpty().Name);
+                case 'I': return DisplayName(userChange.NewUserOrEmpty().Name);
+                case 'C': return DisplayName(DisplayDiff(userChange.OldUserOrEmpty().Name, userChange.NewUserOrEmpty().Name));
                 default: return "";
             }
         }
@@ -126,9 +126,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayRuleSourceZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray());
-                case 'I': return DisplayRuleSourceZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray());
-                case 'C': return DisplayJsonArray("source zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRule.RuleFromZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleFromZones.Select(z => z.Content).ToArray())));
+                case 'D': return DisplayRuleSourceZones(ruleChange.OldRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray());
+                case 'I': return DisplayRuleSourceZones(ruleChange.NewRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray());
+                case 'C': return DisplayJsonArray("source zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleFromZones.Select(z => z.Content).ToArray())));
                 default: return "";
             }
         }
@@ -137,12 +137,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplaySourceNegated(ruleChange.OldRule.SourceNegated);
-                case 'I': return DisplaySourceNegated(ruleChange.NewRule.SourceNegated);
+                case 'D': return DisplaySourceNegated(ruleChange.OldRuleOrEmpty().SourceNegated);
+                case 'I': return DisplaySourceNegated(ruleChange.NewRuleOrEmpty().SourceNegated);
                 case 'C':
-                    return ruleChange.OldRule.SourceNegated == ruleChange.NewRule.SourceNegated ?
-                    DisplaySourceNegated(ruleChange.NewRule.SourceNegated) :
-                    DisplayJsonString("source negated", DisplayDiff(ruleChange.OldRule.SourceNegated.ToString().ToLower(), ruleChange.NewRule.SourceNegated.ToString().ToLower()));
+                    return ruleChange.OldRuleOrEmpty().SourceNegated == ruleChange.NewRuleOrEmpty().SourceNegated ?
+                    DisplaySourceNegated(ruleChange.NewRuleOrEmpty().SourceNegated) :
+                    DisplayJsonString("source negated", DisplayDiff(ruleChange.OldRuleOrEmpty().SourceNegated.ToString().ToLower(), ruleChange.NewRuleOrEmpty().SourceNegated.ToString().ToLower()));
                 default: return "";
             }
         }
@@ -178,11 +178,11 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayJsonPlain(tag, labelsToJson(ruleChange.OldRule));
-                case 'I': return DisplayJsonPlain(tag, labelsToJson(ruleChange.NewRule));
+                case 'D': return DisplayJsonPlain(tag, labelsToJson(ruleChange.OldRuleOrEmpty()));
+                case 'I': return DisplayJsonPlain(tag, labelsToJson(ruleChange.NewRuleOrEmpty()));
                 case 'C':
-                    string oldLabels = labelsToJson(ruleChange.OldRule);
-                    string newLabels = labelsToJson(ruleChange.NewRule);
+                    string oldLabels = labelsToJson(ruleChange.OldRuleOrEmpty());
+                    string newLabels = labelsToJson(ruleChange.NewRuleOrEmpty());
                     return DisplayJsonPlain(tag, oldLabels == newLabels ? newLabels : $"{{\"deleted\": {oldLabels}, \"added\": {newLabels}}}");
                 default: return "";
             }
@@ -192,11 +192,11 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplaySource(ruleChange.OldRule, reportType);
-                case 'I': return DisplaySource(ruleChange.NewRule, reportType);
+                case 'D': return DisplaySource(ruleChange.OldRuleOrEmpty(), reportType);
+                case 'I': return DisplaySource(ruleChange.NewRuleOrEmpty(), reportType);
                 case 'C':
-                    return DisplayJsonArray("source", DisplayArrayDiff(ListNetworkLocations(ruleChange.OldRule, reportType, true),
-                    ListNetworkLocations(ruleChange.NewRule, reportType, true)));
+                    return DisplayJsonArray("source", DisplayArrayDiff(ListNetworkLocations(ruleChange.OldRuleOrEmpty(), reportType, true),
+                    ListNetworkLocations(ruleChange.NewRuleOrEmpty(), reportType, true)));
                 default: return "";
             }
         }
@@ -205,9 +205,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayRuleDestinationZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray());
-                case 'I': return DisplayRuleDestinationZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray());
-                case 'C': return DisplayJsonArray("destination zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRule.RuleToZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRule.RuleToZones.Select(z => z.Content).ToArray())));
+                case 'D': return DisplayRuleDestinationZones(ruleChange.OldRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray());
+                case 'I': return DisplayRuleDestinationZones(ruleChange.NewRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray());
+                case 'C': return DisplayJsonArray("destination zones", DisplayArrayDiff(ListFirewallZones(ruleChange.OldRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray()), ListFirewallZones(ruleChange.NewRuleOrEmpty().RuleToZones.Select(z => z.Content).ToArray())));
                 default: return "";
             }
         }
@@ -216,12 +216,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayDestinationNegated(ruleChange.OldRule.DestinationNegated);
-                case 'I': return DisplayDestinationNegated(ruleChange.NewRule.DestinationNegated);
+                case 'D': return DisplayDestinationNegated(ruleChange.OldRuleOrEmpty().DestinationNegated);
+                case 'I': return DisplayDestinationNegated(ruleChange.NewRuleOrEmpty().DestinationNegated);
                 case 'C':
-                    return ruleChange.OldRule.DestinationNegated == ruleChange.NewRule.DestinationNegated ?
-                    DisplayDestinationNegated(ruleChange.NewRule.DestinationNegated) :
-                    DisplayJsonString("destination negated", DisplayDiff(ruleChange.OldRule.DestinationNegated.ToString().ToLower(), ruleChange.NewRule.DestinationNegated.ToString().ToLower()));
+                    return ruleChange.OldRuleOrEmpty().DestinationNegated == ruleChange.NewRuleOrEmpty().DestinationNegated ?
+                    DisplayDestinationNegated(ruleChange.NewRuleOrEmpty().DestinationNegated) :
+                    DisplayJsonString("destination negated", DisplayDiff(ruleChange.OldRuleOrEmpty().DestinationNegated.ToString().ToLower(), ruleChange.NewRuleOrEmpty().DestinationNegated.ToString().ToLower()));
                 default: return "";
             }
         }
@@ -230,11 +230,11 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayDestination(ruleChange.OldRule, reportType);
-                case 'I': return DisplayDestination(ruleChange.NewRule, reportType);
+                case 'D': return DisplayDestination(ruleChange.OldRuleOrEmpty(), reportType);
+                case 'I': return DisplayDestination(ruleChange.NewRuleOrEmpty(), reportType);
                 case 'C':
-                    return DisplayJsonArray("destination", DisplayArrayDiff(ListNetworkLocations(ruleChange.OldRule, reportType, false),
-                    ListNetworkLocations(ruleChange.NewRule, reportType, false)));
+                    return DisplayJsonArray("destination", DisplayArrayDiff(ListNetworkLocations(ruleChange.OldRuleOrEmpty(), reportType, false),
+                    ListNetworkLocations(ruleChange.NewRuleOrEmpty(), reportType, false)));
                 default: return "";
             }
         }
@@ -243,12 +243,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayServiceNegated(ruleChange.OldRule.ServiceNegated);
-                case 'I': return DisplayServiceNegated(ruleChange.NewRule.ServiceNegated);
+                case 'D': return DisplayServiceNegated(ruleChange.OldRuleOrEmpty().ServiceNegated);
+                case 'I': return DisplayServiceNegated(ruleChange.NewRuleOrEmpty().ServiceNegated);
                 case 'C':
-                    return ruleChange.OldRule.ServiceNegated == ruleChange.NewRule.ServiceNegated ?
-                    DisplayServiceNegated(ruleChange.NewRule.ServiceNegated) :
-                    DisplayJsonString("service negated", DisplayDiff(ruleChange.OldRule.ServiceNegated.ToString().ToLower(), ruleChange.NewRule.ServiceNegated.ToString().ToLower()));
+                    return ruleChange.OldRuleOrEmpty().ServiceNegated == ruleChange.NewRuleOrEmpty().ServiceNegated ?
+                    DisplayServiceNegated(ruleChange.NewRuleOrEmpty().ServiceNegated) :
+                    DisplayJsonString("service negated", DisplayDiff(ruleChange.OldRuleOrEmpty().ServiceNegated.ToString().ToLower(), ruleChange.NewRuleOrEmpty().ServiceNegated.ToString().ToLower()));
                 default: return "";
             }
         }
@@ -257,11 +257,11 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayServices(ruleChange.OldRule, reportType);
-                case 'I': return DisplayServices(ruleChange.NewRule, reportType);
+                case 'D': return DisplayServices(ruleChange.OldRuleOrEmpty(), reportType);
+                case 'I': return DisplayServices(ruleChange.NewRuleOrEmpty(), reportType);
                 case 'C':
-                    return DisplayJsonArray("service", DisplayArrayDiff(ListServices(ruleChange.OldRule, reportType),
-                    ListServices(ruleChange.NewRule, reportType)));
+                    return DisplayJsonArray("service", DisplayArrayDiff(ListServices(ruleChange.OldRuleOrEmpty(), reportType),
+                    ListServices(ruleChange.NewRuleOrEmpty(), reportType)));
                 default: return "";
             }
         }
@@ -303,9 +303,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayJsonArray(tag, listElements(ruleChange.OldRule));
-                case 'I': return DisplayJsonArray(tag, listElements(ruleChange.NewRule));
-                case 'C': return DisplayJsonArray(tag, DisplayArrayDiff(listElements(ruleChange.OldRule), listElements(ruleChange.NewRule)));
+                case 'D': return DisplayJsonArray(tag, listElements(ruleChange.OldRuleOrEmpty()));
+                case 'I': return DisplayJsonArray(tag, listElements(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayJsonArray(tag, DisplayArrayDiff(listElements(ruleChange.OldRuleOrEmpty()), listElements(ruleChange.NewRuleOrEmpty())));
                 default: return "";
             }
         }
@@ -314,9 +314,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayAction(ruleChange.OldRule.Action);
-                case 'I': return DisplayAction(ruleChange.NewRule.Action);
-                case 'C': return DisplayAction(DisplayDiff(ruleChange.OldRule.Action, ruleChange.NewRule.Action));
+                case 'D': return DisplayAction(ruleChange.OldRuleOrEmpty().Action);
+                case 'I': return DisplayAction(ruleChange.NewRuleOrEmpty().Action);
+                case 'C': return DisplayAction(DisplayDiff(ruleChange.OldRuleOrEmpty().Action, ruleChange.NewRuleOrEmpty().Action));
                 default: return "";
             }
         }
@@ -325,9 +325,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayTrack(ruleChange.OldRule.Track);
-                case 'I': return DisplayTrack(ruleChange.NewRule.Track);
-                case 'C': return DisplayTrack(DisplayDiff(ruleChange.OldRule.Track, ruleChange.NewRule.Track));
+                case 'D': return DisplayTrack(ruleChange.OldRuleOrEmpty().Track);
+                case 'I': return DisplayTrack(ruleChange.NewRuleOrEmpty().Track);
+                case 'C': return DisplayTrack(DisplayDiff(ruleChange.OldRuleOrEmpty().Track, ruleChange.NewRuleOrEmpty().Track));
                 default: return "";
             }
         }
@@ -336,12 +336,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayEnabled(ruleChange.OldRule.Disabled);
-                case 'I': return DisplayEnabled(ruleChange.NewRule.Disabled);
+                case 'D': return DisplayEnabled(ruleChange.OldRuleOrEmpty().Disabled);
+                case 'I': return DisplayEnabled(ruleChange.NewRuleOrEmpty().Disabled);
                 case 'C':
-                    return ruleChange.OldRule.Disabled == ruleChange.NewRule.Disabled ?
-                    DisplayEnabled(ruleChange.NewRule.Disabled) :
-                    DisplayJsonString("disabled", DisplayDiff(ruleChange.OldRule.Disabled.ToString().ToLower(), ruleChange.NewRule.Disabled.ToString().ToLower()));
+                    return ruleChange.OldRuleOrEmpty().Disabled == ruleChange.NewRuleOrEmpty().Disabled ?
+                    DisplayEnabled(ruleChange.NewRuleOrEmpty().Disabled) :
+                    DisplayJsonString("disabled", DisplayDiff(ruleChange.OldRuleOrEmpty().Disabled.ToString().ToLower(), ruleChange.NewRuleOrEmpty().Disabled.ToString().ToLower()));
                 default: return "";
             }
         }
@@ -350,11 +350,11 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayEnforcingGateways(ruleChange.OldRule.EnforcingGateways);
-                case 'I': return DisplayEnforcingGateways(ruleChange.NewRule.EnforcingGateways);
+                case 'D': return DisplayEnforcingGateways(ruleChange.OldRuleOrEmpty().EnforcingGateways);
+                case 'I': return DisplayEnforcingGateways(ruleChange.NewRuleOrEmpty().EnforcingGateways);
                 case 'C':
-                    return DisplayJsonArray("EnforcingGateways", DisplayArrayDiff(ListEnforcingGateways(ruleChange.OldRule.EnforcingGateways),
-                    ListEnforcingGateways(ruleChange.NewRule.EnforcingGateways)));
+                    return DisplayJsonArray("EnforcingGateways", DisplayArrayDiff(ListEnforcingGateways(ruleChange.OldRuleOrEmpty().EnforcingGateways),
+                    ListEnforcingGateways(ruleChange.NewRuleOrEmpty().EnforcingGateways)));
                 default: return "";
             }
         }
@@ -363,9 +363,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayUid(ruleChange.OldRule.Uid);
-                case 'I': return DisplayUid(ruleChange.NewRule.Uid);
-                case 'C': return DisplayUid(DisplayDiff(ruleChange.OldRule.Uid, ruleChange.NewRule.Uid));
+                case 'D': return DisplayUid(ruleChange.OldRuleOrEmpty().Uid);
+                case 'I': return DisplayUid(ruleChange.NewRuleOrEmpty().Uid);
+                case 'C': return DisplayUid(DisplayDiff(ruleChange.OldRuleOrEmpty().Uid, ruleChange.NewRuleOrEmpty().Uid));
                 default: return "";
             }
         }
@@ -373,9 +373,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayUid(objectChange.OldObject.Uid);
-                case 'I': return DisplayUid(objectChange.NewObject.Uid);
-                case 'C': return DisplayUid(DisplayDiff(objectChange.OldObject.Uid, objectChange.NewObject.Uid));
+                case 'D': return DisplayUid(objectChange.OldObjectOrEmpty().Uid);
+                case 'I': return DisplayUid(objectChange.NewObjectOrEmpty().Uid);
+                case 'C': return DisplayUid(DisplayDiff(objectChange.OldObjectOrEmpty().Uid, objectChange.NewObjectOrEmpty().Uid));
                 default: return "";
             }
         }
@@ -383,9 +383,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayUid(serviceChange.OldService.Uid);
-                case 'I': return DisplayUid(serviceChange.NewService.Uid);
-                case 'C': return DisplayUid(DisplayDiff(serviceChange.OldService.Uid, serviceChange.NewService.Uid));
+                case 'D': return DisplayUid(serviceChange.OldServiceOrEmpty().Uid);
+                case 'I': return DisplayUid(serviceChange.NewServiceOrEmpty().Uid);
+                case 'C': return DisplayUid(DisplayDiff(serviceChange.OldServiceOrEmpty().Uid, serviceChange.NewServiceOrEmpty().Uid));
                 default: return "";
             }
         }
@@ -394,9 +394,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return DisplayComment(ruleChange.OldRule.Comment);
-                case 'I': return DisplayComment(ruleChange.NewRule.Comment);
-                case 'C': return DisplayComment(DisplayDiff(ruleChange.OldRule.Comment, ruleChange.NewRule.Comment));
+                case 'D': return DisplayComment(ruleChange.OldRuleOrEmpty().Comment);
+                case 'I': return DisplayComment(ruleChange.NewRuleOrEmpty().Comment);
+                case 'C': return DisplayComment(DisplayDiff(ruleChange.OldRuleOrEmpty().Comment, ruleChange.NewRuleOrEmpty().Comment));
                 default: return "";
             }
         }
@@ -404,9 +404,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayComment(objectChange.OldObject.Comment);
-                case 'I': return DisplayComment(objectChange.NewObject.Comment);
-                case 'C': return DisplayComment(DisplayDiff(objectChange.OldObject.Comment, objectChange.NewObject.Comment));
+                case 'D': return DisplayComment(objectChange.OldObjectOrEmpty().Comment);
+                case 'I': return DisplayComment(objectChange.NewObjectOrEmpty().Comment);
+                case 'C': return DisplayComment(DisplayDiff(objectChange.OldObjectOrEmpty().Comment, objectChange.NewObjectOrEmpty().Comment));
                 default: return "";
             }
         }
@@ -414,9 +414,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayComment(serviceChange.OldService.Comment);
-                case 'I': return DisplayComment(serviceChange.NewService.Comment);
-                case 'C': return DisplayComment(DisplayDiff(serviceChange.OldService.Comment, serviceChange.NewService.Comment));
+                case 'D': return DisplayComment(serviceChange.OldServiceOrEmpty().Comment);
+                case 'I': return DisplayComment(serviceChange.NewServiceOrEmpty().Comment);
+                case 'C': return DisplayComment(DisplayDiff(serviceChange.OldServiceOrEmpty().Comment, serviceChange.NewServiceOrEmpty().Comment));
                 default: return "";
             }
         }
@@ -424,9 +424,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return DisplayComment(userChange.OldUser.Comment);
-                case 'I': return DisplayComment(userChange.NewUser.Comment);
-                case 'C': return DisplayComment(DisplayDiff(userChange.OldUser.Comment, userChange.NewUser.Comment));
+                case 'D': return DisplayComment(userChange.OldUserOrEmpty().Comment);
+                case 'I': return DisplayComment(userChange.NewUserOrEmpty().Comment);
+                case 'C': return DisplayComment(DisplayDiff(userChange.OldUserOrEmpty().Comment, userChange.NewUserOrEmpty().Comment));
                 default: return "";
             }
         }
@@ -435,9 +435,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayObjectType(objectChange.OldObject.Type.Name);
-                case 'I': return DisplayObjectType(objectChange.NewObject.Type.Name);
-                case 'C': return DisplayObjectType(DisplayDiff(objectChange.OldObject.Type.Name, objectChange.NewObject.Type.Name));
+                case 'D': return DisplayObjectType(objectChange.OldObjectOrEmpty().Type.Name);
+                case 'I': return DisplayObjectType(objectChange.NewObjectOrEmpty().Type.Name);
+                case 'C': return DisplayObjectType(DisplayDiff(objectChange.OldObjectOrEmpty().Type.Name, objectChange.NewObjectOrEmpty().Type.Name));
                 default: return "";
             }
         }
@@ -445,9 +445,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayObjectType(serviceChange.OldService.Type.Name);
-                case 'I': return DisplayObjectType(serviceChange.NewService.Type.Name);
-                case 'C': return DisplayObjectType(DisplayDiff(serviceChange.OldService.Type.Name, serviceChange.NewService.Type.Name));
+                case 'D': return DisplayObjectType(serviceChange.OldServiceOrEmpty().Type.Name);
+                case 'I': return DisplayObjectType(serviceChange.NewServiceOrEmpty().Type.Name);
+                case 'C': return DisplayObjectType(DisplayDiff(serviceChange.OldServiceOrEmpty().Type.Name, serviceChange.NewServiceOrEmpty().Type.Name));
                 default: return "";
             }
         }
@@ -456,9 +456,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayObjectIP(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true));
-                case 'I': return DisplayObjectIP(NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true));
-                case 'C': return DisplayObjectIP(DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true)));
+                case 'D': return DisplayObjectIP(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true));
+                case 'I': return DisplayObjectIP(NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true));
+                case 'C': return DisplayObjectIP(DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true)));
                 default: return "";
             }
         }
@@ -467,9 +467,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayServiceProtocol(serviceChange.OldService.Protocol?.Name ?? "");
-                case 'I': return DisplayServiceProtocol(serviceChange.NewService.Protocol?.Name ?? "");
-                case 'C': return DisplayServiceProtocol(DisplayDiff(serviceChange.OldService.Protocol?.Name ?? "", serviceChange.NewService.Protocol?.Name ?? ""));
+                case 'D': return DisplayServiceProtocol(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? "");
+                case 'I': return DisplayServiceProtocol(serviceChange.NewServiceOrEmpty().Protocol?.Name ?? "");
+                case 'C': return DisplayServiceProtocol(DisplayDiff(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? "", serviceChange.NewServiceOrEmpty().Protocol?.Name ?? ""));
                 default: return "";
             }
         }
@@ -477,9 +477,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayServicePort(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true));
-                case 'I': return DisplayServicePort(DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true));
-                case 'C': return DisplayServicePort(DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true), DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true)));
+                case 'D': return DisplayServicePort(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true));
+                case 'I': return DisplayServicePort(DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true));
+                case 'C': return DisplayServicePort(DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true), DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true)));
                 default: return "";
             }
         }
@@ -488,9 +488,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(objectChange.OldObject.MemberNames));
-                case 'I': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(objectChange.NewObject.MemberNames));
-                case 'C': return DisplayobjectMemberNames(DisplayDiff(DisplayBase.MemberNamesAsJson(objectChange.OldObject.MemberNames), DisplayBase.MemberNamesAsJson(objectChange.NewObject.MemberNames)));
+                case 'D': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(objectChange.OldObjectOrEmpty().MemberNames));
+                case 'I': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(objectChange.NewObjectOrEmpty().MemberNames));
+                case 'C': return DisplayobjectMemberNames(DisplayDiff(DisplayBase.MemberNamesAsJson(objectChange.OldObjectOrEmpty().MemberNames), DisplayBase.MemberNamesAsJson(objectChange.NewObjectOrEmpty().MemberNames)));
                 default: return "";
             }
         }
@@ -498,9 +498,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(serviceChange.OldService.MemberNames));
-                case 'I': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(serviceChange.NewService.MemberNames));
-                case 'C': return DisplayobjectMemberNames(DisplayDiff(DisplayBase.MemberNamesAsJson(serviceChange.OldService.MemberNames), DisplayBase.MemberNamesAsJson(serviceChange.NewService.MemberNames)));
+                case 'D': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(serviceChange.OldServiceOrEmpty().MemberNames));
+                case 'I': return DisplayobjectMemberNames(DisplayBase.MemberNamesAsJson(serviceChange.NewServiceOrEmpty().MemberNames));
+                case 'C': return DisplayobjectMemberNames(DisplayDiff(DisplayBase.MemberNamesAsJson(serviceChange.OldServiceOrEmpty().MemberNames), DisplayBase.MemberNamesAsJson(serviceChange.NewServiceOrEmpty().MemberNames)));
                 default: return "";
             }
         }

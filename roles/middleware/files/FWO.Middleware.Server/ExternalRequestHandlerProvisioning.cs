@@ -58,13 +58,6 @@ namespace FWO.Middleware.Server
                 {
                     return false;
                 }
-                List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
-                if (BlocksNewRequests(unfinishedRequests, writeManualTargets))
-                {
-                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
-                        "the next one follows when it is finished.");
-                    return true;
-                }
                 WfReqTask? scopeTask = null;
                 if (scopeReqTaskId != null)
                 {
@@ -75,9 +68,19 @@ namespace FWO.Middleware.Server
                         return false;
                     }
                 }
+                List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
+                bool blocked = BlocksNewRequests(unfinishedRequests, writeManualTargets);
                 ProvisioningRelease? release = writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
-                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release);
+                // the gaps are reported when the provisioning reaches them
+                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release, reportGaps: !blocked);
+                // marked also while another request of the ticket runs, so that nobody implements a task FWO writes later
                 await wfHandler.MarkAutomaticImplTasks(ticket, workList);
+                if (blocked)
+                {
+                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
+                        "the next one follows when it is finished.");
+                    return true;
+                }
                 await EndWaitsForPerson(unfinishedRequests, "ended by a person pressing a button that writes manual targets; the provisioning continues.");
                 return await CreateRequestForNextEntry(ticket, workList, previousRequest, release);
             }
@@ -192,7 +195,8 @@ namespace FWO.Middleware.Server
         /// Whether the provisioning stops after a finished firewall write whose implementation task is still not
         /// finished, usually because the external state of the request is mapped to an internal state below the end state of
         /// the implementation phase: the work list would write the same task again. The stop is reported with a workflow
-        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again.
+        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again. The
+        /// open tasks of the ticket are no longer marked as written automatically, so that they are shown to a person.
         /// Only a request finished as done counts: a discarded request leaves its task unfinished on purpose, and the
         /// provisioning continues with the next entry, which no longer contains that task. A wait for a person writes
         /// nothing: it may be done while its awaited task is still open, e.g. as FWO writes the task after a changed
@@ -221,6 +225,8 @@ namespace FWO.Middleware.Server
                 $"but the task is still in state {implTask.StateId}, below the end state {endStateId} of the implementation phase. " +
                 $"Check the external state mapping: {extState} is mapped to {mapping}. " +
                 "The provisioning of the ticket stops so that the task is not written again; set the state of the task and start the provisioning again.");
+            // nothing of the ticket is written any more, so its open tasks are left to a person
+            await wfHandler.ClearAutomaticImplementationMarks(ticket);
             return true;
         }
 

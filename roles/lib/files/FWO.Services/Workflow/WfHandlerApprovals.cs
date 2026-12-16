@@ -201,7 +201,7 @@ namespace FWO.Services.Workflow
                 implTask.StateId = ActReqTask.StateId;
                 if (dbAcc != null)
                 {
-                    await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket);
+                    await PersistImplTaskState(implTask, triggerActions, storedTicket);
                 }
             }
         }

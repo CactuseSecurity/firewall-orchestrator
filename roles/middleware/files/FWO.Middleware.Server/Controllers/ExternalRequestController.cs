@@ -111,7 +111,7 @@ namespace FWO.Middleware.Server.Controllers
                     ExtRequestState = parameters.ExtRequestState,
                     ImplTaskId = parameters.ImplTaskId
                 };
-                return await extRequestHandler.PatchState(extRequest);
+                return await extRequestHandler.PatchStateByAdmin(extRequest);
             }
             else
             {

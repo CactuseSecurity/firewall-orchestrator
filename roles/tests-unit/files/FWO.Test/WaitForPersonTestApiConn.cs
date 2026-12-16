@@ -9,8 +9,8 @@ namespace FWO.Test
 {
     /// <summary>
     /// Api connection for the tests of the external request handler around the provisioning of a ticket: returns the
-    /// given ticket (none if null) and the open requests, keeps the task states written in the ticket, and records all
-    /// calls. Queries named in <see cref="FailingQueries"/> fail.
+    /// given ticket (none if null) and the open requests, keeps the task states written in the ticket, accepts the writes
+    /// of additional info, and records all calls. Queries named in <see cref="FailingQueries"/> fail.
     /// </summary>
     internal sealed class WaitForPersonTestApiConn(WfTicket? ticket) : ExtTicketHandlerTestApiConn
     {
@@ -98,6 +98,10 @@ namespace FWO.Test
             if (query == RequestQueries.updateImplementationTaskState || query == RequestQueries.updateRequestTaskState)
             {
                 return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = ApplyState(query, variables) };
+            }
+            if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
+            {
+                return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = Convert.ToInt64(Variable(variables, "id") ?? 0L) };
             }
             return await base.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
         }

@@ -324,6 +324,21 @@ namespace FWO.Services.Workflow
         public async Task<bool> AutoPromote(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId,
             AutoPromoteTaskSelection taskSelection = AutoPromoteTaskSelection.All)
         {
+            // an auto-forward set off by another one runs inside it, see PromotesOnlyVisibleTasks
+            ++autoPromoteDepth;
+            try
+            {
+                return await AutoPromoteInto(statefulObject, scope, toStateId, taskSelection);
+            }
+            finally
+            {
+                --autoPromoteDepth;
+            }
+        }
+
+        private async Task<bool> AutoPromoteInto(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId,
+            AutoPromoteTaskSelection taskSelection)
+        {
             if (taskSelection == AutoPromoteTaskSelection.Manual)
             {
                 return await AutoPromoteManualTasks(statefulObject, scope, toStateId);
@@ -866,7 +881,7 @@ namespace FWO.Services.Workflow
             if (dbAcc != null)
             {
                 AuditUnexpectedStateTransition(ActImplTask, WfObjectScopes.ImplementationTask, ActStateMatrix);
-                await dbAcc.UpdateImplTaskStateInDb(ActImplTask, triggerActions, placeholderData: placeholderData);
+                await PersistImplTaskState(ActImplTask, triggerActions, placeholderData: placeholderData);
             }
             int index = ActReqTask.ImplementationTasks.FindIndex(x => x.Id == ActImplTask.Id);
             if (index >= 0)

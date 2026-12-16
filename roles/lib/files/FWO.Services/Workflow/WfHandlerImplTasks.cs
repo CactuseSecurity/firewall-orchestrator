@@ -387,7 +387,7 @@ namespace FWO.Services.Workflow
                 {
                     impltask.StateId = reqTask.StateId;
                     AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
+                    await PersistImplTaskState(impltask, true, storedTicket);
                 }
             }
         }

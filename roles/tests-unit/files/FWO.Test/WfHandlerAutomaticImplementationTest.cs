@@ -281,6 +281,70 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ClearAutomaticImplementationMarks_RemovesOnlyTheMarksOfOpenTasks()
+        {
+            WfImplTask marked = ImplTask(10, true);
+            WfImplTask unmarked = ImplTask(11, false);
+            WfImplTask finished = ImplTask(12, true, kImplementedState);
+            WfTicket ticket = Ticket(ReqTask(1, marked, unmarked, finished));
+            MarkRecordingApiConn api = new(ticket);
+
+            int cleared = await CreateMiddlewareHandler(api).ClearAutomaticImplementationMarks(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(cleared, Is.EqualTo(1));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 10 }));
+                Assert.That(marked.IsImplementedAutomatically(), Is.False);
+                Assert.That(finished.IsImplementedAutomatically(), Is.True, "a finished task is not shown as written automatically anyway");
+            }
+        }
+
+        [Test]
+        public async Task ClearAutomaticImplementationMarks_OfOneTask_KeepsTheOtherMarks()
+        {
+            WfImplTask handedBack = ImplTask(10, true);
+            WfImplTask stillAutomatic = ImplTask(11, true);
+            WfTicket ticket = Ticket(ReqTask(1, handedBack, stillAutomatic));
+            MarkRecordingApiConn api = new(ticket);
+
+            int cleared = await CreateMiddlewareHandler(api).ClearAutomaticImplementationMarks(ticket, 10);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(cleared, Is.EqualTo(1));
+                Assert.That(handedBack.IsImplementedAutomatically(), Is.False);
+                Assert.That(stillAutomatic.IsImplementedAutomatically(), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// A task reaching the end state loses its mark, so that it is shown when set back to an open state later, e.g. a
+        /// rejected task to be corrected; an open task keeps it.
+        /// </summary>
+        [TestCase(kImplementedState, true)]
+        [TestCase(kOpenState, false)]
+        public async Task PersistImplTaskState_MarkedTask_LosesTheMarkAtTheEndState(int stateId, bool cleared)
+        {
+            WfImplTask implTask = ImplTask(10, true, stateId);
+            implTask.TicketId = kTicketId;
+            WfTicket ticket = Ticket(ReqTask(1, implTask));
+            MarkRecordingApiConn api = new(ticket);
+            WfHandler handler = CreateMiddlewareHandler(api);
+            MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
+
+            await (Task)method.Invoke(handler, [implTask, false, null, null])!;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.EqualTo(1));
+                Assert.That(implTask.IsImplementedAutomatically(), Is.EqualTo(!cleared));
+                Assert.That(api.UpdatedImplTaskIds, Has.Count.EqualTo(cleared ? 1 : 0));
+            }
+        }
+
+        [Test]
         public void ImplementedAutomatically_RemovingTheMark_KeepsTheOtherValues()
         {
             WfImplTask implTask = ImplTask(10, true);
@@ -316,7 +380,7 @@ namespace FWO.Test
             }
         }
 
-        /// <summary>Returns the ticket as stored and records the additional info writes.</summary>
+        /// <summary>Returns the ticket as stored and records the state and additional info writes.</summary>
         private sealed class MarkRecordingApiConn(WfTicket storedTicket) : SimulatedApiConnection
         {
             public List<long> UpdatedImplTaskIds { get; } = [];
@@ -325,12 +389,20 @@ namespace FWO.Test
 
             public int QueryCount { get; private set; }
 
+            public int StateUpdates { get; private set; }
+
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 ++QueryCount;
                 if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
                 {
                     return Task.FromResult((T)(object)storedTicket);
+                }
+                if (query == RequestQueries.updateImplementationTaskState)
+                {
+                    ++StateUpdates;
+                    long stateTaskId = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = stateTaskId });
                 }
                 if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
                 {

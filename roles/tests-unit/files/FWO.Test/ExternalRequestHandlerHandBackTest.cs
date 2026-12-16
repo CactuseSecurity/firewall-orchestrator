@@ -1,0 +1,193 @@
+using FWO.Api.Client.Queries;
+using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Workflow;
+using FWO.Middleware.Server;
+using NUnit.Framework;
+
+namespace FWO.Test
+{
+    /// <summary>
+    /// Tests that the external request handler marks the implementation tasks the provisioning writes itself also while
+    /// another request of the ticket runs, and removes the marks of the tasks it hands back to a person, so that they
+    /// are shown again in the implementation phase of the UI (#6040).
+    /// </summary>
+    [TestFixture]
+    [NonParallelizable]
+    internal class ExternalRequestHandlerHandBackTest
+    {
+        private const long kTicketId = 64;
+        private const long kRequestId = 8;
+        private const long kReqTaskId = 601;
+        private const long kImplTaskId = 80;
+        private const long kOtherImplTaskId = 81;
+        private const int kOpenStateId = 210;
+        private const string kSingleImplTaskVariables = "{\"ManagementId\":[1],\"SingleImplTask\":[1]}";
+
+        /// <summary>A ticket with a request task of two open implementation tasks, both marked as written automatically.</summary>
+        private static WfTicket MarkedTicket(bool marked = true)
+        {
+            WfReqTask reqTask = new()
+            {
+                Id = kReqTaskId,
+                Title = "Group",
+                TicketId = kTicketId,
+                TaskNumber = 1,
+                TaskType = WfTaskType.group_create.ToString(),
+                ManagementId = WaitForPersonTestApiConn.kManagementId,
+                StateId = kOpenStateId
+            };
+            foreach (long implTaskId in new[] { kImplTaskId, kOtherImplTaskId })
+            {
+                WfImplTask implTask = new()
+                {
+                    Id = implTaskId,
+                    Title = $"Implementation {implTaskId}",
+                    ReqTaskId = kReqTaskId,
+                    TicketId = kTicketId,
+                    TaskNumber = reqTask.ImplementationTasks.Count + 1,
+                    TaskType = reqTask.TaskType,
+                    ManagementId = WaitForPersonTestApiConn.kManagementId,
+                    StateId = kOpenStateId
+                };
+                implTask.SetImplementedAutomatically(marked);
+                reqTask.ImplementationTasks.Add(implTask);
+            }
+            return new WfTicket { Id = kTicketId, Title = "Ticket", StateId = kOpenStateId, Tasks = [reqTask] };
+        }
+
+        private static ExternalRequest Request(string state, string extQueryVariables = "{\"ManagementId\":[1]}")
+        {
+            return new ExternalRequest
+            {
+                Id = kRequestId,
+                TicketId = kTicketId,
+                TaskNumber = 1,
+                ImplTaskId = kImplTaskId,
+                ExtRequestType = WfTaskType.group_create.ToString(),
+                ExtRequestState = state,
+                ExtQueryVariables = extQueryVariables
+            };
+        }
+
+        private static ExternalRequestHandler CreateHandler(WaitForPersonTestApiConn apiConnection)
+        {
+            return new ExternalRequestHandler(new SimulatedUserConfig(), apiConnection, null).WithProvisioningSettings(new GlobalDeviceSpecificSettings());
+        }
+
+        private static bool IsMarked(WfTicket ticket, long implTaskId)
+        {
+            return ticket.Tasks.SelectMany(reqTask => reqTask.ImplementationTasks).Single(implTask => implTask.Id == implTaskId).IsImplementedAutomatically();
+        }
+
+        [Test]
+        public async Task StartProvisioning_WhileAnotherRequestRuns_MarksTheTasksItWritesLater()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest { Id = 99, TicketId = kTicketId, ExtRequestState = ExtStates.ExtReqRequested.ToString() });
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty, "the running request goes first");
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+            }
+        }
+
+        [Test]
+        public async Task StartProvisioning_StopAfterAWriteWhoseTaskStaysOpen_HandsAllOpenTasksBack()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId, null, Request(ExtStates.ExtReqDone.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConnection.AlertDescriptions, Has.Some.Contain("not written again"));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False, "nothing of the ticket is written any more");
+            }
+        }
+
+        [TestCase(ExtStates.ExtReqDiscarded)]
+        [TestCase(ExtStates.ExtReqAckRejected)]
+        public async Task PatchStateByAdmin_RequestEndedWithoutResult_HandsAllOpenTasksBack(ExtStates state)
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.PatchStateByAdmin(Request(state.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>A rejected task loses its mark, so that it is shown when it is set back to an open state to be corrected.</summary>
+        [Test]
+        public async Task PatchStateByAdmin_Rejected_RemovesTheMarksOfTheRejectedTasks()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.PatchStateByAdmin(Request(ExtStates.ExtReqRejected.ToString()));
+
+            WfImplTask rejected = ticket.Tasks[0].ImplementationTasks[0];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(rejected.StateId, Is.EqualTo(WaitForPersonTestApiConn.kRejectedStateId));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False, "rejected with it");
+            }
+        }
+
+        [Test]
+        public async Task PatchStateByAdmin_TicketNoLongerExists_OnlyPatchesTheRequest()
+        {
+            WaitForPersonTestApiConn apiConnection = new(null);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.PatchStateByAdmin(Request(ExtStates.ExtReqDiscarded.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.updateExtRequestFinal), Has.Count.EqualTo(1));
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task DiscardNotWritableRequest_SingleTask_HandsOnlyThisTaskBack()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            ExternalRequest request = Request(ExtStates.ExtReqInitialized.ToString(), kSingleImplTaskVariables);
+            (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(request);
+
+            await handler.DiscardNotWritableRequest(request, implTask!, "it has a placeholder.");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(apiConnection.AlertDescriptions, Has.Some.Contain("not written"));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False, "the person told to correct the task sees it");
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+            }
+        }
+    }
+}

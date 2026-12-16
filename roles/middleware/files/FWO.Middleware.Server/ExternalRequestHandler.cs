@@ -180,6 +180,44 @@ namespace FWO.Middleware.Server
             }
         }
 
+        /// <summary>
+        /// Patches the state of a request as an admin decided in the monitoring. A request ended otherwise than done or
+        /// rejected stops the provisioning of its ticket, as nothing follows it, so the open tasks of the ticket are no
+        /// longer marked as written automatically and are shown to the users implementing tasks by hand.
+        /// </summary>
+        /// <param name="externalRequest">Request with the new state.</param>
+        /// <returns>True if the state was patched.</returns>
+        public async Task<bool> PatchStateByAdmin(ExternalRequest externalRequest)
+        {
+            if (!await PatchState(externalRequest))
+            {
+                return false;
+            }
+            if (externalRequest.ExtRequestState != ExtStates.ExtReqRejected.ToString()
+                && externalRequest.ExtRequestState != ExtStates.ExtReqDone.ToString())
+            {
+                await HandBackTasksOfStoppedProvisioning(externalRequest.TicketId);
+            }
+            return true;
+        }
+
+        /// <summary>Removes the marks of the open tasks of a ticket whose provisioning stopped; a failure is only logged.</summary>
+        private async Task HandBackTasksOfStoppedProvisioning(long ticketId)
+        {
+            try
+            {
+                WfTicket? ticket = await InitAndResolve(ticketId);
+                if (ticket != null)
+                {
+                    await wfHandler.ClearAutomaticImplementationMarks(ticket);
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError("Patch External Request State", $"The tasks of ticket {ticketId} could not be handed back to a person: ", exception);
+            }
+        }
+
         private async Task UpdateRequestState(ExternalRequest request)
         {
             try

@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
 
@@ -34,6 +35,63 @@ namespace FWO.Services.Workflow
                 .Where(item => item.ImplTask != null && !item.IsFinished)
                 .Select(item => (ImplTask: item.ImplTask!, Automatic: item.Way == ProvisioningWay.FirewallWrite))
                 .Where(change => change.ImplTask.IsImplementedAutomatically() != change.Automatic)];
+            return await WriteMarks(ticket.Id, changes);
+        }
+
+        /// <summary>
+        /// Removes the mark of the open implementation tasks of a ticket the provisioning no longer writes itself, e.g. as
+        /// it stopped or discarded their request, so that they are shown to the users implementing tasks by hand again.
+        /// A failure is only logged.
+        /// </summary>
+        /// <param name="ticket">Ticket with its stored marks.</param>
+        /// <param name="implTaskId">The only implementation task handed back; null for all open tasks of the ticket.</param>
+        /// <returns>The number of marks removed.</returns>
+        public async Task<int> ClearAutomaticImplementationMarks(WfTicket ticket, long? implTaskId = null)
+        {
+            List<(WfImplTask ImplTask, bool Automatic)> changes = [.. ticket.Tasks
+                .SelectMany(reqTask => reqTask.ImplementationTasks)
+                .Where(implTask => (implTaskId == null || implTask.Id == implTaskId) && implTask.IsImplementedAutomatically() && !IsImplTaskFinished(implTask))
+                .Select(implTask => (ImplTask: implTask, Automatic: false))];
+            int cleared = await WriteMarks(ticket.Id, changes);
+            if (cleared > 0)
+            {
+                Log.WriteInfo(kAutomaticImplementationLogTitle, $"Ticket {ticket.Id}: {cleared} implementation tasks are no longer written automatically and are shown again.");
+            }
+            return cleared;
+        }
+
+        /// <summary>
+        /// Persists the state of an implementation task. A task the provisioning wrote, or that reached the end state of
+        /// the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be
+        /// corrected, it is implemented by a person.
+        /// </summary>
+        private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
+            NotificationPlaceholderData? placeholderData = null)
+        {
+            if (dbAcc == null)
+            {
+                return;
+            }
+            await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
+            if (implTask.IsImplementedAutomatically() && IsImplTaskFinished(implTask))
+            {
+                await WriteMarks(implTask.TicketId, [(implTask, false)]);
+            }
+        }
+
+        /// <summary>Whether an implementation task reached the end state of the implementation phase of its task type.</summary>
+        private bool IsImplTaskFinished(WfImplTask implTask)
+        {
+            return stateMatrixDict.Matrices.TryGetValue(implTask.TaskType, out StateMatrix? implTaskMatrix)
+                && implTask.StateId >= implTaskMatrix.ImplementationLowestEndState;
+        }
+
+        /// <summary>
+        /// Writes the changed marks; a task keeps its loaded mark if its write fails. A failure is only logged.
+        /// </summary>
+        /// <returns>The number of marks written.</returns>
+        private async Task<int> WriteMarks(long ticketId, List<(WfImplTask ImplTask, bool Automatic)> changes)
+        {
             if (changes.Count == 0 || dbAcc == null)
             {
                 return 0;
@@ -41,11 +99,12 @@ namespace FWO.Services.Workflow
             int written = 0;
             try
             {
-                WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ticket.Id);
+                // loaded after a state change, so that the history entry shows the stored state
+                WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
                 foreach ((WfImplTask implTask, bool automatic) in changes)
                 {
                     // a copy, so that the loaded task keeps its previous mark if the write fails
-                    WfImplTask markedImplTask = new(implTask) { TicketId = ticket.Id };
+                    WfImplTask markedImplTask = new(implTask) { TicketId = ticketId };
                     markedImplTask.SetImplementedAutomatically(automatic);
                     if (await dbAcc.UpdateImplTaskAdditionalInfo(markedImplTask, storedTicket))
                     {
@@ -56,7 +115,7 @@ namespace FWO.Services.Workflow
             }
             catch (Exception exception)
             {
-                Log.WriteError(kAutomaticImplementationLogTitle, $"The automatic implementation of the tasks of ticket {ticket.Id} could not be marked.", exception);
+                Log.WriteError(kAutomaticImplementationLogTitle, $"The automatic implementation of the tasks of ticket {ticketId} could not be marked.", exception);
             }
             return written;
         }

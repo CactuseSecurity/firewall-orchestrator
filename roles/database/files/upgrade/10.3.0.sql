@@ -12,6 +12,7 @@ DECLARE
     k_max_lock_attempts CONSTANT integer := 30;
     lock_attempt integer := 0;
     previous_lock_timeout text := current_setting('lock_timeout');
+    lock_holders text;
 BEGIN
     IF EXISTS (SELECT 1 FROM unnest(ARRAY[installation_zone, database_zone, importer_zone]) z
                WHERE NOT EXISTS (SELECT FROM pg_timezone_names WHERE name = z)) THEN
@@ -126,9 +127,24 @@ BEGIN
         EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
             lock_attempt := lock_attempt + 1;
             IF lock_attempt >= k_max_lock_attempts THEN
+                -- Name the sessions in the way. Besides the API, they can be any other client of the database, such as
+                -- a psql session left open in a transaction, a reporting tool or an autovacuum.
+                SELECT string_agg(DISTINCT format('pid %s (%s, user %s, application %s, client %s, %s)',
+                           activity.pid, activity.backend_type, COALESCE(activity.usename, '-'),
+                           COALESCE(NULLIF(activity.application_name, ''), '-'),
+                           COALESCE(host(activity.client_addr), 'local'), COALESCE(activity.state, '-')), '; ')
+                INTO lock_holders
+                FROM pg_locks held
+                JOIN pg_stat_activity activity ON activity.pid = held.pid
+                WHERE held.granted AND held.pid <> pg_backend_pid()
+                  AND held.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND held.relation IN (SELECT target::oid FROM fwo_time_columns
+                                        UNION SELECT target::regclass::oid FROM fwo_time_views);
                 RAISE EXCEPTION 'The tables of the time zone migration stay in use, % attempts to lock them failed',
                     lock_attempt
-                    USING HINT = 'Stop the API, middleware, UI and importer services and run the upgrade again.';
+                    USING DETAIL = COALESCE('Sessions holding locks on them: ' || lock_holders,
+                                            'No session holds a lock on them any more.'),
+                          HINT = 'End the sessions listed, for example by stopping the API service, and run the upgrade again.';
             END IF;
             PERFORM pg_sleep(k_lock_retry_pause);
         END;

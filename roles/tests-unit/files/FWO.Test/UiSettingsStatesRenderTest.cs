@@ -190,11 +190,10 @@ internal sealed class UiSettingsStatesRenderTest
         IRenderedComponent<SettingsStates> page = RenderPage(context);
         await Buttons(page, Texts(context), "edit")[0].ClickAsync(new());
 
-        // the second button of the first action row moves it down
-        await page.FindAll(".modal-body table button.btn-secondary")[1].ClickAsync(new());
+        // drag the first action row below the second one
+        RowDragSimulation.DragRow(() => page.FindAll(".modal-body table tr.reorderable-row"), 0, 1);
         List<string> moved = [.. Member<WfState>(page.Instance, "actState").Actions.Select(action => action.Action.Name)];
         await Buttons(page, Texts(context), "remove")[0].ClickAsync(new());
-        await page.FindAll(".modal-body table button.btn-secondary")[0].ClickAsync(new());
 
         Assert.Multiple(() =>
         {

@@ -1,4 +1,5 @@
 @using System.Text.Json
+@using FWO.Ui.Data
 
 @page "/settings/statedefinitions"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -93,25 +94,29 @@
                     <div class="alert alert-warning-override small"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U5333"))</div>
                 }
                 <div class="m-2 vheight75">
-                    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="WfStateActionDataHelper" Items="actState.Actions" PageSize="0" ColumnReorder="true">
-                        <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("actions"))" Field="(x => x.Action.Id)" Sortable="false" Filterable="false">
-                            <Template>
-                                <div class="btn-group">
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(ActionIndex(context) == 0)" @onclick="() => MoveActionInState(context, -1)">
-                                        <span class="@Icons.CollapseUp"></span>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(ActionIndex(context) >= actState.Actions.Count - 1)" @onclick="() => MoveActionInState(context, 1)">
-                                        <span class="@Icons.CollapseDown"></span>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveActionFromState(context)">
-                                        @(DisplayService.DisplayButton(userConfig, "remove", Icons.Delete))</button>
-                                </div>
-                            </Template>
-                        </Column>
-                        <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("sort_order"))" Field="@(x => x.SortOrder)" Sortable="true" Filterable="true" />
-                        <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("id"))" Field="@(x => x.Action.Id)" Sortable="true" Filterable="true" />
-                        <Column TableItem="WfStateActionDataHelper" Title="@(userConfig.GetText("name"))" Field="@(x => x.Action.Name)" Sortable="true" Filterable="true" />
-                    </Table>
+                    <table class="table table-sm table-bordered th-bg-secondary sticky-header">
+                        <thead>
+                            <tr>
+                                <th>@(userConfig.GetText("actions"))</th>
+                                <th>@(userConfig.GetText("sort_order"))</th>
+                                <th>@(userConfig.GetText("id"))</th>
+                                <th>@(userConfig.GetText("name"))</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <ReorderableRows TItem="WfStateActionDataHelper" Items="actState.Actions" TableRows="true" OnReordered="ActionsReordered">
+                                <RowTemplate Context="row">
+                                    <td>
+                                        <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveActionFromState(row.Item)">
+                                            @(DisplayService.DisplayButton(userConfig, "remove", Icons.Delete))</button>
+                                    </td>
+                                    <td>@row.Item.SortOrder</td>
+                                    <td>@row.Item.Action.Id</td>
+                                    <td>@row.Item.Action.Name</td>
+                                </RowTemplate>
+                            </ReorderableRows>
+                        </tbody>
+                    </table>
                 </div>
             }
         </Body>
@@ -621,11 +626,6 @@ else
         EditExtStatesMode = true;
     }
 
-    private int ActionIndex(WfStateActionDataHelper action)
-    {
-        return actState.Actions.IndexOf(action);
-    }
-
     private int NextActionSortOrder()
     {
         return actState.Actions.Count == 0 ? 1 : actState.Actions.Max(action => action.SortOrder) + 1;
@@ -649,27 +649,26 @@ else
         }
     }
 
-    private async Task MoveActionInState(WfStateActionDataHelper action, int offset)
+    /// <summary>
+    /// Renumbers the actions after one was dragged to another position and saves the sort order of the actions that moved,
+    /// if the state is already stored.
+    /// </summary>
+    /// <param name="move">The positions of the dragged action before and after the drop.</param>
+    private async Task ActionsReordered(RowReorderMove move)
     {
-        int index = ActionIndex(action);
-        int targetIndex = index + offset;
-        if (index < 0 || targetIndex < 0 || targetIndex >= actState.Actions.Count)
+        try
         {
-            return;
+            NormalizeActionSortOrder(actState);
+            if (StateExistsInDatabase())
+            {
+                int changedCount = move.LastChangedIndex - move.FirstChangedIndex + 1;
+                List<WfStateActionDataHelper> changedActions = actState.Actions.GetRange(move.FirstChangedIndex, changedCount);
+                await SaveActionSortOrder(changedActions.Where(ShouldPersistStateAction));
+            }
         }
-
-        WfStateActionDataHelper movedAction = actState.Actions[index];
-        actState.Actions[index] = actState.Actions[targetIndex];
-        actState.Actions[targetIndex] = movedAction;
-        NormalizeActionSortOrder(actState);
-        if (StateExistsInDatabase())
+        catch (Exception exception)
         {
-            List<WfStateActionDataHelper> changedActions =
-            [
-                actState.Actions[index],
-                actState.Actions[targetIndex]
-            ];
-            await SaveActionSortOrder(changedActions.Where(ShouldPersistStateAction));
+            DisplayMessageInUi(exception, userConfig.GetText("edit_state"), "", true);
         }
     }
 

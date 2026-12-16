@@ -28,28 +28,16 @@
                     <tr>
                         <th class="text-nowrap">@(userConfig.GetText("sort_order"))</th>
                         <th>@(userConfig.GetText("management"))</th>
-                        <th class="text-nowrap">@(userConfig.GetText("actions"))</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @for (int index = 0; index < namingManagementRanking.Count; index++)
-                    {
-                        Management management = namingManagementRanking[index];
-                        <tr @key="management.Id">
-                            <td>@(index + 1)</td>
-                            <td>@management.Name</td>
-                            <td>
-                                <div class="btn-group">
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(index == 0)" @onclick:stopPropagation="true" @onclick="() => MoveNamingManagement(management, -1)" title="@(userConfig.GetText("move_up"))">
-                                        <span class="@Icons.CollapseUp"></span>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(index == namingManagementRanking.Count - 1)" @onclick:stopPropagation="true" @onclick="() => MoveNamingManagement(management, 1)" title="@(userConfig.GetText("move_down"))">
-                                        <span class="@Icons.CollapseDown"></span>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    }
+                    <ReorderableRows TItem="Management" Items="namingManagementRanking" TableRows="true" Disabled="workInProgress"
+                                     OnReordered="() => StateHasChanged()">
+                        <RowTemplate Context="row">
+                            <td>@(row.Index + 1)</td>
+                            <td>@row.Item.Name</td>
+                        </RowTemplate>
+                    </ReorderableRows>
                 </tbody>
             </table>
         }
@@ -299,18 +287,6 @@
     private List<int> GetNamingManagementRankingIds()
     {
         return [.. namingManagementRanking.Select(management => management.Id)];
-    }
-
-    private void MoveNamingManagement(Management management, int offset)
-    {
-        int index = namingManagementRanking.FindIndex(item => item.Id == management.Id);
-        int targetIndex = index + offset;
-        if (index < 0 || targetIndex < 0 || targetIndex >= namingManagementRanking.Count)
-        {
-            return;
-        }
-
-        (namingManagementRanking[index], namingManagementRanking[targetIndex]) = (namingManagementRanking[targetIndex], namingManagementRanking[index]);
     }
 
     private void OpenRecalculateConfirm()

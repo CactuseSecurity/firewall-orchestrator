@@ -6,6 +6,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
+using FWO.Ui.Data;
 using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -740,8 +741,9 @@ namespace FWO.Test
                 RequestQueries.addStateAction
             }));
 
-            object?[] moveArgs = [addedState.Actions[0], 1];
-            Task moveTask = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
+            addedState.Actions.Reverse();
+            object?[] moveArgs = [new RowReorderMove(0, 1)];
+            Task moveTask = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
             await moveTask;
 
             Task secondAttempt = (Task)GetPrivateMethod("SaveState").Invoke(component, null)!;
@@ -1464,63 +1466,60 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task MoveActionInState_SwapsActionsAndPersistsChangedRowsOnly()
+        public async Task ActionsReordered_RenumbersActionsAndPersistsMovedRowsOnly()
         {
             SettingsStates component = new();
             SettingsStatesTestApiConn apiConn = new();
             WfStateActionDataHelper first = StateAction(10, 1);
             WfStateActionDataHelper second = StateAction(20, 2);
             WfStateActionDataHelper third = StateAction(30, 3);
+            WfStateActionDataHelper fourth = StateAction(40, 4);
+            // the third action was dragged to the top
             WfState actState = new()
             {
                 Id = 7,
-                Actions = [first, second, third]
+                Actions = [third, first, second, fourth]
             };
             SetInjectedApiConnection(component, apiConn);
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
-            object?[] moveArgs = [second, -1];
-            Task task = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
+            object?[] moveArgs = [new RowReorderMove(2, 0)];
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
             await task;
 
             Assert.Multiple(() =>
             {
-                Assert.That(actState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 10, 30 }));
-                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
-                Assert.That(apiConn.Queries, Is.EqualTo(new List<string>
-                {
-                    RequestQueries.updateStateActionSortOrder,
-                    RequestQueries.updateStateActionSortOrder
-                }));
-                Assert.That(GetVariable<int>(apiConn.Variables[0], "actionId"), Is.EqualTo(10));
-                Assert.That(GetVariable<int>(apiConn.Variables[0], "sortOrder"), Is.EqualTo(2));
-                Assert.That(GetVariable<int>(apiConn.Variables[1], "actionId"), Is.EqualTo(20));
-                Assert.That(GetVariable<int>(apiConn.Variables[1], "sortOrder"), Is.EqualTo(1));
+                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
+                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 3).ToList()));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 30, 10, 20 }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
             });
         }
 
         [Test]
-        public async Task MoveActionInState_IgnoresOutOfRangeMove()
+        public async Task ActionsReordered_OnlyRenumbersActionsOfANewState()
         {
             SettingsStates component = new();
             SettingsStatesTestApiConn apiConn = new();
             WfStateActionDataHelper first = StateAction(10, 1);
+            WfStateActionDataHelper second = StateAction(20, 2);
             WfState actState = new()
             {
-                Id = 8,
-                Actions = [first]
+                Id = 0,
+                Actions = [second, first]
             };
             SetInjectedApiConnection(component, apiConn);
             SetPrivateField(component, "actState", actState);
+            SetPrivateField(component, "AddStateMode", true);
 
-            object?[] moveArgs = [first, -1];
-            Task task = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
+            object?[] moveArgs = [new RowReorderMove(1, 0)];
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
             await task;
 
             Assert.Multiple(() =>
             {
-                Assert.That(actState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 10 }));
+                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
                 Assert.That(apiConn.Queries, Is.Empty);
             });
         }

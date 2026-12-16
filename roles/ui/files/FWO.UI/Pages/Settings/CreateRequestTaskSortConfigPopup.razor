@@ -11,29 +11,17 @@
         @if (Display)
         {
             <form>
-                @for (int index = 0; index < sortItems.Count; index++)
-                {
-                    int currentIndex = index;
-                    SortItem item = sortItems[index];
-                    <div class="form-group row mt-2 align-items-center">
-                        <div class="col-sm-7">
-                            @item.Label
+                <ReorderableRows TItem="SortItem" Items="sortItems" RowClass="form-group row py-2 align-items-center" Disabled="!CanEdit"
+                                 OnReordered="() => StateHasChanged()">
+                    <RowTemplate Context="row">
+                        <div class="col-sm-9">
+                            @row.Item.Label
                         </div>
-                        <div class="col-sm-2 text-center">
-                            @(index + 1)
+                        <div class="col-sm-3 text-center">
+                            @(row.Index + 1)
                         </div>
-                        <div class="col-sm-3">
-                            <div class="btn-group">
-                                <button type="button" class="btn btn-sm btn-secondary" disabled="@(!CanMoveUp(currentIndex))" @onclick="() => MoveItemUp(currentIndex)">
-                                    <span class="@Icons.CollapseUp"></span>
-                                </button>
-                                <button type="button" class="btn btn-sm btn-secondary" disabled="@(!CanMoveDown(currentIndex))" @onclick="() => MoveItemDown(currentIndex)">
-                                    <span class="@Icons.CollapseDown"></span>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                }
+                    </RowTemplate>
+                </ReorderableRows>
                 <hr />
                 <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("C9033"))">
                     <label class="col-form-label col-sm-8">@(userConfig.GetText("allow_task_split")):</label>
@@ -114,36 +102,6 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("change_default"), "", true);
         }
-    }
-
-    private bool CanMoveUp(int index)
-    {
-        return index > 0;
-    }
-
-    private bool CanMoveDown(int index)
-    {
-        return index < sortItems.Count - 1;
-    }
-
-    private void MoveItemUp(int index)
-    {
-        if (!CanMoveUp(index))
-        {
-            return;
-        }
-
-        (sortItems[index - 1], sortItems[index]) = (sortItems[index], sortItems[index - 1]);
-    }
-
-    private void MoveItemDown(int index)
-    {
-        if (!CanMoveDown(index))
-        {
-            return;
-        }
-
-        (sortItems[index + 1], sortItems[index]) = (sortItems[index], sortItems[index + 1]);
     }
 
     private void ApplyOrderToConfig()

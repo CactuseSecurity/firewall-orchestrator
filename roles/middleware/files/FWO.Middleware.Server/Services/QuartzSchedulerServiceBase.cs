@@ -61,9 +61,9 @@ namespace FWO.Middleware.Server.Services
         protected abstract int SleepTime { get; }
 
         /// <summary>
-        /// Configured start time for this scheduler.
+        /// Installation clock reading, or null for polling jobs that start immediately after scheduling.
         /// </summary>
-        protected abstract DateTime StartAt { get; }
+        protected abstract DateTime? StartAt { get; }
 
         /// <summary>
         /// Interval for this scheduler based on configuration.
@@ -76,11 +76,6 @@ namespace FWO.Middleware.Server.Services
         protected virtual bool IsActive => true;
 
         /// <summary>
-        /// Configured start time value used to detect schedule changes.
-        /// </summary>
-        protected virtual DateTime? StartAtScheduleKey => StartAt;
-
-        /// <summary>
         /// Log suffix for the interval (e.g., "h", "m", "s").
         /// </summary>
         protected virtual string IntervalLogSuffix => "h";
@@ -90,6 +85,17 @@ namespace FWO.Middleware.Server.Services
         /// </summary>
         protected virtual string DisabledLogMessage =>
             "Job disabled (sleep time <= 0) - job kept without trigger for manual runs";
+
+        /// <summary>
+        /// Schedules further triggers of the job that do not depend on the configured interval, e.g. a frequent check.
+        /// Called on every reschedule once the durable job exists, also when the interval trigger is disabled.
+        /// </summary>
+        /// <param name="scheduler">The Quartz scheduler.</param>
+        /// <param name="jobKey">Key of the durable job.</param>
+        protected virtual Task ScheduleAdditionalTriggersAsync(IScheduler scheduler, JobKey jobKey)
+        {
+            return Task.CompletedTask;
+        }
 
         private void OnStarted()
         {
@@ -142,7 +148,7 @@ namespace FWO.Middleware.Server.Services
 
         private ScheduleFingerprint GetScheduleFingerprint()
         {
-            return new ScheduleFingerprint(IsActive, SleepTime, StartAtScheduleKey, Interval);
+            return new ScheduleFingerprint(IsActive, SleepTime, StartAt, Interval, globalConfig.InstallationTimeZone);
         }
 
         private async Task ScheduleJob()
@@ -167,7 +173,10 @@ namespace FWO.Middleware.Server.Services
                 Log.WriteInfo(options.SchedulerName, "Added durable job for manual triggering");
             }
 
+            await ScheduleAdditionalTriggersAsync(scheduler, jobKey);
+
             // Remove existing trigger (if any) but keep the job
+            await scheduler.UnscheduleJob(WallClockSchedule.FirstRunKey(triggerKey));
             bool unscheduled = await scheduler.UnscheduleJob(triggerKey);
             if (unscheduled)
             {
@@ -181,16 +190,34 @@ namespace FWO.Middleware.Server.Services
             }
 
             DateTimeOffset now = timeProvider.GetUtcNow();
-            TimeZoneInfo zone = timeProvider.LocalTimeZone;
-            ITrigger trigger = WallClockSchedule.CreateTrigger(triggerKey, jobKey, StartAt, Interval, now, zone);
+            TimeZoneInfo zone = globalConfig.InstallationZone(timeProvider.LocalTimeZone);
+            DateTime? start = StartAt;
+            ITrigger trigger = start.HasValue
+                ? WallClockSchedule.CreateTrigger(triggerKey, jobKey, start.Value, Interval, now, zone)
+                : CreatePollingTrigger(triggerKey, jobKey, now);
 
             await scheduler.ScheduleJob(trigger);
+            ITrigger? firstRun = start.HasValue ? WallClockSchedule.FirstRunInGap(trigger, start.Value, Interval, now, zone) : null;
+            if (firstRun != null)
+            {
+                await scheduler.ScheduleJob(firstRun);
+            }
 
+            WallClockScheduleKind kind = start.HasValue ? WallClockSchedule.GetScheduleKind(Interval) : WallClockScheduleKind.FixedInterval;
             Log.WriteInfo(
                 options.SchedulerName,
-                $"Trigger scheduled. Start: {WallClockSchedule.FormatNextFireTime(trigger, now, zone)}, " +
-                $"Interval: {SleepTime}{IntervalLogSuffix}, Schedule: {WallClockSchedule.GetScheduleKind(Interval)}");
+                $"Trigger scheduled. Start: {WallClockSchedule.FormatNextFireTime(firstRun ?? trigger, now, zone)}, " +
+                $"Interval: {SleepTime}{IntervalLogSuffix}, Schedule: {kind}");
         }
+
+        /// <summary>Poll after one second and repeat in elapsed time, independent of host and installation clocks.</summary>
+        private ITrigger CreatePollingTrigger(TriggerKey triggerKey, JobKey jobKey, DateTimeOffset now) =>
+            TriggerBuilder.Create()
+                .WithIdentity(triggerKey)
+                .ForJob(jobKey)
+                .StartAt(now.AddSeconds(1))
+                .WithSimpleSchedule(schedule => schedule.WithInterval(Interval).RepeatForever())
+                .Build();
 
         private void FireAndForget(Task task, string failureMessage)
         {
@@ -228,6 +255,6 @@ namespace FWO.Middleware.Server.Services
             return ValueTask.CompletedTask;
         }
 
-        private readonly record struct ScheduleFingerprint(bool IsActive, int SleepTime, DateTime? StartAt, TimeSpan Interval);
+        private readonly record struct ScheduleFingerprint(bool IsActive, int SleepTime, DateTime? StartAt, TimeSpan Interval, string Zone);
     }
 }

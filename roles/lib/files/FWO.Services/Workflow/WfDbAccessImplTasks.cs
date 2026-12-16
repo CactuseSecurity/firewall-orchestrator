@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
+using FWO.Logging;
 
 namespace FWO.Services.Workflow
 {
@@ -96,6 +97,56 @@ namespace FWO.Services.Workflow
             catch (Exception exception)
             {
                 DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// Updates the additional info field of an implementation task.
+        /// </summary>
+        /// <param name="impltask">Implementation task whose additional info is written.</param>
+        /// <param name="previousTicket">Already loaded stored ticket; loaded if not given.</param>
+        /// <returns>Whether the additional info was stored.</returns>
+        /// <remarks>
+        /// Additional info holds bookkeeping keys written by workflow automation (e.g. the uids of the rules the firewall
+        /// write answered), not text a user typed, so these writes are recorded as non-content changes and never counted
+        /// as audit-proof critical. Content edits of an implementation task go through UpdateImplTaskInDb.
+        /// </remarks>
+        public async Task<bool> UpdateImplTaskAdditionalInfo(WfImplTask impltask, WfTicket? previousTicket = null)
+        {
+            WfTicket? storedTicket = previousTicket ?? await LoadPreviousTicket(impltask.TicketId);
+            WfImplTask? previousTask = storedTicket?.Tasks
+                .SelectMany(task => task.ImplementationTasks)
+                .FirstOrDefault(task => task.Id == impltask.Id);
+            try
+            {
+                var variables = new
+                {
+                    id = impltask.Id,
+                    additionalInfo = impltask.AdditionalInfo
+                };
+                long udId = (await ApiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateImplementationTaskAdditionalInfo, variables)).UpdatedIdLong;
+                if (udId != impltask.Id)
+                {
+                    DisplayMessageInUi(null, UserConfig.GetText("save_task"), UserConfig.GetText("E8004"), true);
+                    return false;
+                }
+                if (storedTicket != null && previousTask != null)
+                {
+                    await LogWorkflowChange(new(impltask.TicketId, ModellingTypes.ChangeType.Update, ChangeHistoryObjectType.ImplementationTask, impltask.Id),
+                        "Updated workflow implementation task additional info", ImplementationTaskHistorySnapshot(previousTask),
+                        ImplementationTaskHistorySnapshot(impltask), storedTicket.Requester, false);
+                }
+                else
+                {
+                    Log.WriteWarning("Workflow Change History",
+                        $"Additional info of implementation task {impltask.Id} stored without history entry: its previous state could not be loaded.");
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+                return false;
             }
         }
 

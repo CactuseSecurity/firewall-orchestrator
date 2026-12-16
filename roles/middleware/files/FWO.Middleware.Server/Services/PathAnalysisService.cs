@@ -1,8 +1,10 @@
+using FWO.Api.Client;
 using FWO.Data;
 using FWO.NetworkTopology;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Services.PathAnalysis;
+using FWO.Services.Workflow;
 using NetTools;
 using System.Net;
 using FWO.Basics.Exceptions;
@@ -15,19 +17,23 @@ namespace FWO.Middleware.Server.Services;
 public sealed class PathAnalysisService
 {
     private readonly PathAnalyzerFactory pathAnalyzerFactory;
+    private readonly ApiConnection apiConnection;
 
     /// <summary>
     /// Initializes a new instance of the type.
     /// </summary>
     /// <param name="pathAnalyzerFactory">Selects the analyzer for the requested or the configured algorithm.</param>
-    public PathAnalysisService(PathAnalyzerFactory pathAnalyzerFactory)
+    /// <param name="apiConnection">Connection of the middleware server, which reads the gateways ignored in workflows.</param>
+    public PathAnalysisService(PathAnalyzerFactory pathAnalyzerFactory, ApiConnection apiConnection)
     {
         this.pathAnalyzerFactory = pathAnalyzerFactory;
+        this.apiConnection = apiConnection;
     }
 
     /// <summary>
     /// Runs the path analysis for every combination of a source and a destination of the request and returns
-    /// the devices on those paths, restricted by the optional filter.
+    /// the devices on those paths, restricted by the optional filter. Gateways ignored in workflows (device specific
+    /// setting ignoreInWorkflows) are left out, as the path analysis decides which gateways get implementation tasks.
     /// </summary>
     /// <param name="request">The validated request; the controller rejects invalid requests before calling this.</param>
     /// <returns>
@@ -52,7 +58,9 @@ public sealed class PathAnalysisService
 
         IPathAnalyzer analyzer = pathAnalyzerFactory.Create(algorithmId);
         PathAnalysisResult result = await analyzer.AnalyzeAsync(pathAnalysisRequest);
-        List<PathDeviceResponse> resultDevices = ToDeviceResponses(result.Devices, request.Options.Filter);
+        WorkflowIgnoreList ignoredInWorkflows = result.Devices.Count > 0 ? await WorkflowIgnoreList.LoadAll(apiConnection) : WorkflowIgnoreList.None;
+        List<PathDevice> workflowDevices = [.. result.Devices.Where(device => !ignoredInWorkflows.IsGatewayIgnored(device.Id))];
+        List<PathDeviceResponse> resultDevices = ToDeviceResponses(workflowDevices, request.Options.Filter);
 
         return new ResolvePathDevicesResponse
         {

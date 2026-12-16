@@ -111,18 +111,21 @@ namespace FWO.Report
                     report.ReportData.OwnerAdditionalInfoKey = report.ReportData.OwnerAddInfoFilter.Name;
                 }
             }
+            DateOnly today = report.userConfig.Today();
+            DateOnly cutoff = today.AddDays(report.ReportData.RecertificationDisplayPeriod);
             foreach (var owner in report.ReportData.OwnerData.Select(o => o.Owner))
             {
                 if (!owner.RecertActive)
                 {
                     continue;
                 }
-                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod);
-                if (effectiveNextRecertDate < DateTime.Now)
+                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod, report.userConfig.InstallationZone());
+                DateOnly? dueDate = FwoTime.CalendarDate(effectiveNextRecertDate);
+                if (dueDate < today)
                 {
                     owner.RecertOverdue = true;
                 }
-                else if (effectiveNextRecertDate < DateTime.Now.AddDays(reportTemplate.ReportParams.RecertFilter.RecertificationDisplayPeriod))
+                else if (dueDate <= cutoff)
                 {
                     owner.RecertUpcoming = true;
                 }

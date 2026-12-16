@@ -5,7 +5,7 @@
 @inject UserConfig userConfig
 
 <TaskListGrid TItem="ApprovalTaskListRow" Table="Table" CssClass="approval-task-list" Items="rows" Columns="columns"
-    ColumnSignature="@columnSignature" HeaderButtons="HeaderButtons" />
+    HeaderButtons="HeaderButtons" />
 
 @code {
     /// <summary>Task groups to display; bundled tasks displayed as one form one group and one row.</summary>
@@ -36,13 +36,14 @@
     private IReadOnlyList<FancyColumn<ApprovalTaskListRow>> columns = [];
     private string columnSignature = "";
 
-    /// <summary>Rebuilds the rows and, if the visible fields changed, the columns.</summary>
+    /// <summary>Rebuilds the rows and, if the visible fields or their order changed, the columns.</summary>
     protected override void OnParametersSet()
     {
         rows = new ApprovalTaskListRowBuilder(Context, userConfig, States) { ComplianceResults = Compliance?.Results }.Build(TaskGroups, Table);
-        List<TaskListColumn> visibleColumns = ApprovalTaskListRowBuilder.VisibleColumns(Table, Context.Visibility, Compliance?.IsConfigured == true,
+        List<TaskListColumn> defaultColumns = ApprovalTaskListRowBuilder.VisibleColumns(Table, Context.Visibility, Compliance?.IsConfigured == true,
             ApprovalTaskListRowBuilder.ObjectVisibilityFor(Table, TaskGroups, Context.ObjectVisibility),
             ApprovalTaskListRowBuilder.ShowsRuleUid(Table, TaskGroups));
+        List<TaskListColumn> visibleColumns = TaskListColumnLayout.Arrange(WorkflowPhases.approval, Table, defaultColumns, false, userConfig);
         string signature = $"{string.Join("|", visibleColumns.Select(column => column.Key))}|{ShowActionsColumn}";
         if (signature != columnSignature)
         {
@@ -95,6 +96,7 @@
             Searchable = true,
             Filterable = true,
             Hideable = !isId && column.Key != ApprovalTaskListRowBuilder.kTitle,
+            Reorderable = !isId,
             MinWidth = isId ? null : TaskListHelper.kColumnMinWidth,
             CellClass = "task-list-cell",
             SearchTextSelector = row => row.Cell(column.Key).Text,

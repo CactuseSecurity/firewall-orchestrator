@@ -38,11 +38,16 @@ namespace FWO.Data.Workflow
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
 
+        /// <summary>Separates the uids stored under <see cref="AdditionalInfoKeys.ImplementedRuleUids"/>.</summary>
+        public const char kRuleUidSeparator = ',';
+
         /// <summary>
-        /// Uids of the firewall rules found in the imported data as implementation of this task, shown in the review phase.
-        /// Not filled yet: the identification of the implemented rules is still to be defined.
+        /// Uids of the firewall rules the firewall write created, changed or deleted for this task, as the firewall
+        /// answered them, shown in the review phase. Read from the additional info, see <see cref="SetImplementedRuleUids"/>.
         /// </summary>
-        public List<string> ImplementedRuleUids { get; set; } = [];
+        public List<string> GetImplementedRuleUids() =>
+            [.. GetAddInfoValue(AdditionalInfoKeys.ImplementedRuleUids)
+                .Split(kRuleUidSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
 
 
         public WfImplTask()
@@ -60,7 +65,6 @@ namespace FWO.Data.Workflow
             RulePosition = implTask.RulePosition?.DeepCopy();
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
-            ImplementedRuleUids = implTask.ImplementedRuleUids;
         }
 
 
@@ -164,6 +168,22 @@ namespace FWO.Data.Workflow
                 }
             }
             return elements;
+        }
+
+        /// <summary>
+        /// Stores the uids of the firewall rules written for this task in the additional info, replacing those of an
+        /// earlier write; blank and repeated uids are left out, and no uid removes the entry.
+        /// </summary>
+        /// <param name="ruleUids">Uids of the written rules.</param>
+        public void SetImplementedRuleUids(IEnumerable<string> ruleUids)
+        {
+            List<string> uids = [.. ruleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)).Select(uid => uid.Trim()).Distinct()];
+            if (uids.Count == 0)
+            {
+                RemoveAddInfo(AdditionalInfoKeys.ImplementedRuleUids);
+                return;
+            }
+            SetAddInfo(AdditionalInfoKeys.ImplementedRuleUids, string.Join(kRuleUidSeparator, uids));
         }
 
         /// <summary>The distinct, non-empty uids of the existing rules the task names, in the order of its elements.</summary>

@@ -1,0 +1,96 @@
+@using System.Linq.Expressions
+@typeparam TableItem
+@implements IFilter<TableItem>
+@inject UserConfig userConfig
+
+<Dropdown ElementType="NumberCondition" Elements="kConditions" @bind-SelectedElement="condition" ElementToString="Label">
+    <ElementTemplate Context="choice">@Label(choice)</ElementTemplate>
+</Dropdown>
+@if (condition is not (NumberCondition.IsNull or NumberCondition.IsNotNull))
+{
+    <input type="date" class="form-control form-control-sm" @bind="day" />
+}
+
+@code {
+    [CascadingParameter(Name = "Column")]
+    public IColumn<TableItem> Column { get; set; } = default!;
+
+    private static readonly NumberCondition[] kConditions = Enum.GetValues<NumberCondition>();
+    private NumberCondition condition;
+    private DateOnly day;
+
+    /// <summary>Replace the default timestamp comparison and restore the last applied selection when reopened.</summary>
+    protected override void OnInitialized()
+    {
+        Column.FilterControl = this;
+        if (Column.Filter?.Body is MethodCallExpression { Object: ConstantExpression { Value: Selection previous } })
+        {
+            day = previous.Day;
+            condition = previous.Condition;
+        }
+        else
+        {
+            day = userConfig.DisplayDate(DateTime.UtcNow);
+        }
+    }
+
+    /// <summary>Keep the original column field for sorting and snapshot the chosen day for filtering.</summary>
+    public Expression<Func<TableItem, bool>> GetFilter() =>
+        new Selection(day, condition, userConfig.DisplayZone(), Column.Field.Compile()).Predicate();
+
+    /// <summary>Use the same operator names as the other table filters.</summary>
+    private string Label(NumberCondition choice) => userConfig.GetText(choice switch
+    {
+        NumberCondition.IsEqualTo => "filter_op_equals",
+        NumberCondition.IsNotEqualTo => "filter_op_not_equals",
+        NumberCondition.IsGreaterThanOrEqualTo => "filter_op_greater_than_or_equal",
+        NumberCondition.IsGreaterThan => "filter_op_greater_than",
+        NumberCondition.IsLessThanOrEqualTo => "filter_op_less_than_or_equal",
+        NumberCondition.IsLessThan => "filter_op_less_than",
+        NumberCondition.IsNull => "filter_op_is_empty",
+        NumberCondition.IsNotNull => "filter_op_is_not_empty",
+        _ => throw new ArgumentOutOfRangeException(nameof(choice))
+    });
+
+    /// <summary>Resolve the two local midnights separately because a calendar day can last 23 or 25 hours.</summary>
+    internal sealed class Selection(DateOnly day, NumberCondition condition, TimeZoneInfo zone, Func<TableItem, object?> field)
+    {
+        internal DateOnly Day { get; } = day;
+        internal NumberCondition Condition { get; } = condition;
+        private readonly DateTime start = StartOfDay(day, zone);
+        private readonly DateTime? end = day == DateOnly.MaxValue ? null : StartOfDay(day.AddDays(1), zone);
+
+        /// <summary>Return the first instant of the selected day within the supported timestamp range.</summary>
+        private static DateTime StartOfDay(DateOnly date, TimeZoneInfo zone)
+        {
+            DateTime midnight = date.ToDateTime(TimeOnly.MinValue);
+            return date == DateOnly.MinValue ? TimeZoneInfo.ConvertTimeToUtc(midnight, zone) : FwoTime.ToInstant(midnight, zone).UtcDateTime;
+        }
+
+        /// <summary>Evaluate the applied selection without retaining the editor component.</summary>
+        internal Expression<Func<TableItem, bool>> Predicate() => item => Matches((DateTime?)field(item));
+
+        /// <summary>Each comparison includes or excludes the entire display day.</summary>
+        private bool Matches(DateTime? value)
+        {
+            if (!value.HasValue)
+            {
+                return Condition == NumberCondition.IsNull;
+            }
+            DateTime instant = FwoTime.Utc(value.Value);
+            bool before = instant < start;
+            bool after = instant >= end;
+            return Condition switch
+            {
+                NumberCondition.IsEqualTo => !before && !after,
+                NumberCondition.IsNotEqualTo => before || after,
+                NumberCondition.IsGreaterThanOrEqualTo => !before,
+                NumberCondition.IsGreaterThan => after,
+                NumberCondition.IsLessThanOrEqualTo => !after,
+                NumberCondition.IsLessThan => before,
+                NumberCondition.IsNotNull => true,
+                _ => false
+            };
+        }
+    }
+}

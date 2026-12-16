@@ -148,9 +148,11 @@ namespace FWO.Services
                 ? null
                 : await GetWorkflowActionRecipients(notification.RecipientBcc, notification.EmailAddressBcc, statefulObject, owner, ScopedUserBcc, ScopedUserEmailBcc, userGrpDn);
             WfStatefulObject placeholderContext = placeholderObject ?? statefulObject;
-            string subject = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(notification.EmailSubject, placeholderContext, owner, placeholderData);
+            TimeZoneInfo installationZone = userConfig.InstallationZone();
+            string subject = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(notification.EmailSubject, placeholderContext, owner, placeholderData,
+                zone: installationZone);
             string body = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(BuildWorkflowActionBody(notification, workflowContent, placeholderData), placeholderContext, owner,
-                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody);
+                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody, zone: installationZone);
             FormFile? attachment = await NotificationEmailLayoutHelper.BuildAttachment(notification.Layout, workflowContent, subject);
             int logId = await LogNotificationIfConfigured(notification, tos, ccs, bccs, subject);
             if (!NotificationLoggingMode.ShouldSend(notification.Logging))
@@ -812,7 +814,7 @@ namespace FWO.Services
             try
             {
                 Regex regex = new(@"\s", RegexOptions.None, TimeSpan.FromMilliseconds(500));
-                return $"{regex.Replace(input, "")}_{DateTime.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH-mm-ssK")}.{fileFormat}";
+                return $"{regex.Replace(input, "")}_{DateTime.UtcNow.ToString("yyyy-MM-ddTHH-mm-ssK")}.{fileFormat}";
             }
             catch (RegexMatchTimeoutException)
             {

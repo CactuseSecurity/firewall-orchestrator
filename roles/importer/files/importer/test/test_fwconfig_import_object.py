@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -37,6 +38,11 @@ class TestFwConfigImportObjectAddChangelogObjs:
         )
 
         # Assert
+        variables = api_call.call.call_args.kwargs["query_variables"]
+        for key in ("nwObjChanges", "svcObjChanges"):
+            assert variables[key]
+            for change in variables[key]:
+                assert datetime.fromisoformat(change["change_time"]).utcoffset() == timedelta(0)
         api_call.call.assert_any_call(
             mocker.ANY,
             query_variables={

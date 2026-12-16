@@ -38,7 +38,7 @@ namespace FWO.Test
 
             string result = await varianceAnalysis.GetSuccessfulRequestState();
 
-            Assert.That(result, Is.EqualTo("Last successful: 2026-01-20 08:00:00, Implemented: 2026-02-20 08:00:00, Newer"));
+            Assert.That(result, Is.EqualTo("Last successful: 2026-01-20 08:00:00 +00:00, Implemented: 2026-02-20 08:00:00 +00:00, Newer"));
             Assert.That(apiConn.Queries, Is.EqualTo(new List<string> { ExtRequestQueries.getLatestTicketIds, RequestQueries.getTicketStatesByIds }));
             Assert.That(apiConn.RequestedTicketIds, Is.EqualTo(new List<long> { 30, 20, 10 }));
             Assert.That(apiConn.RequestedTicketBatches, Has.Count.EqualTo(1));
@@ -64,7 +64,7 @@ namespace FWO.Test
 
             string result = await varianceAnalysis.GetSuccessfulRequestState();
 
-            Assert.That(result, Is.EqualTo("Last successful: 2026-01-20 08:00:00, Implemented: , "));
+            Assert.That(result, Is.EqualTo("Last successful: 2026-01-20 08:00:00 +00:00, Implemented: , "));
         }
 
         /// <summary>

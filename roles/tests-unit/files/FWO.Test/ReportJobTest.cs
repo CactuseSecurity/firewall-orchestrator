@@ -225,7 +225,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("pdf-content", reportFile.Pdf);
             Assert.That(report.PdfInputs, Has.Count.EqualTo(1));
             ClassicAssert.AreEqual("html-content", report.PdfInputs[0]);
-            Assert.That(reportFile.GenerationDateEnd, Is.EqualTo(generationEnd));
+            Assert.That(reportFile.GenerationDateEnd, Is.EqualTo(generationEnd.ToUniversalTime()));
         }
 
         [Test]

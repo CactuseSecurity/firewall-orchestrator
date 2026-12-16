@@ -8,7 +8,7 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class GetTicketStatusRequest
 {
     /// <summary>
-    /// Gets the TicketId value.
+    /// Required. Database id of the workflow ticket whose status is returned.
     /// </summary>
     [JsonRequired]
     [JsonPropertyName("ticketId")]

@@ -8,15 +8,17 @@ namespace FWO.Middleware.Server.Requests;
 /// </summary>
 public sealed class ResolveFlowGroupsRequest : IRequestWithRootAdditionalData
 {
-    /// <summary>Gets or sets requested network group IDs.</summary>
+    /// <summary>Requested network group IDs.</summary>
     public List<long> NetworkGroupIds { get; set; } = [];
-    /// <summary>Gets or sets requested network group names.</summary>
+    /// <summary>Requested network group names.</summary>
     public List<string> NetworkGroupNames { get; set; } = [];
-    /// <summary>Gets or sets requested service group IDs.</summary>
+    /// <summary>Requested service group IDs.</summary>
     public List<long> ServiceGroupIds { get; set; } = [];
-    /// <summary>Gets or sets requested service group names.</summary>
+    /// <summary>Requested service group names.</summary>
     public List<string> ServiceGroupNames { get; set; } = [];
-    /// <summary>Gets unknown request fields for schema validation.</summary>
+    /// <summary>
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
+    /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
 }

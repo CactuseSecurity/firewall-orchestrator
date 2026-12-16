@@ -7,6 +7,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Services.Flow;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
@@ -1039,6 +1040,23 @@ namespace FWO.Test
                 Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowTimeObjectNamingCandidates));
                 Assert.That(apiConnection.UpdatedFlowObjectNames, Has.Count.EqualTo(1).And.Contains("Global Object Name"));
             });
+        }
+
+        [Test]
+        public async Task FlowNetworkObjectsPage_RenameAfterMakeLeading_UpdatesTheOpenMappingsDialog()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out _);
+            IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
+            component.WaitForAssertion(() => Assert.That(GetMember(component.Instance, "flowNwObjects"), Is.Not.Null.And.Not.Empty));
+            MethodInfo openMappings = typeof(SettingsFlowNetworkObjects).GetMethod("OpenCatalogMappings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo applyRename = typeof(SettingsFlowNetworkObjects).GetMethod("ApplyFlowObjectRename", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            await component.InvokeAsync(() => openMappings.Invoke(component.Instance, [100L]));
+            FlowRenameChange change = new(FlowNamingKind.NetworkObject, 100, "", "confirmed-name", FlowRenameReason.ChosenByHand, 1);
+            await component.InvokeAsync(() => applyRename.Invoke(component.Instance, [change]));
+
+            FlowCustomObjectRow? row = (FlowCustomObjectRow?)GetMember(component.Instance, "catalogMappingsRow");
+            Assert.That(row?.Name, Is.EqualTo("confirmed-name"));
         }
 
         [Test]

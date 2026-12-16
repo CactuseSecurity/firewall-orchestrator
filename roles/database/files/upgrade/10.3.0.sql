@@ -135,3 +135,10 @@ BEGIN
     DROP TABLE fwo_time_views, fwo_time_columns;
 END;
 $migration$;
+
+-- Indices for looking up the objects mapped to a flow object (flow naming, flow catalogs, #5902).
+CREATE INDEX IF NOT EXISTS idx_object_flow_nwobj_id on firewall.nw_object (flow_nwobj_id);
+CREATE INDEX IF NOT EXISTS idx_object_flow_nwgrp_id on firewall.nw_object (flow_nwgrp_id);
+CREATE INDEX IF NOT EXISTS idx_service_flow_svcobj_id on firewall.nw_service (flow_svcobj_id);
+CREATE INDEX IF NOT EXISTS idx_service_flow_svcgrp_id on firewall.nw_service (flow_svcgrp_id);
+CREATE INDEX IF NOT EXISTS idx_time_object_flow_timeobj_id on firewall.time_object (flow_timeobj_id);

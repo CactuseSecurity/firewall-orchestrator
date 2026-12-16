@@ -5298,8 +5298,8 @@ INSERT INTO txt VALUES ('U5341', 'German',  'Flow-Objekte erhalten den Namen des
 INSERT INTO txt VALUES ('U5341', 'English', 'Flow objects get the name of the leading object of the highest-ranked management among their mappings, in the ranking shown. A name that equals the name of a mapped object counts as taken from a management and follows the ranking. &quot;Soft&quot; keeps names that differ from all mapped objects, &quot;Hard&quot; replaces them as well. The list shows the names that change.');
 INSERT INTO txt VALUES ('U5342', 'German',  'In diesem Modus &auml;ndert sich kein Name.');
 INSERT INTO txt VALUES ('U5342', 'English', 'No name changes in this mode.');
-INSERT INTO txt VALUES ('U5343', 'German',  '@@COUNT@@ Flow-Objekte umbenennen, auch solche mit von Hand gew&auml;hlten Namen?');
-INSERT INTO txt VALUES ('U5343', 'English', 'Rename @@COUNT@@ flow objects, including names chosen by hand?');
+INSERT INTO txt VALUES ('U5343', 'German',  'Flow-Objekte, die umbenannt werden, auch mit von Hand gew&auml;hlten Namen: @@COUNT@@. Fortfahren?');
+INSERT INTO txt VALUES ('U5343', 'English', 'Flow objects to rename, including names chosen by hand: @@COUNT@@. Continue?');
 
 INSERT INTO txt VALUES ('U5401', 'German',  'Passwort ge&auml;ndert.');
 INSERT INTO txt VALUES ('U5401', 'English', 'Password changed.');

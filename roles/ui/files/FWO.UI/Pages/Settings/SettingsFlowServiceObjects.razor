@@ -846,7 +846,7 @@ else
     }
 
     /// <summary>
-    /// Shows the new name of a renamed flow object without reloading the page.
+    /// Shows the new name of a renamed flow object without reloading the page, also in an open "Mappings" dialog.
     /// </summary>
     private void ApplyFlowObjectRename(FlowRenameChange change)
     {
@@ -854,6 +854,7 @@ else
         if (flowSvcObject != null)
         {
             flowSvcObject.Name = change.NewName;
+            RebuildMappingRows();
             StateHasChanged();
         }
     }

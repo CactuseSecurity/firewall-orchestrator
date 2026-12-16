@@ -74,8 +74,8 @@ else
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
     private ConfigData? configData;
-    private DateTime impChangeNotifyStartDate = DateTime.Today;
-    private DateTime impChangeNotifyStartTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+    private DateTime impChangeNotifyStartDate;
+    private DateTime impChangeNotifyStartTime;
 
     protected override async Task OnInitializedAsync()
     {

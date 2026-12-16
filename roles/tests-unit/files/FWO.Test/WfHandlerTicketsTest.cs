@@ -126,6 +126,14 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task InitStateMatrices_ReturnsFalseWithoutApiConnection()
+        {
+            WfHandler handler = new();
+
+            Assert.That(await handler.InitStateMatrices(), Is.False);
+        }
+
+        [Test]
         public async Task HandleInjectedTicketId_ReturnsNewPhase_WhenStateInLaterPhase()
         {
             TicketTestApiConn apiConn = new() { Ticket = new WfTicket { Id = 7, StateId = 12 } };
@@ -1140,11 +1148,14 @@ namespace FWO.Test
                 LowestEndState = 9
             });
 
+            userConfig.InstallationTimeZone = "Europe/Berlin";
+            DateTime midnight = userConfig.Today().AddDays(-14).ToDateTime(TimeOnly.MinValue);
             List<WfTicket> tickets = await handler.GetOpenTickets(WfTaskType.access.ToString(), 2, SchedulerInterval.Weeks);
 
             Assert.That(tickets, Has.Count.EqualTo(1));
             Assert.That(apiConn.LastTicketQuery, Is.EqualTo(RequestQueries.getTicketsByParameters));
-            Assert.That(GetQueryValue<DateTime>(apiConn.LastTicketQueryVariables, "createdFrom"), Is.EqualTo(DateTime.Now.Date.AddDays(-14)));
+            Assert.That(GetQueryValue<DateTime>(apiConn.LastTicketQueryVariables, "createdFrom"),
+                Is.EqualTo(TimeZoneInfo.ConvertTimeToUtc(midnight, userConfig.InstallationZone())));
             Assert.That(apiConn.LastTicketQueryVariables!.GetType().GetProperty("createdUntil")!.GetValue(apiConn.LastTicketQueryVariables), Is.Null);
             Assert.That(GetQueryValue<int>(apiConn.LastTicketQueryVariables, "fromState"), Is.EqualTo(3));
             Assert.That(GetQueryValue<int>(apiConn.LastTicketQueryVariables, "toState"), Is.EqualTo(9));
@@ -1172,11 +1183,14 @@ namespace FWO.Test
                 LowestEndState = 9
             });
 
+            userConfig.InstallationTimeZone = "America/New_York";
+            DateTime midnight = userConfig.Today().AddMonths(-2).ToDateTime(TimeOnly.MinValue);
             List<WfTicket> tickets = await handler.GetOpenTickets(WfTaskType.access.ToString(), 2, SchedulerInterval.Months);
 
             Assert.That(tickets, Has.Count.EqualTo(1));
             Assert.That(apiConn.LastTicketQuery, Is.EqualTo(RequestQueries.getTicketsByParameters));
-            Assert.That(GetQueryValue<DateTime>(apiConn.LastTicketQueryVariables, "createdFrom"), Is.EqualTo(DateTime.Now.Date.AddMonths(-2)));
+            Assert.That(GetQueryValue<DateTime>(apiConn.LastTicketQueryVariables, "createdFrom"),
+                Is.EqualTo(TimeZoneInfo.ConvertTimeToUtc(midnight, userConfig.InstallationZone())));
             Assert.That(apiConn.LastTicketQueryVariables!.GetType().GetProperty("createdUntil")!.GetValue(apiConn.LastTicketQueryVariables), Is.Null);
             Assert.That(GetQueryValue<int>(apiConn.LastTicketQueryVariables, "fromState"), Is.EqualTo(3));
             Assert.That(GetQueryValue<int>(apiConn.LastTicketQueryVariables, "toState"), Is.EqualTo(9));

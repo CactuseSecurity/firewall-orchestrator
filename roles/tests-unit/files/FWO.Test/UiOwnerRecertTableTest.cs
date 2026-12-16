@@ -86,8 +86,8 @@ namespace FWO.Test
             IRenderedComponent<OwnerRecertTable> cut = Render<OwnerRecertTable>(parameters => parameters
                 .Add(p => p.Owners, owners));
 
-            Assert.That(cut.Markup, Does.Contain("15.02.2026"));
-            Assert.That(cut.Markup, Does.Contain("01.02.2026 (Created)"));
+            Assert.That(cut.Markup, Does.Contain("2026-02-15"));
+            Assert.That(cut.Markup, Does.Contain("2026-02-01 (Created)"));
         }
     }
 }

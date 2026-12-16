@@ -10,7 +10,7 @@ namespace FWO.Config.Api.Data
         public int ComplianceCheckSleepTime { get; set; } = 0;
 
         [JsonProperty("complianceCheckStartAt"), JsonPropertyName("complianceCheckStartAt")]
-        public DateTime ComplianceCheckStartAt { get; set; } = DateTime.Now;
+        public DateTime ComplianceCheckStartAt { get; set; }
 
         [JsonProperty("complianceCheckPolicy"), JsonPropertyName("complianceCheckPolicy")]
         public int ComplianceCheckPolicyId { get; set; } = 0;

@@ -73,7 +73,7 @@ namespace FWO.Test
             WfApproval approval = handler.ActReqTask.Approvals[^1];
             Assert.That(approval.StateId, Is.EqualTo(7));
             Assert.That(approval.ApproverGroup, Is.EqualTo("cn=group"));
-            Assert.That(approval.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(1).Date));
+            Assert.That(approval.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(1)));
         }
 
         [Test]
@@ -93,7 +93,7 @@ namespace FWO.Test
             WfApproval approval = handler.ActReqTask.Approvals[^1];
             Assert.That(approval.StateId, Is.EqualTo(0));
             Assert.That(approval.InitialApproval, Is.True);
-            Assert.That(approval.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(2).Date));
+            Assert.That(approval.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(2)));
         }
 
         [Test]

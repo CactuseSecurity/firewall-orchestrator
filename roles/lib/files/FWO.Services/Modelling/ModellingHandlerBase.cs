@@ -206,7 +206,7 @@ namespace FWO.Services.Modelling
             {
                 if (ConnToDelete.RequestedOnFw || ConnToDelete.IsPublished || ConnToDelete.TicketId != null)
                 {
-                    if ((await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionRemove, new { id = ConnToDelete.Id, removalDate = DateTime.Now })).UpdatedId == ConnToDelete.Id)
+                    if ((await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionRemove, new { id = ConnToDelete.Id, removalDate = DateTime.UtcNow })).UpdatedId == ConnToDelete.Id)
                     {
                         if (removeObjectLinks)
                         {

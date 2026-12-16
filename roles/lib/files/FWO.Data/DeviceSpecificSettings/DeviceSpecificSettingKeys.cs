@@ -113,6 +113,10 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<string> ChangeIdCustomFieldName =
         new("changeIdCustomFieldName", ManagerScopeTypes);
 
+    /// <summary>IANA time zone for clocks supplied without an offset by the management.</summary>
+    public static readonly DeviceSpecificSettingKey<string> ManagementTimeZone =
+        new("managementTimeZone", ManagerScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<string> ImporterHostName =
         new("importerHostName", ManagerScopeTypes);
 
@@ -206,6 +210,7 @@ public static class DeviceSpecificSettingKeys
         SecurityProfiles,
         OwnerIdCustomFieldName,
         ChangeIdCustomFieldName,
+        ManagementTimeZone,
         ImporterHostName,
         SshLegacyKeyExchange,
         AutoPlanImplementation,

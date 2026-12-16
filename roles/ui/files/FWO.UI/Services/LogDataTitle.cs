@@ -12,10 +12,6 @@ namespace FWO.Ui.Services
     /// </summary>
     public static class LogDataTitle
     {
-        // short date and time pattern of the user culture, e.g. 05.10.2026 14:30 or 10/5/2026 2:30 PM
-        private const string kImportTimeFormat = "g";
-        private const string kImportDateFormat = "d";
-
         /// <summary>
         /// Title for log rows sharing one known aggregation period and import time.
         /// Without a common period, the plain title is used and the rows show their own timing.
@@ -61,14 +57,11 @@ namespace FWO.Ui.Services
                 .Select(part => $"{part.Value} {part.Unit.ToString(userConfig)}"));
         }
 
-        /// <summary>
-        /// Import time in the timezone of the server the UI runs on, as every timestamp of the
-        /// application is displayed, and in the date format of the user language.
-        /// The aggregation heading can omit the time; import time columns retain it.
-        /// </summary>
+        /// <summary>Format the import time or just its date in the selected display zone.</summary>
         public static string FormatImportTime(DateTimeOffset importTime, UserConfig userConfig, bool includeTime = true)
         {
-            return importTime.ToLocalTime().DateTime.ToString(includeTime ? kImportTimeFormat : kImportDateFormat, userConfig.GetUserCulture());
+            return includeTime ? userConfig.FormatTime(importTime)
+                : userConfig.FormatDate(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(importTime, userConfig.DisplayZone()).DateTime));
         }
     }
 }

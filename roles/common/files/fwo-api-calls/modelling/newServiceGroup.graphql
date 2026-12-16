@@ -4,6 +4,7 @@ mutation newServiceGroup(
   $isGlobal: Boolean
   $comment: String
   $creator: String
+  $idString: String
   ) {
   insert_modelling_service_group(objects: {
     name: $name
@@ -11,6 +12,7 @@ mutation newServiceGroup(
     is_global: $isGlobal
     comment: $comment
     creator: $creator
+    id_string: $idString
   }) {
     returning {
       newId: id

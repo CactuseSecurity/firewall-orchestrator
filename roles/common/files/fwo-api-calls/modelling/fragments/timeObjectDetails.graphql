@@ -1,0 +1,9 @@
+fragment timeObjectDetails on modelling_time_object {
+  id
+  name
+  start_date
+  end_date
+  app_id
+  creator
+  creation_date
+}

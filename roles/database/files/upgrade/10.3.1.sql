@@ -1,0 +1,48 @@
+-- #5744: time objects of modelling connections, firewall names (id strings) of service groups
+-- and the switches for separate service requests and time objects in the network modelling
+
+-- validity of connections, as calendar dates: valid from the start of start_date (or at once) to the end of end_date
+CREATE TABLE IF NOT EXISTS modelling.time_object
+(
+	id SERIAL PRIMARY KEY,
+	name Varchar NOT NULL,
+	start_date Date,
+	end_date Date NOT NULL,
+	app_id int,
+	creator Varchar,
+	creation_date timestamptz default now(),
+	CONSTRAINT modelling_time_object_name_unique UNIQUE (name),
+	CONSTRAINT modelling_time_object_period CHECK (start_date IS NULL OR start_date <= end_date)
+);
+
+ALTER TABLE modelling.connection ADD COLUMN IF NOT EXISTS time_object_id int;
+ALTER TABLE modelling.service_group ADD COLUMN IF NOT EXISTS id_string Varchar;
+
+ALTER TABLE modelling.connection DROP CONSTRAINT IF EXISTS modelling_connection_time_object_foreign_key;
+ALTER TABLE modelling.connection ADD CONSTRAINT modelling_connection_time_object_foreign_key
+	FOREIGN KEY (time_object_id) REFERENCES modelling.time_object(id) ON UPDATE RESTRICT ON DELETE RESTRICT;
+ALTER TABLE modelling.time_object DROP CONSTRAINT IF EXISTS modelling_time_object_owner_foreign_key;
+ALTER TABLE modelling.time_object ADD CONSTRAINT modelling_time_object_owner_foreign_key
+	FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
+
+-- Existing service groups get an id string of the default pattern "SG" and their id as free part, padded to the free
+-- part length of the naming convention; the id keeps them unique. Modellers can change it in the service group dialog.
+-- Service groups were never written to firewalls automatically before, so no firewall object carries an older name.
+UPDATE modelling.service_group
+SET id_string = 'SG' || CASE
+		WHEN length(id::text) >= naming.free_part_length THEN id::text
+		ELSE lpad(id::text, naming.free_part_length, '0')
+	END
+FROM (
+	SELECT GREATEST(COALESCE((
+		SELECT NULLIF(config_value::json->>'freePartLength', '')::int
+		FROM config
+		WHERE config_key = 'modNamingConvention' AND config_user = 0 AND config_value LIKE '{%'
+	), 0), 1) AS free_part_length
+) AS naming
+WHERE id_string IS NULL OR id_string = '';
+
+INSERT INTO config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'false', 0) ON CONFLICT DO NOTHING;
+INSERT INTO config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0) ON CONFLICT DO NOTHING;

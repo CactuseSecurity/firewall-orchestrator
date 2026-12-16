@@ -35,8 +35,14 @@ namespace FWO.ExternalSystems.FirewallWrite
             [FirewallWriteOperation.Ipv6NetworkCreate] = "show-network",
             [FirewallWriteOperation.AddressRangeCreate] = "show-address-range",
             [FirewallWriteOperation.Ipv6AddressRangeCreate] = "show-address-range",
-            [FirewallWriteOperation.GroupCreate] = "show-group"
+            [FirewallWriteOperation.GroupCreate] = "show-group",
+            [FirewallWriteOperation.ProtocolServiceCreate] = "show-service-other",
+            [FirewallWriteOperation.ServiceGroupCreate] = "show-service-group",
+            [FirewallWriteOperation.TimeCreate] = "show-time"
         };
+
+        private const string kAddCommandPrefix = "add-";
+        private const string kShowCommandPrefix = "show-";
 
         private const string kDuplicateNameMessage = "More than one object named";
         private const string kInternalErrorPrefix = "generic_internal";
@@ -158,12 +164,14 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Reads the object of the same name and compares it with the requested one, see <see cref="CheckPointObjectComparison"/>:
-        /// hosts, networks and address ranges must have the requested addresses, a group exactly the requested members.
-        /// Other operations are never treated as present.
+        /// hosts, networks and address ranges must have the requested addresses, groups and service groups exactly the
+        /// requested members, services the requested ports or protocol and no protocol type, time objects the requested
+        /// period without recurrence. Other operations are never treated as present.
         /// </summary>
         protected override async Task<bool> IsDesiredStatePresent(RenderedFirewallRequest request)
         {
-            if (!ShowCommands.TryGetValue(request.Operation, out string? showCommand))
+            string? showCommand = ShowCommand(request);
+            if (showCommand == null)
             {
                 return false;
             }
@@ -181,14 +189,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return false;
             }
-            return request.Operation switch
+            return CheckPointObjectComparison.Matches(request.Operation, requested, existing);
+        }
+
+        /// <summary>
+        /// The command reading the object of a create call. A TCP or UDP service is read with the show command of its
+        /// add command ("add-service-tcp" is read by "show-service-tcp").
+        /// </summary>
+        private static string? ShowCommand(RenderedFirewallRequest request)
+        {
+            if (ShowCommands.TryGetValue(request.Operation, out string? showCommand))
             {
-                FirewallWriteOperation.HostCreate or FirewallWriteOperation.Ipv6HostCreate => CheckPointObjectComparison.HostMatches(requested, existing),
-                FirewallWriteOperation.NetworkCreate or FirewallWriteOperation.Ipv6NetworkCreate => CheckPointObjectComparison.NetworkMatches(requested, existing),
-                FirewallWriteOperation.AddressRangeCreate or FirewallWriteOperation.Ipv6AddressRangeCreate => CheckPointObjectComparison.AddressRangeMatches(requested, existing),
-                FirewallWriteOperation.GroupCreate => CheckPointObjectComparison.GroupMatches(requested, existing),
-                _ => false
-            };
+                return showCommand;
+            }
+            string command = request.Path.TrimStart('/');
+            return request.Operation == FirewallWriteOperation.ServiceCreate && command.StartsWith(kAddCommandPrefix, StringComparison.Ordinal)
+                ? kShowCommandPrefix + command[kAddCommandPrefix.Length..]
+                : null;
         }
 
         /// <summary>

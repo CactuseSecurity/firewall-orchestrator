@@ -1,0 +1,50 @@
+@using FWO.Services.Modelling
+
+@inject UserConfig userConfig
+
+@if (userConfig.ModTimeObjects && ConnHandler != null && !ConnHandler.ActConn.IsInterface)
+{
+    <div class="form-group row mt-2 me-auto">
+        <label class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9090"))">@(userConfig.GetText("time_object")):</label>
+        <label class="col-sm-7 col-form-label col-form-label-sm">@DisplayTimeObject()</label>
+        @if (!ConnHandler.ReadOnly && ConnHandler.ActConn.TimeObjectId != null)
+        {
+            <div class="col-sm-2">
+                <button type="button" class="btn btn-sm btn-danger" @onclick="Remove">
+                    @(DisplayService.DisplayButton(userConfig, "remove_time_object", Icons.Delete))</button>
+            </div>
+        }
+    </div>
+}
+
+@code
+{
+    [Parameter]
+    public ModellingConnectionHandler? ConnHandler { get; set; }
+
+    [Parameter]
+    public EventCallback<ModellingConnectionHandler> ConnHandlerChanged { get; set; }
+
+    /// <summary>The time object of the connection with its period, or a text saying that the connection is valid at all times.</summary>
+    private string DisplayTimeObject()
+    {
+        ModellingTimeObject? timeObject = ConnHandler?.ActConn.TimeObject;
+        if (ConnHandler?.ActConn.TimeObjectId == null || timeObject == null)
+        {
+            return userConfig.GetText("no_time_object");
+        }
+        string start = timeObject.StartDate == null ? userConfig.GetText("at_once") : userConfig.FormatDate(timeObject.StartDate.Value);
+        return $"{timeObject.Name} ({start} - {userConfig.FormatDate(timeObject.EndDate)})";
+    }
+
+    /// <summary>Removes the time object from the connection; it is valid at all times after saving.</summary>
+    private async Task Remove()
+    {
+        if (ConnHandler != null)
+        {
+            ConnHandler.ActConn.TimeObjectId = null;
+            ConnHandler.ActConn.TimeObject = null;
+            await ConnHandlerChanged.InvokeAsync(ConnHandler);
+        }
+    }
+}

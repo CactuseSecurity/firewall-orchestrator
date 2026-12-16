@@ -149,6 +149,10 @@
                     }
                 </div>
             }
+            @if(!OverviewMode)
+            {
+                <EditConnTimeObjects ConnHandler="ConnHandler" ConnHandlerChanged="ConnHandlerChanged"/>
+            }
             @if(!ConnHandler.ActConn.IsInterface && !ConnHandler.ActConn.IsCommonService && ConnHandler.ActConn.UsedInterfaceId == null)
             {
                 <br><br>

@@ -43,8 +43,15 @@ namespace FWO.Test
             FirewallWritePlaceholders.RuleSourcesToRemove, FirewallWritePlaceholders.RuleDestinationsToAdd, FirewallWritePlaceholders.RuleDestinationsToRemove,
             FirewallWritePlaceholders.RuleServicesToAdd, FirewallWritePlaceholders.RuleServicesToRemove, FirewallWritePlaceholders.RuleSourceAddresses,
             FirewallWritePlaceholders.RuleDestinationAddresses, FirewallWritePlaceholders.RuleServicePorts, FirewallWritePlaceholders.RuleServiceProtocols,
-            FirewallWritePlaceholders.InstallOn
+            FirewallWritePlaceholders.InstallOn, FirewallWritePlaceholders.RuleTimes
         ];
+
+        /// <summary>Placeholders inserted as JSON numbers.</summary>
+        private static readonly Dictionary<string, string> kNumberPlaceholders = new()
+        {
+            [FirewallWritePlaceholders.MaskLength] = "24",
+            [FirewallWritePlaceholders.ProtocolId] = "50"
+        };
 
         private static readonly List<string> kNameObjectPlaceholders =
         [
@@ -75,7 +82,7 @@ namespace FWO.Test
                 }
                 else
                 {
-                    step.SetText(placeholder, placeholder == FirewallWritePlaceholders.MaskLength ? "24" : "value");
+                    step.SetText(placeholder, kNumberPlaceholders.GetValueOrDefault(placeholder, "value"));
                 }
             }
             return step;

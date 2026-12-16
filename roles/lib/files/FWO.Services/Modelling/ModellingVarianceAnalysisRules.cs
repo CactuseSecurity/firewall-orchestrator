@@ -48,7 +48,7 @@ namespace FWO.Services.Modelling
                 }
                 else
                 {
-                    connRules.ForEach(rule => CompareRuleToConn(rule, conn));
+                    connRules.ForEach(rule => CompareRuleToConn(rule, conn, mgt));
                 }
             }
             if (ruleFound)
@@ -148,10 +148,11 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>Compares a production rule carrying the marker of the connection with it.</summary>
-        private void CompareRuleToConn(Rule rule, ModellingConnection conn)
+        private void CompareRuleToConn(Rule rule, ModellingConnection conn, Management mgt)
         {
             bool isImpl = IsNwPartImplementation(rule, conn);
             isImpl &= IsSvcPartImplementation([rule], conn, ruleRecognitionOption.SvcResolveGroup);
+            isImpl &= IsTimePartImplementation(rule, conn, mgt);
             RecordVerdict([rule], conn, isImpl);
         }
 
@@ -228,7 +229,7 @@ namespace FWO.Services.Modelling
         private bool IsSvcPartImplementation(List<Rule> rules, ModellingConnection conn, bool resolveServiceGroups)
         {
             List<NetworkService> normConnSvc = SplitPortRanges(ModellingServiceWrapper.Resolve(conn.Services).ToList().ConvertAll(s => ModellingService.ToNetworkService(s)));
-            List<NetworkService> normConnSvcGrp = SplitPortRanges(ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups).ToList().ConvertAll(a => a.ToNetworkServiceGroup()));
+            List<NetworkService> normConnSvcGrp = SplitPortRanges(ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups).ToList().ConvertAll(a => a.ToNetworkServiceGroup(true)));
             List<List<NetworkService>> normRuleSvcs = rules.ConvertAll(rule => SplitPortRanges([.. rule.Services.ToList().ConvertAll(s => s.Content)]));
             List<NetworkService> allNormRuleSvc = [.. normRuleSvcs.SelectMany(services => services)];
             List<NetworkService> disregardedServices = [];

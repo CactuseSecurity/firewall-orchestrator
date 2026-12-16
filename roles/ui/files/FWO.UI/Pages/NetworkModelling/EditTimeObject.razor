@@ -1,0 +1,150 @@
+@using FWO.Services.Modelling
+
+@inject UserConfig userConfig
+
+@if (Display && Handler != null)
+{
+    <PopUp Title="@(userConfig.GetText(Handler.AddMode ? "add_time_object" : "edit_time_object"))" Size="PopupSize.Medium" Show="@Display" OnClose="Close">
+        <Body>
+            <div class="form-group row">
+                <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm">@(Handler.AddMode ? userConfig.GetText("generated_on_save") : Handler.ActTimeObject.Name)</label>
+            </div>
+            <div class="form-group row mt-2">
+                <label for="timeObjectStart" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9088"))">@(userConfig.GetText("valid_from")):</label>
+                <div class="col-sm-5">
+                    <input id="timeObjectStart" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.StartDate" />
+                </div>
+                @if (Handler.StartDate == null || Handler.StartDate <= userConfig.Today())
+                {
+                    <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("at_once"))</label>
+                }
+            </div>
+            <div class="form-group row mt-2">
+                <label for="timeObjectEnd" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9089"))">@(userConfig.GetText("valid_until"))*:</label>
+                <div class="col-sm-5">
+                    <input id="timeObjectEnd" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.EndDate" @bind:after="Handler.RefreshSuggestions" />
+                </div>
+            </div>
+            @if (Handler.AddMode && Handler.SameEndDate.Count > 0)
+            {
+                <h6 class="mt-3">@(userConfig.GetText("time_object_same_end"))</h6>
+                @foreach (ModellingTimeObject existing in Handler.SameEndDate)
+                {
+                    <div class="row mt-1">
+                        <span class="col-sm-8">@existing.Name (@DisplayPeriod(existing))</span>
+                        <div class="col-sm-4">
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => TakeOver(existing)">
+                                @(DisplayService.DisplayButton(userConfig, "take_over", Icons.Use))</button>
+                        </div>
+                    </div>
+                }
+            }
+            @if (!Handler.AddMode)
+            {
+                @if (Handler.UsedByOtherApps)
+                {
+                    <div class="alert alert-info mt-3">@(userConfig.GetText("time_object_not_editable"))</div>
+                }
+                <h6 class="mt-3">@(userConfig.GetText("used_in"))</h6>
+                @if (Handler.Usage.Count == 0)
+                {
+                    <span>-</span>
+                }
+                @foreach (ModellingConnection connection in Handler.Usage)
+                {
+                    <div class="row">
+                        <span class="col-sm-7">@connection.Name</span>
+                        <span class="col-sm-5">
+                            @(connection.App.Name)
+                            @if (Handler.IsOtherApp(connection))
+                            {
+                                <span class="badge bg-warning ms-1">@(userConfig.GetText("other_app"))</span>
+                            }
+                        </span>
+                    </div>
+                }
+            }
+        </Body>
+        <Footer>
+            <div class="btn-group">
+                @if (!ReadOnly)
+                {
+                    <ExecutionModeAuthorizeView Roles="@Roles.Modeller">
+                        <Authorized>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="Save">@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                        </Authorized>
+                        <NotAuthorized>
+                            <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                        </NotAuthorized>
+                    </ExecutionModeAuthorizeView>
+                }
+                <button type="button" class="btn btn-sm btn-secondary" @onclick="Close">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>
+            </div>
+        </Footer>
+    </PopUp>
+    <InProgress Display="workInProgress"/>
+}
+
+@code
+{
+    [Parameter]
+    public bool Display { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> DisplayChanged { get; set; }
+
+    [Parameter]
+    public ModellingTimeObjectHandler? Handler { get; set; }
+
+    /// <summary>Called with the saved or taken over time object.</summary>
+    [Parameter]
+    public EventCallback<ModellingTimeObject> OnSaved { get; set; }
+
+    private bool workInProgress;
+
+    /// <summary>A time object used by connections of other apps can only be looked at.</summary>
+    private bool ReadOnly => Handler != null && !Handler.AddMode && Handler.UsedByOtherApps;
+
+    private string DisplayPeriod(ModellingTimeObject timeObject)
+    {
+        string start = timeObject.StartDate == null ? userConfig.GetText("at_once") : userConfig.FormatDate(timeObject.StartDate.Value);
+        return $"{start} - {userConfig.FormatDate(timeObject.EndDate)}";
+    }
+
+    private async Task TakeOver(ModellingTimeObject existing)
+    {
+        if (Handler != null)
+        {
+            Handler.StartDate = existing.StartDate;
+            Handler.EndDate = existing.EndDate;
+            await Save();
+        }
+    }
+
+    private async Task Save()
+    {
+        if (Handler == null)
+        {
+            return;
+        }
+        workInProgress = true;
+        ModellingTimeObject? saved = await Handler.Save();
+        workInProgress = false;
+        if (saved != null)
+        {
+            await OnSaved.InvokeAsync(saved);
+            Close();
+        }
+    }
+
+    private void Close()
+    {
+        if (Handler != null)
+        {
+            Handler.EditMode = false;
+        }
+        Display = false;
+        DisplayChanged.InvokeAsync(Display);
+    }
+}

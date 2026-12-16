@@ -247,6 +247,7 @@ namespace FWO.Services.Modelling
         {
             await InitManagements();
             await LoadAreas();
+            await LoadModelledTimeObjectNames();
             varianceResult = new() { Managements = RelevantManagements };
             List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
             if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
@@ -286,6 +287,7 @@ namespace FWO.Services.Modelling
             await GetNwObjectsProductionState(cancellationToken);
             await GetDeletedConnections();
             await LoadDummyAppRoleIdForRequest();
+            await LoadModelledTimeObjectNames();
 
             TaskList = [];
             AddAccessTaskList = [];
@@ -294,11 +296,16 @@ namespace FWO.Services.Modelling
             DeleteObjectTasksList = [];
             foreach (Management mgt in RelevantManagements)
             {
+                await LoadProdServices(mgt, connections);
                 await AnalyseAppZoneForRequest(mgt);
                 await AnalyseAppLabelForRequest(mgt, connections);
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
                     ReqElements = [];
+                    if (!IsRequestableWithTimeObject(conn, mgt))
+                    {
+                        continue;
+                    }
                     if (WritesLabels(mgt))
                     {
                         AnalyseLabelWriterAreasForRequest(conn, mgt);
@@ -312,6 +319,7 @@ namespace FWO.Services.Modelling
                     AnalyseConnectionLabelsForRequest(conn, mgt);
                     AnalyseServiceGroupsForRequest(conn, mgt);
                     AnalyseServicesForRequest(conn);
+                    await AnalyseTimeObjectForRequest(conn, mgt);
                     if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
                     {
                         AnalyseConnectionForRequest(mgt, conn);

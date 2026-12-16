@@ -1,0 +1,290 @@
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
+using FWO.Basics;
+using FWO.Config.Api;
+using FWO.Data;
+using FWO.Data.Modelling;
+
+namespace FWO.Services.Modelling
+{
+    /// <summary>
+    /// Manages the time objects of the network modelling: the time objects an app uses or created, the dialog to create
+    /// or change one and its deletion. Time objects belong to no app. One with the same period is taken over instead of
+    /// being created twice; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>) and gets a
+    /// counter if another time object in FWO or a foreign object on a firewall has it. A time object can only be changed
+    /// while connections of other apps do not use it, and only be deleted while no connection uses it.
+    /// </summary>
+    public class ModellingTimeObjectHandler(ApiConnection apiConnection, UserConfig userConfig, FwoOwner application,
+        Action<Exception?, string, string, bool> displayMessageInUi)
+    {
+        private const string kLikeWildcard = "%";
+
+        /// <summary>The time objects the app uses or created.</summary>
+        public List<ModellingTimeObject> TimeObjects { get; private set; } = [];
+
+        /// <summary>The time object of the dialog.</summary>
+        public ModellingTimeObject ActTimeObject { get; private set; } = new();
+
+        /// <summary>Entered first day of validity; empty or not in the future means "at once".</summary>
+        public DateOnly? StartDate { get; set; }
+
+        /// <summary>Entered last day of validity (mandatory).</summary>
+        public DateOnly? EndDate { get; set; }
+
+        public bool AddMode { get; private set; }
+        public bool EditMode { get; set; }
+        public bool DeleteMode { get; set; }
+
+        /// <summary>The connections using the time object of the dialog.</summary>
+        public List<ModellingConnection> Usage { get; private set; } = [];
+
+        /// <summary>Existing time objects with the entered end date, offered to be taken over.</summary>
+        public List<ModellingTimeObject> SameEndDate { get; private set; } = [];
+
+        /// <summary>Whether connections of apps the user may not change use the time object of the dialog.</summary>
+        public bool UsedByOtherApps => Usage.Any(connection => !IsEditableApp(connection.AppId));
+
+        /// <summary>Whether a connection belongs to an app the user may not change.</summary>
+        public bool IsOtherApp(ModellingConnection connection) => !IsEditableApp(connection.AppId);
+
+        /// <summary>Loads the time objects the app uses or created.</summary>
+        public async Task Load()
+        {
+            try
+            {
+                TimeObjects = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsForApp, new { appId = application.Id });
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
+        }
+
+        /// <summary>Opens the dialog for a new time object.</summary>
+        public void Create()
+        {
+            AddMode = true;
+            ActTimeObject = new() { AppId = application.Id };
+            StartDate = null;
+            EndDate = null;
+            Usage = [];
+            SameEndDate = [];
+            EditMode = true;
+        }
+
+        /// <summary>Opens the dialog for an existing time object, with the connections using it.</summary>
+        public async Task Edit(ModellingTimeObject timeObject)
+        {
+            AddMode = false;
+            ActTimeObject = new(timeObject);
+            StartDate = timeObject.StartDate;
+            EndDate = timeObject.EndDate;
+            SameEndDate = [];
+            Usage = await LoadUsage(timeObject.Id);
+            EditMode = true;
+        }
+
+        /// <summary>Loads the existing time objects with the entered end date, to offer them instead of a new one.</summary>
+        public async Task RefreshSuggestions()
+        {
+            SameEndDate = [];
+            if (!AddMode || EndDate == null)
+            {
+                return;
+            }
+            try
+            {
+                SameEndDate = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
+                    new { endDate = ModellingTimeObject.DbDate(EndDate) });
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// Saves the dialog: takes over an existing time object with the same period when creating one, else creates or
+        /// changes the time object. Returns the saved or taken over time object, null if nothing was saved.
+        /// </summary>
+        public async Task<ModellingTimeObject?> Save()
+        {
+            try
+            {
+                DateOnly? startDate = ModellingTimeObject.NormalizedStart(StartDate, userConfig.Today());
+                if (!CheckInput(startDate))
+                {
+                    return null;
+                }
+                DateOnly endDate = EndDate!.Value;
+                List<ModellingTimeObject> sameEnd = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
+                    new { endDate = ModellingTimeObject.DbDate(endDate) });
+                ModellingTimeObject? samePeriod = sameEnd.FirstOrDefault(other => other.Id != ActTimeObject.Id && other.HasPeriod(startDate, endDate));
+                if (samePeriod != null)
+                {
+                    return TakeOver(samePeriod);
+                }
+                return await Write(startDate, endDate);
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText(AddMode ? "add_time_object" : "edit_time_object"), "", true);
+                return null;
+            }
+        }
+
+        /// <summary>Asks to delete a time object; only one no connection uses can be deleted.</summary>
+        public async Task RequestDelete(ModellingTimeObject timeObject)
+        {
+            ActTimeObject = new(timeObject);
+            Usage = await LoadUsage(timeObject.Id);
+            if (Usage.Count > 0)
+            {
+                displayMessageInUi(null, userConfig.GetText("delete_time_object"), userConfig.GetText("E9050"), true);
+                return;
+            }
+            DeleteMode = true;
+        }
+
+        /// <summary>Deletes the time object asked for.</summary>
+        public async Task Delete()
+        {
+            try
+            {
+                await apiConnection.SendQueryAsync<object>(ModellingQueries.deleteTimeObject, new { id = ActTimeObject.Id });
+                TimeObjects.RemoveAll(timeObject => timeObject.Id == ActTimeObject.Id);
+                DeleteMode = false;
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText("delete_time_object"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// The first free name for a time object ending on the given day: names of other time objects in FWO are taken,
+        /// as are names of objects on a firewall that FWO did not create, whatever their values. Null if no name fits.
+        /// </summary>
+        public async Task<string?> GenerateName(DateOnly endDate)
+        {
+            ModellingNamingConvention convention = ModellingNamingConvention.FromJson(userConfig.ModNamingConvention);
+            string pattern = kLikeWildcard + endDate.ToString(convention.TimeObjectDateFormat, System.Globalization.CultureInfo.InvariantCulture) + kLikeWildcard;
+            List<ModellingTimeObject> fwoObjects = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByName, new { pattern });
+            List<FirewallTimeObjectName> firewallObjects = await apiConnection.SendQueryAsync<List<FirewallTimeObjectName>>(ModellingQueries.getFirewallTimeObjectNames, new { pattern });
+            HashSet<string> fwoNames = new(fwoObjects.Select(timeObject => timeObject.Name), StringComparer.OrdinalIgnoreCase);
+            HashSet<string> otherFwoNames = new(fwoObjects.Where(timeObject => timeObject.Id != ActTimeObject.Id).Select(timeObject => timeObject.Name),
+                StringComparer.OrdinalIgnoreCase);
+            HashSet<string> foreignNames = new(firewallObjects.Select(timeObject => timeObject.Name).Where(name => !fwoNames.Contains(name)),
+                StringComparer.OrdinalIgnoreCase);
+            return ModellingTimeObjectNaming.FreeName(endDate, userConfig.User.Name, convention,
+                name => otherFwoNames.Contains(name) || foreignNames.Contains(name));
+        }
+
+        private bool CheckInput(DateOnly? startDate)
+        {
+            string title = userConfig.GetText(AddMode ? "add_time_object" : "edit_time_object");
+            if (EndDate == null)
+            {
+                displayMessageInUi(null, title, userConfig.GetText("E5102"), true);
+                return false;
+            }
+            if (startDate > EndDate)
+            {
+                displayMessageInUi(null, title, userConfig.GetText("E9051"), true);
+                return false;
+            }
+            if (!AddMode && UsedByOtherApps)
+            {
+                displayMessageInUi(null, title, userConfig.GetText("time_object_not_editable"), true);
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Takes over the existing time object with the same period: a new one is not created; a changed one would
+        /// duplicate it, so the change is refused with the name of the existing one.
+        /// </summary>
+        private ModellingTimeObject? TakeOver(ModellingTimeObject samePeriod)
+        {
+            if (!AddMode)
+            {
+                displayMessageInUi(null, userConfig.GetText("edit_time_object"), $"{userConfig.GetText("E9048")} {samePeriod.Name}", true);
+                return null;
+            }
+            if (TimeObjects.All(timeObject => timeObject.Id != samePeriod.Id))
+            {
+                TimeObjects.Add(samePeriod);
+            }
+            EditMode = false;
+            return samePeriod;
+        }
+
+        /// <summary>
+        /// Creates or changes the time object. The name is generated for a new time object and when the end date changes;
+        /// a changed start keeps the name.
+        /// </summary>
+        private async Task<ModellingTimeObject?> Write(DateOnly? startDate, DateOnly endDate)
+        {
+            string? name = AddMode || ActTimeObject.EndDate != endDate ? await GenerateName(endDate) : ActTimeObject.Name;
+            if (name == null)
+            {
+                displayMessageInUi(null, userConfig.GetText(AddMode ? "add_time_object" : "edit_time_object"), userConfig.GetText("E9049"), true);
+                return null;
+            }
+            ActTimeObject.Name = name;
+            ActTimeObject.StartDate = startDate;
+            ActTimeObject.EndDate = endDate;
+            if (AddMode)
+            {
+                ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newTimeObject, new
+                {
+                    name,
+                    startDate = ModellingTimeObject.DbDate(startDate),
+                    endDate = ModellingTimeObject.DbDate(endDate),
+                    appId = application.Id,
+                    creator = userConfig.User.Name
+                })).ReturnIds;
+                ActTimeObject.Id = returnIds?.FirstOrDefault()?.NewId ?? 0;
+                ActTimeObject.Creator = userConfig.User.Name;
+                TimeObjects.Add(ActTimeObject);
+            }
+            else
+            {
+                await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateTimeObject, new
+                {
+                    id = ActTimeObject.Id,
+                    name,
+                    startDate = ModellingTimeObject.DbDate(startDate),
+                    endDate = ModellingTimeObject.DbDate(endDate)
+                });
+                TimeObjects = [.. TimeObjects.Select(timeObject => timeObject.Id == ActTimeObject.Id ? ActTimeObject : timeObject)];
+            }
+            EditMode = false;
+            return ActTimeObject;
+        }
+
+        private async Task<List<ModellingConnection>> LoadUsage(int timeObjectId)
+        {
+            try
+            {
+                return await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getTimeObjectUsage, new { timeObjectId });
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+                return [];
+            }
+        }
+
+        private bool IsEditableApp(int? appId) =>
+            userConfig.User.Roles.Contains(Roles.Admin) || (appId != null && (appId == application.Id || userConfig.User.Ownerships.Contains(appId.Value)));
+    }
+
+    /// <summary>Name of a time object imported from a firewall.</summary>
+    public class FirewallTimeObjectName
+    {
+        [Newtonsoft.Json.JsonProperty("time_obj_name"), System.Text.Json.Serialization.JsonPropertyName("time_obj_name")]
+        public string Name { get; set; } = "";
+    }
+}

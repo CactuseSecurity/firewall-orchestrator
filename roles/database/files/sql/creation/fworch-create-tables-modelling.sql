@@ -35,7 +35,8 @@ create table modelling.connection
 	requested_on_fw boolean default false,
 	removed boolean default false,
 	removal_date timestamptz,
-	interface_permission Varchar
+	interface_permission Varchar,
+	time_object_id int -- (used only if settings flag modTimeObjects is set)
 );
 
 create table modelling.permitted_owners
@@ -101,7 +102,22 @@ create table modelling.service_group
 	is_global boolean default false,
 	comment Varchar,
 	creator Varchar,
-	creation_date timestamptz default now()
+	creation_date timestamptz default now(),
+	id_string Varchar -- name of the group on the firewall, built by the naming convention like the id of an app role
+);
+
+-- validity of connections, as calendar dates: valid from the start of start_date (or at once) to the end of end_date
+create table modelling.time_object
+(
+	id SERIAL PRIMARY KEY,
+	name Varchar NOT NULL, -- generated name, also used on the firewall
+	start_date Date,
+	end_date Date NOT NULL,
+	app_id int, -- app the time object was created in; time objects are not owned by an app
+	creator Varchar,
+	creation_date timestamptz default now(),
+	CONSTRAINT modelling_time_object_name_unique UNIQUE (name),
+	CONSTRAINT modelling_time_object_period CHECK (start_date IS NULL OR start_date <= end_date)
 );
 
 create table modelling.service_service_group

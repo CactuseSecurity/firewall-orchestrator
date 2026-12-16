@@ -18,6 +18,19 @@
                     <h3>@(userConfig.GetText("services_group"))</h3>
                     <div class="col-sm-11 border rounded m-2 p-2">
                         <div class="form-group row">
+                            <label class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H5683"))">@(userConfig.GetText("id"))*:</label>
+                            @if(SvcGroupHandler.ReadOnly)
+                            {
+                                <label class="col-sm-8">@SvcGroupHandler.ActServiceGroup.IdString</label>
+                            }
+                            else
+                            {
+                                <input type="text" class="col-sm-4" readonly @bind="SvcGroupHandler.ActServiceGroup.ManagedIdString.CombinedFixPart" />
+                                <span class="col-sm-1">@SvcGroupHandler.ActServiceGroup.ManagedIdString.Separator</span>
+                                <input type="text" class="col-sm-3" @bind="SvcGroupHandler.ActServiceGroup.ManagedIdString.FreePart" />
+                            }
+                        </div>
+                        <div class="form-group row mt-2">
                             <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("name"))*:</label>
                             @if(SvcGroupHandler.ReadOnly)
                             {
@@ -146,11 +159,12 @@
     private ModellingServiceGroup unchangedServiceGroup = new();
 
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if(Display && firstTry && SvcGroupHandler != null)
         {
             firstTry = false;
+            await SvcGroupHandler.InitIdString();
             unchangedServiceGroup = new(SvcGroupHandler.ActServiceGroup);
         }
     }
@@ -171,7 +185,7 @@
             workInProgress = true;
             if(await SvcGroupHandler.Save())
             {
-                if(unchangedServiceGroup.Name != SvcGroupHandler.ActServiceGroup.Name)
+                if(unchangedServiceGroup.Name != SvcGroupHandler.ActServiceGroup.Name || unchangedServiceGroup.IdString != SvcGroupHandler.ActServiceGroup.IdString)
                 {
                     await SvcGroupHandler.RefreshParent();
                 }

@@ -209,5 +209,52 @@ namespace FWO.Test
 
             ClassicAssert.AreEqual(expectedResult, namingConvention.IsFixedPartLengthValid());
         }
+
+        /// <summary>
+        /// Verifies that conventions stored before service group ids and time object names existed get their defaults,
+        /// and that invalid time object settings are repaired.
+        /// </summary>
+        [Test]
+        public void FromJson_WithoutServiceGroupAndTimeObjectSettings_UsesDefaults()
+        {
+            ModellingNamingConvention old = ModellingNamingConvention.FromJson("{\"useAppPart\":true,\"freePartLength\":3}");
+            ModellingNamingConvention invalid = ModellingNamingConvention.FromJson(
+                "{\"serviceGroupPattern\":null,\"timeObjectDateFormat\":\"MM/dd\",\"timeObjectUserChars\":9}");
+            ModellingNamingConvention tooManyChars = ModellingNamingConvention.FromJson("{\"timeObjectDateFormat\":\"yyMMdd\",\"timeObjectUserChars\":8}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(old.ServiceGroupPattern, Is.EqualTo("SG"));
+                Assert.That(old.TimeObjectDateFormat, Is.EqualTo("yyyyMMdd"));
+                Assert.That(old.TimeObjectUserChars, Is.Zero);
+                Assert.That(invalid.ServiceGroupPattern, Is.EqualTo("SG"));
+                Assert.That(invalid.TimeObjectDateFormat, Is.EqualTo("yyyyMMdd"));
+                Assert.That(invalid.TimeObjectUserChars, Is.EqualTo(3));
+                Assert.That(tooManyChars.TimeObjectUserChars, Is.EqualTo(5));
+            });
+        }
+
+        /// <summary>
+        /// Verifies that service group ids use the service group pattern as fixed part and the app and free part of the convention.
+        /// </summary>
+        [Test]
+        public void ForServiceGroups_UsesThePatternAsFixedPart()
+        {
+            ModellingNamingConvention convention = new() { UseAppPart = true, FixedPartLength = 4, FreePartLength = 3, ServiceGroupPattern = "SGX" };
+            ModellingNamingConvention serviceGroups = convention.ForServiceGroups();
+            ModellingManagedIdString idString = new() { NamingConvention = serviceGroups };
+            idString.FixedPart = serviceGroups.ServiceGroupPattern;
+            idString.SetAppPartFromExtId("APP-1234");
+            idString.FreePart = "001";
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(serviceGroups.FixedPartLength, Is.EqualTo(3));
+                Assert.That(serviceGroups.FreePartLength, Is.EqualTo(3));
+                Assert.That(serviceGroups.UseAppPart, Is.True);
+                Assert.That(idString.Whole, Is.EqualTo("SGX01234-001"));
+                Assert.That(idString.CombinedFixPart, Is.EqualTo("SGX01234"));
+            });
+        }
     }
 }

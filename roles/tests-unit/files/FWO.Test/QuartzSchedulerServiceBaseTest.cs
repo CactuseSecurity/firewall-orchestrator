@@ -429,6 +429,7 @@ namespace FWO.Test
             ISchedulerFactory schedulerFactory = Substitute.For<ISchedulerFactory>();
             CapturingApiConnection apiConnection = new();
             using TestApplicationLifetime appLifetime = new();
+            DateTime configuredStart = new(2026, 12, 16, 8, 30, 0, DateTimeKind.Unspecified);
             SimulatedGlobalConfig globalConfig = new()
             {
                 AutoDiscoverSleepTime = 2,
@@ -440,35 +441,42 @@ namespace FWO.Test
                 ImportLogDataSleepTime = 8,
                 UpdateRuleOwnerMappingSleepTime = 9,
                 VarianceAnalysisSleepTime = 10,
-                ImportLogDataSleepTimeUnit = LogDataImportIntervalUnit.Minutes
+                ImportLogDataSleepTimeUnit = LogDataImportIntervalUnit.Minutes,
+                AutoDiscoverStartAt = configuredStart,
+                ComplianceCheckStartAt = configuredStart,
+                ExternalRequestStartAt = configuredStart,
+                ImportAppDataStartAt = configuredStart,
+                ImpChangeNotifyStartAt = configuredStart,
+                ImportSubnetDataStartAt = configuredStart,
+                ImportLogDataStartAt = configuredStart,
+                VarianceAnalysisStartAt = configuredStart
             };
 
-            List<(object Service, TimeSpan Interval, string Suffix, int SleepTime, bool IsActive, bool HasStartAtScheduleKey)> services =
+            List<(object Service, TimeSpan Interval, string Suffix, int SleepTime, bool IsActive, DateTime? StartAt)> services =
             [
-                (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h", 2, true, true),
-                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), "m", 3, true, true),
-                (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s", 4, true, true),
-                (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h", 5, true, true),
-                (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s", 6, false, true),
-                (new ImportIpDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(7), "h", 7, true, true),
-                (new ImportLogDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(8), "m", 8, true, true),
-                (new UpdateRuleOwnerMappingSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(9), "s", 9, true, false),
-                (new VarianceAnalysisSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(10), "m", 10, true, true),
-                (new WhileSetActionSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime), "m", globalConfig.WhileSetActionSleepTime, true, true)
+                (new AutoDiscoverSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(2), "h", 2, true, configuredStart),
+                (new ComplianceSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(3), "m", 3, true, configuredStart),
+                (new ExternalRequestSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(4), "s", 4, true, configuredStart),
+                (new ImportAppDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(5), "h", 5, true, configuredStart),
+                (new ImportChangeNotifySchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(6), "s", 6, false, configuredStart),
+                (new ImportIpDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromHours(7), "h", 7, true, configuredStart),
+                (new ImportLogDataSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(8), "m", 8, true, configuredStart),
+                (new UpdateRuleOwnerMappingSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromSeconds(9), "s", 9, true, null),
+                (new VarianceAnalysisSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(10), "m", 10, true, configuredStart),
+                (new WhileSetActionSchedulerService(schedulerFactory, apiConnection, globalConfig, appLifetime), TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime), "m", globalConfig.WhileSetActionSleepTime, true, new DateTime(2000, 1, 1))
             ];
 
             try
             {
-                foreach ((object service, TimeSpan expectedInterval, string expectedSuffix, int expectedSleepTime, bool expectedIsActive, bool hasStartAtScheduleKey) in services)
+                foreach ((object service, TimeSpan expectedInterval, string expectedSuffix, int expectedSleepTime, bool expectedIsActive, DateTime? expectedStartAt) in services)
                 {
                     Assert.Multiple(() =>
                     {
                         Assert.That(ReadProtectedProperty<TimeSpan>(service, "Interval"), Is.EqualTo(expectedInterval));
                         Assert.That(ReadProtectedProperty<string>(service, "IntervalLogSuffix"), Is.EqualTo(expectedSuffix));
                         Assert.That(ReadProtectedProperty<int>(service, "SleepTime"), Is.EqualTo(expectedSleepTime));
-                        Assert.That(ReadProtectedProperty<DateTime>(service, "StartAt"), Is.Not.EqualTo(default(DateTime)));
+                        Assert.That(ReadProtectedProperty<DateTime?>(service, "StartAt"), Is.EqualTo(expectedStartAt));
                         Assert.That(ReadProtectedProperty<bool>(service, "IsActive"), Is.EqualTo(expectedIsActive));
-                        Assert.That(ReadProtectedProperty<object?>(service, "StartAtScheduleKey") is not null, Is.EqualTo(hasStartAtScheduleKey));
                         Assert.That(ReadProtectedProperty<string>(service, "DisabledLogMessage"), Is.Not.Empty);
                     });
                 }

@@ -225,12 +225,12 @@ the interrupted run and one resume entry per answer:
 }
 ```
 
-A rejected tool is not run; the model gets the rejection and its reason. As the harness keeps no state of the
-interrupted run, it trusts the answers of the client: an approved call runs with the tool and the arguments the resume
-entry names, also if the agent never asked for it. The binding of answers to recorded requests of the Agent Framework
-(`ApprovalResponseBindingChatClient`) is disabled, as it needs the session of the interrupted run. What an approved call
-can do is still bounded by the tools the MCP server offers the user and by the user's JWT; a call of a tool the user is
-not offered gets an error result. A run that sends a new user message instead of the answers drops the open approvals.
+The harness keeps a pending request for five minutes and accepts an answer once. The request binds the user,
+chat thread, tool call ID, tool name and arguments. The tool must still be offered when the user answers. For
+external tools, the server configuration revision must also still be active. A rejected or invalid answer
+produces a rejection result for the model. The internal MCP server checks the calling user's JWT for each call.
+The Agent Framework's session-based binding is disabled because each turn creates a new session. Pending requests
+live in memory on the harness instance that issued them and expire on restart.
 
 Known limitation: with Gemini, if a reply holds text and the call of a tool requiring confirmation, the resumed request
 holds two assistant messages in a row, which Gemini rejects. The cause is the function invocation of
@@ -358,6 +358,21 @@ The harness has two kinds of settings:
   (`Settings > Credentials`), which the AI settings reference. The harness reads them at startup, again every
   `SettingsRefreshSeconds`, and at once when the UI asks for it after saving (see [Settings refresh](#settings-refresh)),
   so a change applies without a restart.
+
+### External MCP servers
+
+Administrators can add trusted Streamable HTTP MCP servers in **Settings → AI Settings → External MCP servers**.
+New entries are disabled. Once enabled, the server's tools are available to everyone who can use the chat. The model
+can include FWO and chat data in tool arguments. The harness keeps external credentials separate from the FWO user JWT.
+
+For OAuth client credentials, select an FWO credential whose username contains the client ID. Discovery takes an
+expected issuer and verifies the advertised issuer before using the token endpoint. The manual option takes the
+HTTPS token URL and can use HTTP Basic at that endpoint. Add a scope or override the resource identifier when
+needed. The latter defaults to the MCP endpoint. An unavailable external server is skipped during tool discovery.
+
+The harness reads enabled entries and their assigned credentials from `v_ai_external_mcp_server`. External
+tools use the shared [tool confirmation](#tool-confirmation) flow. Once the settings refresh has applied a
+deactivation, the harness blocks new requests to that server and rejects outstanding approvals for it.
 
 Server settings:
 

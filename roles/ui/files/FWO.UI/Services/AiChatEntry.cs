@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FWO.Ai.Client;
+using FWO.Data.Ai;
 using Microsoft.Extensions.AI;
 
 namespace FWO.Ui.Services
@@ -60,7 +61,8 @@ namespace FWO.Ui.Services
             Request = request;
             FunctionCallContent? functionCall = request.ToolCall as FunctionCallContent;
             ToolName = functionCall?.Name ?? "";
-            Arguments = FormatArguments(functionCall?.Arguments);
+            bool externalApproval = request.RequestId.StartsWith(ExternalMcpServerSettings.kApprovalIdPrefix, StringComparison.Ordinal);
+            Arguments = FormatArguments(functionCall?.Arguments, truncate: !externalApproval);
         }
 
         /// <summary>The request of the run, to create the answer from.</summary>
@@ -72,23 +74,23 @@ namespace FWO.Ui.Services
         /// <summary>Name of the tool the AI wants to run.</summary>
         public string ToolName { get; }
 
-        /// <summary>Arguments of the tool call as indented JSON, cut to <see cref="kMaxArgumentsLength"/>.</summary>
+        /// <summary>Arguments as indented JSON. External approvals show the complete payload.</summary>
         public string Arguments { get; }
 
         /// <summary>Whether the user approved the call; null while the user has not answered.</summary>
         public bool? Approved { get; internal set; }
 
         /// <summary>
-        /// Returns the arguments as indented JSON, cut to <see cref="kMaxArgumentsLength"/>; empty without arguments.
+        /// Returns the arguments as indented JSON, optionally cut to <see cref="kMaxArgumentsLength"/>.
         /// </summary>
-        internal static string FormatArguments(IDictionary<string, object?>? arguments)
+        internal static string FormatArguments(IDictionary<string, object?>? arguments, bool truncate = true)
         {
             if (arguments == null || arguments.Count == 0)
             {
                 return "";
             }
             string json = JsonSerializer.Serialize(arguments, kArgumentsJsonOptions);
-            if (json.Length <= kMaxArgumentsLength)
+            if (!truncate || json.Length <= kMaxArgumentsLength)
             {
                 return json;
             }

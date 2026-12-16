@@ -4,6 +4,12 @@
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.
 - Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
+- AI chat: the AI uses the tools of external MCP servers (Streamable HTTP over HTTPS) that an admin adds in Settings > AI Settings > External MCP servers
+  - new table `ai_external_mcp_server`; the AI harness (role `ai-harness`) reads only the enabled servers and the credentials assigned to them through the new view `v_ai_external_mcp_server`, at the settings refresh of the harness
+  - new entries are disabled; the tools of an enabled server are offered to every user who may use the chat, named `mcp_ext_<server>__<tool>__<hash>`, so the model can pass FWO and chat data to them. Enable trusted servers only
+  - authentication none or OAuth 2.0 client credentials (client id as user name of an FWO credential): token endpoint by discovery with an expected issuer or as manual token URL, optional scope, resource identifier (default: the MCP endpoint) and HTTP Basic at the token endpoint; redirects are not followed
+  - loading the tools of all external servers is limited to 8 seconds per run; a server that does not answer by then, or fails, is left out of the run. An external tool call ends after 30 seconds
+- AI harness: tool approvals are bound to the request: the harness keeps each pending approval for five minutes for the user, chat thread, tool call, tool name and arguments, and accepts its answer once. An answer for an external server that was disabled or changed in the meantime is rejected
 
 ## 10.2.1 - Unreleased
 - Guardicore labels: further addresses of assets carrying a label (a second network interface, a container bridge such as 172.17.0.1) no longer fail label writes. The variance analysis no longer requests removing addresses of assets that carry the label through a modelled address, unless another asset carrying the label holds them too; the firewall writer lets addresses no IP criterion holds leave the label with assets that no longer match it after the write and only fails the task, naming the addresses and assets, for assets that still carry the label

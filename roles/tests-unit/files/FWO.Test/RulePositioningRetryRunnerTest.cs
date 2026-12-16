@@ -154,11 +154,11 @@ public class RulePositioningRetryRunnerTest
         bool actionGotLock = false;
         RecordingRulePositioningWorkflowCaller caller = new()
         {
-            Calculation = async _ =>
+            Calculation = async cancellationToken =>
             {
                 // a workflow action on the same ticket must not wait for a long running retry
-                using IDisposable? actionLock = await locks.TryAcquireAsync(kFirstTicketId, "workflow action")
-                    .WaitAsync(TimeSpan.FromSeconds(10));
+                using IDisposable? actionLock = await locks.TryAcquireAsync(kFirstTicketId, "workflow action", cancellationToken)
+                    .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
                 actionGotLock = actionLock != null;
                 return new RulePositioningWorkflowOutcome(RulePositioningWorkflowStatus.Stored);
             }

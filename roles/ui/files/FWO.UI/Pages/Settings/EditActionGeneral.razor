@@ -222,6 +222,7 @@
         {
             nameof(StateActionTypes.AddApproval) => new() { WfObjectScopes.RequestTask },
             nameof(StateActionTypes.BundleTasks) => new() { WfObjectScopes.Ticket },
+            nameof(StateActionTypes.RefreshRequestSnapshots) => new() { WfObjectScopes.Ticket },
             nameof(StateActionTypes.CreateFlow) => new() { WfObjectScopes.Ticket, WfObjectScopes.RequestTask },
             nameof(StateActionTypes.UpdateConnectionOwner) => new() { WfObjectScopes.Ticket },
             nameof(StateActionTypes.UpdateConnectionRelease) => new() { WfObjectScopes.Ticket },
@@ -250,6 +251,12 @@
         {
             nameof(StateActionTypes.DisplayConnection) => new() { StateActionEvents.OfferButton },
             nameof(StateActionTypes.TrafficPathAnalysis) => new() { StateActionEvents.OfferButton },
+            nameof(StateActionTypes.RefreshRequestSnapshots) => new()
+            {
+                StateActionEvents.OnSet,
+                StateActionEvents.OnLeave,
+                StateActionEvents.OfferButton
+            },
             _ => Enum.GetValues<StateActionEvents>().ToList()
         };
         if (!CanUseWhileSet(actionType) || !ScopeAllowsWhileSet(scope))

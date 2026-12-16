@@ -31,12 +31,14 @@
 /* The login page is rendered without a layout (see App.razor), so it has to span the
     viewport itself. A column flex box keeps the optional welcome message directly below the
     card. The free space is split 1:2 above and below the content, which places it at about a
-    third of the viewport height: exact centering puts the input fields optically too low. */
+    third of the viewport height: exact centering puts the input fields optically too low.
+    container-fluid (in Login.razor) supplies the side padding that the rows' negative margins
+    rely on; without it they overflow the viewport and force scrollbars. */
 .login-page {
     display: flex;
     flex-direction: column;
     min-height: 100dvh;
-    padding: 1rem 0;
+    padding-block: 1rem;
 }
 
 .login-page::before {

@@ -84,6 +84,7 @@ namespace FWO.Test
         [TestCase("04 Allow Exchange (COM-1611)", "Exchange (COM-1611)")]
         [TestCase("04 Allow ComSvc COM-1611", "ComSvc COM-1611")]
         [TestCase("04 Allow", "")]
+        [TestCase("04a Authenticate Exchange (COM-1611)", null)]
         [TestCase("06 Block Exchange (COM-1611)", null)]
         [TestCase("04 Allowed", null)]
         [TestCase(null, null)]

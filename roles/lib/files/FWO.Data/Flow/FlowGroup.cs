@@ -3,8 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace FWO.Data.Flow
 {
-    public abstract class FlowGroup
+    public abstract class FlowGroup : IFlowCatalogItem
     {
+        /// <inheritdoc />
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public int MappedManagementCount { get; set; }
+
         [JsonProperty("name"), JsonPropertyName("name")]
         public string Name { get; set; } = "";
 

@@ -55,15 +55,15 @@ namespace FWO.Services.Workflow
                 approvalParams = JsonSerializer.Deserialize<ApprovalParams>(extParams) ?? throw new JsonException("Extparams could not be parsed.");
             }
 
-            DateTime? deadline = null;
+            DateOnly? deadline = null;
             if (extParams != "")
             {
-                deadline = approvalParams.Deadline > 0 ? DateTime.Now.AddDays(approvalParams.Deadline) : null;
+                deadline = approvalParams.Deadline > 0 ? userConfig.Today().AddDays(approvalParams.Deadline) : null;
             }
             else
             {
                 int? appDeadline = PrioList.FirstOrDefault(x => x.NumPrio == ActTicket.Priority)?.ApprovalDeadline;
-                deadline = appDeadline != null && appDeadline > 0 ? DateTime.Now.AddDays((int)appDeadline) : null;
+                deadline = appDeadline != null && appDeadline > 0 ? userConfig.Today().AddDays((int)appDeadline) : null;
             }
 
             WfApproval approval = new()
@@ -72,7 +72,7 @@ namespace FWO.Services.Workflow
                 StateId = extParams != "" ? approvalParams.StateId : ActStateMatrix.LowestInputState,
                 ApproverGroup = extParams != "" ? approvalParams.ApproverGroup : "", // todo: get from owner ???,
                 TenantId = ActTicket.TenantId, // ??
-                Deadline = deadline,
+                DeadlineDate = deadline,
                 InitialApproval = ActReqTask.Approvals.Count == 0
             };
             if (!approval.InitialApproval && dbAcc != null)
@@ -92,7 +92,7 @@ namespace FWO.Services.Workflow
                 ActApproval.StateId = approval.StateId;
                 if (ActApproval.StateId >= ActStateMatrix.LowestEndState)
                 {
-                    ActApproval.ApprovalDate = DateTime.Now;
+                    ActApproval.ApprovalDate = DateTime.UtcNow;
                     ActApproval.ApproverDn = CurrentUserDn();
                 }
                 if (approval.OptComment() != null && approval.OptComment() != "")
@@ -134,7 +134,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.Approval.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };
@@ -246,7 +246,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.Approval.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = creator ?? userConfig.User,
                 CommentText = commentText
             };

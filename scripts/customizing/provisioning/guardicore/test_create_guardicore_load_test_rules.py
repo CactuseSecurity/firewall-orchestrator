@@ -21,6 +21,8 @@ EXPECTED_CREATED_RULES = 1001
 
 
 class StaticJsonResponse:
+    status_code: int = 200
+
     def __init__(self, payload: dict[str, Any] | None = None) -> None:
         self.payload = payload or {}
 
@@ -150,12 +152,12 @@ def test_publish_posts_revision(monkeypatch: MonkeyPatch):
 
     install_session_stub(monkeypatch, module, post_handler=post_handler)
 
-    module.publish(build_guardicore_config(module, timeout_seconds=15))
+    module.publish(build_guardicore_config(module, timeout_seconds=15), module.build_ruleset_name("src", "dst"))
 
     assert captured_calls == [
         {
             "endpoint": "https://gc.local/api/v4.0/visibility/policy/revisions",
-            "json": {"comments": "published guardicore load test rules"},
+            "json": {"comments": "published guardicore load test rules", "rulesets": ["load-test-src-to-dst"]},
             "timeout": 15,
         }
     ]

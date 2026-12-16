@@ -522,10 +522,11 @@ def _extract_label_result_page(result: Any) -> tuple[JsonDict | None, list[JsonD
 
 
 def _has_next_label_page(result_dict: JsonDict, object_count: int, offset: int) -> bool:
-    total_count = result_dict.get("total_count")
+    # the API v4 documents "total"; the label list of Centra also returns the older "total_count"
+    total = result_dict.get("total", result_dict.get("total_count"))
     next_offset = offset + object_count
-    if isinstance(total_count, int):
-        return next_offset < total_count
+    if isinstance(total, int):
+        return next_offset < total
     return object_count >= DEFAULT_GUARDICORE_LABELS_PAGE_SIZE
 
 
@@ -536,7 +537,6 @@ def fetch_existing_guardicore_labels(config: GuardicoreConfig) -> set[tuple[str,
     }
     endpoint = config.base_url.rstrip("/") + DEFAULT_GUARDICORE_LABELS_LIST_ENDPOINT
     base_params = {
-        "expand": "dynamic_assets",
         "fields": DEFAULT_GUARDICORE_LABELS_LIST_FIELDS,
         "max_results": DEFAULT_GUARDICORE_LABELS_PAGE_SIZE,
         # Keep legacy alias for compatibility with older Guardicore releases.

@@ -281,7 +281,7 @@ namespace FWO.Services.Modelling
             QueueAllAppServersForAssignment();
             await WriteAppServerChanges("add_app_role");
             ActAppRole.Creator = userConfig.User.Name;
-            ActAppRole.CreationDate = DateTime.Now;
+            ActAppRole.CreationDate = DateTime.UtcNow;
             AppRoles.Add(ActAppRole);
             AvailableNwElems.Add(new KeyValuePair<int, long>((int)ModellingTypes.ModObjectType.AppRole, ActAppRole.Id));
             return true;

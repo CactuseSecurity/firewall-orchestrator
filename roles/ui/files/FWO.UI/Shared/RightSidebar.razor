@@ -338,12 +338,12 @@
             {
                 if (rsbTimeShortcut == LSBTime.TimeShortcut)
                     return false;
-                rsbTimeStart = DateTime.Now.ToString(DynGraphqlQuery.fullTimeFormat);
+                rsbTimeStart = DateTime.UtcNow.ToString("O");
                 rsbTimeShortcut = LSBTime.TimeShortcut;
             }
             else
             {
-                rsbTimeStart = LSBTime.ReportTime.ToString(DynGraphqlQuery.fullTimeFormat);
+                rsbTimeStart = DynGraphqlQuery.ForTimeZone(userConfig).FixedInstant(LSBTime.ReportTime);
                 rsbTimeShortcut = "";
             }
 
@@ -351,7 +351,7 @@
         }
         else if (SelectedReportType.IsChangeReport())
         {
-            (rsbTimeStart, rsbTimeEnd) = DynGraphqlQuery.ResolveTimeRange(LSBTime);
+            (rsbTimeStart, rsbTimeEnd) = DynGraphqlQuery.ForTimeZone(userConfig).ResolveUtcRange(LSBTime);
             rsbTimeShortcut = ""; // the time of a rule report has to be set again when switching back to it
         }
 
@@ -362,7 +362,7 @@
     {
         Dictionary<string, object> queryVars = new()
         {
-            [QueryVar.Time] = time != "" ? time : DateTime.Now.ToString(DynGraphqlQuery.fullTimeFormat),
+            [QueryVar.Time] = time != "" ? time : DateTime.UtcNow.ToString("O"),
         };
         var response = await apiConnection.SendQuerySafeAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, queryVars);
         if (!TryGetResult(response, userConfig.GetText("object_fetch"), out var result))
@@ -459,24 +459,32 @@
             var mgtUpdated = managementsUpdate.ManagementData.FirstOrDefault(m => m.Id == id);
             if (mgtUpdated != null)
             {
-                if (objType == ObjCategory.all || objType == ObjCategory.nobj)
-                {
-                    mgt.Objects = mgtUpdated.Objects;
-                    mgt.ReportObjects = mgtUpdated.ReportObjects;
-                }
-                if (objType == ObjCategory.all || objType == ObjCategory.nsrv)
-                {
-                    mgt.Services = mgtUpdated.Services;
-                    mgt.ReportServices = mgtUpdated.ReportServices;
-                }
-                if (objType == ObjCategory.all || objType == ObjCategory.user)
-                {
-                    mgt.Users = mgtUpdated.Users;
-                    mgt.ReportUsers = mgtUpdated.ReportUsers;
-                }
+                TakeOverFetchedObjects(mgt, mgtUpdated, objType);
             }
             await hasChangedCallback();
         });
+    }
+
+    /// <summary>
+    /// Takes the fetched objects, services or users (or all of them) over into the displayed management.
+    /// </summary>
+    private static void TakeOverFetchedObjects(ManagementReport mgt, ManagementReport mgtUpdated, ObjCategory objType)
+    {
+        if (objType == ObjCategory.all || objType == ObjCategory.nobj)
+        {
+            mgt.Objects = mgtUpdated.Objects;
+            mgt.ReportObjects = mgtUpdated.ReportObjects;
+        }
+        if (objType == ObjCategory.all || objType == ObjCategory.nsrv)
+        {
+            mgt.Services = mgtUpdated.Services;
+            mgt.ReportServices = mgtUpdated.ReportServices;
+        }
+        if (objType == ObjCategory.all || objType == ObjCategory.user)
+        {
+            mgt.Users = mgtUpdated.Users;
+            mgt.ReportUsers = mgtUpdated.ReportUsers;
+        }
     }
 
     private async Task FetchReportTabContent(ObjCategory objType, Func<Task> hasChangedCallback, long id)

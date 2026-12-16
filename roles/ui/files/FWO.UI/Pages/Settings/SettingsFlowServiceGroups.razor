@@ -14,14 +14,14 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("service_groups"))</h3>
+    <h3>@(userConfig.GetText("flow_service_groups"))</h3>
     <HelpLink Page="settings/flows/servicegroups" />
 </div>
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_service_groups"))</h4>
 </div>
-<div class="text-muted small mb-2">@DuplicateGroups.Count</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
 @if (DuplicateGroups.Count > 0)
 {
@@ -45,7 +45,7 @@
         <Column TableItem="FlowSvcGroupDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -58,16 +58,16 @@ else
 }
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_service_groups"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_service_groups"))</h4>
     <div class="btn-group">
-        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowSvcGroups, true)">
+        <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowSvcGroups(), true)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
             }
             @(DisplayService.DisplayButton(userConfig, "show_in_request_module", Icons.Check))
         </button>
-        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(FilteredFlowSvcGroups, false)">
+        <button type="button" class="btn btn-sm btn-secondary" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowSvcGroups(), false)">
             @if (workInProgress)
             {
                 <Loading CssClass="me-1" />
@@ -77,20 +77,27 @@ else
     </div>
 </div>
 
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
+
 <FlowObjectTable TItem="FlowSvcGroup"
-                 FilteredItems="FilteredFlowSvcGroups"
-                 FilteredCount="FilteredFlowSvcGroups.Count"
+                 FilteredItems="GetFilteredFlowSvcGroups()"
                  TotalCount="flowSvcGroups.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("actions"))" Field="@(svcGroup => svcGroup.Id)" Sortable="false" Filterable="false" Context="svcGroup">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcGroup(svcGroup)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditSvcGroup(svcGroup)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(svcGroup.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowSvcGroup" Title="@(userConfig.GetText("id"))" Field="@(svcGroup => svcGroup.Id)" Sortable="true" Filterable="true" />
@@ -106,6 +113,7 @@ else
                 @BuildFlowSvcGroupMemberDetails(svcGroup.Id)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowSvcGroup" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -146,9 +154,12 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="members" ExplanationTextKey="U5036"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
 <FlowDuplicateResolver TItem="NetworkService"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_service_groups"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -159,15 +170,15 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowSvcGroupName (#@SelectedDuplicateGroup.FlowSvcGroupId)</div>
-            <div class="text-muted small">@BuildFlowSvcGroupMemberDetails(SelectedDuplicateGroup.FlowSvcGroupId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("members")}: {BuildFlowSvcGroupMemberDetails(SelectedDuplicateGroup.FlowSvcGroupId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkService" Title="@(userConfig.GetText("uid"))" Field="@(service => service.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkService" Title="@(userConfig.GetText("name"))" Field="@(service => service.Name)" Sortable="false" Filterable="false" Context="service">
+        <Column TableItem="NetworkService" Title="@(userConfig.GetText("name_port_protocol"))" Field="@(service => service.Name)" Sortable="false" Filterable="false" Context="service">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(service) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(service) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkServiceTechnicalDetails(service, false)
                 </span>
             </Template>
@@ -187,6 +198,8 @@ else
     private List<FlowSvcGroupDuplicateGroup> duplicateGroups = [];
     private List<IpProtocol> ipProtos = [];
     private FlowSvcGroupDuplicateGroup? SelectedDuplicateGroup;
+    private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
 
     /// <summary>
@@ -222,6 +235,8 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcGroups, customServiceManagements);
+            coverage = FlowManagementCoverage.Build(customServiceManagements, management => (management.Services ?? []).Select(member => member.FlowServiceGroupId));
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
 
             workInProgress = false;
         }
@@ -237,7 +252,10 @@ else
     private List<FlowSvcGroupDuplicateGroup> DuplicateGroups =>
         duplicateGroups;
 
-    private List<FlowSvcGroup> FilteredFlowSvcGroups =>
+    /// <summary>
+    /// Returns the service groups matching the search text, or all of them without a search text.
+    /// </summary>
+    private List<FlowSvcGroup> GetFilteredFlowSvcGroups() =>
         string.IsNullOrWhiteSpace(groupSearchText)
             ? flowSvcGroups
             : [.. flowSvcGroups.Where(svcGroup => BuildFlowSvcGroupSearchText(svcGroup)
@@ -255,6 +273,53 @@ else
             SvcGroupMembers = [.. svcGroup.SvcGroupMembers]
         };
         EditMode = true;
+    }
+
+    /// <summary>
+    /// The row of the given flow group with the groups of all managements mapped to it.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowGroupId)
+    {
+        FlowSvcGroup? flowGroup = flowSvcGroups.FirstOrDefault(group => group.Id == flowGroupId);
+        if (flowGroup == null)
+        {
+            return null;
+        }
+        FlowCustomObjectRow row = new()
+        {
+            FlowObjectId = flowGroup.Id,
+            Name = flowGroup.Name,
+            Details = flowGroup.SvcGroupMembers.Count.ToString(),
+            ShowInRequestModule = flowGroup.ShowInRequestModule
+        };
+        IEnumerable<FlowObjectMappingRow> mappings = customServiceManagements.SelectMany(management => (management.Services ?? [])
+            .Where(service => service.FlowServiceGroupId == flowGroup.Id)
+            .Select(service => FlowObjectMappingRow.Create(management, flowGroup.Id, service.Id, service.Name, service.Uid, service.FlowActive)));
+        return FlowCustomObjectRows.Build([row], mappings).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowGroupId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowGroupId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow group {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.ServiceGroup, row, mapping);
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
     }
 
     private void CloseEditor()

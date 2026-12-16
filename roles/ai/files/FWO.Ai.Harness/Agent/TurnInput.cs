@@ -19,7 +19,11 @@ namespace FWO.Ai.Harness.Agent;
 /// </list>
 /// A turn answering tool approval requests continues the turn the requests interrupted, so the conversation it sends
 /// ends with the history of that turn, not with new input. The history (everything before the new input) and the new
-/// input are kept apart, so that only the history is compacted. The AG-UI state and context are ignored.
+/// input are kept apart, so that only the history is compacted. Of the forwarded properties of an AG-UI input, the turn
+/// also takes the page of the FWO UI the user is on and appends a note naming it to a new user message (see
+/// <see cref="UiPage"/>); a turn naming a prompt or answering approval requests gets no note. It also takes the language
+/// the user has chosen in the UI (see <see cref="UiLanguage"/>), which the instructions of the agent name. The AG-UI
+/// state and context are ignored.
 /// </summary>
 internal sealed class TurnInput
 {
@@ -29,11 +33,13 @@ internal sealed class TurnInput
     /// <summary>
     /// Creates the input from its parts, see <see cref="Read"/>.
     /// </summary>
-    private TurnInput(List<ChatMessage> history, List<ChatMessage> newInput, PromptRequest? prompt)
+    private TurnInput(List<ChatMessage> history, List<ChatMessage> newInput, PromptRequest? prompt, string? page, string? language)
     {
         History = history;
         this.newInput = newInput;
         this.prompt = prompt;
+        Page = page;
+        Language = language;
     }
 
     /// <summary>
@@ -42,8 +48,9 @@ internal sealed class TurnInput
     internal IReadOnlyList<ChatMessage> History { get; }
 
     /// <summary>
-    /// The new input the run sends itself: the new user message or the answers to tool approval requests; none for a
-    /// run naming a prompt, whose messages come from the MCP server (see <see cref="GetNewMessagesAsync"/>).
+    /// The new input the run sends itself: the new user message, followed by the note naming the page if the run names
+    /// one (see <see cref="UiPage.AddToMessage"/>), or the answers to tool approval requests; none for a run naming a
+    /// prompt, whose messages come from the MCP server (see <see cref="GetNewMessagesAsync"/>).
     /// </summary>
     internal IReadOnlyList<ChatMessage> SentInput => newInput;
 
@@ -51,6 +58,18 @@ internal sealed class TurnInput
     /// Name of the MCP prompt the run names as new input, null for a run sending a text or answering approval requests.
     /// </summary>
     internal string? PromptName => prompt?.Name;
+
+    /// <summary>
+    /// Path of the page of the FWO UI the user is on, which the run names in its forwarded properties (empty for the
+    /// start page); null if it names none. See <see cref="UiPage"/>.
+    /// </summary>
+    internal string? Page { get; }
+
+    /// <summary>
+    /// Language the user has chosen in the FWO UI, which the run names in its forwarded properties; null if it names
+    /// none. See <see cref="UiLanguage"/>.
+    /// </summary>
+    internal string? Language { get; }
 
     /// <summary>
     /// Whether the run names a prompt and sends no messages besides it (no conversation so far and no approval
@@ -65,8 +84,8 @@ internal sealed class TurnInput
     /// </summary>
     /// <param name="messages">Messages of the run: the conversation of the client</param>
     /// <param name="options">Run options; for an AG-UI run they carry the AG-UI input</param>
-    /// <exception cref="ArgumentException">The run has no new input, more than one kind of new input, or a malformed
-    /// prompt.</exception>
+    /// <exception cref="ArgumentException">The run has no new input, more than one kind of new input, a malformed
+    /// prompt, a malformed page or a malformed language.</exception>
     /// <exception cref="NotSupportedException">The AG-UI input declares client tools.</exception>
     internal static TurnInput Read(IEnumerable<ChatMessage> messages, AgentRunOptions? options)
     {
@@ -82,15 +101,17 @@ internal sealed class TurnInput
         // the AG-UI hosting appends the approval requests and answers of the resume entries after the messages
         List<ChatMessage> approvals = filteredMessages.Where(ConversationFilter.HoldsApprovalsOnly).ToList();
         PromptRequest? prompt = PromptRequest.FromForwardedProperties(aguiInput?.ForwardedProperties);
+        string? page = UiPage.FromForwardedProperties(aguiInput?.ForwardedProperties);
+        string? language = UiLanguage.FromForwardedProperties(aguiInput?.ForwardedProperties);
         bool answersApprovals = approvals.Any(message => message.Contents.OfType<ToolApprovalResponseContent>().Any());
         ValidateNewInput(history, prompt, answersApprovals);
         if (answersApprovals || prompt != null)
         {
-            return new TurnInput(history, approvals, prompt);
+            return new TurnInput(history, approvals, prompt, page, language);
         }
-        List<ChatMessage> newText = history.GetRange(history.Count - 1, 1);
+        List<ChatMessage> newText = [UiPage.AddToMessage(history[^1], page)];
         history.RemoveAt(history.Count - 1);
-        return new TurnInput(history, newText, prompt);
+        return new TurnInput(history, newText, prompt, page, language);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -22,6 +23,14 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsOwnerLifecyclesTest
     {
+        private readonly List<(Exception? Exception, string Title, string Message, bool Error)> messages = [];
+
+        [SetUp]
+        public void SetUp()
+        {
+            messages.Clear();
+        }
+
         [Test]
         public async Task SettingsOwnerLifecycles_InitializesAndShowsAdminActions()
         {
@@ -148,23 +157,370 @@ namespace FWO.Test
             });
         }
 
-        private static BunitContext CreateContext()
+        [Test]
+        public async Task Render_ShowsLoadingUntilStatesAreFetched()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { PendingFetch = new TaskCompletionSource<bool>() };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig());
+
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+
+            await page.InvokeAsync(() => apiConnection.PendingFetch.SetResult(true));
+
+            page.WaitForAssertion(() => Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Is.Empty));
+        }
+
+        [Test]
+        public async Task Render_FetchErrorIsReportedAndPageStillShown()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { ThrowOnQuery = OwnerQueries.getOwnerLifeCycleStates };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain(userConfig.GetText("add_owner_lc_state"))));
+            Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                message => message.Exception != null && message.Title == userConfig.GetText("fetch_data")));
+        }
+
+        [Test]
+        public async Task Render_AuditorSeesDisabledDeleteAndSave()
+        {
+            await using BunitContext context = CreateContext(Roles.Auditor);
+            RecordingOwnerLifecycleApiConnection apiConnection = new()
+            {
+                OwnerLifeCycleStates = [new OwnerLifeCycleState { Id = 1, Name = "Active", ActiveState = true }]
+            };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig(Roles.Auditor);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")).Single().HasAttribute("disabled"), Is.True));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("save")).Single().HasAttribute("disabled"), Is.True));
+        }
+
+        [Test]
+        public async Task Render_WithoutManualOwnerAdminHidesActions()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new()
+            {
+                OwnerLifeCycleStates = [new OwnerLifeCycleState { Id = 1, Name = "Active", ActiveState = true }]
+            };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            userConfig.AllowManualOwnerAdmin = false;
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain("Active")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(FindButtons(page, userConfig.GetText("add_owner_lc_state")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("edit")), Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("delete")), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task AddButton_OpensPopupAndSavesNewState()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { NewId = 42 };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("add_owner_lc_state")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(page.FindAll("input[type=text]"), Has.Count.EqualTo(1)));
+            await page.InvokeAsync(() => page.Find("input[type=text]").Change("Retired"));
+            await page.InvokeAsync(() => page.Find("input[type=checkbox]").Change(true));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("save")).Single().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.False));
+            List<OwnerLifeCycleState> states = GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates");
+            Assert.Multiple(() =>
+            {
+                Assert.That(states, Has.Count.EqualTo(1));
+                Assert.That(states[0].Id, Is.EqualTo(42));
+                Assert.That(states[0].Name, Is.EqualTo("Retired"));
+                Assert.That(states[0].ActiveState, Is.True);
+                Assert.That(page.Markup, Does.Contain("Retired"));
+            });
+        }
+
+        [Test]
+        public async Task EditButton_CancelClosesPopupWithoutSaving()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new()
+            {
+                OwnerLifeCycleStates = [new OwnerLifeCycleState { Id = 3, Name = "Draft", ActiveState = true }]
+            };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.True));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("cancel")).Single().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.False);
+                Assert.That(GetMember<bool>(page.Instance, "AddLifeCycleMode"), Is.False);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(OwnerQueries.updateOwnerLifeCycle));
+            });
+        }
+
+        [Test]
+        public async Task PopupCloseButton_ClosesEditPopup()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new()
+            {
+                OwnerLifeCycleStates = [new OwnerLifeCycleState { Id = 3, Name = "Draft", ActiveState = true }]
+            };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("edit")).Single().Click());
+            await page.InvokeAsync(() => page.Find("button.popup-close").Click());
+
+            Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.False);
+        }
+
+        [Test]
+        public async Task DeleteButton_ConfirmRemovesState()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new()
+            {
+                OwnerLifeCycleStates = [new OwnerLifeCycleState { Id = 9, Name = "Obsolete", ActiveState = false }]
+            };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Single().Click());
+            page.WaitForAssertion(() => Assert.That(page.Markup, Does.Contain(userConfig.GetText("U5219") + "Obsolete?")));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            page.WaitForAssertion(() => Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates"), Is.Empty));
+            Assert.That(GetMember<bool>(page.Instance, "DeleteLifeCycleMode"), Is.False);
+        }
+
+        [Test]
+        public async Task DeleteLifeCycle_ApiErrorIsReported()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { ThrowOnQuery = OwnerQueries.deleteOwnerLifeCycle };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            OwnerLifeCycleState state = new() { Id = 9, Name = "Obsolete" };
+            SetMember(page.Instance, "OwnerLifeCycleStates", new List<OwnerLifeCycleState> { state });
+            SetMember(page.Instance, "actLifeCycleState", state);
+            SetMember(page.Instance, "DeleteLifeCycleMode", true);
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "DeleteLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates"), Has.Count.EqualTo(1));
+                Assert.That(GetMember<bool>(page.Instance, "DeleteLifeCycleMode"), Is.True);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Exception != null && message.Title == userConfig.GetText("delete_owner_lc_state")));
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_EmptyNameIsRejected()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new();
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            SetMember(page.Instance, "AddLifeCycleMode", true);
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState { Name = "" });
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Not.Contain(OwnerQueries.newOwnerLifeCycle));
+                Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.True);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Message == userConfig.GetText("E5102") && message.Error));
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_SanitizedNameIsReportedAndSaved()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new();
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            SetMember(page.Instance, "AddLifeCycleMode", true);
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState { Name = "  Spaced  " });
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates")[0].Name, Is.EqualTo("Spaced"));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Message == userConfig.GetText("U0001")));
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_AddWithoutReturnedIdIsReported()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { ReturnNoNewIds = true };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            SetMember(page.Instance, "AddLifeCycleMode", true);
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState { Name = "Retired" });
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates"), Is.Empty);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Message == userConfig.GetText("E5293") && message.Error));
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_UpdateOfOtherIdIsReported()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { UpdatedIdOverride = 999 };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            OwnerLifeCycleState current = new() { Id = 5, Name = "Draft" };
+            SetMember(page.Instance, "OwnerLifeCycleStates", new List<OwnerLifeCycleState> { current });
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState(current) { Name = "Published" });
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates")[0].Name, Is.EqualTo("Draft"));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Message == userConfig.GetText("E5293") && message.Error));
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_UpdateOfUnlistedStateKeepsList()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new();
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<UserConfig>(CreateUserConfig());
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            SetMember(page.Instance, "OwnerLifeCycleStates", new List<OwnerLifeCycleState> { new() { Id = 1, Name = "Other" } });
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState { Id = 5, Name = "Unlisted" });
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(OwnerQueries.updateOwnerLifeCycle));
+                Assert.That(GetMember<List<OwnerLifeCycleState>>(page.Instance, "OwnerLifeCycleStates").Select(state => state.Name).ToList(), Is.EqualTo(new List<string> { "Other" }));
+                Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task SaveLifeCycle_ApiErrorIsReported()
+        {
+            await using BunitContext context = CreateContext();
+            RecordingOwnerLifecycleApiConnection apiConnection = new() { ThrowOnQuery = OwnerQueries.newOwnerLifeCycle };
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            IRenderedComponent<SettingsOwnerLifecycles> page = RenderPage(context);
+            SetMember(page.Instance, "AddLifeCycleMode", true);
+            SetMember(page.Instance, "EditLifeCycleMode", true);
+            SetMember(page.Instance, "actLifeCycleState", new OwnerLifeCycleState { Name = "Retired" });
+
+            await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "SaveLifeCycle"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(page.Instance, "EditLifeCycleMode"), Is.True);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
+                    message => message.Exception != null && message.Title == userConfig.GetText("edit_owner_lc_state")));
+            });
+        }
+
+        private IRenderedComponent<SettingsOwnerLifecycles> RenderPage(BunitContext context)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, error) => messages.Add((exception, title, message, error));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsOwnerLifecycles>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static List<IElement> FindButtons(IRenderedComponent<SettingsOwnerLifecycles> page, string text)
+        {
+            return [.. page.FindAll("button").Where(button => button.TextContent.Trim() == text)];
+        }
+
+        private static BunitContext CreateContext(string role = Roles.Admin)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(role));
             context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
             return context;
         }
 
-        private static SimulatedUserConfig CreateUserConfig()
+        private static SimulatedUserConfig CreateUserConfig(string role = Roles.Admin)
         {
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = [Roles.Admin];
+            userConfig.User.Roles = [role];
             userConfig.AllowManualOwnerAdmin = true;
             userConfig.ModIconify = false;
             return userConfig;
@@ -221,11 +577,28 @@ namespace FWO.Test
             public List<string> Queries { get; } = [];
             public List<OwnerLifeCycleState> OwnerLifeCycleStates { get; set; } = [];
             public int NewId { get; set; } = 10;
+            public string? ThrowOnQuery { get; set; }
+            public bool ReturnNoNewIds { get; set; }
+            public int? UpdatedIdOverride { get; set; }
+            public TaskCompletionSource<bool>? PendingFetch { get; set; }
 
-            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
+                if (query == ThrowOnQuery)
+                {
+                    throw new InvalidOperationException($"Simulated failure of {query}");
+                }
 
+                if (query == OwnerQueries.getOwnerLifeCycleStates && PendingFetch != null)
+                {
+                    await PendingFetch.Task;
+                }
+                return await Answer<QueryResponseType>(query, variables);
+            }
+
+            private Task<QueryResponseType> Answer<QueryResponseType>(string query, object? variables)
+            {
                 if (query == OwnerQueries.getOwnerLifeCycleStates && typeof(QueryResponseType) == typeof(List<OwnerLifeCycleState>))
                 {
                     List<OwnerLifeCycleState> result = OwnerLifeCycleStates.Select(state => new OwnerLifeCycleState(state)).ToList();
@@ -234,6 +607,10 @@ namespace FWO.Test
 
                 if (query == OwnerQueries.newOwnerLifeCycle && typeof(QueryResponseType) == typeof(ReturnIdWrapper))
                 {
+                    if (ReturnNoNewIds)
+                    {
+                        return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = null });
+                    }
                     ReturnId[] returnIds = new ReturnId[1];
                     returnIds[0] = new ReturnId { NewId = NewId };
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = returnIds });
@@ -241,7 +618,7 @@ namespace FWO.Test
 
                 if (query == OwnerQueries.updateOwnerLifeCycle && typeof(QueryResponseType) == typeof(ReturnId))
                 {
-                    return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedId = GetIntValue(variables, "id") });
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedId = UpdatedIdOverride ?? GetIntValue(variables, "id") });
                 }
 
                 if (query == OwnerQueries.deleteOwnerLifeCycle && typeof(QueryResponseType) == typeof(ReturnId))

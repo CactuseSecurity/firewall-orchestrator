@@ -233,7 +233,10 @@ tag trigger makes step 3 of the lifecycle bite: pull requests that were green on
 sealed version turn red immediately. Neither case needs a push to the pull request. The tag
 list and merge result are read when the gate runs, so a re-run reaches the current verdict.
 The workflow warns if its query reaches the limit of 200 open pull requests because any
-additional pull requests may retain stale gates.
+additional pull requests may retain stale gates. GitHub re-runs a gate run only within 30 days
+of its creation; such a pull request is only named in a warning. After `develop` advances, the
+required up-to-date setting (see [Required status check](#required-status-check)) still makes it
+run its gate again before it can merge.
 
 The **Version tag guard** workflow
 ([`.github/workflows/version-tag-guard.yml`](../../.github/workflows/version-tag-guard.yml))
@@ -241,9 +244,12 @@ reports, after the fact, a version tag created on a commit carrying a different
 `product_version`, a sealing tag outside the `develop`/`main` line, and a push to
 `develop` that landed on an already sealed version.
 
-One gap remains by design: a merge completed in the same moment a sealing tag is pushed
-can still land on the version being sealed. The `develop` audit job reports it within
-minutes; it cannot prevent it.
+Two gaps remain by design. A merge completed in the same moment a sealing tag is pushed
+can still land on the version being sealed. And a pull request whose gate run is at least 30
+days old, and that is still up to date with `develop`, keeps its green result when a sealing tag
+is pushed, because GitHub no longer re-runs that run (see
+[Accepted gap](github/version-gate-workflow.md#accepted-gap)). The `develop` audit job reports
+either merge within minutes; it cannot prevent it.
 
 The rules live in [`scripts/ci/version_gate.py`](../../scripts/ci/version_gate.py) and are
 unit tested in `scripts/ci/test_version_gate.py`. For the workflow mechanics see
@@ -323,9 +329,10 @@ stable release tag fast-forwards `main`; merging the workflow only into `develop
 activate its `pull_request_target` trigger. The refresh workflow can re-run existing checks but
 cannot create their first run.
 
-Do not enable "Require branches to be up to date before merging" for the sake of the
-gate. The gate already evaluates the merge result, so an out-of-date pull request is
-judged by what merging it would actually produce.
+Also enable "Require branches to be up to date before merging" for `develop`. The gate
+already evaluates the merge result, so its verdict does not depend on it. But the Version gate
+refresh cannot re-run a gate run older than 30 days: this setting is what makes every pull
+request update, and so run its gate again, before it can merge onto a new `develop`.
 
 The environment pattern and the tag ruleset are separate controls. The
 environment prevents branch workflows from reading the private key. The tag

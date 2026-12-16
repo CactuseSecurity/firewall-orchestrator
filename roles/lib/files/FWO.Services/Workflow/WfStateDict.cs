@@ -20,7 +20,15 @@ namespace FWO.Services.Workflow
 
         public async Task Init(ApiConnection apiConnection)
         {
-            List<WfState> states = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
+            Init(await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates));
+        }
+
+        /// <summary>
+        /// Fills the dictionary from states already loaded, e.g. by the initialization of the workflow handler.
+        /// </summary>
+        /// <param name="states">The workflow states.</param>
+        public void Init(IEnumerable<WfState> states)
+        {
             Name = [];
             foreach (var state in states)
             {

@@ -145,7 +145,67 @@ class TestGetNativeConfig:
             gc_const.GC_PAGING_ASSETS,
             gc_const.GC_PAGING_LABELS_AND_RULES,
         ]
+        assert get_all.call_args_list[0].kwargs == {
+            "extra_params": {"criteria_limit": gc_const.GC_LABEL_CRITERIA_LIMIT}
+        }
         assert get_all.call_args_list[2].kwargs == {"extra_params": {"expand": "labels"}}
+
+    def test_warns_about_labels_read_without_all_their_criteria(self, mocker: MockerFixture) -> None:
+        session = unittest.mock.MagicMock()
+        session.__enter__.return_value = session
+        session.headers = {}
+        mocker.patch.object(gc_getter.requests, "Session", return_value=session)
+        mocker.patch.object(gc_getter, "login", return_value="tok")
+        cut_off_label: dict[str, Any] = {
+            "id": "l",
+            "key": "AppRole",
+            "value": "AR1",
+            "dynamic_criteria": [{"field": "numeric_ip_addresses", "op": "SUBNET", "argument": "10.0.0.0/24"}],
+            "dynamic_criteria_counter": 1500,
+        }
+        mocker.patch.object(gc_getter, "get_all_objects", side_effect=[[cut_off_label], [], [], []])
+        warning = mocker.patch.object(gc_getter.FWOLogger, "warning")
+
+        gc_getter.get_native_config("https://gc", "u", "p")
+
+        warning.assert_called_once()
+        assert "1 of 1500 dynamic_criteria" in warning.call_args.args[0]
+        assert "'AppRole: AR1'" in warning.call_args.args[0]
+
+
+COMPLETE_OR_UNCOUNTED_LABELS: list[dict[str, Any]] = [
+    {"dynamic_criteria": [{}, {}]},
+    {"dynamic_criteria": [{}, {}], "dynamic_criteria_counter": 2},
+    {"dynamic_criteria": [{}, {}], "dynamic_criteria_counter": 1},
+    {"dynamic_criteria": [], "dynamic_criteria_counter": "many"},
+    {"dynamic_criteria": [], "dynamic_criteria_counter": True},
+]
+
+
+class TestGetIncompleteCriteria:
+    def test_names_the_lists_with_fewer_criteria_than_their_counter(self) -> None:
+        label: dict[str, Any] = {
+            "dynamic_criteria": [{}, {}],
+            "dynamic_criteria_counter": 128,
+            "static_criteria": [{}],
+            "static_criteria_counter": 1,
+            "implicit_criteria_counter": 3,
+        }
+
+        assert gc_getter.get_incomplete_criteria(label) == ["2 of 128 dynamic_criteria", "0 of 3 implicit_criteria"]
+
+    @pytest.mark.parametrize("label", COMPLETE_OR_UNCOUNTED_LABELS)
+    def test_complete_or_uncounted_lists_are_not_named(self, label: dict[str, Any]) -> None:
+        assert gc_getter.get_incomplete_criteria(label) == []
+
+    def test_complete_labels_raise_no_warning(self, mocker: MockerFixture) -> None:
+        warning = mocker.patch.object(gc_getter.FWOLogger, "warning")
+
+        gc_getter.warn_on_incomplete_criteria(
+            [{"key": "k", "value": "v", "dynamic_criteria": [], "dynamic_criteria_counter": 0}]
+        )
+
+        warning.assert_not_called()
 
     @pytest.mark.parametrize(
         ("verify_certs", "expected"),

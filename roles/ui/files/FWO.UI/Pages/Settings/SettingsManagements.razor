@@ -576,14 +576,22 @@
             DisplayMessageInUi(null, checkCause, userConfig.GetText("E5104"), true);
             return false;
         }
-        if (!mgm.ImportDisabled && managements.FirstOrDefault(existingManagement => existingManagement.Hostname == mgm.Hostname && existingManagement.Port == mgm.Port 
-            && existingManagement.ConfigPath == mgm.ConfigPath && (existingManagement.SuperManagerId == null || existingManagement.SuperManagerId == mgm.SuperManagerId)
-            && existingManagement.Id != mgm.Id && !existingManagement.ImportDisabled) != null)
+        if (!mgm.ImportDisabled && managements.Exists(existingManagement => ImportsSameSource(existingManagement, mgm)))
         {
             DisplayMessageInUi(null, checkCause, userConfig.GetText("E5105"), true);
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Checks whether another active management already imports from the same host, port and config path.
+    /// </summary>
+    private static bool ImportsSameSource(Management existingManagement, Management mgm)
+    {
+        return existingManagement.Hostname == mgm.Hostname && existingManagement.Port == mgm.Port
+            && existingManagement.ConfigPath == mgm.ConfigPath && (existingManagement.SuperManagerId == null || existingManagement.SuperManagerId == mgm.SuperManagerId)
+            && existingManagement.Id != mgm.Id && !existingManagement.ImportDisabled;
     }
 
     private void Cancel()

@@ -125,8 +125,7 @@
                                         <Append>
                                             <button @onclick="() => AddCommunicationZone(addDel.SubzonesToAdd, ref subzoneToAdd, ref subzoneInputClass)"
                                                     type="button"
-                                                    style="width: 60px"
-                                                    class="btn btn-success"
+                                                    class="btn btn-success btn-width-60"
                                                     id="addSubzone">
                                                 @userConfig.GetText("add")
                                             </button>
@@ -152,7 +151,7 @@
                                 </ElementTemplate>
                                 <Append>
                                     <button @onclick="() => AddCommunicationZone(addDel.SourceZonesToAdd, ref sourceZoneToAdd, ref sourceZoneInputClass)"
-                                            type="button" class="btn btn-success" style="width: 60px">
+                                            type="button" class="btn btn-success btn-width-60">
                                         @userConfig.GetText("add")
                                     </button>
                                 </Append>
@@ -175,7 +174,7 @@
                                 </ElementTemplate>
                                 <Append>
                                     <button @onclick="() => AddCommunicationZone(addDel.DestinationZonesToAdd, ref destinationZoneToAdd, ref destinationZoneInputClass)"
-                                        type="button" class="btn btn-success" style="width: 60px">@userConfig.GetText("add")</button>
+                                        type="button" class="btn btn-success btn-width-60">@userConfig.GetText("add")</button>
                                 </Append>
                             </Dropdown>
                         </div>

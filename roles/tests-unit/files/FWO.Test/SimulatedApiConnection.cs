@@ -34,7 +34,7 @@ namespace FWO.Test
         public override void SwitchBack()
         { }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         { }
 
         public override void DisposeSubscriptions<T>()

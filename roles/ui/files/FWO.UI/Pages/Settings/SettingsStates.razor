@@ -241,56 +241,76 @@ else
         foreach(WfTaskType type in Enum.GetValues(typeof(WfTaskType)))
         {
             await tmpStateMatrix.Init(apiConnection, type);
-            foreach(var key in tmpStateMatrix.GlobalMatrix.Keys)
+            foreach(StateMatrix phaseMatrix in tmpStateMatrix.GlobalMatrix.Values)
             {
-                foreach(var stateId in tmpStateMatrix.GlobalMatrix[key].Matrix.Keys)
-                {
-                    usedStateIds.Add(stateId);
-                    foreach(var toState in tmpStateMatrix.GlobalMatrix[key].Matrix[stateId])
-                    {
-                        usedStateIds.Add(toState);
-                    }
-                }
-                foreach(var stateId in tmpStateMatrix.GlobalMatrix[key].DerivedStates.Keys)
-                {
-                    usedStateIds.Add(stateId);
-                    usedStateIds.Add(tmpStateMatrix.GlobalMatrix[key].DerivedStates[stateId]);
-                }
-                usedStateIds.Add(tmpStateMatrix.GlobalMatrix[key].LowestInputState);
-                usedStateIds.Add(tmpStateMatrix.GlobalMatrix[key].LowestStartedState);
-                usedStateIds.Add(tmpStateMatrix.GlobalMatrix[key].LowestEndState);
+                AddMatrixStates(phaseMatrix);
             }
         }
-        foreach(var action in actions)
+        foreach(var action in actions.Where(action => action.ExternalParams != ""))
         {
-            if(action.ExternalParams != "")
+            AddActionTargetStates(action);
+        }
+    }
+
+    /// <summary>
+    /// Marks every state of a phase matrix as used: transitions, derived states and the lowest input, started and end state.
+    /// </summary>
+    private void AddMatrixStates(StateMatrix phaseMatrix)
+    {
+        foreach((int stateId, List<int> toStates) in phaseMatrix.Matrix)
+        {
+            usedStateIds.Add(stateId);
+            usedStateIds.AddRange(toStates);
+        }
+        foreach((int stateId, int derivedState) in phaseMatrix.DerivedStates)
+        {
+            usedStateIds.Add(stateId);
+            usedStateIds.Add(derivedState);
+        }
+        usedStateIds.Add(phaseMatrix.LowestInputState);
+        usedStateIds.Add(phaseMatrix.LowestStartedState);
+        usedStateIds.Add(phaseMatrix.LowestEndState);
+    }
+
+    /// <summary>
+    /// Marks the states that an auto-promote or add-approval action leads to as used.
+    /// </summary>
+    private void AddActionTargetStates(WfStateAction action)
+    {
+        if(action.ActionType == nameof(StateActionTypes.AutoPromote))
+        {
+            AddAutoPromoteTargetStates(action);
+        }
+        else if(action.ActionType == nameof(StateActionTypes.AddApproval))
+        {
+            try
             {
-                if(action.ActionType == nameof(StateActionTypes.AutoPromote))
-                {
-                    if (WfStateAction.TryParseAutoPromoteParams(action.ExternalParams, out int? toState, out ConditionalAutoPromoteParams? conditionalParams))
-                    {
-                        if (toState != null && toState >= 0)
-                        {
-                            usedStateIds.Add((int)toState);
-                        }
-                        if (conditionalParams != null)
-                        {
-                            AddConditionalTargetStates(conditionalParams);
-                        }
-                    }
-                }
-                else if(action.ActionType == nameof(StateActionTypes.AddApproval))
-                {
-                    try
-                    {
-                        usedStateIds.Add((System.Text.Json.JsonSerializer.Deserialize<ApprovalParams>(action.ExternalParams) ?? throw new JsonException("Extparams could not be parsed.")).StateId);
-                    }
-                    catch(Exception exception)
-                    {
-                        Log.WriteWarning("Used states", $"External parameters of action {action.Name} could not be parsed: {exception.Message}");
-                    }
-                }
+                usedStateIds.Add((System.Text.Json.JsonSerializer.Deserialize<ApprovalParams>(action.ExternalParams) ?? throw new JsonException("Extparams could not be parsed.")).StateId);
             }
+            catch(Exception exception)
+            {
+                Log.WriteWarning("Used states", $"External parameters of action {action.Name} could not be parsed: {exception.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks the target states of an auto-forward action as used: the fixed target state and the targets of its
+    /// conditions. Pseudo states (negative ids) are skipped; unparsable parameters add nothing.
+    /// </summary>
+    private void AddAutoPromoteTargetStates(WfStateAction action)
+    {
+        if (!WfStateAction.TryParseAutoPromoteParams(action.ExternalParams, out int? toState, out ConditionalAutoPromoteParams? conditionalParams))
+        {
+            return;
+        }
+        if (toState != null && toState >= 0)
+        {
+            usedStateIds.Add((int)toState);
+        }
+        if (conditionalParams != null)
+        {
+            AddConditionalTargetStates(conditionalParams);
         }
     }
 

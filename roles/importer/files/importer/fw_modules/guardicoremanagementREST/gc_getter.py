@@ -137,6 +137,33 @@ def get_all_objects(
     raise FwApiCallFailedError(f"Guardicore API call to {url} exceeded {gc_const.GC_MAX_PAGES} pages.")
 
 
+def get_incomplete_criteria(label: dict[str, Any]) -> list[str]:
+    """
+    Return the criteria lists of a label that hold fewer criteria than their counter names, e.g. "2 of 1500
+    dynamic_criteria". A list without a numeric counter counts as complete.
+    """
+    incomplete: list[str] = []
+    for criteria_list in gc_const.GC_LABEL_CRITERIA_LISTS:
+        criteria = label.get(criteria_list)
+        read_count = len(cast("list[Any]", criteria)) if isinstance(criteria, list) else 0
+        counted = label.get(criteria_list + gc_const.GC_CRITERIA_COUNTER_SUFFIX)
+        if isinstance(counted, int) and not isinstance(counted, bool) and read_count < counted:
+            incomplete.append(f"{read_count} of {counted} {criteria_list}")
+    return incomplete
+
+
+def warn_on_incomplete_criteria(labels: list[dict[str, Any]]) -> None:
+    """Log a warning per label read with fewer criteria than Guardicore counts: its addresses are imported incompletely."""
+    for label in labels:
+        incomplete = get_incomplete_criteria(label)
+        if len(incomplete) > 0:
+            FWOLogger.warning(
+                f"Guardicore returned only {', '.join(incomplete)} of the label "
+                f"'{label.get('key')}{gc_const.GC_LABEL_NAME_SEPARATOR}{label.get('value')}', "
+                "so its addresses are imported incompletely"
+            )
+
+
 def get_native_config(base_url: str, user: str, password: str) -> dict[str, Any]:
     """
     Fetch labels, label groups, assets and segmentation rules from the Guardicore management.
@@ -153,7 +180,10 @@ def get_native_config(base_url: str, user: str, password: str) -> dict[str, Any]
 
         native_config: dict[str, Any] = {
             "labels": get_all_objects(
-                session, base_url + gc_const.GC_LABELS_ENDPOINT, gc_const.GC_PAGING_LABELS_AND_RULES
+                session,
+                base_url + gc_const.GC_LABELS_ENDPOINT,
+                gc_const.GC_PAGING_LABELS_AND_RULES,
+                extra_params={"criteria_limit": gc_const.GC_LABEL_CRITERIA_LIMIT},
             ),
             "label_groups": get_all_objects(
                 session, base_url + gc_const.GC_LABEL_GROUPS_ENDPOINT, gc_const.GC_PAGING_LABEL_GROUPS
@@ -168,6 +198,7 @@ def get_native_config(base_url: str, user: str, password: str) -> dict[str, Any]
                 session, base_url + gc_const.GC_RULES_ENDPOINT, gc_const.GC_PAGING_LABELS_AND_RULES
             ),
         }
+    warn_on_incomplete_criteria(native_config["labels"])
     FWOLogger.debug(
         f"fetched {len(native_config['labels'])} labels, {len(native_config['label_groups'])} label groups, "
         f"{len(native_config['assets'])} assets and {len(native_config['rules'])} rules from Guardicore"

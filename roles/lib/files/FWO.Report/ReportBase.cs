@@ -75,8 +75,8 @@ namespace FWO.Report
     </head>
     <body>
         <h2>##Title##</h2>
-        <p>##Date-of-Config##: ##GeneratedFor## (UTC)</p>
-        <p>##GeneratedOn##: ##Date## (UTC)</p>
+        <p>##Date-of-Config##: ##GeneratedFor##</p>
+        <p>##GeneratedOn##: ##Date##</p>
         <p>##OwnerFilters##</p>
         <p>##OtherFilters##</p>
         <p>##Filter##</p>
@@ -194,7 +194,7 @@ namespace FWO.Report
 
         public static ReportBase ConstructReport(ReportTemplate reportFilter, UserConfig userConfig, IRuleTreeBuilder? ruleTreeBuilder = null)
         {
-            DynGraphqlQuery query = Compiler.Compile(reportFilter);
+            DynGraphqlQuery query = Compiler.Compile(reportFilter, userConfig);
             ReportType repType = (ReportType)reportFilter.ReportParams.ReportType;
             WorkflowFilter workflowFilter = BuildEffectiveWorkflowFilter(query, reportFilter.ReportParams.WorkflowFilter);
             return repType switch
@@ -315,7 +315,7 @@ namespace FWO.Report
                 HtmlTemplate = HtmlTemplate.Replace("##Title##", title);
                 ReplaceFilter(filter, frameOptions.FilterTextKey);
                 HtmlTemplate = HtmlTemplate.Replace("##GeneratedOn##", userConfig.GetText("generated_on"));
-                HtmlTemplate = HtmlTemplate.Replace("##Date##", date.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK"));
+                HtmlTemplate = HtmlTemplate.Replace("##Date##", userConfig.FormatTime(date));
                 ReplaceDateOfConfig(frameOptions.TimeFilter);
                 ReplaceOwnerFilter(frameOptions.OwnerFilter);
                 ReplaceOtherFilter(frameOptions.OtherFilter, frameOptions.OtherFilterTextKey);
@@ -348,20 +348,20 @@ namespace FWO.Report
             {
                 (string startTime, string stopTime) = ReportType == ReportType.TicketChangeReport && timeFilter == null
                     ? ((string)Query.QueryVariables["ticket_time_start"], (string)Query.QueryVariables["ticket_time_end"])
-                    : DynGraphqlQuery.ResolveTimeRange(timeFilter ?? new());
+                    : Query.ResolveUtcRange(timeFilter ?? new());
                 string timeRange = $"{userConfig.GetText("change_time")}: " +
-                    $"{userConfig.GetText("from")}: {ToUtcString(startTime)}, " +
-                    $"{userConfig.GetText("until")}: {ToUtcString(stopTime)}";
+                    $"{userConfig.GetText("from")}: {DisplayInstant(startTime)}, " +
+                    $"{userConfig.GetText("until")}: {DisplayInstant(stopTime)}";
                 HtmlTemplate = HtmlTemplate.Replace("##Date-of-Config##: ##GeneratedFor##", timeRange);
             }
             else if (ReportType.HasTimeFilter())
             {
                 HtmlTemplate = HtmlTemplate.Replace("##Date-of-Config##", userConfig.GetText("date_of_config"));
-                HtmlTemplate = HtmlTemplate.Replace("##GeneratedFor##", ToUtcString(Query.ReportTimeString));
+                HtmlTemplate = HtmlTemplate.Replace("##GeneratedFor##", DisplayInstant(Query.ReportTimeString));
             }
             else
             {
-                HtmlTemplate = HtmlTemplate.Replace("<p>##Date-of-Config##: ##GeneratedFor## (UTC)</p>", "");
+                HtmlTemplate = HtmlTemplate.Replace("<p>##Date-of-Config##: ##GeneratedFor##</p>", "");
             }
         }
 
@@ -408,6 +408,11 @@ namespace FWO.Report
             }
         }
 
+        /// <summary>Show the offset at the reported instant, with safe output for legacy labels.</summary>
+        private string DisplayInstant(string value) =>
+            DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset instant)
+                ? userConfig.FormatTime(instant) : EncodeHtml(value);
+
         protected static string ToUtcString(string? timestring)
         {
             if (timestring == null)
@@ -416,7 +421,7 @@ namespace FWO.Report
             }
             try
             {
-                return DateTime.Parse(timestring, CultureInfo.InvariantCulture).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK");
+                return DateTime.Parse(timestring, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal).ToString("yyyy-MM-ddTHH:mm:ssK");
             }
             catch (FormatException)
             {

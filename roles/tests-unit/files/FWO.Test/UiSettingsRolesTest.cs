@@ -1,3 +1,6 @@
+using AngleSharp.Dom;
+using Bunit;
+using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -9,6 +12,9 @@ using FWO.Services.EventMediator.Events;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -22,6 +28,7 @@ using System.Threading;
 namespace FWO.Test
 {
     [TestFixture]
+    [NonParallelizable]
     internal class UiSettingsRolesTest
     {
         [Test]
@@ -294,6 +301,153 @@ namespace FWO.Test
             Assert.That(messages[0].Message, Is.EqualTo("Removal failed"));
             Assert.That(messages[0].IsError, Is.True);
             Assert.That(handler.RemoveUserCalls, Is.EqualTo(1));
+        }
+
+        private const string kPageRolesJson = $$"""
+            [
+              {
+                "Role": "cn=AppOwners,ou=roles,dc=fworch,dc=internal",
+                "Attributes": [
+                  { "Key": "description", "Value": "Application owners" },
+                  { "Key": "user", "Value": "uid=alice,ou=users,dc=fworch,dc=internal" }
+                ]
+              },
+              { "Role": "cn=Reporters,ou=roles,dc=fworch,dc=internal", "Attributes": [] },
+              { "Role": "cn={{Roles.MiddlewareServer}},ou=roles,dc=fworch,dc=internal", "Attributes": [] },
+              { "Role": "cn={{Roles.Anonymous}},ou=roles,dc=fworch,dc=internal", "Attributes": [] }
+            ]
+            """;
+
+        [Test]
+        public async Task Page_ListsTheRolesWithTheActionsTheyAllow()
+        {
+            await using BunitContext context = CreatePageContext(new RecordingRoleMiddlewareHandler(kPageRolesJson), out SimulatedUserConfig userConfig, out _);
+
+            IRenderedComponent<SettingsRoles> page = RenderPage(context, []);
+
+            IElement ownersRow = FindRoleRow(page, "AppOwners");
+            IElement reportersRow = FindRoleRow(page, "Reporters");
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain(userConfig.GetText("U5215")));
+                Assert.That(ownersRow.TextContent, Does.Contain("alice").And.Contain(userConfig.GetText("Application owners")));
+                Assert.That(FindRowButton(ownersRow, userConfig.GetText("remove_user_group")).HasAttribute("disabled"), Is.False);
+                Assert.That(FindRowButton(reportersRow, userConfig.GetText("remove_user_group")).HasAttribute("disabled"), Is.True);
+                Assert.That(FindRoleRow(page, Roles.MiddlewareServer).TextContent, Does.Contain(userConfig.GetText("U5206")));
+                Assert.That(FindRoleRow(page, Roles.Anonymous).QuerySelectorAll("button"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Page_AssignAndRemove_UseTheSearchAndRemovePopups()
+        {
+            RecordingRoleMiddlewareHandler handler = new(kPageRolesJson);
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreatePageContext(handler, out SimulatedUserConfig userConfig, out RecordingEventMediator eventMediator);
+            IRenderedComponent<SettingsRoles> page = RenderPage(context, messages);
+
+            await page.InvokeAsync(() => FindRowButton(FindRoleRow(page, "AppOwners"), userConfig.GetText("assign_user_group")).Click());
+            Stub<SearchUser> search = page.FindComponent<Stub<SearchUser>>().Instance;
+            Assert.Multiple(() =>
+            {
+                Assert.That(search.Parameters.Get(p => p.Display), Is.True);
+                Assert.That(search.Parameters.Get(p => p.Title), Is.EqualTo("AppOwners"));
+            });
+            await page.InvokeAsync(() => search.Parameters.Get(p => p.AddUser)(new UiUser { Dn = "uid=bob,ou=users,dc=fworch,dc=internal", Name = "bob" }));
+            page.Render();
+
+            Assert.That(FindRoleRow(page, "AppOwners").TextContent, Does.Contain("alice, bob"));
+
+            await page.InvokeAsync(() => FindRowButton(FindRoleRow(page, "AppOwners"), userConfig.GetText("remove_user_group")).Click());
+            Stub<RemoveUser> remove = page.FindComponent<Stub<RemoveUser>>().Instance;
+            List<UiUser> members = remove.Parameters.Get(p => p.Users);
+            Assert.Multiple(() =>
+            {
+                Assert.That(remove.Parameters.Get(p => p.Display), Is.True);
+                Assert.That(members.Select(member => member.Name), Is.EqualTo(new List<string> { "alice", "bob" }));
+            });
+            await page.InvokeAsync(() => remove.Parameters.Get(p => p.Remove)(members[0]));
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.Empty);
+                Assert.That(handler.AddUserCalls, Is.EqualTo(1));
+                Assert.That(handler.RemoveUserCalls, Is.EqualTo(1));
+                Assert.That(eventMediator.PublishedEvents, Has.Count.EqualTo(2));
+                Assert.That(FindRoleRow(page, "AppOwners").TextContent, Does.Not.Contain("alice"));
+            });
+        }
+
+        [Test]
+        public async Task Page_UnreachableMiddleware_ReportsTheErrors()
+        {
+            RecordingRoleMiddlewareHandler handler = new(kPageRolesJson);
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreatePageContext(handler, out SimulatedUserConfig userConfig, out _);
+            IRenderedComponent<SettingsRoles> page = RenderPage(context, messages);
+            await page.InvokeAsync(() => FindRowButton(FindRoleRow(page, "AppOwners"), userConfig.GetText("assign_user_group")).Click());
+            await page.InvokeAsync(() => FindRowButton(FindRoleRow(page, "AppOwners"), userConfig.GetText("remove_user_group")).Click());
+            // the middleware client swallows transport errors, so a missing client stands in for an unexpected failure
+            SetMember<MiddlewareClient?>(page.Instance, "middlewareClient", null);
+
+            await page.InvokeAsync(() => page.FindComponent<Stub<SearchUser>>().Instance.Parameters.Get(p => p.AddGroup)("cn=ops,ou=groups,dc=fworch,dc=internal"));
+            await page.InvokeAsync(() => page.FindComponent<Stub<RemoveUser>>().Instance.Parameters.Get(p => p.Remove)(new UiUser { Dn = "uid=alice,ou=users,dc=fworch,dc=internal" }));
+            await page.InvokeAsync(() => InvokePrivateTask(page.Instance, "OnInitializedAsync"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Select(message => message.Title), Is.EqualTo(new List<string>
+                {
+                    userConfig.GetText("assign_user_group_to_role"), userConfig.GetText("remove_user_group_from_role"), userConfig.GetText("fetch_data")
+                }));
+                Assert.That(messages.All(message => message.Exception is NullReferenceException), Is.True);
+                Assert.That(handler.AddUserCalls, Is.Zero);
+            });
+        }
+
+        private static BunitContext CreatePageContext(RecordingRoleMiddlewareHandler handler, out SimulatedUserConfig userConfig, out RecordingEventMediator eventMediator)
+        {
+            BunitContext context = new();
+            // the user search and the removal popup have tests of their own
+            context.ComponentFactories.AddStub<SearchUser>();
+            context.ComponentFactories.AddStub<RemoveUser>();
+            userConfig = new() { ModIconify = false };
+            userConfig.User.Roles = [Roles.Admin];
+            eventMediator = new RecordingEventMediator();
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(handler);
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
+            context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<FWO.Services.EventMediator.Interfaces.IEventMediator>(eventMediator);
+            context.Services.AddSingleton(new UiSessionTracker());
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
+            return context;
+        }
+
+        private static IRenderedComponent<SettingsRoles> RenderPage(BunitContext context, List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        {
+            Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<SettingsRoles>(parameters => parameters
+                .AddCascadingValue(displayMessage)
+                .AddCascadingValue(authState));
+        }
+
+        private static IElement FindRoleRow(IRenderedComponent<SettingsRoles> page, string roleName)
+        {
+            return page.FindAll("tbody tr").Single(row => row.QuerySelectorAll("td").Any(cell => cell.TextContent.Trim() == roleName));
+        }
+
+        private static IElement FindRowButton(IElement row, string text)
+        {
+            return row.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
         }
 
         private static SettingsRoles CreateComponent(

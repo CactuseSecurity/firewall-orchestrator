@@ -2,6 +2,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Encoders;
+using System.Globalization;
 using System.Net;
 
 namespace FWO.Services
@@ -11,6 +12,8 @@ namespace FWO.Services
     /// </summary>
     public static class NotificationPlaceholderResolver
     {
+        private const string kRequestDateFormat = "dd.MM.yyyy";
+
         /// <summary>
         /// Carries the values required to resolve notification placeholders.
         /// Callers populate the data they have; the resolver decides how to render it.
@@ -70,15 +73,16 @@ namespace FWO.Services
         /// <param name="owner">Owner of the workflow object, if known.</param>
         /// <param name="placeholderData">Additional values, e.g. of the interface a request is about.</param>
         /// <param name="isHtmlBody">True when the text is an HTML body, so that every value is HTML-encoded and links are rendered as anchors.</param>
+        /// <param name="zone">Time zone that defines the calendar day of the request date, UTC if not given.</param>
         public static string ReplaceWorkflowPlaceholders(string text, WfStatefulObject statefulObject, FwoOwner? owner,
-            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false)
+            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false, TimeZoneInfo? zone = null)
         {
             NotificationPlaceholderValues values = new()
             {
                 Application = owner ?? GetWorkflowOwner(statefulObject) ?? new(),
                 RequesterName = GetRequesterName(statefulObject),
                 Reason = GetWorkflowReason(statefulObject),
-                RequestDate = GetWorkflowRequestDate(statefulObject)
+                RequestDate = GetWorkflowRequestDate(statefulObject, zone ?? TimeZoneInfo.Utc)
             };
             values = ApplyWorkflowPlaceholderData(values, placeholderData);
             return ReplaceNotificationPlaceholders(text, values, isHtmlBody);
@@ -250,10 +254,10 @@ namespace FWO.Services
             };
         }
 
-        private static string GetWorkflowRequestDate(WfStatefulObject statefulObject)
+        private static string GetWorkflowRequestDate(WfStatefulObject statefulObject, TimeZoneInfo zone)
         {
             return statefulObject is WfTicket ticket && ticket.CreationDate != default
-                ? ticket.CreationDate.ToString("dd.MM.yyyy")
+                ? FwoTime.Local(ticket.CreationDate, zone).ToString(kRequestDateFormat, CultureInfo.InvariantCulture)
                 : "";
         }
 

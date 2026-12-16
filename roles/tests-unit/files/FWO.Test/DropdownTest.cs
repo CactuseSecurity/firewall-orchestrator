@@ -269,5 +269,153 @@ namespace FWO.Test
                 Assert.That(dropdown.Toggled, Is.False);
             });
         }
+
+        [Test]
+        public async Task StandardInputAndAppendRenderWhenFreeTextIsDisabled()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            IRenderedComponent<Dropdown<string>> dropdown = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.Elements, kAlphaBeta)
+                .Add(p => p.Append, builder => builder.AddContent(0, "append text")));
+
+            Assert.That(dropdown.Markup, Does.Contain("append text"));
+            dropdown.Find("input").Focus();
+            Assert.That(dropdown.FindAll(".dropdown-menu button"), Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public async Task FocusOutsideClosesTheOpenMenuAndUsesTheMeasuredPosition()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            JSInterop.Setup<int[]>("getElementPosition", _ => true).SetResult([7, 9]);
+            IRenderedComponent<Dropdown<string>> rendered = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.Elements, kAlphaBeta));
+            rendered.Find("input").Focus();
+            Assert.That(rendered.Instance.Toggled, Is.False);
+            Assert.That(rendered.Find("ul.dropdown-menu").GetAttribute("style"), Does.Contain("top: 9px"));
+
+            GetInstanceMethod("OnFocusChanged", typeof(string)).Invoke(rendered.Instance, ["outside"]);
+            rendered.WaitForAssertion(() => Assert.That(rendered.Instance.Toggled, Is.True));
+        }
+
+        [Test]
+        public async Task FreeTextBlurSkipsUnchangedInputAndClearsTheNoneLabel()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            List<string?> changes = [];
+            IRenderedComponent<Dropdown<string>> rendered = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.AllowFreeText, true)
+                .Add(p => p.NoneSelectedText, "none")
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.SelectedElementChanged, value => changes.Add(value)));
+            FieldInfo search = typeof(Dropdown<string>).GetField("searchValue", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo blur = GetInstanceMethod("HandleBlur", typeof(FocusEventArgs));
+
+            search.SetValue(rendered.Instance, "Alpha");
+            await rendered.InvokeAsync(() => (Task)blur.Invoke(rendered.Instance, kFocusArgs)!);
+            Assert.That(changes, Is.Empty);
+
+            search.SetValue(rendered.Instance, "none");
+            await rendered.InvokeAsync(() => (Task)blur.Invoke(rendered.Instance, kFocusArgs)!);
+            Assert.That(changes, Has.Count.EqualTo(1));
+            Assert.That(changes[0], Is.Null);
+        }
+
+        [Test]
+        public async Task NullSelectionAndNonNullableUnselectionNotifyTheirCallbacks()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            List<string?> changes = [];
+            IRenderedComponent<Dropdown<string>> nullable = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.Nullable, true)
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.SelectedElementChanged, value => changes.Add(value)));
+            MethodInfo select = GetInstanceMethod("SelectElement", typeof(string));
+            await nullable.InvokeAsync(() => (Task)select.Invoke(nullable.Instance, [null])!);
+            Assert.That(changes, Has.Count.EqualTo(1));
+            Assert.That(changes[0], Is.Null);
+
+            IRenderedComponent<Dropdown<string>> required = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.SelectedElementChanged, value => changes.Add(value)));
+            MethodInfo unselect = GetInstanceMethod("UnselectElement", typeof(string));
+            await required.InvokeAsync(() => (Task)unselect.Invoke(required.Instance, ["Alpha"])!);
+            Assert.That(changes[^1], Is.EqualTo("Alpha"));
+        }
+
+        [Test]
+        public async Task RepeatedDisposalIsSafe()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            IRenderedComponent<Dropdown<string>> rendered = Render<Dropdown<string>>();
+
+            rendered.Instance.Dispose(true);
+            Assert.DoesNotThrow(() => rendered.Instance.Dispose(true));
+        }
+
+        [Test]
+        public async Task ClickingAFreeTextOptionSuppressesTheFollowingBlurCommit()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            List<string?> changes = [];
+            IRenderedComponent<Dropdown<string>> rendered = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.AllowFreeText, true)
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.Elements, kAlphaBeta)
+                .Add(p => p.SelectedElementChanged, value => changes.Add(value)));
+            rendered.Find("input").Focus();
+            rendered.Find("button[id^='dropdown-menu-selected-']").TriggerEvent("onmousedown", new MouseEventArgs());
+            rendered.Find("input").Blur();
+
+            Assert.That(changes, Is.Empty);
+            Assert.That(rendered.Instance.SelectedElements, Is.EqualTo(kAlphaOnly));
+        }
+
+        [Test]
+        public async Task BlurWithoutFreeTextLeavesTheSelectionAlone()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            IRenderedComponent<Dropdown<string>> rendered = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.SelectedElements, kAlphaOnly));
+
+            await rendered.InvokeAsync(() => (Task)GetInstanceMethod("HandleBlur", typeof(FocusEventArgs))
+                .Invoke(rendered.Instance, kFocusArgs)!);
+
+            Assert.That(rendered.Instance.SelectedElements, Is.EqualTo(kAlphaOnly));
+        }
+
+        [Test]
+        public async Task NullableUnselectionAndMultiselectNullUseTheirRespectiveCallbacks()
+        {
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            List<string?> singleChanges = [];
+            IRenderedComponent<Dropdown<string>> nullable = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.Nullable, true)
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.SelectedElementChanged, value => singleChanges.Add(value)));
+            await nullable.InvokeAsync(() => (Task)GetInstanceMethod("UnselectElement", typeof(string))
+                .Invoke(nullable.Instance, ["Alpha"])!);
+            Assert.That(singleChanges, Has.Count.EqualTo(1));
+            Assert.That(singleChanges[0], Is.Null);
+
+            List<IEnumerable<string>> multipleChanges = [];
+            IRenderedComponent<Dropdown<string>> multiple = Render<Dropdown<string>>(parameters => parameters
+                .Add(p => p.Multiselect, true)
+                .Add(p => p.Nullable, true)
+                .Add(p => p.SelectedElements, kAlphaOnly)
+                .Add(p => p.SelectedElementsChanged, value => multipleChanges.Add(value)));
+            await multiple.InvokeAsync(() => (Task)GetInstanceMethod("SelectElement", typeof(string))
+                .Invoke(multiple.Instance, [null])!);
+            Assert.That(multipleChanges, Has.Count.EqualTo(1));
+            Assert.That(multipleChanges[0], Is.Empty);
+        }
     }
 }

@@ -155,6 +155,16 @@ namespace FWO.Test
         }
 
         [Test]
+        public void FlowQueries_FlowSyncManagementDataLoadsMappedGroups()
+        {
+            // the sync needs the mapped groups to map them again once their members changed (#5989)
+            string query = string.Join(' ', FlowQueries.getFlowSyncManagementData.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+            Assert.That(query, Does.Contain("{ flow_nwgrp_id: { _is_null: false } }"));
+            Assert.That(query, Does.Contain("{ flow_svcgrp_id: { _is_null: false } }"));
+        }
+
+        [Test]
         public void FlowQueries_LoadFlowSyncMutations()
         {
             Assert.That(FlowQueries.insertFlowNwObjects, Does.Contain("mutation insertFlowNwObjects"));

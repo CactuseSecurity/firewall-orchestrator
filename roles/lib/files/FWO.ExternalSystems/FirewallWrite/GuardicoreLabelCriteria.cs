@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Collections.Frozen;
 using FWO.Basics;
+using FWO.Data.Labelling;
 using System.Text.Json.Nodes;
 
 namespace FWO.ExternalSystems.FirewallWrite
@@ -23,6 +24,22 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether the label already is as requested, so nothing is sent.</summary>
         public bool WritesNothing => !IpCriteriaChange && !RemovesStaticAssignments;
     }
+
+    /// <summary>
+    /// The addresses a label write could not remove (see <see cref="GuardicoreLabelUpdate.NotRemovable"/>), split by the
+    /// assets holding them, see <see cref="GuardicoreLabelCriteria.SplitNotRemovable"/>.
+    /// </summary>
+    /// <param name="Kept">Addresses of assets that still carry the label after the write.</param>
+    /// <param name="KeepingAssets">Names of these assets, ordered.</param>
+    /// <param name="Leaving">Addresses that leave the label with their assets, or that no asset holds.</param>
+    /// <param name="LeavingAssets">Names of the assets that leave the label, ordered.</param>
+    public sealed record GuardicoreNotRemovableSplit(List<IpInterval> Kept, List<string> KeepingAssets, List<IpInterval> Leaving, List<string> LeavingAssets);
+
+    /// <summary>A criteria list of a label that was read with fewer criteria than Guardicore counts for it.</summary>
+    /// <param name="List">Name of the list, e.g. dynamic_criteria.</param>
+    /// <param name="Read">Number of criteria read.</param>
+    /// <param name="Counted">Number of criteria Guardicore counts for the list.</param>
+    public sealed record GuardicoreCriteriaCount(string List, int Read, int Counted);
 
     /// <summary>
     /// IP criteria of Guardicore labels: one criterion per address entry, "SUBNET" with a CIDR block ("1.2.3.4/32",
@@ -48,8 +65,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kEqualsOp = "EQUALS";
         private static readonly FrozenSet<string> IpOperators = [kSubnetOp, kRangeOp, kEqualsOp];
 
-        /// <summary>The properties of a criterion that are written back; ids and flags set by Guardicore are not.</summary>
-        private static readonly ImmutableArray<string> WritableProperties = ["field", "op", "argument", "compound_criteria"];
+        /// <summary>
+        /// The properties of a criterion that are written back; ids and flags set by Guardicore are not, nor are compound
+        /// criteria, which the label write of API v4 rejects (see <see cref="HasCompoundCriteria"/>).
+        /// </summary>
+        private static readonly ImmutableArray<string> WritableProperties = ["field", "op", "argument"];
+
+        private const string kCompoundCriteria = "compound_criteria";
+
+        /// <summary>The criteria lists of a label that a label write sends back; each has a counter named after it.</summary>
+        private static readonly ImmutableArray<string> WrittenCriteriaLists = ["dynamic_criteria", "static_criteria"];
+
+        private const string kCounterSuffix = "_counter";
 
         /// <summary>Returns the IP criterion of an address entry.</summary>
         public static GuardicoreCriterion ToCriterion(IpInterval interval)
@@ -142,7 +169,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// plus all addresses of the assets carrying it, so the variance analysis may ask to remove addresses that no IP
         /// criterion holds. A label FWO owns loses its static asset assignments, which may hold them; any other address
         /// to remove that no IP criterion holds and that is not kept stems from an asset carrying the label through
-        /// another of its addresses, an implicit criterion or a static assignment that is kept, and cannot be removed.
+        /// another of its addresses, an implicit criterion or a static assignment that is kept, and cannot be removed by
+        /// the write; whether it leaves the label with its asset tells <see cref="SplitNotRemovable"/>.
         /// </summary>
         /// <param name="label">The label as read from Guardicore.</param>
         /// <param name="keep">Members the label is to hold.</param>
@@ -158,6 +186,66 @@ namespace FWO.ExternalSystems.FirewallWrite
             List<GuardicoreCriterion> ipCriteria = target ?? [.. ManagedCriteria(current).Select(entry => entry.Criterion)];
             return new GuardicoreLabelUpdate(ipCriteria, target != null, removesStaticAssignments, notRemovable);
         }
+
+        /// <summary>
+        /// Splits the addresses a label write could not remove by the assets that hold them. They are in the label as the
+        /// import shows it because an asset carrying the label holds them, so they leave the label with their asset unless
+        /// the asset still carries it after the write: through an address that an IP criterion written with the label holds,
+        /// or through a static assignment that is kept. A label with a dynamic criterion that is no IP criterion with an
+        /// address (e.g. on the asset name) may hold any asset, so all assets holding these addresses keep it. An address no
+        /// asset holds leaves the label, as nothing holds it there any more.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        /// <param name="update">The update written to the label.</param>
+        /// <param name="assets">The assets of the firewall, without deleted ones.</param>
+        public static GuardicoreNotRemovableSplit SplitNotRemovable(JsonNode label, GuardicoreLabelUpdate update, IEnumerable<LabelAsset> assets)
+        {
+            ArgumentNullException.ThrowIfNull(update);
+            ArgumentNullException.ThrowIfNull(assets);
+            IpAddressSet notRemovable = IpAddressSet.Of(update.NotRemovable);
+            IpAddressSet writtenAddresses = WrittenIpAddresses(label, update);
+            HashSet<string> assignedAssetIds = update.RemovesStaticAssignments ? [] : [.. StaticAssignedAssetIds(label)];
+            bool holdsOtherAssets = ReadCriteria(label).Exists(criterion => !IsIpAddressCriterion(criterion, out _));
+
+            IpAddressSet keptAddresses = new();
+            SortedSet<string> keepingAssets = new(StringComparer.Ordinal);
+            SortedSet<string> leavingAssets = new(StringComparer.Ordinal);
+            foreach (LabelAsset asset in assets.Where(asset => asset.Addresses.Exists(notRemovable.Overlaps)))
+            {
+                bool keepsLabel = holdsOtherAssets || assignedAssetIds.Contains(asset.Id) || asset.Addresses.Exists(writtenAddresses.Overlaps);
+                if (keepsLabel)
+                {
+                    keptAddresses.Add(IpAddressSet.Of(asset.Addresses));
+                }
+                (keepsLabel ? keepingAssets : leavingAssets).Add(asset.Name.Length > 0 ? asset.Name : asset.Id);
+            }
+            IpAddressSet leaving = notRemovable.Copy();
+            leaving.Remove(keptAddresses);
+            IpAddressSet kept = notRemovable.Copy();
+            kept.Remove(leaving);
+            return new GuardicoreNotRemovableSplit([.. kept.Intervals], [.. keepingAssets], [.. leaving.Intervals], [.. leavingAssets]);
+        }
+
+        /// <summary>The addresses of the IP criteria a label has after the update: the written ones and the read-only ones of Guardicore.</summary>
+        private static IpAddressSet WrittenIpAddresses(JsonNode label, GuardicoreLabelUpdate update)
+        {
+            IpAddressSet addresses = new();
+            IEnumerable<GuardicoreCriterion> readOnlyCriteria = ReadCriteria(label).Where(criterion => criterion.ReadOnly);
+            foreach (GuardicoreCriterion criterion in update.IpCriteria.Concat(readOnlyCriteria))
+            {
+                if (IsIpAddressCriterion(criterion, out IpInterval interval))
+                {
+                    addresses.Add(interval);
+                }
+            }
+            return addresses;
+        }
+
+        /// <summary>The ids of the assets a label is assigned to statically (field id EQUALS asset id).</summary>
+        private static IEnumerable<string> StaticAssignedAssetIds(JsonNode label) =>
+            StaticAssignmentsOf(label).Select(ToCriterion)
+                .Where(assignment => assignment.Field == kAssetIdField && assignment.Op == kEqualsOp)
+                .Select(assignment => assignment.Argument);
 
         /// <summary>
         /// Returns the body of the bulk update that replaces the criteria of a label: its criteria that FWO does not
@@ -231,6 +319,40 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
+        /// Returns the criteria lists of a label that hold fewer criteria than their counter names (e.g. dynamic_criteria
+        /// and dynamic_criteria_counter), i.e. that the label list cut off. A list without a numeric counter counts as
+        /// complete.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        public static List<GuardicoreCriteriaCount> IncompleteCriteria(JsonNode? label)
+        {
+            List<GuardicoreCriteriaCount> incomplete = [];
+            foreach (string list in WrittenCriteriaLists)
+            {
+                int read = label?[list] is JsonArray criteria ? criteria.Count : 0;
+                if (label?[list + kCounterSuffix] is JsonValue counter && counter.TryGetValue(out int counted) && read < counted)
+                {
+                    incomplete.Add(new GuardicoreCriteriaCount(list, read, counted));
+                }
+            }
+            return incomplete;
+        }
+
+        /// <summary>
+        /// Whether a dynamic criterion of a label has compound criteria. The label write of API v4 rejects them (400
+        /// "Unknown field"), and leaving them out would delete them, as the write replaces all criteria of the label, so such
+        /// a label cannot be written. Compound criteria only come from the Centra UI or older API versions.
+        /// </summary>
+        /// <param name="label">The label as read from Guardicore.</param>
+        public static bool HasCompoundCriteria(JsonNode? label) =>
+            CriteriaOf(label).Any(criterion => criterion[kCompoundCriteria] switch
+            {
+                JsonArray compound => compound.Count > 0,
+                JsonObject compound => compound.Count > 0,
+                _ => false
+            });
+
+        /// <summary>
         /// Reads the dynamic criteria of a label from its JSON ("dynamic_criteria": [{field, op, argument, read_only}]).
         /// </summary>
         public static List<GuardicoreCriterion> ReadCriteria(JsonNode? label) => [.. CriteriaOf(label).Select(ToCriterion)];
@@ -267,8 +389,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static JsonObject ToJson(GuardicoreCriterion criterion) =>
             new() { ["field"] = criterion.Field, ["op"] = criterion.Op, ["argument"] = criterion.Argument };
 
+        /// <exception cref="FirewallWriteException">Thrown for a criterion with compound criteria, which cannot be written (see <see cref="HasCompoundCriteria"/>).</exception>
         private static JsonObject Writable(JsonObject criterion)
         {
+            if (criterion[kCompoundCriteria] is JsonArray { Count: > 0 } or JsonObject { Count: > 0 })
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, "A criterion of the label has compound criteria, which the Guardicore API v4 cannot write.");
+            }
             JsonObject writable = [];
             foreach (string property in WritableProperties.Where(criterion.ContainsKey))
             {
@@ -281,8 +408,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static bool IsManaged(GuardicoreCriterion criterion, out IpInterval interval)
         {
             interval = default;
-            return !criterion.ReadOnly && criterion.Field == kIpField && IpOperators.Contains(criterion.Op)
-                && IpAddressSet.TryParseInterval(criterion.Argument, out interval);
+            return !criterion.ReadOnly && IsIpAddressCriterion(criterion, out interval);
+        }
+
+        /// <summary>Whether a criterion is an IP criterion whose argument is an address, read-only or not.</summary>
+        private static bool IsIpAddressCriterion(GuardicoreCriterion criterion, out IpInterval interval)
+        {
+            interval = default;
+            return criterion.Field == kIpField && IpOperators.Contains(criterion.Op) && IpAddressSet.TryParseInterval(criterion.Argument, out interval);
         }
 
         private static List<(GuardicoreCriterion Criterion, IpInterval Interval)> ManagedCriteria(IReadOnlyList<GuardicoreCriterion> current)

@@ -17,7 +17,7 @@ namespace FWO.Test
     internal class UiFlowDuplicateResolverTest
     {
         [Test]
-        public void SaveButton_IsEnabledWhenInitialSelectionExists()
+        public void MakeLeadingButton_IsShownPerRowAndEnabled()
         {
             using BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -47,13 +47,14 @@ namespace FWO.Test
 
             Assert.That(cut.Markup, Does.Contain("Duplicate objects"));
             Assert.That(cut.Markup, Does.Contain("Flow object: test"));
-            Assert.That(cut.Markup, Does.Contain("Save"));
-            Assert.That(cut.Markup, Does.Contain("Cancel"));
+            Assert.That(cut.Markup, Does.Not.Contain("Save"));
+            Assert.That(cut.FindAll("button.btn.btn-sm.btn-warning"), Has.Count.EqualTo(1));
             Assert.That(cut.Find("button.btn.btn-sm.btn-warning").GetAttribute("disabled"), Is.Null);
+            Assert.That(cut.Find("button.btn.btn-sm.btn-secondary").InnerHtml, Does.Contain(new SimulatedUserConfig().GetText("close")));
         }
 
         [Test]
-        public void SaveButton_InvokesResolveWithSelectedItem()
+        public void MakeLeadingButton_InvokesResolveWithItemOfItsRow()
         {
             using BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -96,15 +97,14 @@ namespace FWO.Test
                 })
                 .Add(p => p.SummaryContent, (RenderFragment)(builder => builder.AddMarkupContent(0, "<div>Flow object: test</div>"))));
 
-            cut.FindAll("button.btn.btn-sm.btn-outline-primary")[^1].Click();
-            cut.Find("button.btn.btn-sm.btn-warning").Click();
+            cut.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
 
             Assert.That(resolvedItem, Is.Not.Null);
             Assert.That(resolvedItem!.Id, Is.EqualTo(2));
         }
 
         [Test]
-        public async Task SaveButton_ShowsSpinnerWhileResolveIsRunning()
+        public async Task MakeLeadingButton_ShowsSpinnerWhileResolveIsRunning()
         {
             using BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -158,7 +158,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RendersSelectedRowClassFromInternalSelection()
+        public void MakeLeadingButtons_AreDisabledWhenResolvingIsNotAllowed()
         {
             using BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -167,35 +167,26 @@ namespace FWO.Test
 
             List<NetworkObject> items =
             [
-                new NetworkObject
-                {
-                    Id = 1,
-                    Name = "one",
-                    IP = "",
-                    IpEnd = "",
-                    Uid = "uid-1",
-                    FlowActive = false
-                },
-                new NetworkObject
-                {
-                    Id = 2,
-                    Name = "two",
-                    IP = "",
-                    IpEnd = "",
-                    Uid = "uid-2",
-                    FlowActive = false
-                }
+                new NetworkObject { Id = 1, Name = "one", IP = "", IpEnd = "", Uid = "uid-1", FlowActive = false },
+                new NetworkObject { Id = 2, Name = "two", IP = "", IpEnd = "", Uid = "uid-2", FlowActive = false }
             ];
+            bool resolved = false;
 
             IRenderedComponent<FlowDuplicateResolver<NetworkObject>> cut = context.Render<FlowDuplicateResolver<NetworkObject>>(parameters => parameters
                 .Add(p => p.Title, "Duplicate objects")
                 .Add(p => p.Show, true)
-                .Add(p => p.Size, PopupSize.Auto)
+                .Add(p => p.CanResolve, false)
                 .Add(p => p.Items, items)
+                .Add(p => p.OnResolve, _ =>
+                {
+                    resolved = true;
+                    return Task.CompletedTask;
+                })
                 .Add(p => p.OnClose, () => { }));
 
-            cut.FindAll("button.btn.btn-sm.btn-outline-primary")[^1].Click();
-            Assert.That(cut.Markup, Does.Contain("table-warning"));
+            Assert.That(cut.FindAll("button.btn.btn-sm.btn-warning"), Has.Count.EqualTo(2));
+            Assert.That(cut.FindAll("button.btn.btn-sm.btn-warning").All(button => button.HasAttribute("disabled")), Is.True);
+            Assert.That(resolved, Is.False);
         }
     }
 }

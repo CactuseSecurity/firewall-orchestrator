@@ -27,13 +27,14 @@ except ModuleNotFoundError:
         apply_ssl_settings,
         login_guardicore,
     )
+try:
+    from scripts.customizing.provisioning.guardicore.guardicore_publish import publish_guardicore_revision
+except ModuleNotFoundError:
+    from guardicore_publish import publish_guardicore_revision  # type: ignore[import-not-found]
 
 DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT: str = "/api/v4.0/"
 DEFAULT_GUARDICORE_LABELS_BULK_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}labels/bulk"
 DEFAULT_GUARDICORE_RULES_CREATE_ENDPOINT: str = f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/rules"
-DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT: str = (
-    f"{DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT}visibility/policy/revisions"
-)
 DEFAULT_LABEL_KEY: str = "LoadTest"
 DEFAULT_LABEL_FIELD: str = "numeric_ip_addresses"
 DEFAULT_TIMEOUT_SECONDS: int = 60
@@ -177,8 +178,12 @@ def build_rule_payload(source_label_id: str, destination_label_id: str, port: in
 
 
 # Step 3. create rules
+def build_ruleset_name(source_label_id: str, destination_label_id: str) -> str:
+    return f"load-test-{source_label_id}-to-{destination_label_id}"
+
+
 def create_rules(config: GuardicoreConfig, source_label_id: str, destination_label_id: str) -> int:
-    ruleset_name = f"load-test-{source_label_id}-to-{destination_label_id}"
+    ruleset_name = build_ruleset_name(source_label_id, destination_label_id)
     for port in LOAD_TEST_PORTS:
         payload = build_rule_payload(source_label_id, destination_label_id, port, ruleset_name)
         post_guardicore_json(
@@ -191,13 +196,12 @@ def create_rules(config: GuardicoreConfig, source_label_id: str, destination_lab
 
 
 # Step 4. publish
-def publish(config: GuardicoreConfig) -> None:
-    post_guardicore_json(
-        config,
-        DEFAULT_GUARDICORE_REVISIONS_CREATE_ENDPOINT,
-        {"comments": "published guardicore load test rules"},
-        "Guardicore publish failed",
-    )
+def publish(config: GuardicoreConfig, ruleset_name: str) -> None:
+    """
+    Publish the load test ruleset only, so that unpublished changes in other rulesets stay unpublished; a Centra that
+    cannot publish single rulesets publishes all changes, if all of them lie in this ruleset (see guardicore_publish).
+    """
+    publish_guardicore_revision(config, [ruleset_name], "published guardicore load test rules", GuardicoreLoadTestError)
 
 
 def main() -> int:  # pragma: no cover
@@ -221,7 +225,7 @@ def main() -> int:  # pragma: no cover
         created_rules = create_rules(config, source_label_id, destination_label_id)
 
         logger.info("Step 4/4: Publish")
-        publish(config)
+        publish(config, build_ruleset_name(source_label_id, destination_label_id))
 
         stop_time = time.time()
         elapsed_time = stop_time - start_time

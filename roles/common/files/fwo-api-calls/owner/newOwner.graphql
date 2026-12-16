@@ -10,7 +10,7 @@ mutation newOwner(
   $importSource: String
   $commSvcPossible: Boolean
   $recertActive: Boolean
-  $decommDate: timestamp
+  $decommDate: date
   ) {
   insert_owner(objects: {
     name: $name

@@ -86,17 +86,18 @@ namespace FWO.Report
                 return false;
             }
 
-            if (!DateTime.TryParse(startText, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime start))
+            if (!DateTime.TryParse(startText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime start))
             {
                 return true;
             }
 
-            if (!DateTime.TryParse(endText, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime end))
+            if (!DateTime.TryParse(endText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime end))
             {
                 return true;
             }
 
-            return date.Value >= start && date.Value < end;
+            DateTime instant = FWO.Basics.FwoTime.Utc(date.Value);
+            return instant >= start && instant < end;
         }
 
         /// <summary>

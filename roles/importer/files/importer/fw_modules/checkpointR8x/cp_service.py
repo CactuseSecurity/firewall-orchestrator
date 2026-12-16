@@ -99,7 +99,7 @@ def _get_protocol_number(obj: dict[str, Any]) -> int | None:
     if obj.get("uid") == cp_const.any_obj_uid:
         return ANY_IP_PROTOCOL_ID
 
-    proto_map = {"service-tcp": 6, "service-udp": 17, "service-icmp": 1}
+    proto_map = {"service-tcp": 6, "service-udp": 17, "service-icmp": 1, "service-icmp6": 58, "service-sctp": 132}
 
     proto = None
     if "type" in obj and obj["type"] in proto_map:

@@ -8,16 +8,17 @@ namespace FWO.Ui.Display
 {
     public static class OwnerRecertDisplay
     {
-        private const string DateFormat = "dd.MM.yyyy";
-
         public static string FormatNextRecertDate(FwoOwner owner, UserConfig userConfig)
         {
-            return owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod)?.ToString(DateFormat) ?? "";
+            DateTime? due = owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod, userConfig.InstallationZone());
+            return userConfig.FormatDate(FwoTime.CalendarDate(due));
         }
 
         public static string FormatLastRecertified(FwoOwner owner, UserConfig userConfig)
         {
-            string lastRecertified = owner.GetEffectiveLastRecertified()?.ToString(DateFormat) ?? "";
+            DateTime? instant = owner.GetEffectiveLastRecertified();
+            string lastRecertified = instant.HasValue
+                ? userConfig.FormatDate(DateOnly.FromDateTime(FwoTime.Local(instant.Value, userConfig.DisplayZone()))) : "";
             return owner.UsesCreationDateFallback() && lastRecertified != ""
                 ? $"{lastRecertified} ({userConfig.GetText("created")})"
                 : lastRecertified;

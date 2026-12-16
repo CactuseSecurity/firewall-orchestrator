@@ -32,4 +32,7 @@ mutation resetFlowDB {
   delete_flow_timeobject(where: {}) {
     affected_rows
   }
+  delete_flow_sync_skip_cause(where: {}) {
+    affected_rows
+  }
 }

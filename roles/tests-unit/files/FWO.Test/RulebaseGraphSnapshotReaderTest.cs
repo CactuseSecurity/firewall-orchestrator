@@ -30,6 +30,8 @@ public class RulebaseGraphSnapshotReaderTest
     private static readonly string[] kExpectedOperations =
         ["getLatestSuccessfulRuleImport", "getGatewayRulebaseLinksAtImport", "getRulebasesAtImport"];
     private static readonly int[] kDefaultRulebaseIds = [1, 2, 3, 4];
+    private static readonly string[] kExpectedRuleActions = ["accept", "drop"];
+    private static readonly bool[] kExpectedRuleDisabled = [false, true];
 
     private const string kImportJson = """
         [{
@@ -71,9 +73,11 @@ public class RulebaseGraphSnapshotReaderTest
           { "id": 2, "name": "Domain", "uid": "rb-2", "mgm_id": 10,
             "created": 80, "removed": null, "rules": [
               { "rule_id": 202, "rule_uid": "rule-202", "mgm_id": 10, "rulebase_id": 2,
-                "rule_num_numeric": 2.0, "rule_create": 99, "removed": null },
+                "rule_num_numeric": 2.0, "rule_action": "drop", "rule_disabled": true,
+                "rule_create": 99, "removed": null },
               { "rule_id": 201, "rule_uid": "rule-201", "mgm_id": 10, "rulebase_id": 2,
-                "rule_num_numeric": 1.0, "rule_create": 95, "removed": 105 }
+                "rule_num_numeric": 1.0, "rule_action": "accept", "rule_disabled": false,
+                "rule_create": 95, "removed": 105 }
             ] },
           { "id": 3, "name": "Section", "uid": "rb-3", "mgm_id": 10,
             "created": 100, "removed": null, "rules": [] },
@@ -99,6 +103,10 @@ public class RulebaseGraphSnapshotReaderTest
             Assert.That(result.Snapshot.Rulebases.Select(rulebase => rulebase.Id), Is.EqualTo(new long[] { 1, 2, 3, 4 }));
             Assert.That(result.Snapshot.Rulebases.Single(rulebase => rulebase.Id == 2).Rules.Select(rule => rule.Id),
                 Is.EqualTo(new long[] { 201, 202 }));
+            Assert.That(result.Snapshot.Rulebases.Single(rulebase => rulebase.Id == 2).Rules.Select(rule => rule.Action),
+                Is.EqualTo(kExpectedRuleActions));
+            Assert.That(result.Snapshot.Rulebases.Single(rulebase => rulebase.Id == 2).Rules.Select(rule => rule.Disabled),
+                Is.EqualTo(kExpectedRuleDisabled));
             Assert.That(result.Snapshot.Links, Has.Count.EqualTo(4));
             Assert.That(result.Snapshot.Links.Any(link => link.IsInitial), Is.True);
             Assert.That(result.Snapshot.Links.Any(link => link.IsGlobal), Is.True);
@@ -424,6 +432,8 @@ public class RulebaseGraphSnapshotReaderTest
         yield return Mutate(kRulebasesJson, root => root[1]!["rules"]![0]!["rule_id"] = 201);
         yield return Mutate(kRulebasesJson, root => root[1]!["rules"]![0]!["rule_uid"] = "rule-201");
         yield return Mutate(kRulebasesJson, root => root[1]!["rules"]![0]!["rule_num_numeric"] = 1.0);
+        yield return Mutate(kRulebasesJson,
+            root => ((JObject)root[1]!["rules"]![0]!).Remove("rule_disabled"));
         yield return Mutate(kRulebasesJson, root => root[0]!["uid"] = " ");
         yield return Mutate(kRulebasesJson, root => ((JArray)root[1]!["rules"]!).RemoveAt(1));
     }

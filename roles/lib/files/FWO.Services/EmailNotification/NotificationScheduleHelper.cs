@@ -14,8 +14,10 @@ namespace FWO.Services
         /// <param name="owner">Owner context used for owner-based deadlines.</param>
         /// <param name="extDeadline">External deadline date, for example a request creation time.</param>
         /// <param name="notification">Notification to evaluate.</param>
+        /// <param name="zone">Installation zone used to determine the notification day.</param>
+        /// <param name="clock">Optional source of UTC instants.</param>
         /// <returns>True when the notification should be sent now.</returns>
-        public static bool IsNotificationDue(FwoOwner? owner, DateTime? extDeadline, FwoNotification notification)
+        public static bool IsNotificationDue(FwoOwner? owner, DateTime? extDeadline, FwoNotification notification, TimeZoneInfo? zone = null, TimeProvider? clock = null)
         {
             if (!notification.Active)
             {
@@ -27,22 +29,29 @@ namespace FWO.Services
                 return true;
             }
 
+            zone ??= TimeZoneInfo.Utc;
+            DateTime today = TimeZoneInfo.ConvertTime((clock ?? TimeProvider.System).GetUtcNow(), zone).Date;
+            DateTime? lastSent = notification.LastSent is DateTime sent ? FwoTime.Local(sent, zone).Date : null;
+            if (extDeadline is DateTime instant && instant.Kind != DateTimeKind.Unspecified)
+            {
+                extDeadline = FwoTime.Local(instant, zone);
+            }
             if (notification.Deadline == NotificationDeadline.RequestDate
-                && extDeadline?.Date == DateTime.Now.Date
+                && extDeadline?.Date == today
                 && notification.OffsetBeforeDeadline == 0)
             {
-                return notification.LastSent == null || notification.LastSent.Value.Date < DateTime.Now.Date;
+                return lastSent == null || lastSent.Value.Date < today;
             }
 
-            DateTime deadline = GetDeadlineDate(notification.Deadline, owner, extDeadline);
-            return deadline.Date >= DateTime.Now.Date
-                ? IsNotificationDueBeforeDeadline(deadline, notification)
-                : IsNotificationDueAfterDeadline(deadline, notification);
+            DateTime deadline = GetDeadlineDate(notification.Deadline, owner, extDeadline, today);
+            return deadline.Date >= today
+                ? IsNotificationDueBeforeDeadline(deadline, notification, today, lastSent)
+                : IsNotificationDueAfterDeadline(deadline, notification, today, lastSent);
         }
 
-        private static bool IsTimeToSend(DateTime? lastSent, DateTime notifDate)
+        private static bool IsTimeToSend(DateTime today, DateTime? lastSent, DateTime notifDate)
         {
-            return (lastSent == null || ((DateTime)lastSent).Date < notifDate.Date) && notifDate.Date <= DateTime.Now.Date;
+            return (lastSent == null || ((DateTime)lastSent).Date < notifDate.Date) && notifDate.Date <= today;
         }
 
         private static bool TryGetConfiguredInterval(SchedulerInterval? interval, out SchedulerInterval configuredInterval)
@@ -59,7 +68,7 @@ namespace FWO.Services
             return false;
         }
 
-        private static bool IsNotificationDueBeforeDeadline(DateTime deadline, FwoNotification notification)
+        private static bool IsNotificationDueBeforeDeadline(DateTime deadline, FwoNotification notification, DateTime today, DateTime? lastSent)
         {
             if (!TryGetConfiguredInterval(notification.IntervalBeforeDeadline, out SchedulerInterval intervalBeforeDeadline))
             {
@@ -67,10 +76,10 @@ namespace FWO.Services
             }
 
             DateTime notifDate = ApplyIntervalOffset(deadline, intervalBeforeDeadline, -(int)(notification.OffsetBeforeDeadline ?? 0));
-            return IsTimeToSend(notification.LastSent, notifDate);
+            return IsTimeToSend(today, lastSent, notifDate);
         }
 
-        private static bool IsNotificationDueAfterDeadline(DateTime deadline, FwoNotification notification)
+        private static bool IsNotificationDueAfterDeadline(DateTime deadline, FwoNotification notification, DateTime today, DateTime? lastSent)
         {
             if (!TryGetConfiguredInterval(notification.RepeatIntervalAfterDeadline, out SchedulerInterval repeatIntervalAfterDeadline))
             {
@@ -80,16 +89,16 @@ namespace FWO.Services
             DateTime nextNotifDate = ApplyIntervalOffset(deadline.Date, repeatIntervalAfterDeadline, (int)(notification.InitialOffsetAfterDeadline ?? 0));
             DateTime currentNotifDate = nextNotifDate;
             int counter = -1;
-            while (nextNotifDate <= DateTime.Now.Date && counter++ <= notification.RepetitionsAfterDeadline)
+            while (nextNotifDate <= today && counter++ <= notification.RepetitionsAfterDeadline)
             {
                 currentNotifDate = nextNotifDate;
                 nextNotifDate = ApplyIntervalOffset(nextNotifDate, repeatIntervalAfterDeadline, (int)(notification.RepeatOffsetAfterDeadline ?? 0));
             }
 
-            return counter <= notification.RepetitionsAfterDeadline && IsTimeToSend(notification.LastSent, currentNotifDate);
+            return counter <= notification.RepetitionsAfterDeadline && IsTimeToSend(today, lastSent, currentNotifDate);
         }
 
-        private static DateTime GetDeadlineDate(NotificationDeadline deadline, FwoOwner? owner, DateTime? extDeadline)
+        private static DateTime GetDeadlineDate(NotificationDeadline deadline, FwoOwner? owner, DateTime? extDeadline, DateTime today)
         {
             if (deadline == NotificationDeadline.RecertDate && owner?.NextRecertDate != null)
             {
@@ -107,7 +116,7 @@ namespace FWO.Services
             {
                 return (DateTime)owner.DecommDate;
             }
-            return DateTime.Now;
+            return today;
         }
 
         private static DateTime ApplyIntervalOffset(DateTime dateTime, SchedulerInterval interval, long value)

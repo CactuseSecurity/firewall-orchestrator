@@ -81,7 +81,7 @@ class FwoApiCall:
 
     # this mgm field is used by mw dailycheck scheduler
     def log_import_attempt(self, mgm_id: int, successful: bool):
-        now = dt.datetime.now().isoformat()
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
         query_variables: dict[str, Any] = {
             "mgmId": mgm_id,
             "timeStamp": now,
@@ -204,7 +204,6 @@ class FwoApiCall:
 
         try:
             query_variables: dict[str, Any] = {
-                "stopTime": dt.datetime.now().isoformat(),
                 "importId": import_id,
                 "success": success,
                 "changesFound": import_stats.get_total_change_number() > 0,
@@ -394,7 +393,7 @@ class FwoApiCall:
                 ack_variables: dict[str, Any] = {
                     "userId": 0,
                     "alertId": alert["alert_id"],
-                    "ackTimeStamp": dt.datetime.now().isoformat(),
+                    "ackTimeStamp": dt.datetime.now(dt.timezone.utc).isoformat(),
                 }
                 _ = self.api.call(ack_alert_mutation, query_variables=ack_variables)
 

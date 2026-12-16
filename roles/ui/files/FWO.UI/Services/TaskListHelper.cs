@@ -40,6 +40,8 @@ namespace FWO.Ui.Services
                 Title = title,
                 Sortable = false,
                 Searchable = false,
+                // stays right after the id column, which keeps both in view
+                Reorderable = false,
                 CellTemplate = cellTemplate
             });
         }
@@ -104,9 +106,9 @@ namespace FWO.Ui.Services
         /// <param name="userConfig">The user configuration providing the texts.</param>
         public static TaskListBadge MemberChangeBadge(string? action, UserConfig userConfig) => action switch
         {
-            nameof(RequestAction.delete) => new(userConfig.GetText("remove_member"), "text-bg-danger"),
+            nameof(RequestAction.delete) => new(userConfig.GetText("remove_member"), "bg-danger"),
             nameof(RequestAction.unchanged) => new(userConfig.GetText("unchanged"), "text-bg-secondary"),
-            _ => new(userConfig.GetText("add_member"), "text-bg-success")
+            _ => new(userConfig.GetText("add_member"), "bg-success")
         };
     }
 }

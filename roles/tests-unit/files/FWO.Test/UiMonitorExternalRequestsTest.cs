@@ -64,7 +64,7 @@ namespace FWO.Test
             return RenderPage(apiConn).FindComponent<MonitorExternalRequests>().Instance;
         }
 
-        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn)
+        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn, UserConfig? userConfig = null)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -74,7 +74,7 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
 
             return context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorExternalRequests>());
@@ -217,6 +217,26 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<ExternalRequest>(component, "actRequest").Id, Is.EqualTo(9));
                 Assert.That(GetPrivateField<bool>(component, "DetailsMode"), Is.True);
             });
+        }
+
+        [Test]
+        public async Task Details_ShowsTheCreationDateInTheZoneAndFormatOfTheUser()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequests> page = RenderPage(apiConn, new SimulatedUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            }).FindComponent<MonitorExternalRequests>();
+            ExternalRequest request = CreateRequest(9, ExtStates.ExtReqFailed, false);
+            request.CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc);
+
+            object[] arguments = [request];
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(ExternalRequest)).Invoke(page.Instance, arguments));
+            page.Render();
+
+            Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
         }
 
         [Test]

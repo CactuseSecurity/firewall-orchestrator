@@ -22,7 +22,7 @@ namespace FWO.Services.Labelling
     public class RuleAppLabelImportStamps(ApiConnection apiConnection)
     {
         private const string LogMessageTitle = "Rule App labels";
-        private const string kTimeFormat = "yyyy-MM-dd HH:mm:ss";
+
         private const int kChunkSize = 500;
 
         /// <summary>
@@ -69,7 +69,7 @@ namespace FWO.Services.Labelling
             {
                 return [];
             }
-            var variables = new { time = DateTime.Now.ToString(kTimeFormat, CultureInfo.InvariantCulture), mgmIds = managementIds };
+            var variables = new { time = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), mgmIds = managementIds };
             List<ManagementReport> managements = await apiConnection.SendQueryAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, variables);
             Dictionary<int, long> ownImportIds = managements
                 .Where(management => management.Import.ImportAggregate.ImportAggregateMax.RelevantImportId != null)

@@ -53,7 +53,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Query parameters naming the first object of a page of the label and rule lists: start_at as documented for API
-        /// v4.0, offset for older releases. The label groups list would only read offset, but the client does not list them.
+        /// v4.0, offset for older releases. The label groups list only reads offset, see <see cref="kLabelGroupPageStartParameter"/>.
         /// </summary>
         public static readonly ImmutableArray<string> PageStartParameters = ["start_at", "offset"];
 
@@ -75,10 +75,25 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Criteria limit far above any real label, so that the label list returns all criteria of a label.</summary>
         public const int kCriteriaLimit = 100000;
 
+        /// <summary>
+        /// Path of the label groups list (paged), read before a revision that publishes all unpublished changes, to find
+        /// unpublished label group changes of others.
+        /// </summary>
+        public const string kLabelGroupsPath = "/api/v4.0/label-groups";
+
+        /// <summary>Query parameter naming the first object of a page of the label groups list.</summary>
+        public const string kLabelGroupPageStartParameter = "offset";
+
+        /// <summary>Query parameter naming the page size of the label groups list.</summary>
+        public const string kLabelGroupPageSizeParameter = "limit";
+
         /// <summary>Path of the policy revisions; a new revision publishes the changed rules.</summary>
         public const string kRevisionsPath = "/api/v4.0/visibility/policy/revisions";
 
-        /// <summary>Field of the publish body that restricts a revision to the named rulesets.</summary>
+        /// <summary>
+        /// Field of the publish body that restricts a revision to the named rulesets. Centra v52.8 knows it, v51.15 rejects
+        /// it as an unknown field (400 {"message":{"json":{"rulesets":["Unknown field."]}}}).
+        /// </summary>
         public const string kRulesetsField = "rulesets";
 
         /// <summary>Field of the publish answer that holds the number of the new revision.</summary>

@@ -8,7 +8,7 @@
 {
     <Table SelectedItems="SelectedRules"
         RowClickAction="@(async rule => { if (!SelectedRules.Remove(rule)) { SelectedRules.Add(rule); } await SelectedRulesChanged.InvokeAsync(SelectedRules); })"
-        style="font-size:small" TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="Rule" 
+        TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header font-small" TableItem="Rule" 
         Items="Rules" ShowSearchBar="false" PageSize="RulesPerPage" ColumnReorder="true" TableRowClass="@(rule => getTableRowClasses(rule))"
         @ref="reportTable">
 
@@ -16,7 +16,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("next_recert_date"))" Field="@(rule => rule.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata, userConfig))
                 </Template>
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("owner"))" Field="@(rule => rule.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
@@ -32,14 +32,14 @@
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("last_hit"))" Field="@(rule => rule.Metadata.LastHit)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayLastHit(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayLastHitDate(rule.Metadata, userConfig))
                 </Template>
             </Column>
             @if (EmptyColumns[13] == false)
             {
                 <Column TableItem="Rule" Context="rule" Title="LastModified" Field="@(rChange => rChange.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                     <Template>
-                        @((MarkupString)RuleDisplayBase.DisplayLastModified(rule))
+                        @((MarkupString)RuleDisplayBase.DisplayLastModified(rule, userConfig))
                     </Template>
                 </Column>
             }
@@ -188,7 +188,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="LastModified" Field="@(rChange => rChange.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                 <Template>
-                    @((MarkupString)RuleDisplayBase.DisplayLastModified(rule))
+                    @((MarkupString)RuleDisplayBase.DisplayLastModified(rule, userConfig))
                 </Template>
             </Column>
         }

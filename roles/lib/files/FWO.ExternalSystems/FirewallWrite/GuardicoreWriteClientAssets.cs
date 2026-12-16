@@ -43,7 +43,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 writeRequest.AddQueryParameter(kOverrideParameter, "true");
                 writeRequest.AddQueryParameter(kAppendParameter, "false");
             }
-            writeRequest.AddStringBody(GuardicoreLabelCriteria.AssetAssignmentJson(key, value, lookup.Label, assetIds), ContentType.Json);
+            AddJsonContent(writeRequest, GuardicoreLabelCriteria.AssetAssignmentJson(key, value, lookup.Label, assetIds));
             Log.WriteDebug(kLogCategory, $"{request.Operation}: assigning label '{request.Step.TargetName}' to {assetIds.Count} assets");
             RestResponse response = await SendAuthenticated(writeRequest);
             FirewallStepResult result = ToResult(request, response, IsSuccess(response));

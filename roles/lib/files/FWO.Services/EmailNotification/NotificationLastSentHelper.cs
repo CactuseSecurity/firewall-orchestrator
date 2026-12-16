@@ -30,7 +30,7 @@ namespace FWO.Services
             try
             {
                 int affectedRows = (await apiConnection.SendQueryAsync<ReturnId>(NotificationQueries.updateNotificationsLastSent,
-                    new { ids = distinctNotificationIds, lastSent = DateTime.Now })).AffectedRows;
+                    new { ids = distinctNotificationIds, lastSent = DateTime.UtcNow })).AffectedRows;
                 if (affectedRows == distinctNotificationIds.Count)
                 {
                     Log.WriteDebug(LogMessageTitle,

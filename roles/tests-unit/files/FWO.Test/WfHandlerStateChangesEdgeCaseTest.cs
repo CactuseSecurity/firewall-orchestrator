@@ -422,8 +422,8 @@ namespace FWO.Test
             stoppedTask.ImplementationTasks = [new WfImplTask { Id = 21, Stop = DateTime.Now }];
             WfReqTask taskWithoutImplTasks = CreateReqTask(12, kImplemented);
 
-            InvokePrivateStatic("SyncReqTaskStopTime", stoppedTask);
-            InvokePrivateStatic("SyncReqTaskStopTime", taskWithoutImplTasks);
+            InvokePrivateStatic("SyncReqTaskStopTime", stoppedTask, null);
+            InvokePrivateStatic("SyncReqTaskStopTime", taskWithoutImplTasks, null);
 
             Assert.Multiple(() =>
             {

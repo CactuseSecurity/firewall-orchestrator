@@ -46,6 +46,7 @@ namespace FWO.Middleware.Server
                 Log.WriteInfo(kProvisioningLogTitle, $"External request {previousRequest?.Id} wrote a single implementation task of ticket {ticketId}; nothing follows it.");
                 return true;
             }
+            WfTicket? markedTicket = null;
             try
             {
                 WfTicket? ticket = await InitAndResolve(ticketId);
@@ -71,10 +72,16 @@ namespace FWO.Middleware.Server
                 List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
                 bool blocked = BlocksNewRequests(unfinishedRequests, writeManualTargets);
                 ProvisioningRelease? release = writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
+                if (blocked)
+                {
+                    // the release a button gave the running request holds for the tasks after it
+                    release ??= unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null);
+                }
                 // the gaps are reported when the provisioning reaches them
                 ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release, reportGaps: !blocked);
                 // marked also while another request of the ticket runs, so that nobody implements a task FWO writes later
                 await wfHandler.MarkAutomaticImplTasks(ticket, workList);
+                markedTicket = ticket;
                 if (blocked)
                 {
                     Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
@@ -87,7 +94,25 @@ namespace FWO.Middleware.Server
             catch (Exception exception)
             {
                 Log.WriteError(kProvisioningLogTitle, $"Provisioning of ticket {ticketId} failed: ", exception);
+                if (markedTicket != null)
+                {
+                    // no request writes the marked tasks, and none is left to correct in the monitoring
+                    await HandBackMarkedTasks(markedTicket);
+                }
                 return false;
+            }
+        }
+
+        /// <summary>Removes the marks of the open tasks of a ticket whose provisioning failed; a failure is only logged.</summary>
+        private async Task HandBackMarkedTasks(WfTicket ticket)
+        {
+            try
+            {
+                await wfHandler.ClearAutomaticImplementationMarks(ticket);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kProvisioningLogTitle, $"The tasks of ticket {ticket.Id} could not be handed back to a person: ", exception);
             }
         }
 

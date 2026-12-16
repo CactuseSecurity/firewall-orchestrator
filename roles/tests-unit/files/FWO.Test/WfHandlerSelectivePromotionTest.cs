@@ -614,29 +614,101 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Only the auto-forward the user set off is narrowed to the tasks the user can see; one set off by another
-        /// auto-forward moves all tasks, so that a chain of auto-forwards does not stop at states of other groups.
+        /// Only what the user does directly, a promotion or a button, is narrowed to the tasks the user can see; an
+        /// auto-forward of a state event moves all tasks, so that a chain of auto-forwards does not stop at states of
+        /// other groups.
         /// </summary>
         [Test]
-        public async Task AllSelection_AutoForwardSetOffByAnotherOne_PromotesAllTasks()
+        public async Task AllSelection_AutoForwardOfAStateEvent_PromotesAllTasks()
         {
             List<string> messages = [];
             WfHandler handler = CreateHandler(CreateApi(), messages, new(VisibilityBased: true, SystemContext: true, ActsForCaller: true));
             WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kAutomaticManagementId), ReqTask(2, kHiddenState, kAutomaticManagementId));
-            FieldInfo depth = typeof(WfHandler).GetField("autoPromoteDepth", BindingFlags.NonPublic | BindingFlags.Instance)
-                ?? throw new MissingFieldException(nameof(WfHandler), "autoPromoteDepth");
-            // as inside the auto-forward the user set off
-            depth.SetValue(handler, 1);
+            bool promoted;
+            using (handler.BeginStateEventActions())
+            {
+                promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+            }
+            WfTicket nextTicket = Ticket(handler, ReqTask(3, kOpenState, kAutomaticManagementId), ReqTask(4, kHiddenState, kAutomaticManagementId));
+            nextTicket.Id = kTicketId + 1;
+            bool promotedByButton = await handler.AutoPromote(nextTicket, WfObjectScopes.Ticket, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ReqTaskState(ticket, 1), Is.EqualTo(kImplementedState));
+                Assert.That(ReqTaskState(ticket, 2), Is.EqualTo(kImplementedState));
+                Assert.That(ticket.StateId, Is.EqualTo(kImplementedState));
+                Assert.That(promotedByButton, Is.True);
+                Assert.That(ReqTaskState(nextTicket, 4), Is.EqualTo(kHiddenState), "after the event, a button of the user is narrowed again");
+            });
+        }
+
+        /// <summary>
+        /// A request task the user does not see that already reached the end state of the phase does not keep the
+        /// ticket from the target state.
+        /// </summary>
+        [Test]
+        public async Task AllSelection_UnloadedFinishedRequestTask_DoesNotHoldTheTicketBack()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new());
+            WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kManualManagementId));
+            WorkflowWriteCountingApiConn dbApi = new(ticket,
+                [ReqTask(1, kOpenState, kManualManagementId), ReqTask(2, kImplementedState, kAutomaticManagementId)]);
+            SetDbAccess(handler, dbApi);
 
             bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
 
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.True);
-                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kImplementedState));
-                Assert.That(ReqTaskState(handler.ActTicket, 2), Is.EqualTo(kImplementedState));
                 Assert.That(handler.ActTicket.StateId, Is.EqualTo(kImplementedState));
-                Assert.That(depth.GetValue(handler), Is.EqualTo(1), "the depth is restored");
+                Assert.That(dbApi.WrittenTicketStates, Does.Contain(kImplementedState));
+            });
+        }
+
+        /// <summary>
+        /// A request task whose stored implementation tasks are not all stopped gets no stop time from its loaded ones.
+        /// </summary>
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void SyncReqTaskStopTime_UnloadedImplTask_KeepsTheRequestTaskOpen(bool unloadedTaskOpen, bool stopped)
+        {
+            DateTime stop = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfReqTask loaded = ReqTask(1, kImplementedState, kManualManagementId);
+            loaded.ImplementationTasks[0].Stop = stop;
+            WfReqTask stored = ReqTask(1, kImplementedState, kManualManagementId, kAutomaticManagementId);
+            stored.ImplementationTasks[1].Stop = unloadedTaskOpen ? null : stop;
+            MethodInfo method = typeof(WfHandler).GetMethod("SyncReqTaskStopTime", BindingFlags.NonPublic | BindingFlags.Static)
+                ?? throw new MissingMethodException(nameof(WfHandler), "SyncReqTaskStopTime");
+
+            method.Invoke(null, [loaded, new WfTicket { Id = kTicketId, Tasks = [stored] }]);
+
+            Assert.That(loaded.Stop, stopped ? Is.EqualTo(stop) : Is.Null);
+        }
+
+        /// <summary>
+        /// A request task promoted through its visible implementation tasks in the planning phase is planned by the user,
+        /// so that the four eyes principle keeps the user from reviewing it.
+        /// </summary>
+        [Test]
+        public async Task AllSelection_PlanningPhase_RecordsThePlannerOfAPartlyPromotedRequestTask()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: WorkflowPhases.planning));
+            handler.userConfig.User.Dn = "uid=planner,ou=users,dc=fworch,dc=internal";
+            WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kManualManagementId));
+            WorkflowWriteCountingApiConn dbApi = new(ticket, [ReqTask(1, kOpenState, kManualManagementId, kAutomaticManagementId)]);
+            SetDbAccess(handler, dbApi);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(handler.ActTicket.Tasks[0].GetAddInfoValue(AdditionalInfoKeys.Planner), Is.EqualTo(handler.userConfig.User.Dn));
             });
         }
 

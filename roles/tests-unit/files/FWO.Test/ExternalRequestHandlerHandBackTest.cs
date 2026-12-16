@@ -99,6 +99,54 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// The tasks on Manual targets a button released for the running request stay marked: FWO writes them after it.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_WhileAReleasedRequestRuns_KeepsTheMarksOfTheReleasedTasks()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest
+            {
+                Id = 99,
+                TicketId = kTicketId,
+                ExtRequestState = ExtStates.ExtReqRequested.ToString(),
+                ExtQueryVariables = $"{{\"{ExternalVarKeys.ButtonRelease}\":[0]}}"
+            });
+            using ExternalRequestHandler handler = new ExternalRequestHandler(new SimulatedUserConfig(), apiConnection, null)
+                .WithProvisioningSettings(new GlobalDeviceSpecificSettings { ImplementationMode = ProvisioningImplementationMode.Manual });
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+            }
+        }
+
+        /// <summary>Tasks marked for a request that could not be created are shown again, as nothing writes them.</summary>
+        [Test]
+        public async Task StartProvisioning_RequestCannotBeCreated_HandsTheMarkedTasksBack()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.FailingQueries.Add(ExtRequestQueries.addExtRequest);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Has.Count.EqualTo(4), "marked, then handed back");
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
         [Test]
         public async Task StartProvisioning_StopAfterAWriteWhoseTaskStaysOpen_HandsAllOpenTasksBack()
         {

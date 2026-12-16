@@ -32,17 +32,42 @@ namespace FWO.Services.Workflow
 
         private bool callerGroupsResolved;
 
-        /// <summary>Number of auto-forwards running, each inside the one whose state change set it off.</summary>
-        private int autoPromoteDepth;
+        /// <summary>Number of state event actions running, see <see cref="BeginStateEventActions"/>.</summary>
+        private int stateEventActionDepth;
 
         /// <summary>
         /// Whether promotions of several tasks only move the tasks the acting user can see: in visibility based workflows,
         /// for a user working in the UI and for a user whose action the middleware executes. Jobs without a calling user
-        /// move all tasks. Only the promotion the user set off is narrowed: the auto-forwards following it from the states
-        /// it reached move all tasks, as the user cannot see the tasks in states of other groups, and a chain of
-        /// auto-forwards would otherwise stop there.
+        /// move all tasks. Only what the user does directly is narrowed, a promotion or a button: the actions of the state
+        /// events following it, e.g. a chain of auto-forwards, move all tasks, as the user cannot see the tasks in states
+        /// of other groups and the chain would otherwise stop there.
         /// </summary>
-        private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && (!SystemContext || ActsForCaller) && autoPromoteDepth <= 1;
+        private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && (!SystemContext || ActsForCaller) && stateEventActionDepth == 0;
+
+        /// <summary>
+        /// Marks the actions of a state event (e.g. on set, on leave) as running until the returned scope is disposed:
+        /// they follow from a state change, not from the user directly, see <see cref="PromotesOnlyVisibleTasks"/>.
+        /// </summary>
+        /// <returns>The scope; disposing it ends the actions of the event.</returns>
+        public IDisposable BeginStateEventActions()
+        {
+            ++stateEventActionDepth;
+            return new StateEventActionScope(this);
+        }
+
+        private sealed class StateEventActionScope(WfHandler wfHandler) : IDisposable
+        {
+            private bool disposed;
+
+            public void Dispose()
+            {
+                if (!disposed)
+                {
+                    disposed = true;
+                    --wfHandler.stateEventActionDepth;
+                }
+            }
+        }
 
         /// <summary>
         /// Promotion of the tasks of the active ticket.
@@ -159,12 +184,14 @@ namespace FWO.Services.Workflow
             await UpdateRequestTasksFromTicket(targetTicketStateId: request.TargetStateId, approvalComment: request.Comment,
                 storedTicket: request.StoredTicket, requestTasksToUpdate: tasksToPromote);
             await UpgradeImplTaskStatesToReqTasksInPlanning(tasksToPromote);
-            int promotedImplTaskCount = await PromoteLoadedImplTasks(partlyLoadedTasks, request.TargetStateId);
-            if (tasksToPromote.Count == 0 && partlyLoadedTasks.Count > 0 && promotedImplTaskCount == 0)
+            HashSet<long> partlyPromotedTaskIds = await PromoteLoadedImplTasks(partlyLoadedTasks, request.TargetStateId);
+            if (tasksToPromote.Count == 0 && partlyLoadedTasks.Count > 0 && partlyPromotedTaskIds.Count == 0)
             {
                 ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
                 return false;
             }
+            // a request task whose implementation tasks the user promoted is planned by the user as well
+            promotedTaskIds.UnionWith(partlyPromotedTaskIds);
             bool promoted = await PersistActTicketAfterTaskPromotion(request, tasksToPromote);
             // the request tasks are already stored in their new state, even if the ticket state was not
             await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
@@ -177,7 +204,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         private async Task<bool> PersistActTicketAfterTaskPromotion(TicketPromotionRequest request, List<WfReqTask> promotedTasks)
         {
-            List<long> leftBehindTaskIds = GetTaskIdsLeftBehind(request.StoredTicket, promotedTasks);
+            List<long> leftBehindTaskIds = GetTaskIdsLeftBehind(request.StoredTicket, promotedTasks, request.TargetStateId);
             if (leftBehindTaskIds.Count == 0)
             {
                 ActTicket.StateId = request.TargetStateId;
@@ -192,14 +219,22 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Gets the request tasks of the ticket that were not promoted. The stored ticket is compared, as the active ticket
-        /// of a user holds only the request tasks the user can see.
+        /// Gets the request tasks of the ticket that were not promoted and still lag behind the target state: a task
+        /// already there or finished in the phase, e.g. rejected, does not keep the ticket from its target state. The
+        /// stored ticket is compared, as the active ticket of a user holds only the request tasks the user can see.
         /// </summary>
-        private List<long> GetTaskIdsLeftBehind(WfTicket? storedTicket, List<WfReqTask> promotedTasks)
+        private List<long> GetTaskIdsLeftBehind(WfTicket? storedTicket, List<WfReqTask> promotedTasks, int targetStateId)
         {
             HashSet<long> promotedTaskIds = [.. promotedTasks.Select(task => task.Id)];
             List<WfReqTask> allTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
-            return [.. allTasks.Select(task => task.Id).Where(taskId => !promotedTaskIds.Contains(taskId))];
+            return [.. allTasks.Where(task => !promotedTaskIds.Contains(task.Id) && LagsBehind(task, targetStateId)).Select(task => task.Id)];
+        }
+
+        /// <summary>Whether a request task is below the target state and has not reached the end state of the phase.</summary>
+        private bool LagsBehind(WfReqTask reqTask, int targetStateId)
+        {
+            return reqTask.StateId < targetStateId
+                && !(stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix) && reqTask.StateId >= reqTaskMatrix.LowestEndState);
         }
 
         /// <summary>
@@ -234,22 +269,25 @@ namespace FWO.Services.Workflow
         /// Promotes the loaded implementation tasks of the given request tasks the acting user can see; each request task
         /// follows all its implementation tasks, the loaded and the stored ones.
         /// </summary>
-        /// <returns>The number of promoted implementation tasks.</returns>
-        private async Task<int> PromoteLoadedImplTasks(List<WfReqTask> reqTasks, int targetStateId)
+        /// <returns>The ids of the request tasks with a promoted implementation task.</returns>
+        private async Task<HashSet<long>> PromoteLoadedImplTasks(List<WfReqTask> reqTasks, int targetStateId)
         {
+            HashSet<long> promotedTaskIds = [];
             if (reqTasks.Count == 0)
             {
-                return 0;
+                return promotedTaskIds;
             }
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(reqTasks);
-            int promotedCount = 0;
             foreach (WfReqTask reqTask in reqTasks.OrderBy(task => task.TaskNumber))
             {
                 Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks that are not loaded; " +
                     "only the loaded ones are promoted, and the request task follows all of them.");
-                promotedCount += await PromoteManualImplTasks(reqTask, FrozenSet<long>.Empty, targetStateId, exclusiveVisibilityGroupIds);
+                if (await PromoteManualImplTasks(reqTask, FrozenSet<long>.Empty, targetStateId, exclusiveVisibilityGroupIds) > 0)
+                {
+                    promotedTaskIds.Add(reqTask.Id);
+                }
             }
-            return promotedCount;
+            return promotedTaskIds;
         }
 
         /// <summary>

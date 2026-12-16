@@ -324,21 +324,6 @@ namespace FWO.Services.Workflow
         public async Task<bool> AutoPromote(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId,
             AutoPromoteTaskSelection taskSelection = AutoPromoteTaskSelection.All)
         {
-            // an auto-forward set off by another one runs inside it, see PromotesOnlyVisibleTasks
-            ++autoPromoteDepth;
-            try
-            {
-                return await AutoPromoteInto(statefulObject, scope, toStateId, taskSelection);
-            }
-            finally
-            {
-                --autoPromoteDepth;
-            }
-        }
-
-        private async Task<bool> AutoPromoteInto(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId,
-            AutoPromoteTaskSelection taskSelection)
-        {
             if (taskSelection == AutoPromoteTaskSelection.Manual)
             {
                 return await AutoPromoteManualTasks(statefulObject, scope, toStateId);
@@ -816,18 +801,27 @@ namespace FWO.Services.Workflow
         /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
         private static List<int> ImplTaskStatesOf(WfReqTask reqTask, WfTicket? storedTicket)
         {
-            List<int> implTaskStates = [.. reqTask.ImplementationTasks.Select(implTask => implTask.StateId)];
+            return [.. AllImplTasksOf(reqTask, storedTicket).Select(implTask => implTask.StateId)];
+        }
+
+        /// <summary>
+        /// The loaded implementation tasks of a request task and its stored ones the loaded ticket leaves out, e.g. hidden
+        /// from the user by visibility or as written automatically.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to take the loaded implementation tasks only.</param>
+        private static List<WfImplTask> AllImplTasksOf(WfReqTask reqTask, WfTicket? storedTicket)
+        {
             HashSet<long> loadedIds = [.. reqTask.ImplementationTasks.Select(implTask => implTask.Id)];
             IEnumerable<WfImplTask> storedImplTasks = storedTicket?.Tasks.FirstOrDefault(task => task.Id == reqTask.Id)?.ImplementationTasks ?? [];
-            implTaskStates.AddRange(storedImplTasks.Where(implTask => implTask.Id > 0 && !loadedIds.Contains(implTask.Id)).Select(implTask => implTask.StateId));
-            return implTaskStates;
+            return [.. reqTask.ImplementationTasks, .. storedImplTasks.Where(implTask => implTask.Id > 0 && !loadedIds.Contains(implTask.Id))];
         }
 
         private async Task UpdateReqTaskStatesFromActImplTask(bool triggerActions = true,
             NotificationPlaceholderData? placeholderData = null)
         {
-            SyncReqTaskStopTime(ActReqTask);
             WfTicket? storedTicket = dbAcc != null ? await dbAcc.LoadPreviousTicket(ActReqTask.TicketId) : null;
+            SyncReqTaskStopTime(ActReqTask, storedTicket);
             await UpdateReqTaskStateFromImplTasks(ActReqTask, triggerActions, storedTicket, placeholderData);
 
             List<WfReqTask> bundledTasks = [.. GetBundledRequestTasks(ActReqTask)
@@ -895,19 +889,18 @@ namespace FWO.Services.Workflow
             }
         }
 
-        private static void SyncReqTaskStopTime(WfReqTask reqTask)
+        /// <summary>
+        /// Sets the stop time of a request task once all its implementation tasks are stopped, also those the loaded
+        /// ticket leaves out, e.g. still being written automatically.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to check the loaded implementation tasks only.</param>
+        private static void SyncReqTaskStopTime(WfReqTask reqTask, WfTicket? storedTicket)
         {
-            bool openImplTask = false;
-            foreach (var impltask in reqTask.ImplementationTasks)
+            List<WfImplTask> implTasks = AllImplTasksOf(reqTask, storedTicket);
+            if (reqTask.Stop == null && implTasks.All(implTask => implTask.Stop != null))
             {
-                if (impltask.Stop == null)
-                {
-                    openImplTask = true;
-                }
-            }
-            if (!openImplTask && reqTask.Stop == null)
-            {
-                reqTask.Stop = reqTask.ImplementationTasks.FirstOrDefault(task => task.Stop != null)?.Stop;
+                reqTask.Stop = implTasks.FirstOrDefault(task => task.Stop != null)?.Stop;
             }
         }
     }

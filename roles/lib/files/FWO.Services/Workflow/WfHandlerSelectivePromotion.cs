@@ -98,11 +98,14 @@ namespace FWO.Services.Workflow
         /// <param name="ReqTaskIds">Request tasks handed to an external ticket system.</param>
         private sealed record AutomaticProvisioning(FrozenSet<long> ImplTaskIds, FrozenSet<long> ReqTaskIds)
         {
-            public static AutomaticProvisioning Of(ProvisioningWorkList workList)
+            /// <param name="workList">Work list of the tasks.</param>
+            /// <param name="markedImplTaskIds">Implementation tasks the provisioning is writing, by their mark.</param>
+            public static AutomaticProvisioning Of(ProvisioningWorkList workList, IEnumerable<long> markedImplTaskIds)
             {
                 FrozenSet<long> implTaskIds = workList.Items
                     .Where(item => item.Way == ProvisioningWay.FirewallWrite && item.ImplTask != null)
                     .Select(item => item.ImplTask!.Id)
+                    .Concat(markedImplTaskIds)
                     .ToFrozenSet();
                 FrozenSet<long> reqTaskIds = workList.Items
                     .Where(item => item.Way == ProvisioningWay.ExternalTicketSystem)
@@ -140,13 +143,14 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Promotes the tasks of a request task a person implements; the request task and the ticket follow.
+        /// Promotes the tasks of a request task a person implements, and those of the request tasks bundled with it, so
+        /// that the bundle stays together; the request tasks and the ticket follow.
         /// </summary>
         private async Task<bool> PromoteManualTasksOfRequestTask(WfReqTask reqTask, int targetStateId)
         {
             SetReqTaskEnv(reqTask);
             WfReqTask ticketTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id) ?? reqTask;
-            int promotedCount = await PromoteManuallyImplementedTasks([ticketTask], targetStateId);
+            int promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId);
             if (promotedCount == 0)
             {
                 ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id);
@@ -333,7 +337,9 @@ namespace FWO.Services.Workflow
             WfTicket? storedTicket = dbAcc != null ? await dbAcc.LoadPreviousTicket(ActTicket.Id) : null;
             List<WfReqTask> storedScopeTasks = [.. scopeTasks.Select(reqTask => StoredVersion(storedTicket, reqTask) ?? reqTask)];
             ProvisioningWorkList workList = await BuildWorkList(ActTicket, storedScopeTasks, kNoReleasedImplTaskIds);
-            AutomaticProvisioning automatic = AutomaticProvisioning.Of(workList);
+            // the work list knows no release by a button; the tasks the provisioning writes under one carry their mark
+            AutomaticProvisioning automatic = AutomaticProvisioning.Of(workList, storedScopeTasks
+                .SelectMany(reqTask => reqTask.ImplementationTasks).Where(IsBeingImplementedAutomatically).Select(implTask => implTask.Id));
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(scopeTasks);
             int promotedCount = 0;
             foreach (WfReqTask reqTask in scopeTasks.OrderBy(task => task.TaskNumber))

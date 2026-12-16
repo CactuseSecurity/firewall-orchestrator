@@ -616,6 +616,66 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The task selection "manual" at request task scope keeps a bundle together: the request tasks bundled with it
+        /// are promoted as well, the others are out of scope.
+        /// </summary>
+        [Test]
+        public async Task ManualSelection_RequestTaskScope_PromotesTheBundledRequestTasks()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new());
+            handler.userConfig.ReqConsiderBundling = true;
+            WfReqTask[] reqTasks = [ReqTask(1, kOpenState), ReqTask(2, kOpenState), ReqTask(3, kOpenState)];
+            foreach (WfReqTask reqTask in reqTasks)
+            {
+                reqTask.ManagementId = kManualManagementId;
+            }
+            reqTasks[0].SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            reqTasks[1].SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfTicket ticket = Ticket(handler, reqTasks);
+            handler.SetTicketEnv(ticket);
+
+            bool promoted = await handler.AutoPromote(reqTasks[0], WfObjectScopes.RequestTask, kImplementedState, AutoPromoteTaskSelection.Manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kImplementedState));
+                Assert.That(ReqTaskState(handler.ActTicket, 2), Is.EqualTo(kImplementedState), "the bundle stays together");
+                Assert.That(ReqTaskState(handler.ActTicket, 3), Is.EqualTo(kOpenState), "not bundled, out of scope");
+            });
+        }
+
+        /// <summary>
+        /// The task selection "manual" leaves the tasks to the provisioning that it writes under a release by a button:
+        /// the work list of the selection knows no release, but the tasks carry their mark. This holds for the actions of
+        /// a state event as well.
+        /// </summary>
+        [Test]
+        public async Task ManualSelection_ManualTargetTaskMarkedAsWrittenAutomatically_IsLeftToTheProvisioning()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new());
+            WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kManualManagementId);
+            reqTask.ImplementationTasks[1].SetImplementedAutomatically(true);
+            WfTicket ticket = Ticket(handler, reqTask);
+
+            bool promoted;
+            using (handler.BeginStateEventActions())
+            {
+                promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState, AutoPromoteTaskSelection.Manual);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kOpenState), "the provisioning writes it");
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
+            });
+        }
+
+        /// <summary>
         /// Only what the user does directly, a promotion or a button, is narrowed to the tasks the user can see; an
         /// auto-forward of a state event moves all tasks, so that a chain of auto-forwards does not stop at states of
         /// other groups.

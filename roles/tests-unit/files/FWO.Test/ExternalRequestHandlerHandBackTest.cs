@@ -100,6 +100,39 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// Nothing follows a single implementation task written by its button, so a provisioning blocked by it marks
+        /// nothing: no request would ever write the marked tasks. One that ended a wait resumes the provisioning.
+        /// </summary>
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public async Task StartProvisioning_BlockedBySingleImplTaskRequest_MarksOnlyIfTheProvisioningResumes(bool resumes, bool expectedMarked)
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            string variables = resumes
+                ? $"{{\"{ExternalVarKeys.SingleImplTask}\":[1],\"{ExternalVarKeys.ResumeProvisioning}\":[1]}}"
+                : $"{{\"{ExternalVarKeys.SingleImplTask}\":[1]}}";
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest
+            {
+                Id = 99,
+                TicketId = kTicketId,
+                ExtRequestState = ExtStates.ExtReqRequested.ToString(),
+                ExtQueryVariables = variables
+            });
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.EqualTo(expectedMarked));
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.EqualTo(expectedMarked));
+            }
+        }
+
+        /// <summary>
         /// The tasks on Manual targets a button released for the running request stay marked: FWO writes them after it.
         /// </summary>
         [Test]

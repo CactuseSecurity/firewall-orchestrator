@@ -59,34 +59,22 @@ namespace FWO.Middleware.Server
                 {
                     return false;
                 }
-                WfReqTask? scopeTask = null;
-                if (scopeReqTaskId != null)
+                if (!TryFindScopeTask(ticket, scopeReqTaskId, out WfReqTask? scopeTask))
                 {
-                    scopeTask = ticket.Tasks.FirstOrDefault(task => task.Id == scopeReqTaskId);
-                    if (scopeTask == null)
-                    {
-                        Log.WriteWarning(kProvisioningLogTitle, $"Request task {scopeReqTaskId} not found in ticket {ticket.Id}.");
-                        return false;
-                    }
+                    return false;
                 }
                 List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
                 bool blocked = BlocksNewRequests(unfinishedRequests, writeManualTargets);
-                // a blocked button releases nothing, as no request takes its release over; the release a button gave
-                // the running request holds for the tasks after it
-                ProvisioningRelease? release = blocked
-                    ? ReleaseOf(previousRequest) ?? unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null)
-                    : writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
+                ProvisioningRelease? release = ReleaseForProvisioning(previousRequest, unfinishedRequests, blocked, writeManualTargets, scopeTask);
                 // the gaps are reported when the provisioning reaches them
                 ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release, reportGaps: !blocked);
-                // marked also while another request of the ticket runs, so that nobody implements a task FWO writes later
-                await wfHandler.MarkAutomaticImplTasks(ticket, workList);
-                markedTicket = ticket;
                 if (blocked)
                 {
-                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
-                        "the next one follows when it is finished.");
+                    await MarkWhileBlocked(ticket, workList, unfinishedRequests);
                     return true;
                 }
+                await wfHandler.MarkAutomaticImplTasks(ticket, workList);
+                markedTicket = ticket;
                 await EndWaitsForPerson(unfinishedRequests, "ended by a person pressing a button that writes manual targets; the provisioning continues.");
                 return await CreateRequestForNextEntry(ticket, workList, previousRequest, release);
             }
@@ -417,6 +405,53 @@ namespace FWO.Middleware.Server
             }
         }
 
+        /// <summary>
+        /// Marks the tasks of the work list while another request of the ticket runs, so that nobody implements a task FWO
+        /// writes later. Nothing follows a single implementation task written by its button, so while only such a request
+        /// runs, nothing is marked: no request would ever write the marked tasks.
+        /// </summary>
+        private async Task MarkWhileBlocked(WfTicket ticket, ProvisioningWorkList workList, List<ExternalRequest> unfinishedRequests)
+        {
+            bool continuesLater = unfinishedRequests.Exists(CarriesProvisioningOn);
+            if (continuesLater)
+            {
+                await wfHandler.MarkAutomaticImplTasks(ticket, workList);
+            }
+            Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
+                (continuesLater ? "the next one follows when it is finished." : "nothing follows it, start the provisioning again when it is finished."));
+        }
+
+        /// <summary>Finds the request task in the request task scope; false, with a warning, if the ticket does not hold it.</summary>
+        /// <param name="ticket">Ticket to provision.</param>
+        /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope, then found as null.</param>
+        /// <param name="scopeTask">The request task; null in the ticket scope.</param>
+        private static bool TryFindScopeTask(WfTicket ticket, long? scopeReqTaskId, out WfReqTask? scopeTask)
+        {
+            scopeTask = scopeReqTaskId == null ? null : ticket.Tasks.Find(task => task.Id == scopeReqTaskId);
+            if (scopeReqTaskId != null && scopeTask == null)
+            {
+                Log.WriteWarning(kProvisioningLogTitle, $"Request task {scopeReqTaskId} not found in ticket {ticket.Id}.");
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>The release the provisioning works with. A blocked button releases nothing, as no request takes its
+        /// release over; the release a button gave the running request holds for the tasks after it.</summary>
+        private static ProvisioningRelease? ReleaseForProvisioning(ExternalRequest? previousRequest, List<ExternalRequest> unfinishedRequests,
+            bool blocked, bool writeManualTargets, WfReqTask? scopeTask)
+        {
+            if (blocked)
+            {
+                return ReleaseOf(previousRequest) ?? unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null);
+            }
+            if (writeManualTargets)
+            {
+                return new(scopeTask?.TaskNumber);
+            }
+            return ReleaseOf(previousRequest);
+        }
+
         /// <summary>The release by a button a finished request or a wait carries; null if it carries none.</summary>
         private static ProvisioningRelease? ReleaseOf(ExternalRequest? request)
         {
@@ -477,6 +512,12 @@ namespace FWO.Middleware.Server
         private static bool ResumesProvisioning(ExternalRequest? request)
         {
             return ExtQueryVariable(request, ExternalVarKeys.ResumeProvisioning) != null;
+        }
+
+        /// <summary>Whether the provisioning of the ticket continues after an unfinished request, see <see cref="StartProvisioning"/>.</summary>
+        private static bool CarriesProvisioningOn(ExternalRequest request)
+        {
+            return !IsSingleImplTaskRequest(request) || ResumesProvisioning(request);
         }
 
         /// <summary>Reads one variable of the query variables of a request, see <see cref="ExternalVarKeys"/>.</summary>

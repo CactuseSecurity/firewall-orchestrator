@@ -52,6 +52,34 @@ internal class RequestDtoDocumentationTest
             $"{kPropertyMemberPrefix}{kRequestNamespace}.CreateTicketRequest.CreateGroupRequest.AddMemberIds"));
     }
 
+    /// <summary>
+    /// The documentation guard only sees properties that declare their JSON name. A request DTO property without
+    /// <see cref="JsonPropertyNameAttribute"/> is still bound from the body, under its C# name, so it would escape
+    /// the guard. Every settable property of a request DTO must therefore declare its JSON name, collect extension
+    /// data or be excluded with <see cref="JsonIgnoreAttribute"/>.
+    /// </summary>
+    [Test]
+    public void RequestDtoPropertiesDeclareTheirJsonName()
+    {
+        const BindingFlags kDeclaredInstanceProperties = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        List<string> unnamedProperties = RequestDtoTypes()
+            .SelectMany(type => type.GetProperties(kDeclaredInstanceProperties))
+            .Where(property => property.SetMethod?.IsPublic == true)
+            .Where(property => !IsSerialized(property) && property.GetCustomAttribute<JsonIgnoreAttribute>() == null)
+            .Select(MemberName)
+            .ToList();
+
+        Assert.That(unnamedProperties, Is.Empty, string.Join(Environment.NewLine, unnamedProperties));
+    }
+
+    [Test]
+    public void RequestFieldsIncludeResolveFlowGroupsLists()
+    {
+        List<string> memberNames = RequestFields().Select(MemberName).ToList();
+
+        Assert.That(memberNames, Does.Contain($"{kPropertyMemberPrefix}{kRequestNamespace}.ResolveFlowGroupsRequest.NetworkGroupIds"));
+    }
+
     [Test]
     public void AddMemberIdsSummaryDescribesTheModifyPredicate()
     {
@@ -82,6 +110,19 @@ internal class RequestDtoDocumentationTest
         return requestTypes
             .SelectMany(type => type.GetProperties(kDeclaredInstanceProperties))
             .Where(IsSerialized)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Returns the request DTO classes: classes of the request namespace that carry extension data or at least one
+    /// serialized property, declared or inherited.
+    /// </summary>
+    private static List<Type> RequestDtoTypes()
+    {
+        return typeof(CreateTicketRequest).Assembly.GetTypes()
+            .Where(type => type.IsClass && type.Namespace == kRequestNamespace)
+            .Where(type => typeof(IRequestWithAdditionalData).IsAssignableFrom(type)
+                || type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Any(IsSerialized))
             .ToList();
     }
 

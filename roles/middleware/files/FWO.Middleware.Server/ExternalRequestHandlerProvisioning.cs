@@ -97,22 +97,9 @@ namespace FWO.Middleware.Server
                 if (markedTicket != null)
                 {
                     // no request writes the marked tasks, and none is left to correct in the monitoring
-                    await HandBackMarkedTasks(markedTicket);
+                    await wfHandler.ClearAutomaticImplementationMarks(markedTicket);
                 }
                 return false;
-            }
-        }
-
-        /// <summary>Removes the marks of the open tasks of a ticket whose provisioning failed; a failure is only logged.</summary>
-        private async Task HandBackMarkedTasks(WfTicket ticket)
-        {
-            try
-            {
-                await wfHandler.ClearAutomaticImplementationMarks(ticket);
-            }
-            catch (Exception exception)
-            {
-                Log.WriteError(kProvisioningLogTitle, $"The tasks of ticket {ticket.Id} could not be handed back to a person: ", exception);
             }
         }
 

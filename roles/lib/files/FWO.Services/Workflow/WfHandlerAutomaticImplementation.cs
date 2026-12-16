@@ -41,17 +41,26 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Removes the mark of the open implementation tasks of a ticket the provisioning no longer writes itself, e.g. as
         /// it stopped or discarded their request, so that they are shown to the users implementing tasks by hand again.
-        /// A failure is only logged.
+        /// A failure is only logged, it never throws.
         /// </summary>
         /// <param name="ticket">Ticket with its stored marks.</param>
         /// <param name="implTaskId">The only implementation task handed back; null for all open tasks of the ticket.</param>
         /// <returns>The number of marks removed.</returns>
         public async Task<int> ClearAutomaticImplementationMarks(WfTicket ticket, long? implTaskId = null)
         {
-            List<(WfImplTask ImplTask, bool Automatic)> changes = [.. ticket.Tasks
-                .SelectMany(reqTask => reqTask.ImplementationTasks)
-                .Where(implTask => (implTaskId == null || implTask.Id == implTaskId) && implTask.IsImplementedAutomatically() && !IsImplTaskFinished(implTask))
-                .Select(implTask => (ImplTask: implTask, Automatic: false))];
+            List<(WfImplTask ImplTask, bool Automatic)> changes;
+            try
+            {
+                changes = [.. ticket.Tasks
+                    .SelectMany(reqTask => reqTask.ImplementationTasks)
+                    .Where(implTask => (implTaskId == null || implTask.Id == implTaskId) && implTask.IsImplementedAutomatically() && !IsImplTaskFinished(implTask))
+                    .Select(implTask => (ImplTask: implTask, Automatic: false))];
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kAutomaticImplementationLogTitle, $"The tasks of ticket {ticket.Id} to be shown again could not be determined.", exception);
+                return 0;
+            }
             int cleared = await WriteMarks(ticket.Id, changes);
             if (cleared > 0)
             {

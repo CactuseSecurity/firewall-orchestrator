@@ -318,6 +318,32 @@ namespace FWO.Test
             }
         }
 
+        [Test]
+        public async Task ClearAutomaticImplementationMarks_BrokenTicket_IsOnlyLogged()
+        {
+            WfTicket ticket = Ticket(new WfReqTask { Id = 1, TaskType = kTaskType, ImplementationTasks = null! });
+            MarkRecordingApiConn api = new(ticket);
+
+            int cleared = await CreateMiddlewareHandler(api).ClearAutomaticImplementationMarks(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(cleared, Is.Zero);
+                Assert.That(api.UpdatedImplTaskIds, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void PersistImplTaskState_WithoutDatabase_WritesNothing()
+        {
+            WfImplTask implTask = ImplTask(10, true, kImplementedState);
+            MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
+
+            Assert.That(async () => await (Task)method.Invoke(new WfHandler(), [implTask, false, null, null])!, Throws.Nothing);
+            Assert.That(implTask.IsImplementedAutomatically(), Is.True);
+        }
+
         /// <summary>
         /// A task reaching the end state loses its mark, so that it is shown when set back to an open state later, e.g. a
         /// rejected task to be corrected; an open task keeps it.

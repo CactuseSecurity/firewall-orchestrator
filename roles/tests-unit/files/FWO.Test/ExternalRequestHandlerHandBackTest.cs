@@ -219,6 +219,28 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A ticket that cannot be loaded leaves the patch as it is: a rejection is not taken over, a discarded request
+        /// stays discarded and the failure to hand back the tasks is only logged.
+        /// </summary>
+        [TestCase(ExtStates.ExtReqRejected, false)]
+        [TestCase(ExtStates.ExtReqDiscarded, true)]
+        public async Task PatchStateByAdmin_TicketCannotBeLoaded_HandsNothingBack(ExtStates state, bool expected)
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.FailingQueries.Add(StmQueries.getIpProtocols);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.PatchStateByAdmin(Request(state.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.EqualTo(expected));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+            }
+        }
+
         [Test]
         public async Task DiscardNotWritableRequest_SingleTask_HandsOnlyThisTaskBack()
         {

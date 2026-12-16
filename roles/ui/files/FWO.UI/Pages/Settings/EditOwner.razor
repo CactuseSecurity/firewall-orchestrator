@@ -592,7 +592,7 @@
             commSvcPossible = ActOwner.CommSvcPossible,
             recertActive = ActOwner.RecertActive,
             ownerLifeCycleStateId = ActOwner.OwnerLifeCycleStateId,
-            decommDate = ActOwner.DecommDate
+            decommDate = FWO.Basics.FwoTime.CalendarDate(ActOwner.DecommDate)
         };
         ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(OwnerQueries.newOwner, variables)).ReturnIds;
         if (returnIds == null)
@@ -633,7 +633,7 @@
             ownerLifeCycleStateId = ActOwner.OwnerLifeCycleStateId,
             commSvcPossible = ActOwner.CommSvcPossible,
             recertActive = ActOwner.RecertActive,
-            decommDate
+            decommDate = FWO.Basics.FwoTime.CalendarDate(decommDate)
         };
         int updatedId = (await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.updateOwner, variables)).UpdatedId;
         if (updatedId != ActOwner.Id)
@@ -919,7 +919,7 @@
             ActOwner.DecommDate,
             GetOwnerLifeCycleState(OriginalOwnerLifeCycleStateId),
             GetOwnerLifeCycleState(ActOwner.OwnerLifeCycleStateId),
-            DateTime.UtcNow);
+            userConfig.Today().ToDateTime(TimeOnly.MinValue));
     }
 
     private bool TryGetOwnerLifeCycleStateActive(int? ownerLifeCycleStateId, out bool activeState)

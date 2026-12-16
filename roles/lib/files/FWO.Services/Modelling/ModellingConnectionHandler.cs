@@ -515,7 +515,7 @@ namespace FWO.Services.Modelling
                     await SaveLabels(ActConn.Id);
                     await ApplyPermittedOwnersOnInsert();
                     ActConn.Creator = userConfig.User.Name;
-                    ActConn.CreationDate = DateTime.Now;
+                    ActConn.CreationDate = DateTime.UtcNow;
                     Connections.Add(ActConn);
                     Connections.Sort((ModellingConnection a, ModellingConnection b) => a?.CompareTo(b) ?? -1);
                 }

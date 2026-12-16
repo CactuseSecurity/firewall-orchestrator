@@ -127,7 +127,7 @@ else
         try
         {
             await InvokeAsync(StateHasChanged);
-            reqTask.Start = DateTime.Now;
+            reqTask.Start = DateTime.UtcNow;
             await wfHandler.StartWorkOnReqTask(reqTask, ObjAction.plan);
         }
         catch (Exception exception)

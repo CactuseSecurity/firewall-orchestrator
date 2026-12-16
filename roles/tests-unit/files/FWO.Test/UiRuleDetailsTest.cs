@@ -93,9 +93,23 @@ namespace FWO.Test
 
             IRenderedComponent<RuleDetails> component = Render(context, rule);
 
-            Assert.That(DetailValue(component, "created"), Is.EqualTo(created.ToString()));
-            Assert.That(DetailValue(component, "first_hit"), Is.EqualTo(firstHit.ToString()));
+            Assert.That(DetailValue(component, "created"), Is.EqualTo(userConfig.FormatTime(created)));
+            Assert.That(DetailValue(component, "first_hit"), Is.EqualTo(userConfig.FormatTime(firstHit)));
             Assert.That(Details(component).Select(detail => detail.Title), Has.None.EqualTo(userConfig.GetText("last_hit_per_gateway")));
+        }
+
+        [Test]
+        public async Task TheLastModificationIsTheDayInTheZoneAndFormatOfTheUser()
+        {
+            await using BunitContext context = CreateContext();
+            userConfig.InstallationTimeZone = "Europe/Berlin";
+            userConfig.UserTimeZone = "America/New_York";
+            userConfig.DateTimeFormat = "mdy";
+            Rule rule = new() { RemovedImport = new ImportControl { StartTime = new DateTime(2026, 7, 15, 2, 30, 0, DateTimeKind.Utc) } };
+
+            IRenderedComponent<RuleDetails> component = Render(context, rule);
+
+            Assert.That(DetailValue(component, "last_modified"), Is.EqualTo("07/14/2026"));
         }
 
         [Test]
@@ -120,9 +134,9 @@ namespace FWO.Test
             // a gateway without name is shown by its id and sorts first
             Assert.That(details.Skip(perGateway + 1).Take(3).ToList(), Is.EqualTo(new List<(string, string)>
             {
-                ("9", unnamedHit.ToString()),
-                ("Alpha", alphaHit.ToString()),
-                ("zulu", zuluHit.ToString())
+                ("9", userConfig.FormatTime(unnamedHit)),
+                ("Alpha", userConfig.FormatTime(alphaHit)),
+                ("zulu", userConfig.FormatTime(zuluHit))
             }));
         }
 
@@ -144,13 +158,13 @@ namespace FWO.Test
             string latestUser = new DistName(kLatestRecertifierDn).UserName;
             string olderUser = new DistName(kOlderRecertifierDn).UserName;
             Assert.That(DetailValue(component, "last_recertifier"), Is.EqualTo(latestUser));
-            Assert.That(DetailValue(component, "last_certify_date"), Is.EqualTo(older.ToString()));
-            Assert.That(DetailValue(component, "decert_date"), Is.EqualTo(latest.ToString()));
+            Assert.That(DetailValue(component, "last_certify_date"), Is.EqualTo(userConfig.FormatTime(older)));
+            Assert.That(DetailValue(component, "decert_date"), Is.EqualTo(userConfig.FormatTime(latest)));
             Assert.That(DetailValue(component, "recert_comment"), Is.EqualTo("obsolete"));
             Assert.That(DetailValue(component, "recert_history"), Is.EqualTo(":"));
-            Assert.That(DetailValue(component, older.ToString()), Is.EqualTo(
+            Assert.That(DetailValue(component, userConfig.FormatTime(older)), Is.EqualTo(
                 $"{userConfig.GetText("recertified_by")} {olderUser} {userConfig.GetText("as_owner")} App owner {userConfig.GetText("comment")}: still needed"));
-            Assert.That(DetailValue(component, latest.ToString()), Does.StartWith($"{userConfig.GetText("decertified_by")} {latestUser} "));
+            Assert.That(DetailValue(component, userConfig.FormatTime(latest)), Does.StartWith($"{userConfig.GetText("decertified_by")} {latestUser} "));
         }
 
         [Test]

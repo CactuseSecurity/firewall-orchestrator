@@ -440,8 +440,8 @@ else
     private int? selectedApiTicketInitialStateId;
     private List<PathAnalysisAlgorithm> pathAnalysisAlgorithms = [];
     private const string kAlgorithmTextPrefix = "path_algo_";
-    private DateTime extReqStartDate = DateTime.Today;
-    private DateTime extReqStartTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+    private DateTime extReqStartDate;
+    private DateTime extReqStartTime;
 
     protected override async Task OnInitializedAsync()
     {

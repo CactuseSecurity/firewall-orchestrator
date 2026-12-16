@@ -124,7 +124,7 @@ namespace FWO.Config.Api.Data
         public int ExternalRequestSleepTime { get; set; } = 60;
 
         [JsonProperty("externalRequestStartAt"), JsonPropertyName("externalRequestStartAt")]
-        public DateTime ExternalRequestStartAt { get; set; } = DateTime.Now;
+        public DateTime ExternalRequestStartAt { get; set; }
 
         /// <summary>
         /// Interval in minutes in which the middleware performs the state actions with event "While set".

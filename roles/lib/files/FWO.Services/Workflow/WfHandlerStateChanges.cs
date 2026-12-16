@@ -234,7 +234,7 @@ namespace FWO.Services.Workflow
             reqTask.StateId = targetStateId;
             if (setStartedHandler && reqTask.Start == null && reqTask.StateId >= reqTaskMatrix.LowestStartedState)
             {
-                reqTask.Start = DateTime.Now;
+                reqTask.Start = DateTime.UtcNow;
                 reqTask.CurrentHandler = userConfig.User;
             }
             else if (setStartedHandler && WorkMakesUserHandler)
@@ -482,7 +482,7 @@ namespace FWO.Services.Workflow
         {
             if (Phase == WorkflowPhases.implementation && ActImplTask.Stop == null && ActImplTask.StateId >= ActStateMatrix.LowestEndState)
             {
-                ActImplTask.Stop = DateTime.Now;
+                ActImplTask.Stop = DateTime.UtcNow;
             }
             await UpdateActImplTaskState(placeholderData: placeholderData);
             ResetImplTaskList();
@@ -560,7 +560,7 @@ namespace FWO.Services.Workflow
         {
             if (ActTicket.StateId >= MasterStateMatrix.MinTicketCompleted)
             {
-                ActTicket.CompletionDate = DateTime.Now;
+                ActTicket.CompletionDate = DateTime.UtcNow;
             }
             if (syncImplementationTasks)
             {
@@ -736,7 +736,7 @@ namespace FWO.Services.Workflow
                 }
                 if (reqTaskMatrix.IsApprovalDecision(approval.StateId))
                 {
-                    approval.ApprovalDate = DateTime.Now;
+                    approval.ApprovalDate = DateTime.UtcNow;
                     // The comment identifies this as an implicit approval. Keep the
                     // actual initiating user as approver so the approval remains
                     // resolvable and visible in the UI.

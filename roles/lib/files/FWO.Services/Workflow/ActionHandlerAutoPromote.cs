@@ -1,4 +1,5 @@
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using System.Globalization;
@@ -15,7 +16,6 @@ namespace FWO.Services.Workflow
         public const string kAutoPromoteTimeoutTextKey = "auto_promote_timeout";
 
         private const string kAutoPromoteLogTitle = "AutoPromote";
-        private const string kCommentDateFormat = "yyyy-MM-dd HH:mm:ss";
         private const string kCommentSeparator = " ";
 
         /// <summary>
@@ -159,13 +159,13 @@ namespace FWO.Services.Workflow
             }
 
             int timeoutMinutes = errorConditions.TimeoutMinutes!.Value;
-            TimeSpan timeInState = Clock.GetUtcNow().UtcDateTime - enteredAt.ToUniversalTime();
+            TimeSpan timeInState = Clock.GetUtcNow().UtcDateTime - FwoTime.Utc(enteredAt);
             if (timeInState < TimeSpan.FromMinutes(timeoutMinutes))
             {
                 return null;
             }
 
-            string enteredAtText = enteredAt.ToLocalTime().ToString(kCommentDateFormat, CultureInfo.InvariantCulture);
+            string enteredAtText = wfHandler.userConfig.FormatTime(enteredAt);
             Log.WriteInfo(kAutoPromoteLogTitle, $"{scope} {GetStatefulObjectId(statefulObject, scope)} is in state {statefulObject.StateId} " +
                 $"since {enteredAtText}, longer than the timeout of {timeoutMinutes} minutes.");
             return string.Format(CultureInfo.InvariantCulture, wfHandler.userConfig.GetText(kAutoPromoteTimeoutTextKey), timeoutMinutes, enteredAtText);
@@ -175,7 +175,7 @@ namespace FWO.Services.Workflow
         /// Returns the time the object entered its current state, taken from the state change the middleware
         /// recorded when it executed the state actions.
         /// </summary>
-        /// <returns>The time, or null when no state change into the current state is recorded.</returns>
+        /// <returns>The time as UTC instant, or null when no state change into the current state is recorded.</returns>
         private async Task<DateTime?> GetStateEntryTime(WfStatefulObject statefulObject, WfObjectScopes scope)
         {
             long objectId = GetStatefulObjectId(statefulObject, scope);
@@ -194,7 +194,7 @@ namespace FWO.Services.Workflow
                     Log.WriteDebug(kAutoPromoteLogTitle, $"No recorded state change of {scope} {objectId} into state {statefulObject.StateId}.");
                     return null;
                 }
-                return execution.ExecutedAt.ToLocalTime();
+                return FwoTime.Utc(execution.ExecutedAt);
             }
             catch (Exception exception)
             {

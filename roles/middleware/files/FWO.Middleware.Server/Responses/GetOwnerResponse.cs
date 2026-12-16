@@ -142,7 +142,7 @@ public sealed class GetOwnerResponse
     /// </summary>
     [JsonPropertyName("nextRecertDate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTime? NextRecertDate { get; set; }
+    public DateOnly? NextRecertDate { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether recertification is active.
@@ -156,7 +156,7 @@ public sealed class GetOwnerResponse
     /// </summary>
     [JsonPropertyName("decommDate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTime? DecommDate { get; set; }
+    public DateOnly? DecommDate { get; set; }
 
     /// <summary>
     /// Gets or sets additional info stored for the owner.

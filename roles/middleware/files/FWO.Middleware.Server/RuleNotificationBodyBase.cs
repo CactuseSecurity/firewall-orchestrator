@@ -103,7 +103,7 @@ namespace FWO.Middleware.Server
             string? destinationHtml = ruleDisplayHtml.DisplayDestination(rule, OutputLocation.export, ReportType.ResolvedRules);
             string? servicesHtml = ruleDisplayHtml.DisplayServices(rule, OutputLocation.export, ReportType.ResolvedRules);
             string changeId = ExtractChangeId(rule);
-            string lastHit = rule.Metadata.LastHit?.ToString("yyyy-MM-dd") ?? "";
+            string lastHit = FormatMailDay(rule.Metadata.LastHit);
 
             List<string?> htmlCells =
             [
@@ -197,6 +197,17 @@ namespace FWO.Middleware.Server
         /// Returns the global configuration used by the notification body helpers.
         /// </summary>
         protected GlobalConfig GlobalConfig { get; } = globalConfig;
+
+        /// <summary>
+        /// Formats the calendar day of an instant for a mail: the day in the installation zone, in the installation's
+        /// date format, because the readers of a mail have no common personal zone.
+        /// </summary>
+        /// <param name="instant">The instant, or null.</param>
+        /// <returns>The formatted day, or an empty string without instant.</returns>
+        protected string FormatMailDay(DateTime? instant)
+        {
+            return instant.HasValue ? GlobalConfig.FormatDate(GlobalConfig.InstallationDate(instant.Value)) : "";
+        }
 
         private RuleDisplayHtml CreateRuleDisplayHtml()
         {

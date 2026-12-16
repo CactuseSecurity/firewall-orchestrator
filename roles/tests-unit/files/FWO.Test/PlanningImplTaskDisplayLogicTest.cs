@@ -588,6 +588,27 @@ internal sealed class PlanningImplTaskDisplayLogicTest
     }
 
     [Test]
+    public void TimeRestriction_ShowsBoundsInTheReaderZoneAndTheNameOnTheInstallationClock()
+    {
+        WfImplTask unnamedTask = new()
+        {
+            TargetBeginDate = new DateTime(2026, 7, 14, 22, 0, 0, DateTimeKind.Utc),
+            TargetEndDate = new DateTime(2026, 7, 20, 21, 59, 59, DateTimeKind.Utc)
+        };
+        SimulatedUserConfig config = new()
+        {
+            InstallationTimeZone = "Europe/Berlin",
+            UserTimeZone = "America/New_York",
+            DateTimeFormat = "mdy",
+            ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectPrecision = FlowIntegrationTimePrecisionOptions.Date }.ToConfigValue()
+        };
+        PlanningImplTaskDisplayLogic logic = new(new WfHandler(), config, [], [], []);
+
+        Assert.That(logic.TimeRestriction(unnamedTask, new WfReqTask(), new AccessTaskFieldVisibilityConfig()),
+            Is.EqualTo("2026-07-15 - 2026-07-20 (07/14/2026 - 07/20/2026)"));
+    }
+
+    [Test]
     public void TimeRestriction_LeavesOutHiddenDates()
     {
         WfImplTask namedTask = new()
@@ -595,7 +616,8 @@ internal sealed class PlanningImplTaskDisplayLogicTest
             ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = "maintenance", StartTime = new DateTime(2027, 1, 1), EndTime = new DateTime(2027, 12, 31) }]
         };
         WfImplTask unnamedTask = new() { TargetBeginDate = new DateTime(2027, 1, 1), TargetEndDate = new DateTime(2027, 12, 31) };
-        PlanningImplTaskDisplayLogic logic = CreateLogic();
+        // the bounds follow the reader's date format, the generated name does not
+        PlanningImplTaskDisplayLogic logic = new(new WfHandler(), new SimulatedUserConfig { DateTimeFormat = "dmy" }, [], [], []);
         AccessTaskFieldVisibilityConfig endOnly = new() { ShowValidFrom = false, ShowValidTo = true };
         AccessTaskFieldVisibilityConfig beginOnly = new() { ShowValidFrom = true, ShowValidTo = false };
         AccessTaskFieldVisibilityConfig noDates = new() { ShowValidFrom = false, ShowValidTo = false };

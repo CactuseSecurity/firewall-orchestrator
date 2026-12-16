@@ -131,7 +131,7 @@
                 new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient), DisplayMessageInUi);
             foreach((int gatewayId, List<string> ruleUids) in ruleUidsPerGateway)
             {
-                await ticketCreator.CreateUnusedRuleDeleteTicket(gatewayId, ruleUids, commentText, DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
+                await ticketCreator.CreateUnusedRuleDeleteTicket(gatewayId, ruleUids, commentText, userConfig.Today().AddDays(userConfig.RuleRemovalGracePeriod).ToDateTime(TimeOnly.MinValue));
             }
         });
         Close();

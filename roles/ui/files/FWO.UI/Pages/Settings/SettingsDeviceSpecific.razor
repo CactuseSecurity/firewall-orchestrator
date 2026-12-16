@@ -496,6 +496,10 @@ else
         {
             DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5307"), true);
         }
+        catch (ArgumentException exception) when (exception.ParamName == DeviceSpecificSettingKeys.ManagementTimeZone.DatabaseKey)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("dss_settings"), userConfig.GetText("E5308"), true);
+        }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), "", true);

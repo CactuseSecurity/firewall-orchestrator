@@ -16,7 +16,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("next_recert_date"))" Field="@(rule => rule.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata, userConfig))
                 </Template>
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("owner"))" Field="@(rule => rule.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
@@ -32,14 +32,14 @@
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("last_hit"))" Field="@(rule => rule.Metadata.LastHit)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayLastHit(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayLastHitDate(rule.Metadata, userConfig))
                 </Template>
             </Column>
             @if (EmptyColumns[13] == false)
             {
                 <Column TableItem="Rule" Context="rule" Title="LastModified" Field="@(rChange => rChange.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                     <Template>
-                        @((MarkupString)RuleDisplayBase.DisplayLastModified(rule))
+                        @((MarkupString)RuleDisplayBase.DisplayLastModified(rule, userConfig))
                     </Template>
                 </Column>
             }
@@ -188,7 +188,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="LastModified" Field="@(rChange => rChange.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                 <Template>
-                    @((MarkupString)RuleDisplayBase.DisplayLastModified(rule))
+                    @((MarkupString)RuleDisplayBase.DisplayLastModified(rule, userConfig))
                 </Template>
             </Column>
         }

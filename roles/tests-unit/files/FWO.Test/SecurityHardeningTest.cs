@@ -66,8 +66,9 @@ namespace FWO.Test
                 })
             ];
 
-            string rendered = WfStatefulObject.DisplayAllComments(comments, asMarkup: true);
+            string rendered = WfStatefulObject.DisplayAllComments(comments, _ => "<b>day</b>", asMarkup: true);
 
+            Assert.That(rendered, Does.Contain("&lt;b&gt;day&lt;/b&gt;"));
             Assert.That(rendered, Does.Contain("&lt;img src=x&gt;"));
             Assert.That(rendered, Does.Contain("&lt;script&gt;alert(1)&lt;/script&gt;"));
             Assert.That(rendered, Does.Not.Contain("<script>"));

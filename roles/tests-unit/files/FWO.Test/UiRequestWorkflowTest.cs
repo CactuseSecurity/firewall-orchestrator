@@ -472,7 +472,7 @@ namespace FWO.Test
             };
             WfTicket ticket = new() { Id = 7, Tasks = { reqTask } };
             WfHandler handler = CreateWorkflowHandler(WorkflowPhases.planning, taskType, ticket);
-            DateTime beforeStart = DateTime.Now;
+            DateTime beforeStart = DateTime.UtcNow;
 
             await using BunitContext context = new();
             IRenderedComponent<RequestPlannings> component = RenderWorkflowPage<RequestPlannings>(context, Roles.Planner);
@@ -542,7 +542,7 @@ namespace FWO.Test
             reqTask.ImplementationTasks.Add(implTask);
             WfTicket ticket = new() { Id = 7, Tasks = { reqTask } };
             WfHandler handler = CreateWorkflowHandler(WorkflowPhases.implementation, taskType, ticket);
-            DateTime beforeStart = DateTime.Now;
+            DateTime beforeStart = DateTime.UtcNow;
 
             await using BunitContext context = new();
             IRenderedComponent<RequestImplementations> component = RenderWorkflowPage<RequestImplementations>(context, Roles.Implementer);

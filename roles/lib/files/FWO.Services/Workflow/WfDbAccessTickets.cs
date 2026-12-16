@@ -317,7 +317,7 @@ namespace FWO.Services.Workflow
                 ["title"] = ticket.Title,
                 ["state"] = ticket.StateId,
                 ["reason"] = ticket.Reason,
-                ["deadline"] = ticket.Deadline,
+                ["deadline"] = ticket.DeadlineDate,
                 ["priority"] = ticket.Priority
             };
         }

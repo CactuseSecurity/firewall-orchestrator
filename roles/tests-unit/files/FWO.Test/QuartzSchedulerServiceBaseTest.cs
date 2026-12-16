@@ -59,7 +59,7 @@ namespace FWO.Test
 
             protected override int SleepTime => globalConfig.ExternalRequestSleepTime;
 
-            protected override DateTime StartAt => globalConfig.ExternalRequestStartAt;
+            protected override DateTime? StartAt => globalConfig.ExternalRequestStartAt;
 
             protected override TimeSpan Interval => TimeSpan.FromSeconds(globalConfig.ExternalRequestSleepTime);
         }
@@ -87,7 +87,7 @@ namespace FWO.Test
 
             protected override int SleepTime => globalConfig.ImportAppDataSleepTime;
 
-            protected override DateTime StartAt => globalConfig.ImportAppDataStartAt;
+            protected override DateTime? StartAt => globalConfig.ImportAppDataStartAt;
 
             protected override TimeSpan Interval => TimeSpan.FromHours(globalConfig.ImportAppDataSleepTime);
         }

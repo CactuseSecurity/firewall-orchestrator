@@ -102,7 +102,7 @@ namespace FWO.Data
         [JsonProperty("mgmt_uid"), JsonPropertyName("mgmt_uid")]
         public string MgmtUid { get; set; } = "";
         [JsonProperty("found_date"), JsonPropertyName("found_date")]
-        public DateTime FoundDate { get; set; } = DateTime.Now;
+        public DateTime FoundDate { get; set; } = DateTime.UtcNow;
         [JsonProperty("removed_date"), JsonPropertyName("removed_date")]
         public DateTime? RemovedDate { get; set; } = null;
         [JsonProperty("details"), JsonPropertyName("details")]

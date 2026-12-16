@@ -47,6 +47,21 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ReportNameTime_IsTheClockOfTheInstallationZone()
+        {
+            RequestRecertPopup popup = new();
+            SimulatedUserConfig userConfig = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York" };
+            typeof(RequestRecertPopup).GetProperty("userConfig", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(popup, userConfig);
+            MethodInfo format = typeof(RequestRecertPopup).GetMethod("FormatReportNameTime", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(format.Invoke(popup, new object?[] { new DateTime(2026, 7, 14, 22, 30, 5, DateTimeKind.Utc) }), Is.EqualTo("2026-07-15-00-30-05"));
+                Assert.That(format.Invoke(popup, new object?[] { null }), Is.EqualTo(""));
+            });
+        }
+
+        [Test]
         public void RequestRunning_DisablesRecertButtonAndShowsWaitingMessage()
         {
             RequestRecertPopupTestApiConn apiConn = new()

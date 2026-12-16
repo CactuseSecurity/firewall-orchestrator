@@ -82,7 +82,7 @@
                                     {
                                         <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                                             <Template>
-                                                @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
+                                                @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!, userConfig))
                                             </Template>
                                         </Column>
                                     }
@@ -240,7 +240,7 @@
                                 {
                                     <Column TableItem="RuleTreeItem" Context="ruleTreeItem" Title="LastModified" Field="@(ruleTreeItem => ruleTreeItem.Data!.LastModified)" Sortable="true" Filterable="false" Hideable="true">
                                         <Template>
-                                            @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!))
+                                            @((MarkupString)RuleDisplayBase.DisplayLastModified(ruleTreeItem.Data!, userConfig))
                                         </Template>
                                     </Column>
                                 }

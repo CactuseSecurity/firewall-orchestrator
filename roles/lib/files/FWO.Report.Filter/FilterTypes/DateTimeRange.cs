@@ -13,7 +13,7 @@ namespace FWO.Report.Filter.FilterTypes
         /// Resolves the date filter relative to the current local time.
         /// </summary>
         /// <param name="filter">The date filter node holding operator and value.</param>
-        public DateTimeRange(AstNodeFilterDateTimeRange filter) : this(filter, DateTime.Now)
+        public DateTimeRange(AstNodeFilterDateTimeRange filter) : this(filter, DateTime.UtcNow)
         { }
 
         /// <summary>

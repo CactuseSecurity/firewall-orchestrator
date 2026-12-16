@@ -144,7 +144,7 @@ else
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
     private ConfigData? configData;
-    private DateTime complianceCheckStartDate = DateTime.Today;
+    private DateTime complianceCheckStartDate;
     private DateTime complianceCheckStartTime = DateTime.UtcNow.AddSeconds(-DateTime.UtcNow.Second);
     private bool EditFixCritMode = false;
     private List<CompliancePolicy> policies = [];

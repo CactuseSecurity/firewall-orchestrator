@@ -33,7 +33,7 @@ namespace FWO.Middleware.Server.Services
     /// Day and hour-of-day schedules are therefore evaluated in the given time zone. A start time that does not
     /// exist on a spring switch day runs at the first valid time after the gap; a start time that occurs twice
     /// on an autumn switch day runs only once, at its first occurrence. A future first run of a day schedule
-    /// inside the spring gap is skipped so later runs retain the configured time of day.
+    /// inside the spring gap uses a one-shot trigger so later runs retain their configured hour.
     /// </remarks>
     public static class WallClockSchedule
     {
@@ -43,11 +43,9 @@ namespace FWO.Middleware.Server.Services
         internal const string kIntervalTicks = "WallClockIntervalTicks";
 
         private const int kHoursPerDay = 24;
-        private const int kMaxGapMinutes = kHoursPerDay * 60;
         private const string kLogTimeFormat = "yyyy-MM-dd HH:mm:ss zzz";
         private static readonly TimeSpan kOneDay = TimeSpan.FromDays(1);
         private static readonly TimeSpan kOneHour = TimeSpan.FromHours(1);
-        private static readonly TimeSpan kOneMinute = TimeSpan.FromMinutes(1);
 
         /// <summary>
         /// Distance to the current time a past trigger start needs, so Quartz treats it as misfired
@@ -107,6 +105,33 @@ namespace FWO.Middleware.Server.Services
             };
         }
 
+        /// <summary>Identify the one-shot trigger so changes to the schedule can cancel it.</summary>
+        internal static TriggerKey FirstRunKey(TriggerKey key) => new(key.Name + ".FirstRun", key.Group);
+
+        /// <summary>
+        /// Quartz uses a calendar trigger's initial hour for every subsequent day. If the first day
+        /// starts in a gap, run it once at the gap boundary and let the normal trigger start next time.
+        /// </summary>
+        internal static ITrigger? FirstRunInGap(ITrigger recurring, DateTime start, TimeSpan interval, DateTimeOffset now, TimeZoneInfo zone)
+        {
+            DateTime clock = ToWallClock(start, zone);
+            if (GetScheduleKind(interval) != WallClockScheduleKind.Days || !zone.IsInvalidTime(clock))
+            {
+                return null;
+            }
+            DateTimeOffset due = ToInstant(clock, zone);
+            if (due <= now || due >= recurring.StartTimeUtc)
+            {
+                return null;
+            }
+            return TriggerBuilder.Create()
+                .WithIdentity(FirstRunKey(recurring.Key))
+                .ForJob(recurring.JobKey)
+                .StartAt(due)
+                .WithSimpleSchedule(schedule => schedule.WithRepeatCount(0))
+                .Build();
+        }
+
         /// <summary>
         /// Converts a wall-clock time to an instant in the given time zone.
         /// </summary>
@@ -116,23 +141,8 @@ namespace FWO.Middleware.Server.Services
         /// The instant. A time inside a spring gap maps to the first valid time after the gap,
         /// a time that occurs twice maps to its first occurrence.
         /// </returns>
-        public static DateTimeOffset ToInstant(DateTime wallClock, TimeZoneInfo zone)
-        {
-            DateTime local = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-            if (zone.IsInvalidTime(local))
-            {
-                local = GetEndOfGap(local, zone);
-            }
-
-            if (zone.IsAmbiguousTime(local))
-            {
-                // The clock is set back, so the first occurrence carries the larger offset.
-                TimeSpan firstOccurrenceOffset = zone.GetAmbiguousTimeOffsets(local).Max();
-                return new DateTimeOffset(local, firstOccurrenceOffset);
-            }
-
-            return new DateTimeOffset(local, zone.GetUtcOffset(local));
-        }
+        public static DateTimeOffset ToInstant(DateTime wallClock, TimeZoneInfo zone) =>
+            FWO.Basics.FwoTime.ToInstant(wallClock, zone);
 
         /// <summary>
         /// Formats the first fire time of a trigger after the given time, including its UTC offset.
@@ -292,19 +302,6 @@ namespace FWO.Middleware.Server.Services
             long missingTicks = (reference - instant).Ticks;
             long steps = (missingTicks + interval.Ticks - 1) / interval.Ticks;
             return instant.AddTicks(steps * interval.Ticks);
-        }
-
-        /// <summary>
-        /// Finds the first valid minute after a spring gap, probing at most one day.
-        /// </summary>
-        private static DateTime GetEndOfGap(DateTime local, TimeZoneInfo zone)
-        {
-            DateTime probe = new(local.Year, local.Month, local.Day, local.Hour, local.Minute, 0, DateTimeKind.Unspecified);
-            for (int minute = 0; minute < kMaxGapMinutes && zone.IsInvalidTime(probe); minute++)
-            {
-                probe = probe.Add(kOneMinute);
-            }
-            return probe;
         }
 
         /// <summary>

@@ -18,7 +18,7 @@ namespace FWO.Test
                 NextRecertDate = new DateTime(2026, 2, 15)
             };
 
-            Assert.That(OwnerRecertDisplay.FormatNextRecertDate(owner, new SimulatedUserConfig()), Is.EqualTo("15.02.2026"));
+            Assert.That(OwnerRecertDisplay.FormatNextRecertDate(owner, new SimulatedUserConfig()), Is.EqualTo("2026-02-15"));
         }
 
         [Test]
@@ -36,7 +36,7 @@ namespace FWO.Test
                 ]
             };
 
-            Assert.That(OwnerRecertDisplay.FormatLastRecertified(owner, new SimulatedUserConfig()), Is.EqualTo("01.02.2026 (Created)"));
+            Assert.That(OwnerRecertDisplay.FormatLastRecertified(owner, new SimulatedUserConfig()), Is.EqualTo("2026-02-01 (Created)"));
         }
 
         [Test]
@@ -47,7 +47,7 @@ namespace FWO.Test
                 LastRecertified = new DateTime(2026, 1, 20)
             };
 
-            Assert.That(OwnerRecertDisplay.FormatLastRecertified(owner, new SimulatedUserConfig()), Is.EqualTo("20.01.2026"));
+            Assert.That(OwnerRecertDisplay.FormatLastRecertified(owner, new SimulatedUserConfig()), Is.EqualTo("2026-01-20"));
         }
 
         [Test]

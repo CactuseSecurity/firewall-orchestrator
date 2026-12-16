@@ -29,7 +29,8 @@ pre-commit==4.6.2; python_version < "3.11"
 pyright==1.1.414
 
 # OPNsense import
-xmltodict==1.1.1
+xmltodict==1.1.1; python_version >= "3.11"
+xmltodict==1.0.6; python_version < "3.11"
 
 # Windows development machines have no system IANA database.
 tzdata==2026.6; sys_platform == "win32"

@@ -127,8 +127,8 @@ BEGIN
         EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
             lock_attempt := lock_attempt + 1;
             IF lock_attempt >= k_max_lock_attempts THEN
-                -- Name the sessions in the way. Besides the API, they can be any other client of the database, such as
-                -- a psql session left open in a transaction, a reporting tool or an autovacuum.
+                -- Rollback has released this attempt's locks. Sessions that waited for the migration
+                -- may already have acquired locks of their own.
                 SELECT string_agg(DISTINCT format('pid %s (%s, user %s, application %s, client %s, %s)',
                            activity.pid, activity.backend_type, COALESCE(activity.usename, '-'),
                            COALESCE(NULLIF(activity.application_name, ''), '-'),
@@ -142,9 +142,11 @@ BEGIN
                                         UNION SELECT target::regclass::oid FROM fwo_time_views);
                 RAISE EXCEPTION 'The tables of the time zone migration stay in use, % attempts to lock them failed',
                     lock_attempt
-                    USING DETAIL = COALESCE('Sessions holding locks on them: ' || lock_holders,
-                                            'No session holds a lock on them any more.'),
-                          HINT = 'End the sessions listed, for example by stopping the API service, and run the upgrade again.';
+                    USING DETAIL = COALESCE('Sessions holding locks after the last attempt (may include sessions '
+                                            'that waited for the migration): ' || lock_holders,
+                                            'No sessions holding locks were found after the last attempt.'),
+                          HINT = 'Retry the upgrade. If contention persists, identify the blocking transactions '
+                                 'before pausing any clients.';
             END IF;
             PERFORM pg_sleep(k_lock_retry_pause);
         END;

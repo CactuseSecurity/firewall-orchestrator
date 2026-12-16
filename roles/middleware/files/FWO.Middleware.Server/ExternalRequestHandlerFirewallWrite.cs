@@ -184,7 +184,7 @@ namespace FWO.Middleware.Server
                 Log.WriteError(kFirewallWriteLogTitle, $"Implementation task {implTask.Id}: no internal state for {extRequestState} or no state matrix for {implTask.TaskType}.");
                 return;
             }
-            wfHandler.ActImplTask.Stop ??= DateTime.Now;
+            wfHandler.ActImplTask.Stop ??= DateTime.UtcNow;
             await wfHandler.PromoteImplTask(new WfStatefulObject { StateId = internalStateId.Value });
             if (rejectReason != null)
             {

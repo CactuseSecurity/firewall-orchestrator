@@ -628,8 +628,13 @@ namespace FWO.Services.Workflow
             }
 
             FlowIntegrationConfig flowIntegration = FlowIntegrationConfig.Parse(wfHandler.userConfig.ReqFlowIntegration);
-            FlowDbCreator flowDbCreator = new(apiConnection, flowIntegration.TimeObjectPrecision,
-                wfHandler.userConfig.ReqTimeObjectOriginSuffixes, flowIntegration.IsEndOnly);
+            FlowDbCreator flowDbCreator = new(apiConnection, new FlowTimeObjectSettings
+            {
+                Precision = flowIntegration.TimeObjectPrecision,
+                OriginSuffixes = wfHandler.userConfig.ReqTimeObjectOriginSuffixes,
+                EndOnly = flowIntegration.IsEndOnly,
+                NameZone = wfHandler.userConfig.InstallationZone()
+            });
             bool? success = await flowDbCreator.CreateFlowInFlowDb(action, statefulObject, scope, owner, ticketId);
             if (success != null)
             {

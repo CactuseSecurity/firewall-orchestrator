@@ -485,7 +485,6 @@ namespace FWO.Services
                     new
                     {
                         controlId = importControlId,
-                        stopTime = DateTime.UtcNow,
                         successful = false,
                         rule_owner_mapping_done = false
                     });
@@ -646,7 +645,6 @@ namespace FWO.Services
                 new
                 {
                     controlId = importControlId,
-                    stopTime = DateTime.UtcNow,
                     successful = true,
                     rule_owner_mapping_done = true
                 });

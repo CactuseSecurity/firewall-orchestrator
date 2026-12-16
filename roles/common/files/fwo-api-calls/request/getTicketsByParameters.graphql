@@ -1,4 +1,4 @@
-query getTicketsByParameters($createdFrom: timestamp, $createdUntil: timestamp, $taskType: String, $fromState: Int!, $toState: Int!) {
+query getTicketsByParameters($createdFrom: timestamptz, $createdUntil: timestamptz, $taskType: String, $fromState: Int!, $toState: Int!) {
   request_ticket(where: {
   _and: [
     {

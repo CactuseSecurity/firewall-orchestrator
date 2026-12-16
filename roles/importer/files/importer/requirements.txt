@@ -30,3 +30,6 @@ pyright==1.1.414
 
 # OPNsense import
 xmltodict==1.0.4
+
+# Windows development machines have no system IANA database.
+tzdata==2026.6; sys_platform == "win32"

@@ -252,7 +252,7 @@
                     project = "",
                     comment = "",
                     viewAllDevices = false,
-                    create = DateTime.Now
+                    create = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenant, Variables);
             }

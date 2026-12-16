@@ -46,6 +46,36 @@ namespace FWO.Test
             Assert.That(apiConnection.Requests[0], Is.EqualTo(new List<int> { 3, 5 }));
         }
 
+        /// <summary>Both polling jobs start from the current instant even when an interval spans a DST change.</summary>
+        [TestCase(true, 60)]
+        [TestCase(false, 60)]
+        [TestCase(true, 86400)]
+        [TestCase(false, 86400)]
+        public async Task PollingStartsOneSecondAfterScheduling(bool flowSync, int seconds)
+        {
+            IScheduler scheduler = CreateScheduler();
+            ISchedulerFactory factory = CreateFactory(scheduler);
+            RecordingApiConnection api = new();
+            using TestApplicationLifetime lifetime = new();
+            DateTimeOffset now = new(2026, 11, 1, 5, 30, 0, TimeSpan.Zero);
+            FixedTimeProvider clock = new(now, TimeZoneInfo.Utc);
+            SimulatedGlobalConfig config = new() { InstallationTimeZone = "America/New_York" };
+            await using IAsyncDisposable service = flowSync
+                ? new UpdateFlowsSchedulerService(factory, api, config, lifetime, clock)
+                : new UpdateRuleOwnerMappingSchedulerService(factory, api, config, lifetime, clock);
+            lifetime.Start();
+            await WaitUntil(() => api.ConfigUpdateHandler != null);
+
+            string key = flowSync ? "UpdateFlowsTrigger" : "UpdateRuleOwnerMappingTrigger";
+            api.Emit(flowSync ? CreateFlowSyncConfig(seconds) : [new() { Key = "updateRuleOwnerMappingSleepTime", Value = seconds.ToString() }]);
+            await WaitUntil(() => ScheduledTriggerKeys(scheduler).Contains(key));
+            ITrigger trigger = scheduler.ReceivedCalls().Select(call => call.GetArguments().FirstOrDefault())
+                .OfType<ITrigger>().Single(trigger => trigger.Key.Name == key);
+
+            Assert.That(trigger.StartTimeUtc, Is.EqualTo(now.AddSeconds(1)));
+            Assert.That(trigger.GetFireTimeAfter(trigger.StartTimeUtc), Is.EqualTo(now.AddSeconds(1 + seconds)));
+        }
+
         [Test]
         public async Task ConfigWithoutFlowSync_SchedulesRequestCheckButRequestsNothing()
         {

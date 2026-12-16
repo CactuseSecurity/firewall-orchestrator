@@ -51,7 +51,7 @@ namespace FWO.Test
                 Assert.That(GetVariable<int>(variables, "expectedState"), Is.EqualTo(kReadState));
                 Assert.That(GetVariable<int>(variables, "state"), Is.EqualTo(kTargetState));
                 Assert.That(GetVariable<DateTime?>(variables, "closed"), Is.EqualTo(kDeadline.AddDays(-1)));
-                Assert.That(GetVariable<DateTime?>(variables, "deadline"), Is.EqualTo(kDeadline));
+                Assert.That(GetVariable<DateOnly?>(variables, "deadline"), Is.EqualTo(DateOnly.FromDateTime(kDeadline)));
                 Assert.That(GetVariable<int?>(variables, "priority"), Is.EqualTo(kPriority));
                 Assert.That(apiConn.StoredStateId, Is.EqualTo(kTargetState));
                 Assert.That(apiConn.RecordedStateChangeExecutions, Is.EqualTo(1), "the actions of the written state run");
@@ -228,7 +228,7 @@ namespace FWO.Test
                 Assert.That(promoted, Is.True);
                 Assert.That(apiConn.StoredStateId, Is.EqualTo(kCompletedState));
                 Assert.That(apiConn.StoredCompletionDate, Is.Not.Null, "a completed ticket gets its completion date");
-                Assert.That(GetVariable<DateTime?>(apiConn.TicketStateWriteVariables.Single(), "deadline"), Is.EqualTo(kDeadline));
+                Assert.That(GetVariable<DateOnly?>(apiConn.TicketStateWriteVariables.Single(), "deadline"), Is.EqualTo(DateOnly.FromDateTime(kDeadline)));
                 Assert.That(GetVariable<int?>(apiConn.TicketStateWriteVariables.Single(), "priority"), Is.EqualTo(kPriority));
                 Assert.That(apiConn.RecordedStateChangeExecutions, Is.EqualTo(1));
                 Assert.That(messages, Is.Empty);

@@ -14,26 +14,26 @@
 }
 @if(Rule.Metadata != null)
 {
-    <Detail Title="@(userConfig.GetText("created"))" Data="@Rule.Metadata?.Created?.ToString()" />
-    <Detail Title="@(userConfig.GetText("last_modified"))" Data="@(RuleDisplayBase.DisplayLastModified(Rule))" />
-    <Detail Title="@(userConfig.GetText("first_hit"))" Data="@Rule.Metadata?.FirstHit?.ToString()" />
-    <Detail Title="@(userConfig.GetText("last_hit"))" Data="@Rule.Metadata?.LastHit?.ToString()" />
+    <Detail Title="@(userConfig.GetText("created"))" Data="@(userConfig.FormatTime(Rule.Metadata?.Created))" />
+    <Detail Title="@(userConfig.GetText("last_modified"))" Data="@(RuleDisplayBase.DisplayLastModified(Rule, userConfig))" />
+    <Detail Title="@(userConfig.GetText("first_hit"))" Data="@(userConfig.FormatTime(Rule.Metadata?.FirstHit))" />
+    <Detail Title="@(userConfig.GetText("last_hit"))" Data="@(userConfig.FormatTime(Rule.Metadata?.LastHit))" />
     @if(Rule.Metadata!.RuleHits.Count > 0)
     {
         <Detail Title="@(userConfig.GetText("last_hit_per_gateway"))" Data=":" />
         @foreach(var hit in GetGatewayHits())
         {
-            <Detail Title="@(hit.Gateway?.Name ?? hit.DeviceId.ToString())" Data="@(hit.LastHit.ToString())" />
+            <Detail Title="@(hit.Gateway?.Name ?? hit.DeviceId.ToString())" Data="@(userConfig.FormatTime(hit.LastHit))" />
         }
     }
-    <Detail Title="@(userConfig.GetText("last_certify_date"))" Data="@Rule.Metadata?.LastCertified?.ToString()" />
+    <Detail Title="@(userConfig.GetText("last_certify_date"))" Data="@(userConfig.FormatTime(Rule.Metadata?.LastCertified))" />
     <Detail Title="@(userConfig.GetText("last_recertifier"))" Data="@GetLastRecertifier()" />
-    <Detail Title="@(userConfig.GetText("decert_date"))" Data="@Rule.Metadata?.DecertificationDate?.ToString()" />
+    <Detail Title="@(userConfig.GetText("decert_date"))" Data="@(userConfig.FormatTime(Rule.Metadata?.DecertificationDate))" />
     <Detail Title="@(userConfig.GetText("recert_comment"))" Data="@Rule.Metadata?.Comment?.ToString()" />
     <Detail Title="@(userConfig.GetText("recert_history"))" Data="@(Rule.Metadata?.RecertHistory.Count > 0 ? ":" : "")" />
     @foreach(var recert in Rule.Metadata!.RecertHistory)
     {
-        <Detail Title="@(recert.RecertDate.ToString())" Data="@(GetHistoryString(recert))" />
+        <Detail Title="@(userConfig.FormatTime(recert.RecertDate))" Data="@(GetHistoryString(recert))" />
     }
 }
 

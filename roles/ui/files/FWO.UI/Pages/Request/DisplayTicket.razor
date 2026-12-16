@@ -97,7 +97,7 @@
                                 }
                                 else
                                 {
-                                    <label class="col-sm-12 border bg-secondary">@(WfHandler.ActTicket.Deadline != null ? ((DateTime)WfHandler.ActTicket.Deadline).ToShortDateString() : "-")</label>
+                                    <label class="col-sm-12 border bg-secondary">@(WfHandler.ActTicket.Deadline != null ? userConfig.FormatDate(WfHandler.ActTicket.DeadlineDate) : "-")</label>
                                 }
                             </div>
                         </div>
@@ -467,7 +467,7 @@
 
     private async Task InitComments()
     {
-        allComments = WfStatefulObject.DisplayAllComments(WfHandler.ActTicket.Comments);
+        allComments = WfStatefulObject.DisplayAllComments(WfHandler.ActTicket.Comments, userConfig.FormatDay);
         WfHandler.DisplayTicketCommentMode = false;
         await DefaultInit.DoNothing();
     }

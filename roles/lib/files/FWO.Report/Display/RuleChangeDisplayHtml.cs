@@ -20,21 +20,21 @@ namespace FWO.Ui.Display
 
         public string DisplayChangeTime(RuleChange ruleChange)
         {
-            return ruleChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(ruleChange.ChangeImport.Time);
         }
 
         public string DisplayChangeTime(ObjectChange objectChange)
         {
-            return objectChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(objectChange.ChangeImport.Time);
         }
 
         public string DisplayChangeTime(ServiceChange serviceChange)
         {
-            return serviceChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(serviceChange.ChangeImport.Time);
         }
         public string DisplayChangeTime(UserChange userChange)
         {
-            return userChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(userChange.ChangeImport.Time);
         }
 
         public string DisplayChangeAction(RuleChange ruleChange)

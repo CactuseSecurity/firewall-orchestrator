@@ -71,8 +71,7 @@ public sealed class GetTicketOptions : IRequestWithAdditionalData
 /// Represents the filter on the request tasks of the ticket lookup. Every key matches a scalar field
 /// of <see cref="FWO.Middleware.Server.Responses.TicketTaskResponse"/> and is nullable; a key that is
 /// omitted or <c>null</c> does not restrict the result. Supplied keys are combined with AND. Text keys
-/// match exactly and case-insensitively; timestamp keys match exactly on the wall clock of the
-/// installation, an offset or trailing Z being converted to it first.
+/// match exactly and case-insensitively; timestamp keys match the same instant regardless of offset.
 /// </summary>
 public sealed class TicketTaskFilter : IRequestWithAdditionalData
 {

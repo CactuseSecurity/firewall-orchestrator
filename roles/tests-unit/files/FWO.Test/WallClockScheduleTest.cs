@@ -198,12 +198,21 @@ namespace FWO.Test
         }
 
         [Test]
-        public void DayTrigger_FirstRunInSpringGap_SkipsNonExistentRun()
+        public void DayTrigger_FirstRunInSpringGap_RunsOnceThenRestoresTheConfiguredHour()
         {
             DateTimeOffset now = LocalInstant(2027, 3, 1, 12, 0);
             ITrigger trigger = CreateTrigger(new DateTime(2027, 3, 28, 2, 30, 0), TimeSpan.FromDays(1), now);
 
+            DateTime start = new(2027, 3, 28, 2, 30, 0);
+            TimeSpan interval = TimeSpan.FromDays(1);
+            ITrigger? first = WallClockSchedule.FirstRunInGap(trigger, start, interval, now, kBerlin);
+            Assert.That(first, Is.Not.Null);
+            Assert.That(first!.StartTimeUtc, Is.EqualTo(LocalInstant(2027, 3, 28, 3, 0)));
+            Assert.That(first.GetFireTimeAfter(first.StartTimeUtc), Is.Null);
             Assert.That(trigger.StartTimeUtc, Is.EqualTo(LocalInstant(2027, 3, 29, 2, 30)));
+            Assert.That(WallClockSchedule.FirstRunInGap(trigger, start, interval, first.StartTimeUtc.AddMinutes(1), kBerlin), Is.Null);
+            Assert.That(WallClockSchedule.FirstRunInGap(trigger, start.AddDays(1), interval, now, kBerlin), Is.Null);
+            Assert.That(WallClockSchedule.FirstRunInGap(trigger, start, TimeSpan.FromMinutes(5), now, kBerlin), Is.Null);
         }
 
         [Test]

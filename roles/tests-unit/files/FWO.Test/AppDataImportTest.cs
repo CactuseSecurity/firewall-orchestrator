@@ -2825,7 +2825,7 @@ namespace FWO.Test
                 if (query == OwnerQueries.newOwner)
                 {
                     ++NewOwnerCalls;
-                    LastNewOwnerDecommDate = GetAnonymousDateTime(variables, "decommDate");
+                    LastNewOwnerDecommDate = GetAnonymousDate(variables, "decommDate");
                     LastNewOwnerAdditionalInfo = GetAnonymousStringDictionary(variables, "additionalInfo");
                     LastNewOwnerRecertActive = GetAnonymousBool(variables, "recertActive");
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
@@ -2837,7 +2837,7 @@ namespace FWO.Test
                 if (query == OwnerQueries.updateOwner)
                 {
                     ++UpdateOwnerCalls;
-                    LastUpdateOwnerDecommDate = GetAnonymousDateTime(variables, "decommDate");
+                    LastUpdateOwnerDecommDate = GetAnonymousDate(variables, "decommDate");
                     LastUpdateOwnerAdditionalInfo = GetAnonymousStringDictionary(variables, "additionalInfo");
                     LastUpdateOwnerRecertActive = GetAnonymousBool(variables, "recertActive");
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
@@ -3105,7 +3105,7 @@ namespace FWO.Test
                 };
             }
 
-            private static DateTime? GetAnonymousDateTime(object? variables, string propertyName)
+            private static DateTime? GetAnonymousDate(object? variables, string propertyName)
             {
                 if (variables == null)
                 {
@@ -3117,7 +3117,7 @@ namespace FWO.Test
                     return null;
                 }
                 object? value = property.GetValue(variables);
-                return value as DateTime? ?? (value is DateTime dateTime ? dateTime : null);
+                return value is DateOnly day ? day.ToDateTime(TimeOnly.MinValue) : null;
             }
 
             private static string GetAnonymousString(object? variables, string propertyName)

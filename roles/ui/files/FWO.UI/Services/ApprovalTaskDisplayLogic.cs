@@ -331,7 +331,8 @@ namespace FWO.Ui.Services
             }
             DateTime? begin = visibility.ShowValidFrom ? task.TargetBeginDate : null;
             DateTime? end = visibility.ShowValidTo ? task.TargetEndDate : null;
-            return TimeObjectNamingHelper.BuildDateBasedName(begin, end, FlowIntegration.TimeObjectPrecision);
+            // the same name as Flow creation persists, on the installation clock
+            return TimeObjectNamingHelper.BuildDateBasedName(begin, end, FlowIntegration.TimeObjectPrecision, userConfig.InstallationZone());
         }
 
         private static string BuildValidity(string begin, string end)
@@ -637,11 +638,12 @@ namespace FWO.Ui.Services
 
         private string FormatDate(DateTime date, bool isEndDate)
         {
-            return TimeObjectDisplayHelper.FormatValue(
+            return TimeObjectDisplayHelper.FormatInstant(
                 date,
                 FlowIntegration.TimeObjectPrecision,
                 isEndDate,
-                "dd.MM.yyyy");
+                userConfig.DatePattern(),
+                userConfig.DisplayZone());
         }
 
     }

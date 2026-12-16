@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using FWO.Basics;
 using FWO.Data;
@@ -13,6 +14,9 @@ namespace FWO.Ui.Display
     public class RuleDisplayBase(UserConfig userConfig)
     {
         protected UserConfig userConfig = userConfig;
+
+        /// <summary>ISO calendar date, used where no user format applies (machine-readable output).</summary>
+        protected const string kIsoDateFormat = "yyyy-MM-dd";
 
         // whether the reported rules carry labels; until a report sets them, the label columns are shown
         private bool hasSourceLabels = true;
@@ -60,12 +64,14 @@ namespace FWO.Ui.Display
 
         /// <summary>
         /// Notes which kinds of labels the rules before and after the reported changes carry.
+        /// An added rule has no old version and a deleted rule no new version: the API delivers null for them.
         /// </summary>
         /// <param name="ruleChanges">All rule changes of the report.</param>
         public void SetLabelPresence(IEnumerable<RuleChange> ruleChanges)
         {
             List<RuleChange> changes = [.. ruleChanges];
-            SetLabelPresence(changes.Select(change => change.OldRule).Concat(changes.Select(change => change.NewRule)));
+            List<Rule?> ruleVersions = [.. changes.Select(change => change.OldRule), .. changes.Select(change => change.NewRule)];
+            SetLabelPresence(ruleVersions.OfType<Rule>());
         }
 
         /// <summary>
@@ -168,13 +174,37 @@ namespace FWO.Ui.Display
             }
         }
 
-        public static string DisplayLastModified(Rule rule)
+        /// <summary>
+        /// Calendar day of the rule's last change, or of its creation, in the display zone of the configuration.
+        /// Without a configuration the day is taken in UTC.
+        /// </summary>
+        public static DateOnly? LastModifiedDay(Rule rule, UserConfig? config)
         {
             DateTime? lastModified = rule.LastModified ?? rule.Metadata?.Created;
-            return lastModified.HasValue
-                ? DateOnly.FromDateTime(lastModified.Value).ToString("yyyy-MM-dd")
-                : "";
+            if (!lastModified.HasValue)
+            {
+                return null;
+            }
+            return config == null ? DateOnly.FromDateTime(FwoTime.Utc(lastModified.Value)) : config.DisplayDate(lastModified.Value);
         }
+
+        /// <summary>
+        /// Day of the rule's last change in the user's zone and date format, or as ISO date in UTC without a configuration.
+        /// </summary>
+        public static string DisplayLastModified(Rule rule, UserConfig? config)
+        {
+            DateOnly? day = LastModifiedDay(rule, config);
+            if (!day.HasValue)
+            {
+                return "";
+            }
+            return config == null ? day.Value.ToString(kIsoDateFormat, CultureInfo.InvariantCulture) : config.FormatDate(day);
+        }
+
+        /// <summary>
+        /// Day of the rule's last change in the zone and date format of this display's user.
+        /// </summary>
+        public string DisplayLastModified(Rule rule) => DisplayLastModified(rule, userConfig);
 
         public static string DisplayIsCompliant(Rule rule, OutputLocation location)
         {

@@ -946,7 +946,7 @@ namespace FWO.Test
         [Test]
         public async Task ExistingTimeTask_IsPrefilledAndShownReadOnly()
         {
-            await using BunitContext context = CreateContext();
+            await using BunitContext context = CreateContext(userConfig: new SimulatedUserConfig { DateTimeFormat = "dmy" });
             WfReqTask task = new() { Id = 5, TaskType = WfTaskType.object_modify.ToString(), ManagementId = kManagementId };
             task.Elements.Add(new() { Id = 1, Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.unchanged.ToString(), Name = "maintenance_old", TimeObjId = 77, StartTime = kTimeStart, EndTime = kTimeEnd });
             task.Elements.Add(new() { Id = 2, Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.modify.ToString(), Name = "maintenance_new", TimeObjId = 77, StartTime = kTimeStart, EndTime = kTimeEnd.AddDays(1) });
@@ -965,6 +965,36 @@ namespace FWO.Test
                 Assert.That(readOnlyComponent.Markup, Does.Contain("maintenance_new"));
                 Assert.That(readOnlyComponent.Markup, Does.Contain("01.11.2026 08:00:00 - 30.11.2026 18:00:00"));
                 Assert.That(readOnlyComponent.Markup, Does.Contain("01.11.2026 08:00:00 - 01.12.2026 18:00:00"));
+            });
+        }
+
+        [Test]
+        public async Task TimeTask_ReadOnlyShowsBoundsInTheReaderZoneAndTheNameOnTheInstallationClock()
+        {
+            SimulatedUserConfig userConfig = new()
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectPrecision = FlowIntegrationTimePrecisionOptions.Date }.ToConfigValue()
+            };
+            await using BunitContext context = CreateContext(userConfig: userConfig);
+            WfReqTask task = new() { Id = 6, TaskType = WfTaskType.object_create.ToString(), ManagementId = kManagementId };
+            // Berlin 2026-07-15 00:00 until 2026-07-20 23:59:59, which is July 14 18:00 until July 20 17:59:59 in New York
+            task.Elements.Add(new()
+            {
+                Id = 1,
+                Field = ElemFieldType.time.ToString(),
+                RequestAction = RequestAction.create.ToString(),
+                StartTime = new DateTime(2026, 7, 14, 22, 0, 0, DateTimeKind.Utc),
+                EndTime = new DateTime(2026, 7, 20, 21, 59, 59, DateTimeKind.Utc)
+            });
+
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId, false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("2026-07-15 - 2026-07-20"));
+                Assert.That(component.Markup, Does.Contain("2026-07-14 - 2026-07-20"));
             });
         }
 
@@ -1031,7 +1061,7 @@ namespace FWO.Test
                 Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
                 Assert.That(component.FindComponent<FlowObjectTable<TimeObject>>().Instance.FilteredItems.Count(), Is.EqualTo(1));
                 Assert.That(component.Markup, Does.Contain("search_time_object"));
-                Assert.That(component.Markup, Does.Contain("2026-11-01 08:00 - 2026-11-30 18:00"));
+                Assert.That(component.Markup, Does.Contain("2026-11-01 08:00:00 +00:00 - 2026-11-30 18:00:00 +00:00"));
                 Assert.That(selected?.Id, Is.EqualTo(77));
             });
         }

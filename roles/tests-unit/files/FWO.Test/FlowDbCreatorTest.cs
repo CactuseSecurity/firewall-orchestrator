@@ -8,6 +8,14 @@ using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Middleware.Server.Services;
 using NUnit.Framework;
+using Bunit;
+using FWO.Config.Api;
+using FWO.Ui.Pages.Request;
+using GraphQL;
+using GraphQL.Client.Abstractions.Websocket;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
 
 namespace FWO.Test
 {
@@ -429,32 +437,47 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public void BuildFlowCreationPayloads_NormalizesTargetDatesAtConfiguredPrecision()
+        [TestCase(FlowIntegrationTimePrecisionOptions.Date, "2026-06-08 - 2026-07-09")]
+        [TestCase(FlowIntegrationTimePrecisionOptions.Hours, "2026-06-08 00 h - 2026-07-09 23 h")]
+        [TestCase(FlowIntegrationTimePrecisionOptions.Minutes, "2026-06-08 00:00 - 2026-07-09 23:59")]
+        [TestCase(FlowIntegrationTimePrecisionOptions.Seconds, "2026-06-08 00:00:00 - 2026-07-09 23:59:59")]
+        public void BuildFlowCreationPayloads_KeepsTargetInstantsAndNamesThemOnTheConfiguredClock(string precision, string expectedName)
         {
+            // Berlin 2026-06-08 00:00 and 2026-07-09 23:59:59: on the UTC clock the start is still June 7
+            DateTime targetBegin = new(2026, 6, 7, 22, 0, 0, DateTimeKind.Utc);
+            DateTime targetEnd = new(2026, 7, 9, 21, 59, 59, DateTimeKind.Utc);
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
-            task.TargetBeginDate = new DateTime(2026, 6, 8, 12, 34, 56, 789, DateTimeKind.Utc);
-            task.TargetEndDate = new DateTime(2026, 7, 9, 23, 59, 58, 123, DateTimeKind.Utc);
+            task.TargetBeginDate = targetBegin;
+            task.TargetEndDate = targetEnd;
+            FlowTimeObjectSettings settings = new() { Precision = precision, NameZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin") };
 
-            FlowCreationPayload datePayload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, FlowIntegrationTimePrecisionOptions.Date).Single();
-            FlowCreationPayload hourPayload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, FlowIntegrationTimePrecisionOptions.Hours).Single();
-            FlowCreationPayload minutePayload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, FlowIntegrationTimePrecisionOptions.Minutes).Single();
-            FlowCreationPayload secondPayload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, FlowIntegrationTimePrecisionOptions.Seconds).Single();
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, settings).Single();
 
             Assert.Multiple(() =>
             {
-                Assert.That(datePayload.TimeStart, Is.EqualTo(new DateTime(2026, 6, 8, 0, 0, 0, DateTimeKind.Utc)));
-                Assert.That(datePayload.TimeEnd, Is.EqualTo(new DateTime(2026, 7, 9, 0, 0, 0, DateTimeKind.Utc)));
-                Assert.That(datePayload.TimeName, Is.EqualTo("2026-06-08 - 2026-07-09"));
-                Assert.That(hourPayload.TimeStart, Is.EqualTo(new DateTime(2026, 6, 8, 12, 0, 0, DateTimeKind.Utc)));
-                Assert.That(hourPayload.TimeEnd, Is.EqualTo(new DateTime(2026, 7, 9, 23, 0, 0, DateTimeKind.Utc)));
-                Assert.That(hourPayload.TimeName, Is.EqualTo("2026-06-08 12 h - 2026-07-09 23 h"));
-                Assert.That(minutePayload.TimeStart, Is.EqualTo(new DateTime(2026, 6, 8, 12, 34, 0, DateTimeKind.Utc)));
-                Assert.That(minutePayload.TimeEnd, Is.EqualTo(new DateTime(2026, 7, 9, 23, 59, 0, DateTimeKind.Utc)));
-                Assert.That(minutePayload.TimeName, Is.EqualTo("2026-06-08 12:34 - 2026-07-09 23:59"));
-                Assert.That(secondPayload.TimeStart, Is.EqualTo(new DateTime(2026, 6, 8, 12, 34, 56, DateTimeKind.Utc)));
-                Assert.That(secondPayload.TimeEnd, Is.EqualTo(new DateTime(2026, 7, 9, 23, 59, 58, DateTimeKind.Utc)));
-                Assert.That(secondPayload.TimeName, Is.EqualTo("2026-06-08 12:34:56 - 2026-07-09 23:59:58"));
+                Assert.That(payload.TimeStart, Is.EqualTo(targetBegin));
+                Assert.That(payload.TimeStart!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(payload.TimeEnd, Is.EqualTo(targetEnd));
+                Assert.That(payload.TimeName, Is.EqualTo(expectedName));
+            });
+        }
+
+        [Test]
+        public void BuildFlowCreationPayloads_TreatsBoundsWithoutZoneAsUtcAndFallsBackToSecondsPrecision()
+        {
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetBeginDate = new DateTime(2026, 6, 8, 8, 15, 30, DateTimeKind.Unspecified);
+            task.TargetEndDate = new DateTime(2026, 7, 9, 17, 45, 15, DateTimeKind.Unspecified);
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null,
+                new FlowTimeObjectSettings { Precision = "fortnights" }).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(payload.TimeStart, Is.EqualTo(new DateTime(2026, 6, 8, 8, 15, 30, DateTimeKind.Utc)));
+                Assert.That(payload.TimeStart!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(payload.TimeEnd, Is.EqualTo(new DateTime(2026, 7, 9, 17, 45, 15, DateTimeKind.Utc)));
+                Assert.That(payload.TimeName, Is.EqualTo("2026-06-08 08:15:30 - 2026-07-09 17:45:15"));
             });
         }
 
@@ -732,13 +755,148 @@ namespace FWO.Test
             Assert.That(apiConn.InsertedAccess.AccessHash, Is.EqualTo(expectedAccessHash));
         }
 
+        /// <summary>
+        /// Carries the bounds a requester enters in the editor through request persistence (GraphQL variables and the
+        /// timestamptz answer read back) to the Flow insert, and checks that the Flow time object keeps the period the
+        /// approver saw. UTC is the control: there the UTC clock and the requester's clock agree.
+        /// </summary>
+        [TestCase("Europe/Berlin", FlowIntegrationTimePrecisionOptions.Date, "", "", "2026-07-15 - 2026-07-20")]
+        [TestCase("America/New_York", FlowIntegrationTimePrecisionOptions.Date, "", "", "2026-07-15 - 2026-07-20")]
+        [TestCase("Asia/Kolkata", FlowIntegrationTimePrecisionOptions.Hours, "10", "18", "2026-07-15 10 h - 2026-07-20 18 h")]
+        [TestCase("Europe/Berlin", FlowIntegrationTimePrecisionOptions.Minutes, "10:15", "18:45", "2026-07-15 10:15 - 2026-07-20 18:45")]
+        [TestCase("UTC", FlowIntegrationTimePrecisionOptions.Date, "", "", "2026-07-15 - 2026-07-20")]
+        public async Task CreateFlowInFlowDb_KeepsThePeriodEnteredInTheEditor(string zoneName, string precision,
+            string beginTime, string endTime, string expectedName)
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(zoneName);
+            UiRequestWorkflowTest.RequestWorkflowUserConfig userConfig = new()
+            {
+                InstallationTimeZone = zoneName,
+                ReqFlowIntegration = new FlowIntegrationConfig
+                {
+                    SelectTimeObjects = FlowIntegrationObjectSelectionOptions.Both,
+                    TimeObjectPrecision = precision
+                }.ToConfigValue()
+            };
+            (DateTime? enteredBegin, DateTime? enteredEnd, string approvedBegin, string approvedEnd) =
+                await EnterTargetDates(userConfig, precision, beginTime, endTime);
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetBeginDate = await PersistAndReadBack(enteredBegin);
+            task.TargetEndDate = await PersistAndReadBack(enteredEnd);
+            FlowDbCreatorTestApiConn apiConn = new();
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { Precision = precision, NameZone = zone });
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);
+
+            FlowTimeObject inserted = apiConn.InsertedTimeObjects.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(approvedBegin, Does.StartWith("2026-07-15"));
+                Assert.That(approvedEnd, Does.StartWith("2026-07-20"));
+                Assert.That(inserted.StartTime, Is.EqualTo(enteredBegin));
+                Assert.That(inserted.EndTime, Is.EqualTo(enteredEnd));
+                Assert.That(TimeObjectDisplayHelper.FormatInstant(inserted.StartTime, precision, false, "yyyy-MM-dd", zone), Is.EqualTo(approvedBegin));
+                Assert.That(TimeObjectDisplayHelper.FormatInstant(inserted.EndTime, precision, true, "yyyy-MM-dd", zone), Is.EqualTo(approvedEnd));
+                Assert.That(inserted.Name, Is.EqualTo(expectedName));
+                Assert.That(inserted.Hash, Is.EqualTo(FlowHashGenerator.GenerateTimeObjectHash(enteredBegin, enteredEnd)));
+            });
+        }
+
+        /// <summary>
+        /// An existing Flow time object whose bounds are the approved instants is reused, also when those instants are
+        /// not whole hours on the UTC clock (Kolkata is UTC+05:30).
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_ReusesTheTimeObjectOfTheApprovedBounds()
+        {
+            DateTime approvedBegin = new(2026, 7, 15, 4, 30, 0, DateTimeKind.Utc);
+            DateTime approvedEnd = new(2026, 7, 20, 12, 30, 0, DateTimeKind.Utc);
+            FlowDbCreatorTestApiConn apiConn = new();
+            apiConn.ExistingTimeObjects.Add(new FlowTimeObject
+            {
+                Id = 77,
+                Name = "2026-07-15 10 h - 2026-07-20 18 h",
+                StartTime = approvedBegin,
+                EndTime = approvedEnd,
+                Hash = FlowHashGenerator.GenerateTimeObjectHash(approvedBegin, approvedEnd)
+            });
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings
+            {
+                Precision = FlowIntegrationTimePrecisionOptions.Hours,
+                NameZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata")
+            });
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetBeginDate = approvedBegin;
+            task.TargetEndDate = approvedEnd;
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);
+
+            Assert.That(result, Is.True);
+            Assert.That(apiConn.InsertedTimeObjects, Is.Empty);
+            TimeRef timeRef = (TimeRef)apiConn.InsertedAccess!.AccessTimeObjects!.Data.Single();
+            Assert.That(timeRef.TimeObjId, Is.EqualTo(77));
+        }
+
+        /// <summary>
+        /// Enters 2026-07-15 and 2026-07-20 (with the given times) in the request editor and returns the instants it
+        /// passes on together with the bounds the read-only view shows the approver.
+        /// </summary>
+        private async Task<(DateTime? Begin, DateTime? End, string ApprovedBegin, string ApprovedEnd)> EnterTargetDates(
+            UserConfig userConfig, string precision, string beginTime, string endTime)
+        {
+            DateTime? begin = null;
+            DateTime? end = null;
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton(userConfig);
+            IRenderedComponent<DisplayTaskTargetDates> editor = context.Render<DisplayTaskTargetDates>(parameters => parameters
+                .Add(p => p.TargetBeginDateChanged, EventCallback.Factory.Create<DateTime?>(this, value => begin = value))
+                .Add(p => p.TargetEndDateChanged, EventCallback.Factory.Create<DateTime?>(this, value => end = value))
+                .Add(p => p.CanEditTargetBeginDate, true)
+                .Add(p => p.CanEditTargetEndDate, true));
+            await editor.FindAll("input[type=date]")[0].InputAsync(new ChangeEventArgs { Value = "2026-07-15" });
+            await editor.FindAll("input[type=date]")[1].InputAsync(new ChangeEventArgs { Value = "2026-07-20" });
+            string timeSelector = precision == FlowIntegrationTimePrecisionOptions.Hours ? "input[type=number]" : "input[type=time]";
+            if (beginTime.Length > 0)
+            {
+                await editor.FindAll(timeSelector)[0].InputAsync(new ChangeEventArgs { Value = beginTime });
+                await editor.FindAll(timeSelector)[1].InputAsync(new ChangeEventArgs { Value = endTime });
+            }
+
+            IRenderedComponent<DisplayTaskTargetDates> approvalView = context.Render<DisplayTaskTargetDates>(parameters => parameters
+                .Add(p => p.TargetBeginDate, begin)
+                .Add(p => p.TargetEndDate, end));
+            IReadOnlyList<string> shownBounds = [.. approvalView.FindAll("label.bg-secondary").Select(label => label.TextContent.Trim())];
+            return (begin, end, shownBounds[0], shownBounds[1]);
+        }
+
+        /// <summary>
+        /// Sends an instant as GraphQL variable and reads it back as Hasura answers a timestamptz column (UTC with
+        /// offset), through the transport and model serializers of the API connection.
+        /// </summary>
+        private static async Task<DateTime?> PersistAndReadBack(DateTime? instant)
+        {
+            IGraphQLWebsocketJsonSerializer transport = GraphQlApiConnection.CreateJsonSerializer();
+            string request = transport.SerializeToString(new GraphQLRequest { Query = "", Variables = new { validFrom = instant } });
+            DateTimeOffset stored = DateTimeOffset.Parse(JObject.Parse(request)["variables"]!["validFrom"]!.ToString(Newtonsoft.Json.Formatting.None).Trim('"'),
+                CultureInfo.InvariantCulture);
+            string storedText = stored.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "+00:00";
+            string response = "{\"data\":{\"reqtask\":{\"target_begin_date\":\"" + storedText + "\"}}}";
+            await using MemoryStream stream = new(System.Text.Encoding.UTF8.GetBytes(response));
+            GraphQLResponse<dynamic> answer = await transport.DeserializeFromUtf8StreamAsync<dynamic>(stream, CancellationToken.None);
+            WfReqTask readBack = ((JObject)answer.Data)["reqtask"]!.ToObject<WfReqTask>(GraphQlApiConnection.CreateModelSerializer())!;
+            return readBack.TargetBeginDate;
+        }
+
         [Test]
         public async Task CreateFlowInFlowDb_WritesUnspecifiedTargetDatesAsUtc()
         {
             DateTime targetBegin = new(2026, 6, 8, 8, 15, 30, DateTimeKind.Unspecified);
             DateTime targetEnd = new(2026, 7, 9, 17, 45, 15, DateTimeKind.Unspecified);
-            DateTime expectedBegin = targetBegin.ToUniversalTime();
-            DateTime expectedEnd = targetEnd.ToUniversalTime();
+            // bounds without zone are UTC, independent of the host clock (FwoTime.Utc)
+            DateTime expectedBegin = DateTime.SpecifyKind(targetBegin, DateTimeKind.Utc);
+            DateTime expectedEnd = DateTime.SpecifyKind(targetEnd, DateTimeKind.Utc);
             FlowDbCreatorTestApiConn apiConn = new();
             FlowDbCreator flowDbCreator = new(apiConn);
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
@@ -784,32 +942,38 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task CreateFlowInFlowDb_HashesNormalizedTimeObjectsAtConfiguredPrecision()
+        public async Task CreateFlowInFlowDb_KeepsBoundsThatAreNotAlignedToThePrecision()
         {
+            // e.g. from the REST API: the zone the bounds were meant in is unknown, so Flow creation keeps them
             DateTime rawBegin = new(2026, 6, 8, 8, 15, 30, DateTimeKind.Utc);
             DateTime rawEnd = new(2026, 6, 8, 17, 45, 15, DateTimeKind.Utc);
-            DateTime normalizedBegin = new(2026, 6, 8, 8, 0, 0, DateTimeKind.Utc);
-            DateTime normalizedEnd = new(2026, 6, 8, 17, 0, 0, DateTimeKind.Utc);
+            DateTime hourBegin = new(2026, 6, 8, 8, 0, 0, DateTimeKind.Utc);
+            DateTime hourEnd = new(2026, 6, 8, 17, 0, 0, DateTimeKind.Utc);
             FlowDbCreatorTestApiConn apiConn = new();
             apiConn.ExistingTimeObjects.Add(new FlowTimeObject
             {
                 Id = 77,
                 Name = "Existing hourly time",
-                StartTime = normalizedBegin,
-                EndTime = normalizedEnd,
-                Hash = FlowHashGenerator.GenerateTimeObjectHash(normalizedBegin, normalizedEnd)
+                StartTime = hourBegin,
+                EndTime = hourEnd,
+                Hash = FlowHashGenerator.GenerateTimeObjectHash(hourBegin, hourEnd)
             });
-            FlowDbCreator flowDbCreator = new(apiConn, FlowIntegrationTimePrecisionOptions.Hours);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { Precision = FlowIntegrationTimePrecisionOptions.Hours });
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
             task.TargetBeginDate = rawBegin;
             task.TargetEndDate = rawEnd;
 
             bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);
 
-            Assert.That(result, Is.True);
-            Assert.That(apiConn.InsertedTimeObjects, Is.Empty);
-            TimeRef timeRef = (TimeRef)apiConn.InsertedAccess!.AccessTimeObjects!.Data.Single();
-            Assert.That(timeRef.TimeObjId, Is.EqualTo(77));
+            FlowTimeObject inserted = apiConn.InsertedTimeObjects.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.True);
+                Assert.That(inserted.StartTime, Is.EqualTo(rawBegin));
+                Assert.That(inserted.EndTime, Is.EqualTo(rawEnd));
+                Assert.That(inserted.Name, Is.EqualTo("2026-06-08 08 h - 2026-06-08 17 h"));
+                Assert.That(((TimeRef)apiConn.InsertedAccess!.AccessTimeObjects!.Data.Single()).TimeObjId, Is.EqualTo(inserted.Id));
+            });
         }
 
         [Test]
@@ -2052,7 +2216,7 @@ namespace FWO.Test
             task.TargetEndDate = new DateTime(2026, 7, 9, 23, 59, 0, DateTimeKind.Utc);
 
             FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null,
-                timeObjectEndOnly: true).Single();
+                new FlowTimeObjectSettings { EndOnly = true }).Single();
 
             Assert.Multiple(() =>
             {
@@ -2062,13 +2226,36 @@ namespace FWO.Test
             });
         }
 
+        // The editor ends a date-precision period at 23:59 of the last day on the installation clock
+        [TestCase("Europe/Berlin", 2026, 7, 20, 21)]
+        [TestCase("America/New_York", 2026, 7, 21, 3)]
+        public void BuildFlowCreationPayloads_NamesAnEndOnlyDatePeriodAfterItsLastValidDay(string zoneId, int year, int month, int day, int utcHour)
+        {
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
+            task.TargetEndDate = new DateTime(year, month, day, utcHour, 59, 0, DateTimeKind.Utc);
+            FlowTimeObjectSettings settings = new()
+            {
+                Precision = FlowIntegrationTimePrecisionOptions.Date,
+                EndOnly = true,
+                NameZone = TimeZoneInfo.FindSystemTimeZoneById(zoneId)
+            };
+
+            FlowCreationPayload payload = FlowDbCreator.BuildFlowCreationPayloads(task, WfObjectScopes.RequestTask, null, null, settings).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(payload.TimeEnd, Is.EqualTo(task.TargetEndDate));
+                Assert.That(payload.TimeName, Is.EqualTo("<= 2026-07-20"));
+            });
+        }
+
         [Test]
         public void BuildFlowCreationPayloads_DropsStartOfObjectTaskTimeElementWhenTimeObjectsAreEndOnly()
         {
             WfReqTask objectTask = CreateObjectTask(41, WfTaskType.object_create, CreateTimeElement(411, 41, "maintenance"));
 
             FlowTimeSnapshot snapshot = FlowDbCreator.BuildFlowCreationPayloads(objectTask, WfObjectScopes.RequestTask, null,
-                objectTask.TicketId, timeObjectEndOnly: true).Single().TimeObjects.Single();
+                objectTask.TicketId, new FlowTimeObjectSettings { EndOnly = true }).Single().TimeObjects.Single();
 
             Assert.Multiple(() =>
             {
@@ -2083,7 +2270,7 @@ namespace FWO.Test
         {
             DateTime targetEnd = new(2026, 7, 9, 23, 59, 0, DateTimeKind.Utc);
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
             task.TargetBeginDate = new DateTime(2026, 6, 8, 0, 0, 0, DateTimeKind.Utc);
             task.TargetEndDate = targetEnd;
@@ -2108,7 +2295,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_PersistsEndOnlyObjectCreateTimeObject()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask objectTask = CreateObjectTask(42, WfTaskType.object_create, CreateTimeElement(421, 42, "maintenance"));
 
             bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, objectTask, WfObjectScopes.RequestTask, null, objectTask.TicketId);
@@ -2128,7 +2315,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_RefusesStartOnlyTargetDatesWhenTimeObjectsAreEndOnly()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
             task.Title = "start only access";
             task.TargetBeginDate = new DateTime(2026, 6, 8, 0, 0, 0, DateTimeKind.Utc);
@@ -2151,7 +2338,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_RefusesWholeTicketWithStartOnlyTimeElementWhenTimeObjectsAreEndOnly()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqElement startOnlyElement = CreateTimeElement(431, 43, "open end");
             startOnlyElement.EndTime = null;
             WfTicket ticket = new()
@@ -2181,7 +2368,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_ChecksEndOnlyBoundsAfterSynchronizingTheReferencedTimeObject()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask accessTask = CreateStartOnlyAccessTaskReferencing(44, 43);
             WfReqTask objectTask = CreateObjectTask(43, WfTaskType.object_create, CreateTimeElement(431, 43, "maintenance"));
             WfTicket ticket = new() { Id = 7, Tasks = [accessTask, objectTask] };
@@ -2205,7 +2392,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_RefusesStartOnlyBoundsTakenOverFromAReferencedObjectModifyTimeElement()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask accessTask = CreateStartOnlyAccessTaskReferencing(44, 43);
             accessTask.TargetEndDate = kObjectTimeEnd;
             accessTask.Elements.Single(element => element.Field == ElemFieldType.time.ToString()).EndTime = kObjectTimeEnd;
@@ -2232,7 +2419,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_IgnoresStartOnlyDatesOfNonFlowTicketTasksWhenTimeObjectsAreEndOnly()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask nonFlowTask = new()
             {
                 Id = 45,
@@ -2256,7 +2443,7 @@ namespace FWO.Test
         public async Task CreateFlowInFlowDb_AcceptsUnboundedAccessWhenTimeObjectsAreEndOnly()
         {
             FlowDbCreatorTestApiConn apiConn = new();
-            FlowDbCreator flowDbCreator = new(apiConn, timeObjectEndOnly: true);
+            FlowDbCreator flowDbCreator = new(apiConn, new FlowTimeObjectSettings { EndOnly = true });
             WfReqTask task = CreateAccessTask(11, "10.0.0.1", "10.0.1.1", 443);
 
             bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);

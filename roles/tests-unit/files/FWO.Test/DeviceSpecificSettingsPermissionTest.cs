@@ -22,7 +22,7 @@ namespace FWO.Test
         private const string kAuditorRole = "auditor";
         private const string kImporterRole = "importer";
         private const string kImporterSettingsFilter =
-            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"sshLegacyKeyExchange\"]}}";
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"managementTimeZone\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
         private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]},\"node\":" + kVisibleNodesFilter + "}";

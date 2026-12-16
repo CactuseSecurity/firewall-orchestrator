@@ -238,7 +238,7 @@ namespace FWO.Services.Workflow
                     state = approval.StateId,
                     approverGroup = approval.ApproverGroup,
                     tenant = approval.TenantId,
-                    deadline = approval.Deadline,
+                    deadline = approval.DeadlineDate,
                     initialApproval = approval.InitialApproval
                 };
                 ReturnId[]? returnIds = (await ApiConnection.SendQueryAsync<ReturnIdWrapper>(RequestQueries.newApproval, Variables)).ReturnIds;
@@ -519,7 +519,7 @@ namespace FWO.Services.Workflow
                     expectedState = readStateId,
                     state = ticket.StateId,
                     closed = ticket.CompletionDate,
-                    deadline = ticket.Deadline,
+                    deadline = ticket.DeadlineDate,
                     priority = ticket.Priority
                 };
                 Log.WriteDebug(kWorkflowStateLogTitle, $"Persisting ticket {ticket.Id} with state {ticket.StateId}, expecting it in state {readStateId}; " +

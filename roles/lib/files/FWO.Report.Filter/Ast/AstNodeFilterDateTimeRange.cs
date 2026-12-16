@@ -16,7 +16,8 @@ namespace FWO.Report.Filter.Ast
 
         public override void Extract(ref DynGraphqlQuery query, ReportType? reportType)
         {
-            ConvertToSemanticType();
+            CheckOperator(Operator, true, TokenKind.EQ, TokenKind.EEQ, TokenKind.NEQ, TokenKind.LSS, TokenKind.GRT);
+            semanticValue = new DateTimeRange(this, FwoTime.Local(DateTime.UtcNow, query.UserZone));
 
             switch (Name.Kind)
             {

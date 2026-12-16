@@ -159,7 +159,7 @@ public sealed class RuleHitGatewayRecord
 /// </remarks>
 public sealed class RuleLastHitService
 {
-    private const string kTimestampFormat = "yyyy-MM-ddTHH:mm:ss.ffffff";
+    private const string kTimestampFormat = "yyyy-MM-ddTHH:mm:ss.ffffffK";
     private const string kLastHitColumn = "rule_last_hit";
     private const string kRemovedColumn = "removed";
     private const string kDeviceIdColumn = "dev_id";
@@ -303,7 +303,7 @@ public sealed class RuleLastHitService
     }
 
     /// <summary>
-    /// Formats a bound for rule_metadata.rule_last_hit, a timestamp without time zone holding UTC.
+    /// Formats a bound for rule_metadata.rule_last_hit, a timestamp with time zone.
     /// </summary>
     private static string FormatTimestamp(DateTimeOffset value)
     {
@@ -335,7 +335,7 @@ public sealed class RuleLastHitService
     }
 
     /// <summary>
-    /// Normalizes a database timestamp to UTC; a value without time zone is stored as UTC.
+    /// Normalizes a database timestamp to UTC.
     /// </summary>
     private static DateTime ToUtc(DateTime value)
     {

@@ -107,11 +107,11 @@ namespace FWO.Test
         public void LogTimeLocal_ConvertsTheStoredOffsetIntoLocalTime()
         {
             DateTimeOffset logTime = new(2026, 8, 12, 8, 15, 0, TimeSpan.FromHours(2));
-            OwnerFirewallLogEntry entry = new() { LogTime = logTime };
+            OwnerFirewallLogEntry entry = new() { LogTime = logTime, DisplayZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin") };
 
             Assert.Multiple(() =>
             {
-                Assert.That(entry.LogTimeLocal, Is.EqualTo(logTime.ToLocalTime().DateTime));
+                Assert.That(entry.LogTimeLocal, Is.EqualTo(new DateTime(2026, 8, 12, 8, 15, 0)));
                 Assert.That(entry.LogTimeLocal.Kind, Is.Not.EqualTo(DateTimeKind.Utc), "the table filters on local time");
             });
         }

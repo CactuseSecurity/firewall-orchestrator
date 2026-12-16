@@ -1,9 +1,29 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from fwo_exceptions import ImportInterruptionError
 from pydantic import BaseModel, field_validator
+
+
+def vendor_instant(value: datetime, zone_name: str) -> datetime:
+    """Preserve explicit offsets and resolve missing or repeated local times like FWO schedules."""
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc)
+    try:
+        zone = ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise ImportInterruptionError(f"Unknown management time zone {zone_name!r}") from error
+
+    minutes_per_day = 24 * 60
+    for _ in range(minutes_per_day + 1):
+        instant = value.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+        if instant.astimezone(zone).replace(tzinfo=None) == value:
+            return instant
+        value = value.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    raise ImportInterruptionError(f"Cannot resolve local time in {zone_name!r}")
 
 
 def validate_iso_timestamp_value(field_name: str, value: str | None) -> str | None:

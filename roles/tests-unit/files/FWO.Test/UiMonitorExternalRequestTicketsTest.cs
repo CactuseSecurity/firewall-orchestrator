@@ -70,7 +70,15 @@ namespace FWO.Test
             return RenderPage(apiConn).Instance;
         }
 
-        private static IRenderedComponent<MonitorExternalRequestTickets> RenderPage(MonitorExternalRequestTicketsApiConn apiConn, string? executionMode = null)
+        private static IRenderedComponent<MonitorExternalRequestTickets> RenderPage(MonitorExternalRequestTicketsApiConn apiConn, string executionMode)
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles.Add(executionMode);
+            userConfig.SetExecutionMode(executionMode);
+            return RenderPage(apiConn, userConfig);
+        }
+
+        private static IRenderedComponent<MonitorExternalRequestTickets> RenderPage(MonitorExternalRequestTicketsApiConn apiConn, UserConfig? userConfig = null)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -80,13 +88,7 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            SimulatedUserConfig userConfig = new();
-            if (executionMode != null)
-            {
-                userConfig.User.Roles.Add(executionMode);
-                userConfig.SetExecutionMode(executionMode);
-            }
-            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
             context.Services.AddScoped<DomEventService>();
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
@@ -468,6 +470,26 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<OwnerTicket>(component, "actOwnerTicket").Ticket.Id, Is.EqualTo(16));
                 Assert.That(GetPrivateField<bool>(component, "CloseTicketMode"), Is.True);
             });
+        }
+
+        [Test]
+        public async Task Details_ShowsTheCreationDateInTheZoneAndFormatOfTheUser()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequestTickets> page = RenderPage(apiConn, new SimulatedUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            });
+            OwnerTicket ownerTicket = CreateOwnerTicket(18, 49);
+            ownerTicket.Ticket.CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc);
+
+            object[] arguments = [ownerTicket];
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(OwnerTicket)).Invoke(page.Instance, arguments));
+            page.Render();
+
+            Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
         }
 
         [Test]

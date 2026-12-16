@@ -190,7 +190,7 @@ namespace FWO.Middleware.Server
                     {
                         id = request.Id,
                         extRequestState = request.ExtRequestState,
-                        finishDate = DateTime.Now
+                        finishDate = DateTime.UtcNow
                     };
                     await ApiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestFinal, FinalVariables);
                     return;
@@ -501,7 +501,7 @@ namespace FWO.Middleware.Server
                     extRequestState = extRequest.ExtRequestState == ExtStates.ExtReqRejected.ToString() ?
                         ExtStates.ExtReqAckRejected.ToString() :
                         ExtStates.ExtReqAcknowledged.ToString(),
-                    finishDate = DateTime.Now
+                    finishDate = DateTime.UtcNow
                 };
                 await ApiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestFinal, Variables);
             }

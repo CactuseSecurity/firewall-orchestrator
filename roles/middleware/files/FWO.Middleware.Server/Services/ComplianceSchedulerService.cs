@@ -43,7 +43,7 @@ namespace FWO.Middleware.Server.Services
         protected override int SleepTime => globalConfig.ComplianceCheckSleepTime;
 
         /// <inheritdoc/>
-        protected override DateTime StartAt => globalConfig.ComplianceCheckStartAt;
+        protected override DateTime? StartAt => globalConfig.ComplianceCheckStartAt;
 
         /// <inheritdoc/>
         protected override TimeSpan Interval => TimeSpan.FromMinutes(globalConfig.ComplianceCheckSleepTime);

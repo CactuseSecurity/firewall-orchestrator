@@ -210,6 +210,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_modelling_create_app_zones", "H5199i" },
             { "dss_modelling_implement_network_area_objects", "H5199j" },
             { "dss_modelling_dyn_ip_labels_visible_as_groups", "H5199k" },
+            { "dss_management_time_zone", "H5166a" },
             { "dss_importer_host_name", "H5199l" },
             { "dss_ssh_legacy_key_exchange", "H5199x" },
             { "dss_request_response_timeout", "H5199z" },
@@ -399,6 +400,7 @@ namespace FWO.Ui.Pages.Settings
             },
             TextField(DeviceSpecificSettingKeys.OwnerIdCustomFieldName, "dss_owner_id_custom_field_name", s => s.OwnerIdCustomFieldName, maxLevel: DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.ChangeIdCustomFieldName, "dss_change_id_custom_field_name", s => s.ChangeIdCustomFieldName, maxLevel: DeviceSpecificScopeType.Management),
+            TextField(DeviceSpecificSettingKeys.ManagementTimeZone, "dss_management_time_zone", s => s.ManagementTimeZone, maxLevel: DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.ImporterHostName, "dss_importer_host_name", s => s.ImporterHostName, maxLevel: DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.SshLegacyKeyExchange, "dss_ssh_legacy_key_exchange", s => s.SshLegacyKeyExchange,
                 DeviceSpecificScopeType.Management),
@@ -714,7 +716,7 @@ namespace FWO.Ui.Pages.Settings
                 MaxLevel = maxLevel,
                 FortinetOnly = fortinetOnly,
                 Read = get,
-                SetOverride = (changes, value) => changes.Set(key, value)
+                SetOverride = (changes, value) => changes.Set(key, (string)DeviceSpecificSettingValueRules.Normalize(key, value))
             };
 
         /// <summary>

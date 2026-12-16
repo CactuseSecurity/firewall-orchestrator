@@ -80,7 +80,7 @@ namespace FWO.Test
             return new MonitorTestApiConn();
         }
 
-        private static TestSetup<TComponent> RenderComponent<TComponent>(MonitorTestApiConn apiConn)
+        private static TestSetup<TComponent> RenderComponent<TComponent>(MonitorTestApiConn apiConn, UserConfig? userConfig = null)
             where TComponent : class, IComponent
         {
             BunitContext context = new();
@@ -92,7 +92,7 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<TComponent>());
@@ -116,6 +116,35 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<List<LogEntry>>(setup.Component, "logEntrys"), Has.Count.EqualTo(2));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
             });
+        }
+
+        /// <summary>Exercise the actual BlazorTable filter and keep the original timestamp as the sort key.</summary>
+        [Test]
+        public async Task MonitorAllFiltersTheDisplayedDayAndRetainsUtcSorting()
+        {
+            MonitorTestApiConn api = RenderApiConn();
+            LogEntry entry = CreateLogEntry(1, "monitor");
+            entry.Timestamp = new DateTime(2026, 7, 14, 22, 30, 0, DateTimeKind.Utc);
+            api.LogEntries.Add(entry);
+            SimulatedUserConfig config = new() { UserTimeZone = "Europe/Berlin", InstallationTimeZone = "America/New_York" };
+            using TestSetup<MonitorAll> setup = RenderComponent<MonitorAll>(api, config);
+            var column = setup.Rendered.FindComponents<BlazorTable.Column<LogEntry>>().Single(c => c.Instance.Title == config.GetText("timestamp"));
+            await setup.Rendered.InvokeAsync(() => column.Instance.ToggleFilter());
+            var editor = setup.Rendered.FindComponent<DisplayDateFilter<LogEntry>>();
+            Assert.That(setup.Rendered.FindAll("input[type=date]"), Has.Count.EqualTo(1));
+            editor.Find("input[type=text]").Focus();
+            string onOrAfter = config.GetText("filter_op_greater_than_or_equal");
+            editor.FindAll("button.dropdown-item").Single(option => option.TextContent.Trim() == onOrAfter).Click();
+            editor.Find("input[type=date]").Change("2026-07-15");
+            setup.Rendered.Find(".popover-body button.btn-primary").Click();
+
+            Assert.That(column.Instance.Filter.Compile()(entry), Is.True);
+            Assert.That(column.Instance.Filter.Compile()(new LogEntry { Timestamp = entry.Timestamp.AddHours(-1) }), Is.False);
+            Assert.That(column.Instance.Filter.Compile()(new LogEntry { Timestamp = entry.Timestamp.AddDays(1) }), Is.True);
+            Assert.That(column.Instance.Field.Compile()(entry), Is.EqualTo(entry.Timestamp));
+            await setup.Rendered.InvokeAsync(() => column.Instance.ToggleFilter());
+            Assert.That(setup.Rendered.Find("input[type=date]").GetAttribute("value"), Is.EqualTo("2026-07-15"));
+            Assert.That(setup.Rendered.Find(".popover-body input[type=text]").GetAttribute("value"), Is.EqualTo(onOrAfter));
         }
 
         [Test]
@@ -185,6 +214,30 @@ namespace FWO.Test
                 dropdown.Find("input").Focus();
             }
             Assert.That(setup.Rendered.FindAll("button.dropdown-item"), Is.Not.Empty);
+        }
+
+        [Test]
+        public void MonitorEmailLog_ShowsTimestampAndDeadlineInTheZoneAndFormatOfTheUser()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            NotificationLogEntry entry = CreateNotificationLogEntry("InterfaceRequest", "to@example.test");
+            entry.Timestamp = new DateTimeOffset(2026, 12, 14, 16, 30, 0, TimeSpan.Zero);
+            entry.Deadline = new DateTimeOffset(2026, 12, 15, 5, 0, 0, TimeSpan.Zero);
+            apiConn.NotificationLogEntries.Add(entry);
+            SimulatedUserConfig userConfig = new()
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            };
+
+            using TestSetup<MonitorEmailLog> setup = RenderComponent<MonitorEmailLog>(apiConn, userConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.Rendered.Markup, Does.Contain("12/14/2026 11:30:00 AM -05:00"));
+                Assert.That(setup.Rendered.Markup, Does.Contain("12/15/2026 12:00:00 AM -05:00"));
+            });
         }
 
         [Test]

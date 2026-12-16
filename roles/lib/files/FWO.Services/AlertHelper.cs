@@ -130,7 +130,7 @@ namespace FWO.Services
                 {
                     id = alertId,
                     ackUser,
-                    ackTime = DateTime.Now
+                    ackTime = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.acknowledgeAlert, Variables);
             }
@@ -147,7 +147,7 @@ namespace FWO.Services
                 var Variables = new
                 {
                     ackUser,
-                    ackTime = DateTime.Now
+                    ackTime = DateTime.UtcNow
                 };
                 return (await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.acknowledgeAllOpenAlerts, Variables)).AffectedRows;
             }

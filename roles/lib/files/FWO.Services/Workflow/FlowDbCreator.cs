@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Data.Workflow;
@@ -14,9 +15,7 @@ namespace FWO.Services.Workflow
     {
         private const string LogMessageTitle = "Create Flow";
         private readonly ApiConnection apiConnection;
-        private readonly string timeObjectPrecision;
-        private readonly string timeObjectOriginSuffixes;
-        private readonly bool timeObjectEndOnly;
+        private readonly FlowTimeObjectSettings timeObjectSettings;
 
         private readonly List<FlowCreationRefusal> refusals = [];
 
@@ -27,26 +26,21 @@ namespace FWO.Services.Workflow
         public IReadOnlyList<FlowCreationRefusal> Refusals => refusals;
 
         /// <summary>
-        /// Initializes a Flow DB creator with the configured time-object naming behavior.
+        /// Initializes a Flow DB creator with the configured time-object handling.
         /// </summary>
         /// <param name="apiConnection">The API connection used for persistence.</param>
-        /// <param name="timeObjectPrecision">The precision used for generated time-object names.</param>
-        /// <param name="timeObjectOriginSuffixes">The serialized origin-to-suffix configuration.</param>
-        /// <param name="timeObjectEndOnly">True when Flow time objects are defined by their end date only.</param>
-        public FlowDbCreator(ApiConnection apiConnection, string timeObjectPrecision = FlowIntegrationTimePrecisionOptions.Seconds,
-            string timeObjectOriginSuffixes = "", bool timeObjectEndOnly = false)
+        /// <param name="timeObjectSettings">The time-object precision, suffixes, end-only mode and name zone; defaults
+        /// to seconds precision, no suffixes and UTC names.</param>
+        public FlowDbCreator(ApiConnection apiConnection, FlowTimeObjectSettings? timeObjectSettings = null)
         {
             this.apiConnection = apiConnection;
-            this.timeObjectPrecision = NormalizeTimeObjectPrecision(timeObjectPrecision);
-            this.timeObjectOriginSuffixes = timeObjectOriginSuffixes;
-            this.timeObjectEndOnly = timeObjectEndOnly;
+            this.timeObjectSettings = (timeObjectSettings ?? new FlowTimeObjectSettings()).Normalized();
         }
 
         public async Task<bool?> CreateFlowInFlowDb(WfStateAction action, WfStatefulObject statefulObject, WfObjectScopes scope,
             FwoOwner? owner, long? ticketId)
         {
-            List<FlowCreationPayload> payloads = BuildFlowCreationPayloads(statefulObject, scope, owner, ticketId,
-                timeObjectPrecision, timeObjectOriginSuffixes, timeObjectEndOnly);
+            List<FlowCreationPayload> payloads = BuildFlowCreationPayloads(statefulObject, scope, owner, ticketId, timeObjectSettings);
             if (!HasValidEndOnlyTimeBounds(statefulObject, scope))
             {
                 return false;
@@ -62,30 +56,38 @@ namespace FWO.Services.Workflow
             return await PersistFlowCreationPayloads(payloads, scope);
         }
 
+        /// <summary>
+        /// Builds the flow payloads of a ticket or request task. The requested time bounds are kept as the instants
+        /// that were approved; the time-object settings only shape generated names.
+        /// </summary>
+        /// <param name="statefulObject">The ticket or request task the flows are created for.</param>
+        /// <param name="scope">The scope of the workflow action.</param>
+        /// <param name="owner">The owner of the flows, or null to take the owner of each task.</param>
+        /// <param name="ticketId">The ticket ID, or null to take the ID of the ticket or task.</param>
+        /// <param name="timeObjectSettings">The time-object handling; defaults to seconds precision and UTC names.</param>
         public static List<FlowCreationPayload> BuildFlowCreationPayloads(WfStatefulObject statefulObject, WfObjectScopes scope,
-            FwoOwner? owner, long? ticketId, string timeObjectPrecision = FlowIntegrationTimePrecisionOptions.Seconds,
-            string timeObjectOriginSuffixes = "", bool timeObjectEndOnly = false)
+            FwoOwner? owner, long? ticketId, FlowTimeObjectSettings? timeObjectSettings = null)
         {
-            string normalizedPrecision = NormalizeTimeObjectPrecision(timeObjectPrecision);
-            IReadOnlyDictionary<string, string> suffixes = TimeObjectNamingHelper.ParseSuffixes(timeObjectOriginSuffixes);
+            FlowTimeObjectSettings settings = (timeObjectSettings ?? new FlowTimeObjectSettings()).Normalized();
+            IReadOnlyDictionary<string, string> suffixes = TimeObjectNamingHelper.ParseSuffixes(settings.OriginSuffixes);
             return scope switch
             {
                 WfObjectScopes.Ticket when statefulObject is WfTicket ticket =>
-                    BuildTicketFlowPayloads(ticket, owner, ticketId, normalizedPrecision, suffixes, timeObjectEndOnly),
+                    BuildTicketFlowPayloads(ticket, owner, ticketId, settings, suffixes),
                 WfObjectScopes.RequestTask when statefulObject is WfReqTask reqTask =>
-                    [BuildRequestTaskFlowPayload(reqTask, owner, ticketId, normalizedPrecision, suffixes, timeObjectEndOnly)],
+                    [BuildRequestTaskFlowPayload(reqTask, owner, ticketId, settings, suffixes)],
                 _ => []
             };
         }
 
         private static List<FlowCreationPayload> BuildTicketFlowPayloads(WfTicket ticket, FwoOwner? owner, long? ticketId,
-            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes, bool timeObjectEndOnly)
+            FlowTimeObjectSettings settings, IReadOnlyDictionary<string, string> suffixes)
         {
             List<FlowCreationPayload> payloads = [];
             foreach (WfReqTask task in ticket.Tasks.Where(IsFlowRelevantTask))
             {
                 SynchronizeReferencedTimeObject(task, ticket.Tasks);
-                payloads.Add(BuildRequestTaskFlowPayload(task, owner, ticketId ?? ticket.Id, timeObjectPrecision, suffixes, timeObjectEndOnly));
+                payloads.Add(BuildRequestTaskFlowPayload(task, owner, ticketId ?? ticket.Id, settings, suffixes));
             }
             return payloads;
         }
@@ -121,7 +123,7 @@ namespace FWO.Services.Workflow
         /// <returns>True when no time bound had to be refused.</returns>
         private bool HasValidEndOnlyTimeBounds(WfStatefulObject statefulObject, WfObjectScopes scope)
         {
-            if (!timeObjectEndOnly)
+            if (!timeObjectSettings.EndOnly)
             {
                 return true;
             }
@@ -171,11 +173,12 @@ namespace FWO.Services.Workflow
         }
 
         private static FlowCreationPayload BuildRequestTaskFlowPayload(WfReqTask task, FwoOwner? owner, long? ticketId,
-            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes, bool timeObjectEndOnly)
+            FlowTimeObjectSettings settings, IReadOnlyDictionary<string, string> suffixes)
         {
-            DateTime? requestedStart = timeObjectEndOnly ? null : task.TargetBeginDate;
-            DateTime? timeStart = NormalizeTimeObjectDate(requestedStart, timeObjectPrecision);
-            DateTime? timeEnd = NormalizeTimeObjectDate(task.TargetEndDate, timeObjectPrecision);
+            // The editor applied the precision in the zone the bounds were entered in, and the approver saw these
+            // instants: truncating them here again, on the UTC clock, would shift the approved period.
+            DateTime? timeStart = settings.EndOnly ? null : FwoTime.Utc(task.TargetBeginDate);
+            DateTime? timeEnd = FwoTime.Utc(task.TargetEndDate);
             return new FlowCreationPayload
             {
                 TicketId = ticketId ?? task.TicketId,
@@ -189,17 +192,17 @@ namespace FWO.Services.Workflow
                 ReplacedGroupId = GetReplacedGroupId(task),
                 TimeStart = timeStart,
                 TimeEnd = timeEnd,
-                TimeName = GetTimeObjectName(task, timeStart, timeEnd, timeObjectPrecision, suffixes),
+                TimeName = GetTimeObjectName(task, timeStart, timeEnd, settings, suffixes),
                 Sources = BuildFlowObjects(task.Elements, ElemFieldType.source),
                 Destinations = BuildFlowObjects(task.Elements, ElemFieldType.destination),
                 Services = BuildFlowServices(task.Elements),
-                TimeObjects = BuildFlowTimeObjects(task.Elements, timeObjectEndOnly),
+                TimeObjects = BuildFlowTimeObjects(task.Elements, settings.EndOnly),
                 OriginRequestTaskIds = task.Id > 0 ? [task.Id] : []
             };
         }
 
         private static string GetTimeObjectName(WfReqTask task, DateTime? timeStart, DateTime? timeEnd,
-            string timeObjectPrecision, IReadOnlyDictionary<string, string> suffixes)
+            FlowTimeObjectSettings settings, IReadOnlyDictionary<string, string> suffixes)
         {
             string configuredName = TimeObjectElementHelper.Find(task.Elements)?.Name ?? "";
             if (!string.IsNullOrWhiteSpace(configuredName))
@@ -207,7 +210,7 @@ namespace FWO.Services.Workflow
                 return configuredName;
             }
 
-            string generatedName = TimeObjectNamingHelper.BuildDateBasedName(timeStart, timeEnd, timeObjectPrecision);
+            string generatedName = TimeObjectNamingHelper.BuildDateBasedName(timeStart, timeEnd, settings.Precision, settings.NameZone);
             return TimeObjectNamingHelper.BuildDisplayName(generatedName, TimeObjectOrigin.Requester, suffixes);
         }
 
@@ -634,9 +637,7 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Resolves or creates the Flow time object for a workflow payload. Only the persisted time bounds
-        /// are converted to UTC: the hash is unaffected by the conversion, because GenerateTimeObjectHash
-        /// normalizes to UTC itself, so it stays the same as the one generated for local time bounds.
+        /// Resolves or creates the Flow time object for a workflow payload, with the requested bounds unchanged.
         /// </summary>
         private async Task<FlowTimeObject?> ResolveOrCreateTimeObject(FlowCreationPayload payload, FlowSyncFlowData context)
         {
@@ -653,8 +654,9 @@ namespace FWO.Services.Workflow
                 return null;
             }
 
-            DateTime? utcStartTime = timeStart?.ToUniversalTime();
-            DateTime? utcEndTime = timeEnd?.ToUniversalTime();
+            // Bounds without zone are UTC (FwoTime.Utc), independent of the host clock.
+            DateTime? utcStartTime = FwoTime.Utc(timeStart);
+            DateTime? utcEndTime = FwoTime.Utc(timeEnd);
             string hash = FlowHashGenerator.GenerateTimeObjectHash(utcStartTime, utcEndTime);
             if (context.TimeObjects.TryGetValue(hash, out FlowTimeObject? existingTimeObject))
             {
@@ -841,36 +843,6 @@ namespace FWO.Services.Workflow
                 ? protocolName
                 : $"{snapshot.ProtoId}";
             return $"{portLabel}/{protocolLabel}";
-        }
-
-        /// <summary>
-        /// Builds the display name of a Flow time object from the time bounds as they were requested, which is
-        /// deliberately the local time of the request while start_time and end_time are persisted as UTC. The
-        /// name shows requesters the period they asked for, so with a time zone offset it can name a different
-        /// day than the stored timestamps. Consumers that need the exact period have to use the timestamps.
-        /// </summary>
-        private static DateTime? NormalizeTimeObjectDate(DateTime? date, string timeObjectPrecision)
-        {
-            if (!date.HasValue)
-            {
-                return null;
-            }
-
-            DateTime value = date.Value;
-            return timeObjectPrecision switch
-            {
-                FlowIntegrationTimePrecisionOptions.Date => new DateTime(value.Year, value.Month, value.Day, 0, 0, 0, value.Kind),
-                FlowIntegrationTimePrecisionOptions.Hours => new DateTime(value.Year, value.Month, value.Day, value.Hour, 0, 0, value.Kind),
-                FlowIntegrationTimePrecisionOptions.Minutes => new DateTime(value.Year, value.Month, value.Day, value.Hour, value.Minute, 0, value.Kind),
-                _ => new DateTime(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, value.Kind)
-            };
-        }
-
-        private static string NormalizeTimeObjectPrecision(string timeObjectPrecision)
-        {
-            return FlowIntegrationTimePrecisionOptions.All.Contains(timeObjectPrecision)
-                ? timeObjectPrecision
-                : FlowIntegrationTimePrecisionOptions.Seconds;
         }
 
         private sealed class FlowNetworkReference

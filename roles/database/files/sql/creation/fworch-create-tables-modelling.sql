@@ -12,7 +12,7 @@ create table modelling.nwgroup
 	group_type int,
 	is_deleted boolean default false,
 	creator Varchar,
-	creation_date timestamp default now()
+	creation_date timestamptz default now()
 );
 
 create table modelling.connection
@@ -29,12 +29,12 @@ create table modelling.connection
 	common_service boolean default false,
 	is_published boolean default false,
 	creator Varchar,
-	creation_date timestamp default now(),
+	creation_date timestamptz default now(),
 	conn_prop Varchar,
 	extra_params Varchar,
 	requested_on_fw boolean default false,
 	removed boolean default false,
-	removal_date timestamp,
+	removal_date timestamptz,
 	interface_permission Varchar
 );
 
@@ -101,7 +101,7 @@ create table modelling.service_group
 	is_global boolean default false,
 	comment Varchar,
 	creator Varchar,
-	creation_date timestamp default now()
+	creation_date timestamptz default now()
 );
 
 create table modelling.service_service_group

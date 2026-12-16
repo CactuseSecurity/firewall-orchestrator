@@ -132,8 +132,8 @@ namespace FWO.Test
 
             MarkupString blankInterval = (MarkupString)GetPrivateMethod("FormatInterval", typeof(string)).Invoke(setup.Component, blankArgs)!;
             MarkupString filledInterval = (MarkupString)GetPrivateMethod("FormatInterval", typeof(string)).Invoke(setup.Component, filledArgs)!;
-            MarkupString noRunTime = (MarkupString)GetPrivateMethod("FormatRunTime", typeof(DateTimeOffset?), typeof(bool)).Invoke(setup.Component, noRunArgs)!;
-            MarkupString startingNow = (MarkupString)GetPrivateMethod("FormatRunTime", typeof(DateTimeOffset?), typeof(bool)).Invoke(setup.Component, startNowArgs)!;
+            string noRunTime = (string)GetPrivateMethod("FormatRunTime", typeof(DateTimeOffset?), typeof(bool)).Invoke(setup.Component, noRunArgs)!;
+            string startingNow = (string)GetPrivateMethod("FormatRunTime", typeof(DateTimeOffset?), typeof(bool)).Invoke(setup.Component, startNowArgs)!;
             MarkupString successStatus = (MarkupString)GetPrivateMethod("FormatExecutionStatus", typeof(SchedulerJobInfo)).Invoke(setup.Component, successArgs)!;
             MarkupString failedStatus = (MarkupString)GetPrivateMethod("FormatExecutionStatus", typeof(SchedulerJobInfo)).Invoke(setup.Component, failedArgs)!;
             MarkupString emptyStatus = (MarkupString)GetPrivateMethod("FormatExecutionStatus", typeof(SchedulerJobInfo)).Invoke(setup.Component, emptyArgs)!;
@@ -142,7 +142,7 @@ namespace FWO.Test
             {
                 Assert.That(blankInterval.ToString(), Does.Contain("text-muted"));
                 Assert.That(filledInterval.ToString(), Does.Contain("scheduler_interval_description"));
-                Assert.That(noRunTime.ToString(), Does.Contain("text-muted"));
+                Assert.That(noRunTime, Is.EqualTo("—"));
                 Assert.That(startingNow.ToString(), Is.EqualTo("scheduler_now"));
                 Assert.That(successStatus.ToString(), Does.Contain("text-success"));
                 Assert.That(failedStatus.ToString(), Does.Contain("text-danger"));

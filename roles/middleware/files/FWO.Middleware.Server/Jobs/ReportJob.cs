@@ -24,6 +24,7 @@ namespace FWO.Middleware.Server.Jobs
         private static readonly TimeSpan CheckScheduleInterval = TimeSpan.FromMinutes(1);
 
         private readonly ApiConnection apiConnectionScheduler;
+        private readonly GlobalConfig? scheduleConfig;
         private readonly JwtWriter jwtWriter;
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
         private readonly TimeProvider timeProvider;
@@ -36,9 +37,11 @@ namespace FWO.Middleware.Server.Jobs
         /// <param name="jwtWriter">JWT writer to authorize users.</param>
         /// <param name="tokenLifetimeProvider">Provider for token lifetime defaults.</param>
         /// <param name="timeProvider">Clock used to detect due schedules and stamp generated reports.</param>
-        public ReportJob(ApiConnection apiConnectionScheduler, JwtWriter jwtWriter, TokenLifetimeProvider? tokenLifetimeProvider = null, TimeProvider? timeProvider = null)
+        /// <param name="scheduleConfig">Installation clock for recurring reports.</param>
+        public ReportJob(ApiConnection apiConnectionScheduler, JwtWriter jwtWriter, TokenLifetimeProvider? tokenLifetimeProvider = null, TimeProvider? timeProvider = null, GlobalConfig? scheduleConfig = null)
         {
             this.apiConnectionScheduler = apiConnectionScheduler;
+            this.scheduleConfig = scheduleConfig;
             this.jwtWriter = jwtWriter;
             this.tokenLifetimeProvider = tokenLifetimeProvider ?? new TokenLifetimeProvider();
             this.timeProvider = timeProvider ?? TimeProvider.System;
@@ -92,7 +95,7 @@ namespace FWO.Middleware.Server.Jobs
                             $"repeat offset {reportSchedule.RepeatOffset} is not positive for interval {reportSchedule.RepeatInterval}.");
                         return;
                     }
-                    TimeZoneInfo zone = timeProvider.LocalTimeZone;
+                    TimeZoneInfo zone = scheduleConfig?.InstallationZone(timeProvider.LocalTimeZone) ?? timeProvider.LocalTimeZone;
                     reportSchedule.StartTime = SkipElapsedDayIntervals(reportSchedule, nowRounded, zone);
                     // Add schedule interval as long as schedule time is smaller than current time
                     while (GetDueInstant(reportSchedule.StartTime, zone) < nowRounded)
@@ -180,8 +183,8 @@ namespace FWO.Middleware.Server.Jobs
 
                 ReportFile reportFile = new()
                 {
-                    Name = $"{reportSchedule.Name}_{dateTimeNowRounded.ToShortDateString()}",
-                    GenerationDateStart = timeProvider.GetUtcNow().LocalDateTime,
+                    Name = $"{reportSchedule.Name}_{dateTimeNowRounded:yyyy-MM-dd}",
+                    GenerationDateStart = timeProvider.GetUtcNow().UtcDateTime,
                     TemplateId = reportSchedule.Template.Id,
                     OwningUserId = reportSchedule.ScheduleOwningUser.DbId,
                     Type = reportSchedule.Template.ReportParams.ReportType,
@@ -381,7 +384,7 @@ namespace FWO.Middleware.Server.Jobs
                 }
             }
 
-            reportFile.GenerationDateEnd = timeProvider.GetUtcNow().LocalDateTime;
+            reportFile.GenerationDateEnd = timeProvider.GetUtcNow().UtcDateTime;
         }
 
         private static async Task SaveReportToArchive(ReportFile reportFile, string desc, ApiConnection apiConnectionUser)

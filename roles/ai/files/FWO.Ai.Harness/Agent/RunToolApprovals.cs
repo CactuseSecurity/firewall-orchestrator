@@ -42,7 +42,7 @@ internal sealed class RunToolApprovals(ToolApprovalScope scope, ExternalMcpRun? 
                 {
                     message.Contents[index] = new ToolApprovalResponseContent(answer.RequestId, false, answer.ToolCall)
                     {
-                        Reason = "The MCP tool approval expired, was already used, or no longer matches an available tool."
+                        Reason = "The MCP tool approval is no longer valid: it expired, was already used or replaced, or no longer matches an available tool."
                     };
                 }
             }

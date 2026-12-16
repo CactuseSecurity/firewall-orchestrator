@@ -16,6 +16,8 @@ internal class ExternalMcpOAuthTest
     private const string kTokenEndpoint = "https://auth.example.test/tenant/token";
     private const string kClientId = "test+client";
     private const string kClientSecret = "fake secret:1";
+    private const string kAdvertisedMetadataPath = "/resource-metadata";
+    private const string kPathMetadataPath = "/.well-known/oauth-protected-resource/mcp";
 
     [TestCase(true, "client_secret_basic")]
     [TestCase(false, "client_secret_post")]
@@ -48,6 +50,63 @@ internal class ExternalMcpOAuthTest
         ExternalMcpServer server = new(CreateSettings(ExternalMcpServerSettings.kOAuthDiscovery), kClientId, kClientSecret);
 
         Assert.That(async () => await ExternalMcpOAuth.ResolveAsync(server, client, CancellationToken.None), Throws.InvalidOperationException);
+    }
+
+    [TestCase("https://other.example.test/mcp", kIssuer, "configured resource URI")]
+    [TestCase(kEndpoint, "https://other.example.test/tenant", "configured OAuth issuer")]
+    public void DiscoveryRejectsAnotherResourceOrAnUnlistedIssuer(string resource, string authorizationServer, string reason)
+    {
+        using HttpClient client = new(new ReplyHandler(request => request.RequestUri!.AbsolutePath == kAdvertisedMetadataPath
+            ? Json($$"""{"resource":"{{resource}}","authorization_servers":["{{authorizationServer}}"]}""")
+            : DiscoveryResponse(request, true, "client_secret_basic")));
+        ExternalMcpServer server = new(CreateSettings(ExternalMcpServerSettings.kOAuthDiscovery), kClientId, kClientSecret);
+
+        Assert.That(async () => await ExternalMcpOAuth.ResolveAsync(server, client, CancellationToken.None),
+            Throws.InvalidOperationException.With.Message.Contains(reason));
+    }
+
+    [Test]
+    public async Task DiscoveryAcceptsMetadataUpToTheSizeLimit()
+    {
+        using HttpClient client = ExternalMcpOAuth.CreateDiscoveryClient(new ReplyHandler(request =>
+            ResourceMetadataOfSize(request, ExternalMcpOAuth.kMaxMetadataBytes)));
+        ExternalMcpServer server = new(CreateSettings(ExternalMcpServerSettings.kOAuthDiscovery), kClientId, kClientSecret);
+
+        OAuthClientCredentials result = await ExternalMcpOAuth.ResolveAsync(server, client, CancellationToken.None);
+
+        Assert.That(result.TokenUrl.AbsoluteUri, Is.EqualTo(kTokenEndpoint));
+    }
+
+    [Test]
+    public void DiscoveryRefusesMetadataAboveTheSizeLimit()
+    {
+        using HttpClient client = ExternalMcpOAuth.CreateDiscoveryClient(new ReplyHandler(request =>
+            ResourceMetadataOfSize(request, ExternalMcpOAuth.kMaxMetadataBytes + 1)));
+        ExternalMcpServer server = new(CreateSettings(ExternalMcpServerSettings.kOAuthDiscovery), kClientId, kClientSecret);
+
+        Assert.That(async () => await ExternalMcpOAuth.ResolveAsync(server, client, CancellationToken.None),
+            Throws.InstanceOf<HttpRequestException>());
+    }
+
+    [Test]
+    public void DiscoveryDoesNotFollowARedirectedMetadataResponse()
+    {
+        List<string> requested = [];
+        using HttpClient client = ExternalMcpOAuth.CreateDiscoveryClient(new ReplyHandler(request =>
+        {
+            requested.Add(request.RequestUri!.AbsolutePath);
+            if (request.RequestUri.AbsolutePath != kAdvertisedMetadataPath)
+            {
+                return DiscoveryResponse(request, true, "client_secret_basic");
+            }
+            HttpResponseMessage redirect = new(HttpStatusCode.Redirect);
+            redirect.Headers.Location = new Uri(kPathMetadataPath, UriKind.Relative);
+            return redirect;
+        }));
+        ExternalMcpServer server = new(CreateSettings(ExternalMcpServerSettings.kOAuthDiscovery), kClientId, kClientSecret);
+
+        Assert.That(async () => await ExternalMcpOAuth.ResolveAsync(server, client, CancellationToken.None), Throws.InvalidOperationException);
+        Assert.That(requested, Does.Not.Contain(kPathMetadataPath));
     }
 
     [TestCase(true)]
@@ -97,12 +156,24 @@ internal class ExternalMcpOAuthTest
         return request.RequestUri!.AbsolutePath switch
         {
             "/mcp" => Challenge(advertised),
-            "/.well-known/oauth-protected-resource/mcp" or "/resource-metadata" =>
+            kPathMetadataPath or kAdvertisedMetadataPath =>
                 Json($$"""{"resource":"{{kEndpoint}}","authorization_servers":["{{kIssuer}}"],"scopes_supported":["read","write"]}"""),
             "/.well-known/oauth-authorization-server/tenant" =>
                 Json($$"""{"issuer":"{{kIssuer}}","token_endpoint":"{{kTokenEndpoint}}","token_endpoint_auth_methods_supported":["{{method}}"]}"""),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
+    }
+
+    /// <summary>Answers the discovery requests, with advertised resource metadata padded to exactly the given size.</summary>
+    private static HttpResponseMessage ResourceMetadataOfSize(HttpRequestMessage request, int size)
+    {
+        if (request.RequestUri!.AbsolutePath != kAdvertisedMetadataPath)
+        {
+            return DiscoveryResponse(request, true, "client_secret_basic");
+        }
+        const string kEnd = "\"}";
+        string start = $$"""{"resource":"{{kEndpoint}}","authorization_servers":["{{kIssuer}}"],"padding":""" + "\"";
+        return Json(start + new string('x', size - start.Length - kEnd.Length) + kEnd);
     }
 
     private static HttpResponseMessage Challenge(bool advertised)

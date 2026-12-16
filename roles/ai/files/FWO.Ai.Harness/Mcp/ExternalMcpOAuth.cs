@@ -22,6 +22,14 @@ internal static partial class ExternalMcpOAuth
     [GeneratedRegex(@"(?:^|,)\s*scope\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase, 100)]
     private static partial Regex ScopeParameter();
 
+    /// <summary>
+    /// Creates the client for discovery requests: it does not follow redirects and refuses metadata larger than
+    /// <see cref="kMaxMetadataBytes"/>.
+    /// </summary>
+    /// <param name="handler">Handler to send the requests with; by default one that does not follow redirects</param>
+    internal static HttpClient CreateDiscoveryClient(HttpMessageHandler? handler = null) =>
+        new(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { MaxResponseContentBufferSize = kMaxMetadataBytes };
+
     /// <summary>Returns the credentials for the manually configured or discovered token endpoint.</summary>
     internal static async Task<OAuthClientCredentials> ResolveAsync(ExternalMcpServer server, HttpClient httpClient, CancellationToken cancellationToken)
     {

@@ -1,5 +1,6 @@
 using FWO.Ai.Harness.Mcp;
 using FWO.Data.Ai;
+using FWO.Logging;
 using Microsoft.Extensions.AI;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,13 +11,24 @@ namespace FWO.Ai.Harness.Agent;
 /// <summary>Short-lived, single-use approvals issued for MCP tool calls.</summary>
 internal sealed class ToolApprovalStore(TimeProvider? timeProvider = null)
 {
-    private const int kMaxPendingApprovals = 512;
+    /// <summary>Most pending approvals of all users together.</summary>
+    internal const int kMaxPendingApprovals = 512;
+
+    /// <summary>Most pending approvals of one user; at this limit the user's oldest approval gives way to a new one.</summary>
+    internal const int kMaxPendingApprovalsPerUser = 32;
+
+    private const string kLogCategory = "Tool approval";
     private static readonly TimeSpan kLifetime = TimeSpan.FromMinutes(5);
     private readonly Lock sync = new();
     private readonly Dictionary<string, PendingApproval> pending = new(StringComparer.Ordinal);
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private long issuedCount;
 
-    /// <summary>Issues a server-generated ID for the exact call that the agent is asking the user to confirm.</summary>
+    /// <summary>
+    /// Issues a server-generated ID for the exact call that the agent is asking the user to confirm. A user at the
+    /// per-user limit loses the oldest own pending approval. If the approvals of all users fill the store, the ID is not
+    /// recorded, so any answer to it is turned into a rejection instead of ending the run.
+    /// </summary>
     internal ToolApprovalRequestContent Issue(ToolApprovalOwner owner, ExternalMcpServer? server, ToolApprovalRequestContent request)
     {
         FunctionCallContent call = (FunctionCallContent)request.ToolCall;
@@ -26,18 +38,20 @@ internal sealed class ToolApprovalStore(TimeProvider? timeProvider = null)
         {
             id = ExternalMcpServerSettings.kApprovalIdPrefix + id;
         }
-        PendingApproval approval = new(owner, server, call.CallId, call.Name, HashArguments(call), now + kLifetime);
+        bool recorded;
         lock (sync)
         {
-            foreach (string expired in pending.Where(item => item.Value.Expires <= now).Select(item => item.Key).ToList())
+            RemoveExpired(now);
+            RemoveOldestOfUser(owner.UserId);
+            recorded = pending.Count < kMaxPendingApprovals;
+            if (recorded)
             {
-                pending.Remove(expired);
+                pending.Add(id, new(owner, server, call.CallId, call.Name, HashArguments(call), now + kLifetime, ++issuedCount));
             }
-            if (pending.Count >= kMaxPendingApprovals)
-            {
-                throw new InvalidOperationException("The MCP tool approval queue is full.");
-            }
-            pending.Add(id, approval);
+        }
+        if (!recorded)
+        {
+            Log.WriteWarning(kLogCategory, "The MCP tool approval store is full, so the approval of this tool call will be rejected.");
         }
         return new ToolApprovalRequestContent(id, call);
     }
@@ -57,6 +71,26 @@ internal sealed class ToolApprovalStore(TimeProvider? timeProvider = null)
                 && approval.Name == call.Name && approval.CallId == call.CallId
                 && approval.Arguments == HashArguments(call)
                 && pending.Remove(answer.RequestId);
+        }
+    }
+
+    /// <summary>Removes the approvals whose lifetime has ended.</summary>
+    private void RemoveExpired(DateTimeOffset now)
+    {
+        foreach (string expired in pending.Where(item => item.Value.Expires <= now).Select(item => item.Key).ToList())
+        {
+            pending.Remove(expired);
+        }
+    }
+
+    /// <summary>Removes the oldest pending approvals of a user, so that one more stays within the per-user limit.</summary>
+    private void RemoveOldestOfUser(string userId)
+    {
+        List<KeyValuePair<string, PendingApproval>> ofUser = [.. pending.Where(item => item.Value.Owner.UserId == userId)];
+        int surplus = ofUser.Count - kMaxPendingApprovalsPerUser + 1;
+        foreach (string oldest in ofUser.OrderBy(item => item.Value.Sequence).Take(surplus).Select(item => item.Key))
+        {
+            pending.Remove(oldest);
         }
     }
 
@@ -101,7 +135,7 @@ internal sealed class ToolApprovalStore(TimeProvider? timeProvider = null)
     }
 
     private sealed record PendingApproval(ToolApprovalOwner Owner, ExternalMcpServer? Server, string CallId, string Name,
-        string Arguments, DateTimeOffset Expires);
+        string Arguments, DateTimeOffset Expires, long Sequence);
 }
 
 /// <summary>The authenticated FWO user and a fixed-size identifier of the AG-UI conversation.</summary>

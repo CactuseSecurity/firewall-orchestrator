@@ -232,6 +232,12 @@ produces a rejection result for the model. The internal MCP server checks the ca
 The Agent Framework's session-based binding is disabled because each turn creates a new session. Pending requests
 live in memory on the harness instance that issued them and expire on restart.
 
+The harness keeps at most 32 pending requests per user (`ToolApprovalStore.kMaxPendingApprovalsPerUser`), across all
+of the user's chats; a new request replaces the user's oldest one. All users together have at most 512
+(`kMaxPendingApprovals`). When they are reached, the request still reaches the client, but the harness does not record
+it, so its answer becomes a rejection for the model and a warning is logged. One user can thus not block the
+approvals of the others, and a full store does not end a run.
+
 Known limitation: with Gemini, if a reply holds text and the call of a tool requiring confirmation, the resumed request
 holds two assistant messages in a row, which Gemini rejects. The cause is the function invocation of
 Microsoft.Extensions.AI (`FunctionInvokingChatClient`), which puts the call into an assistant message of its own after

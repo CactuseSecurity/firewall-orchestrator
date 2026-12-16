@@ -57,10 +57,7 @@ internal sealed class ExternalMcpConnection(McpClient client, HttpClientTranspor
         {
             return null;
         }
-        using HttpClient discoveryClient = new(new SocketsHttpHandler { AllowAutoRedirect = false })
-        {
-            MaxResponseContentBufferSize = ExternalMcpOAuth.kMaxMetadataBytes
-        };
+        using HttpClient discoveryClient = ExternalMcpOAuth.CreateDiscoveryClient();
         OAuthClientCredentials credential = await ExternalMcpOAuth.ResolveAsync(server, discoveryClient, cancellationToken);
         return new(new OAuthTokenClient(), credential);
     }

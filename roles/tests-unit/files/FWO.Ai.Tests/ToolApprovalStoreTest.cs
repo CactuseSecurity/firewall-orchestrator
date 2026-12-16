@@ -40,4 +40,59 @@ internal class ToolApprovalStoreTest
         Assert.That(store.TryConsume(kOwner, null, new ToolApprovalResponseContent(request.RequestId, true, reorderedArray)), Is.False);
         Assert.That(store.TryConsume(kOwner, null, new ToolApprovalResponseContent(request.RequestId, true, reorderedObject)), Is.True);
     }
+
+    /// <summary>
+    /// Verifies that a user at the limit loses only the own oldest approval, also one from another chat, while the
+    /// approvals of other users stay valid.
+    /// </summary>
+    [Test]
+    public void Issue_UserAtLimit_ReplacesOnlyTheOldestApprovalOfThatUser()
+    {
+        ToolApprovalStore store = new();
+        ToolApprovalOwner otherChat = new(kOwner.UserId, "other-thread");
+        ToolApprovalOwner otherUser = new("other-user", "fixture-thread");
+        ToolApprovalRequestContent oldest = Issue(store, kOwner, "oldest");
+        ToolApprovalRequestContent ofOtherUser = Issue(store, otherUser, "other-user");
+        List<ToolApprovalRequestContent> newer = [.. Enumerable.Range(0, ToolApprovalStore.kMaxPendingApprovalsPerUser)
+            .Select(index => Issue(store, otherChat, $"call-{index}"))];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.TryConsume(kOwner, null, oldest.CreateResponse(true)), Is.False);
+            Assert.That(newer.All(request => store.TryConsume(otherChat, null, request.CreateResponse(true))), Is.True);
+            Assert.That(store.TryConsume(otherUser, null, ofOtherUser.CreateResponse(true)), Is.True);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a full store issues an approval whose answer is rejected instead of failing the run, keeps the
+    /// recorded approvals, and records new ones again once there is room.
+    /// </summary>
+    [Test]
+    public void Issue_StoreFull_IssuesAnApprovalWhoseAnswerIsRejected()
+    {
+        ToolApprovalStore store = new();
+        List<(ToolApprovalOwner Owner, ToolApprovalRequestContent Request)> recorded = [];
+        for (int user = 0; user < ToolApprovalStore.kMaxPendingApprovals / ToolApprovalStore.kMaxPendingApprovalsPerUser; user++)
+        {
+            ToolApprovalOwner owner = new($"user-{user}", "fixture-thread");
+            for (int call = 0; call < ToolApprovalStore.kMaxPendingApprovalsPerUser; call++)
+            {
+                recorded.Add((owner, Issue(store, owner, $"call-{call}")));
+            }
+        }
+        ToolApprovalOwner lateUser = new("late-user", "fixture-thread");
+
+        ToolApprovalRequestContent unrecorded = Issue(store, lateUser, "late-call");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.TryConsume(lateUser, null, unrecorded.CreateResponse(true)), Is.False);
+            Assert.That(recorded.All(entry => store.TryConsume(entry.Owner, null, entry.Request.CreateResponse(true))), Is.True);
+            Assert.That(store.TryConsume(lateUser, null, Issue(store, lateUser, "later-call").CreateResponse(true)), Is.True);
+        });
+    }
+
+    private static ToolApprovalRequestContent Issue(ToolApprovalStore store, ToolApprovalOwner owner, string callId) =>
+        store.Issue(owner, null, new ToolApprovalRequestContent("original", new FunctionCallContent(callId, "write_value")));
 }

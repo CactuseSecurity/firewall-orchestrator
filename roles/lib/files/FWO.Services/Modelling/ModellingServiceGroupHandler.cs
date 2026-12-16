@@ -184,7 +184,7 @@ namespace FWO.Services.Modelling
                             $"Added Service {service.Content.Display()} to Service Group: {ActServiceGroup.Display()}", Application.Id);
                     }
                     ActServiceGroup.Creator = userConfig.User.Name;
-                    ActServiceGroup.CreationDate = DateTime.Now;
+                    ActServiceGroup.CreationDate = DateTime.UtcNow;
                     ServiceGroups.Add(ActServiceGroup);
                     AvailableSvcElems.Add(new KeyValuePair<int, int>((int)ModellingTypes.ModObjectType.ServiceGroup, ActServiceGroup.Id));
                 }

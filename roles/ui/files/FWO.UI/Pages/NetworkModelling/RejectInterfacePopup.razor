@@ -4,6 +4,7 @@
 @using FWO.Data.Workflow
 
 @using FWO.Compliance
+@using System.Globalization
 
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
@@ -159,7 +160,7 @@
             InterfaceLinkUrl = interfaceUrl,
             Content = Reason,
             UserName = userConfig.User?.Name ?? "",
-            RequestDate = ConnHandler?.ActConn.CreationDate?.ToString("dd.MM.yyyy") ?? ""
+            RequestDate = ConnHandler?.ActConn.CreationDate is DateTime created ? userConfig.InstallationDate(created).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : ""
         };
     }
 

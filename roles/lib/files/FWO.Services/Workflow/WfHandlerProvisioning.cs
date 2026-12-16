@@ -347,6 +347,12 @@ namespace FWO.Services.Workflow
             }
 
             /// <inheritdoc/>
+            public bool ProvisionsNewRulesDisabled(int gatewayId)
+            {
+                return handler.GetResolvedSettings(DeviceSpecificScopeType.Gateway, gatewayId).ProvisionNewRulesDisabled;
+            }
+
+            /// <inheritdoc/>
             public IReadOnlyList<int> GetRuleEnforcingGateways(WfImplTask implTask)
             {
                 return handler.ruleEnforcingGatewayIds.TryGetValue(implTask.Id, out List<int>? gatewayIds) ? gatewayIds : kNoIds;

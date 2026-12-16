@@ -166,7 +166,7 @@ internal class UiApprovalTaskDisplayLogicTest
         };
         ApprovalTaskDisplayLogic logic = new(
             new WfHandler { ActTicket = new WfTicket { Tasks = [first, second] } },
-            new SimulatedUserConfig(),
+            new SimulatedUserConfig { DateTimeFormat = "dmy" },
             [new RuleAction { Id = 3, Name = "allow" }],
             [new Tracking { Id = 4, Name = "log" }],
             [],
@@ -367,6 +367,33 @@ internal class UiApprovalTaskDisplayLogicTest
         });
     }
 
+    /// <summary>
+    /// The approver reads the bounds on the clock of their own zone, while the generated name is the one Flow creation
+    /// persists, on the installation clock.
+    /// </summary>
+    [Test]
+    public void TimeObjectDisplay_ShowsBoundsInTheReaderZoneAndTheNameOnTheInstallationClock()
+    {
+        WfReqTask task = new()
+        {
+            Id = 141,
+            TaskType = WfTaskType.access.ToString(),
+            TargetBeginDate = new DateTime(2026, 7, 15, 8, 0, 0, DateTimeKind.Utc),
+            TargetEndDate = new DateTime(2026, 7, 20, 16, 0, 0, DateTimeKind.Utc)
+        };
+        SimulatedUserConfig config = new()
+        {
+            InstallationTimeZone = "America/New_York",
+            UserTimeZone = "Europe/Berlin",
+            ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectPrecision = FlowIntegrationTimePrecisionOptions.Hours }.ToConfigValue()
+        };
+        ApprovalTaskDisplayLogic logic = new(new WfHandler { ActTicket = new WfTicket { Tasks = [task] } }, config, [], [], [],
+            new ApprovalTaskZoneLookup(), false);
+
+        Assert.That(logic.TimeObjectDisplay([task], new AccessTaskFieldVisibilityConfig()),
+            Is.EqualTo("2026-07-15 04 h - 2026-07-20 12 h (2026-07-15 10 h - 2026-07-20 18 h)"));
+    }
+
     [Test]
     public void TimeObjectDisplay_UsesTaskDatesWhenElementIsMissingAndHonorsPrecision()
     {
@@ -389,6 +416,7 @@ internal class UiApprovalTaskDisplayLogicTest
         {
             SimulatedUserConfig config = new()
             {
+                DateTimeFormat = "dmy",
                 ReqFlowIntegration = new FlowIntegrationConfig { TimeObjectPrecision = precision }.ToConfigValue()
             };
             ApprovalTaskDisplayLogic logic = new(handler, config, [], [], [], new ApprovalTaskZoneLookup(), false);

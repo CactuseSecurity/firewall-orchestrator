@@ -142,7 +142,7 @@ namespace FWO.Ui.Services
         /// <param name="implementationTask">The implementation task.</param>
         public static string ImplementedRuleUids(WfImplTask implementationTask)
         {
-            return string.Join(", ", implementationTask.ImplementedRuleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)));
+            return string.Join(", ", implementationTask.GetImplementedRuleUids().Where(uid => !string.IsNullOrWhiteSpace(uid)));
         }
 
         /// <summary>Returns the name of the rule action.</summary>
@@ -330,10 +330,11 @@ namespace FWO.Ui.Services
             }
             if (string.IsNullOrWhiteSpace(name))
             {
-                name = TimeObjectNamingHelper.BuildDateBasedName(beginDate, endDate, timeObjectPrecision);
+                // the same name as Flow creation persists, on the installation clock
+                name = TimeObjectNamingHelper.BuildDateBasedName(beginDate, endDate, timeObjectPrecision, userConfig.InstallationZone());
             }
-            string begin = TimeObjectDisplayHelper.FormatValue(beginDate, timeObjectPrecision, false, "dd.MM.yyyy");
-            string end = TimeObjectDisplayHelper.FormatValue(endDate, timeObjectPrecision, true, "dd.MM.yyyy");
+            string begin = TimeObjectDisplayHelper.FormatInstant(beginDate, timeObjectPrecision, false, userConfig.DatePattern(), userConfig.DisplayZone());
+            string end = TimeObjectDisplayHelper.FormatInstant(endDate, timeObjectPrecision, true, userConfig.DatePattern(), userConfig.DisplayZone());
             string validity = Validity(begin, end);
             if (string.IsNullOrWhiteSpace(validity))
             {

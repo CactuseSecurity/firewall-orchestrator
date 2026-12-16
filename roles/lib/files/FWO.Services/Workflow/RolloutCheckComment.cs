@@ -24,7 +24,6 @@ namespace FWO.Services.Workflow
         public const string kMissingTextKey = "rollout_check_missing";
 
         private const string kListSeparator = ", ";
-        private const string kDateFormat = "yyyy-MM-dd HH:mm:ss";
         private const string kUnknownDate = "-";
 
         /// <summary>
@@ -36,7 +35,7 @@ namespace FWO.Services.Workflow
         /// <returns>The comment text.</returns>
         public static string Build(UserConfig userConfig, RolloutCheckResult result, RolloutCheckImportData importData)
         {
-            string reviewStart = result.ReviewStart?.ToString(kDateFormat, CultureInfo.InvariantCulture) ?? kUnknownDate;
+            string reviewStart = result.ReviewStart.HasValue ? userConfig.FormatTime(result.ReviewStart.Value) : kUnknownDate;
             if (!result.Passed)
             {
                 return string.Format(CultureInfo.InvariantCulture, userConfig.GetText(kMissingTextKey),

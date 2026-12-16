@@ -23,6 +23,8 @@ internal sealed class UiSettingsDeviceSpecificTest
 {
     private const long kGlobalNodeId = 1;
 
+    private static readonly string[] kFortinetTreePath = ["FortiADOM 5ff", "forti-adom", "fgt-1"];
+
     private static readonly string kLoggingSwitchSelector = $"#dss-override-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey}";
     private static readonly string kLoggingSelectSelector = $"#dss-field-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey} select";
 
@@ -111,6 +113,32 @@ internal sealed class UiSettingsDeviceSpecificTest
             Assert.That(exception, Is.Null);
             Assert.That(message, Is.EqualTo("E5302"));
             Assert.That(isError, Is.True);
+        }
+    }
+
+    [TestCase("Mars/Base", null, "E5308")]
+    [TestCase(" Europe/Berlin ", "Europe/Berlin", null)]
+    public async Task Admin_SavesOnlyAnIanaManagementTimeZone(string enteredZone, string? expectedStored, string? expectedMessage)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        List<(Exception? Exception, string Message, bool IsError)> displayedMessages = [];
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context,
+            (exception, _, message, isError) => displayedMessages.Add((exception, message, isError)));
+        string key = DeviceSpecificSettingKeys.ManagementTimeZone.DatabaseKey;
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await page.Find($"#dss-field-{key} input[type=text]").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = enteredZone });
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.ManagementTimeZone),
+                expectedStored == null ? Is.Null : Is.EqualTo(new Newtonsoft.Json.Linq.JValue(expectedStored)));
+            Assert.That(displayedMessages.Select(message => message.Message),
+                expectedMessage == null ? Is.Empty : Is.EqualTo(new[] { expectedMessage }));
         }
     }
 
@@ -474,6 +502,74 @@ internal sealed class UiSettingsDeviceSpecificTest
 
         Assert.That(api.ReadValue(kGlobalNodeId, ticketKey)?.ToObject<string>(), Is.EqualTo("{\"ticket\":@@TASKS@@}"));
     }
+
+    /// <summary>Typing a gateway name shows the path down to it, expanded, and hides the other branches.</summary>
+    [Test]
+    public async Task TreeSearch_ShowsThePathToTheMatchingGateway()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        Assert.That(TreeButtonTexts(page), Does.Not.Contain("fgt-1"), "gateways are collapsed before searching");
+
+        page.Find("#dssTreeSearch").Input("FGT");
+
+        List<string> texts = TreeButtonTexts(page);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(texts, Has.Count.EqualTo(4));
+            Assert.That(texts.Skip(1), Is.EqualTo(kFortinetTreePath));
+            Assert.That(page.Markup, Does.Not.Contain(context.Services.GetRequiredService<UserConfig>().GetText("no_search_results")));
+        }
+    }
+
+    /// <summary>A term without match shows the no-results hint instead of the tree; clearing the term brings the tree back.</summary>
+    [Test]
+    public async Task TreeSearch_WithoutMatch_ShowsHintAndClearingRestoresTheTree()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        List<string> unfiltered = TreeButtonTexts(page);
+        string noResults = context.Services.GetRequiredService<UserConfig>().GetText("no_search_results");
+
+        page.Find("#dssTreeSearch").Input("no-such-device");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(TreeButtonTexts(page), Is.Empty);
+            Assert.That(page.Find("[role=status]").TextContent.Trim(), Is.EqualTo(noResults));
+        }
+
+        page.Find("#dssTreeSearch").Input("");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(TreeButtonTexts(page), Is.EqualTo(unfiltered));
+            Assert.That(page.Find("[role=status]").TextContent.Trim(), Is.Empty);
+        }
+    }
+
+    /// <summary>Filtering only changes what the tree shows: the selected level and its unsaved edits stay.</summary>
+    [Test]
+    public async Task TreeSearch_KeepsSelectionAndUnsavedChanges()
+    {
+        await using BunitContext context = CreateContext(Roles.Admin);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        await page.Find(kLoggingSelectSelector).ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs
+        {
+            Value = nameof(ProvisioningLoggingMode.None)
+        });
+
+        page.Find("#dssTreeSearch").Input("cp-gw");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page.Find(kLoggingSelectSelector).GetAttribute("value"), Is.EqualTo(nameof(ProvisioningLoggingMode.None)));
+            Assert.That(Button(page, "Save").HasAttribute("disabled"), Is.False);
+            Assert.That(page.FindAll(".col-sm-3 button.btn-primary"), Has.Count.EqualTo(1), "Global stays selected");
+            Assert.That(TreeButton(page, "cp-gw-a").HasAttribute("disabled"), Is.True, "other levels stay blocked while there are unsaved edits");
+        }
+    }
+
+    private static List<string> TreeButtonTexts(IRenderedComponent<CascadingAuthenticationState> page) =>
+        [.. page.FindAll(".col-sm-3 button").Select(button => button.TextContent.Trim())];
 
     private static IRenderedComponent<CascadingAuthenticationState> RenderPage(
         BunitContext context,

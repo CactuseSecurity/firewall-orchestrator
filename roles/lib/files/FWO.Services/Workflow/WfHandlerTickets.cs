@@ -60,14 +60,16 @@ namespace FWO.Services.Workflow
         {
             if (dbAcc != null)
             {
+                DateTime localMidnight = userConfig.Today().ToDateTime(TimeOnly.MinValue);
                 DateTime createdFrom = interval switch
                 {
-                    SchedulerInterval.Days => DateTime.Now.Date.AddDays(-cutOffPeriod),
-                    SchedulerInterval.Weeks => DateTime.Now.Date.AddDays(-cutOffPeriod * GlobalConst.kDaysPerWeek),
-                    SchedulerInterval.Months => DateTime.Now.Date.AddMonths(-cutOffPeriod),
+                    SchedulerInterval.Days => localMidnight.AddDays(-cutOffPeriod),
+                    SchedulerInterval.Weeks => localMidnight.AddDays(-cutOffPeriod * GlobalConst.kDaysPerWeek),
+                    SchedulerInterval.Months => localMidnight.AddMonths(-cutOffPeriod),
                     _ => throw new NotSupportedException("Time interval is not supported."),
                 };
-                return await dbAcc.GetTicketsByParameters(taskType, StateMatrix(taskType).LowestInputState, StateMatrix(taskType).LowestEndState, createdFrom, null, null);
+                return await dbAcc.GetTicketsByParameters(taskType, StateMatrix(taskType).LowestInputState, StateMatrix(taskType).LowestEndState,
+                    FwoTime.ToInstant(createdFrom, userConfig.InstallationZone()).UtcDateTime, null, null);
             }
             return [];
         }
@@ -275,7 +277,7 @@ namespace FWO.Services.Workflow
 
         private async Task AddNewTicket()
         {
-            ActTicket.CreationDate = DateTime.Now;
+            ActTicket.CreationDate = DateTime.UtcNow;
             UiUser requester = ActTicket.Requester ?? userConfig.User;
             if (requester.DbId <= 0 && userConfig.User.DbId > 0)
             {
@@ -422,6 +424,19 @@ namespace FWO.Services.Workflow
                     || userConfig.User.Groups.Any(group => DistName.DnEquals(group, groupDn)));
         }
 
+        /// <summary>
+        /// Narrows an already loaded ticket to what the user of this handler may see under the workflow visibility groups,
+        /// with the same rule as the ticket list of the UI: request tasks, approvals and implementation tasks in states
+        /// the user's groups do not cover are removed. Does nothing unless the workflow is visibility based.
+        /// Needs the state matrices, see <see cref="InitStateMatrices"/>.
+        /// </summary>
+        /// <param name="ticket">Fully loaded ticket; its task lists are narrowed in place.</param>
+        /// <returns>False if the user may not see the ticket at all.</returns>
+        public bool RestrictToVisibleParts(WfTicket ticket)
+        {
+            return ApplyVisibilityRestrictions(ticket);
+        }
+
         private bool ApplyVisibilityRestrictions(WfTicket ticket)
         {
             if (!userConfig.ReqVisibilityBased)
@@ -529,7 +544,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.Ticket.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };
@@ -588,7 +603,7 @@ namespace FWO.Services.Workflow
             if (ActTicket.Deadline == null)
             {
                 int? tickDeadline = PrioList.FirstOrDefault(x => x.NumPrio == ActTicket.Priority)?.TicketDeadline;
-                ActTicket.Deadline = tickDeadline != null && tickDeadline > 0 ? DateTime.Now.AddDays((int)tickDeadline) : null;
+                ActTicket.DeadlineDate = tickDeadline != null && tickDeadline > 0 ? userConfig.Today().AddDays((int)tickDeadline) : null;
             }
         }
     }

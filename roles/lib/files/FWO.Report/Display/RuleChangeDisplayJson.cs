@@ -12,7 +12,6 @@ namespace FWO.Ui.Display
 {
     public class RuleChangeDisplayJson : RuleDisplayJson
     {
-        private const string ChangeTimeFormat = "dd.MM.yyyy HH:mm:ss";
         private static readonly NetworkLocation[] kNoNetworkLocations = [];
         private static readonly ServiceWrapper[] kNoServices = [];
 
@@ -38,7 +37,7 @@ namespace FWO.Ui.Display
 
         private static string FormatChangeTime(DateTime changeTime)
         {
-            return changeTime.ToString(ChangeTimeFormat, CultureInfo.InvariantCulture);
+            return FwoTime.Iso(changeTime);
         }
 
         public string DisplayChangeAction(RuleChange ruleChange)

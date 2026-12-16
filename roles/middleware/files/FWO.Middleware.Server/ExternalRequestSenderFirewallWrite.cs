@@ -66,7 +66,8 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Writes the implementation task and sets the resulting request state. Returns false if the write is retried
+        /// Writes the implementation task and sets the resulting request state; a successful write stores the uids of the
+        /// written rules in the task for the review phase. Returns false if the write is retried
         /// later, as configured for its management, or the request was discarded; the request is then already stored.
         /// A task that does not stay within the management of its request task is not written, also when its request was
         /// queued before or is retried: the request is discarded, the task is left to a person and an alert names why.
@@ -96,11 +97,13 @@ namespace FWO.Middleware.Server
             request.Attempts++;
             string gatewaysNote = await EnforcingGatewaysNote(implTask, await extReqHandler.ResolveImplTaskManagementId(implTask));
             List<int>? installOnGatewayIds = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.InstallOnGateways);
-            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds);
+            bool restrictToGateways = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.RestrictToGateways) != null;
+            ModifyFirewallResult result = await modifyFirewall(substitution.ImplTask, installOnGatewayIds, restrictToGateways);
             request.LastMessage = DescribeResult(result) + gatewaysNote + (substitution.Note == null ? "" : $" {substitution.Note}");
             if (result.Success)
             {
                 request.ExtRequestState = ExtStates.ExtReqDone.ToString();
+                await extReqHandler.StoreImplementedRuleUids(implTask, result.GetRuleUids());
                 if (substitution.Note != null)
                 {
                     await extReqHandler.AddImplTaskComment(implTask, substitution.Note);

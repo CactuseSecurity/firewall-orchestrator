@@ -119,5 +119,22 @@ namespace FWO.Data.Flow
                 string.Equals((getName(candidate) ?? "").Trim(), normalizedName, StringComparison.OrdinalIgnoreCase) && isCompatible(candidate))];
             return matches.Count == 1 ? matches[0] : null;
         }
+
+        /// <summary>
+        /// Returns the candidates with the selected one first, so that a paged table shows the selection on its first
+        /// page. The order of the other candidates stays as it is.
+        /// </summary>
+        /// <typeparam name="T">Type of the candidate objects.</typeparam>
+        /// <param name="candidates">Mapping candidates of one management.</param>
+        /// <param name="selected">The selected candidate, or null.</param>
+        /// <returns>The reordered candidates, or the given list if nothing is selected.</returns>
+        public static List<T> WithSelectedFirst<T>(List<T> candidates, T? selected) where T : class
+        {
+            if (selected == null)
+            {
+                return candidates;
+            }
+            return [selected, .. candidates.Where(candidate => !ReferenceEquals(candidate, selected))];
+        }
     }
 }

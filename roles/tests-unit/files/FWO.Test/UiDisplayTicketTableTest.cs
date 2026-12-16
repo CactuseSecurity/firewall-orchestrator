@@ -249,6 +249,30 @@ namespace FWO.Test
             });
         }
 
+        [TestCase("dmy", "24.12.2026")]
+        [TestCase("mdy", "12/24/2026")]
+        [TestCase("iso", "2026-12-24")]
+        public async Task DisplayTicketTable_ShowsTheDeadlineAsCalendarDateInTheFormatOfTheUser(string dateTimeFormat, string expectedDeadline)
+        {
+            await using BunitContext context = new();
+            WfTicket ticket = new() { Id = 1, DeadlineDate = new DateOnly(2026, 12, 24) };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), ticket);
+            UserConfig config = new RequestWorkflowUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "Pacific/Honolulu",
+                DateTimeFormat = dateTimeFormat
+            };
+
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTableWithUserConfig(
+                context, handler, WorkflowPhases.request, new WfStateDict(), config);
+
+            List<string> cellTexts = component.FindAll("tbody td")
+                .Select(cell => cell.TextContent.Trim())
+                .ToList();
+            Assert.That(cellTexts, Does.Contain(expectedDeadline));
+        }
+
         [Test]
         public async Task DisplayTicketTable_ShowsHandlerColumnOnlyWhenConfigured()
         {

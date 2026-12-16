@@ -47,7 +47,7 @@ namespace FWO.Report
         {
             Dictionary<string, object> ImpIdQueryVariables = new()
             {
-                [QueryVar.Time] = timestamp ?? (Query.ReportTimeString != "" ? Query.ReportTimeString : DateTime.Now.ToString(DynGraphqlQuery.fullTimeFormat)),
+                [QueryVar.Time] = timestamp ?? (Query.ReportTimeString != "" ? Query.ReportTimeString : DateTime.UtcNow.ToString("O")),
                 [QueryVar.MgmIds] = Query.RelevantManagementIds
             };
             List<ManagementReport> managementReports = await apiConnection.SendQueryAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, ImpIdQueryVariables);
@@ -253,10 +253,10 @@ namespace FWO.Report
         {
             StringBuilder report = new();
             report.AppendLine($"\"report type\": \"{userConfig.GetText(ReportType.ToString())}\",");
-            report.AppendLine($"\"report generation date\": \"{DateTime.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)\",");
+            report.AppendLine($"\"report generation date\": \"{DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssK")}\",");
             if (!ReportType.IsChangeReport())
             {
-                report.AppendLine($"\"date of configuration shown\": \"{DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)\",");
+                report.AppendLine($"\"date of configuration shown\": \"{DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal).ToString("yyyy-MM-ddTHH:mm:ssK")}\",");
             }
             report.AppendLine($"\"{HeaderFilterLabel}\": \"{string.Join(" ", ReportData.ManagementData.Where(mgt => !mgt.Ignore).Select(m => m.NameAndRulebaseNames(" ")))}\",");
             report.AppendLine($"\"other filters\": \"{Query.RawFilter}\",");
@@ -311,10 +311,10 @@ namespace FWO.Report
         {
             StringBuilder report = new();
             report.AppendLine($"# report type: {userConfig.GetText(ReportType.ToString())}");
-            report.AppendLine($"# report generation date: {DateTime.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)");
+            report.AppendLine($"# report generation date: {DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssK")}");
             if (!ReportType.IsChangeReport())
             {
-                report.AppendLine($"# date of configuration shown: {DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssK")} (UTC)");
+                report.AppendLine($"# date of configuration shown: {DateTime.Parse(Query.ReportTimeString, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal).ToString("yyyy-MM-ddTHH:mm:ssK")}");
             }
             report.AppendLine($"# {HeaderFilterLabel}: {string.Join(" ", ReportData.ManagementData.Where(mgt => !mgt.Ignore).Select(m => m.NameAndRulebaseNames(" ")))}");
             report.AppendLine($"# other filters: {Query.RawFilter}");

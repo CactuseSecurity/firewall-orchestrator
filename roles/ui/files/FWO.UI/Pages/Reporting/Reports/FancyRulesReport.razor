@@ -242,10 +242,10 @@
         if (ShowLastModifiedAfterLastHit)
         {
             columns.Add(CreateMarkupColumn("last_hit_pre", userConfig.GetText("last_hit"),
-                row => RuleDisplayHtml.DisplayLastHit(row.Rule.Metadata),
+                row => RuleDisplayHtml.DisplayLastHitDate(row.Rule.Metadata, userConfig),
                 row => row.Rule.Metadata.LastHit?.ToString("O") ?? string.Empty, kFixedColumn));
             columns.Add(CreateMarkupColumn("last_modified_pre", userConfig.GetText("last_modified"),
-                row => RuleDisplayBase.DisplayLastModified(row.Rule),
+                row => RuleDisplayBase.DisplayLastModified(row.Rule, userConfig),
                 row => row.Rule.LastModified?.ToString("O") ?? string.Empty, kFixedColumn));
         }
 
@@ -324,14 +324,14 @@
         if (!ShowLastModifiedAfterLastHit)
         {
             columns.Add(CreateMarkupColumn("last_modified", userConfig.GetText("last_modified"),
-                row => RuleDisplayBase.DisplayLastModified(row.Rule),
+                row => RuleDisplayBase.DisplayLastModified(row.Rule, userConfig),
                 row => row.Rule.LastModified?.ToString("O") ?? string.Empty, kFlexibleColumn));
         }
 
         if (ShowLastHitColumn)
         {
             columns.Add(CreateMarkupColumn("last_hit", userConfig.GetText("last_hit"),
-                row => RuleDisplayHtml.DisplayLastHit(row.Rule.Metadata),
+                row => RuleDisplayHtml.DisplayLastHitDate(row.Rule.Metadata, userConfig),
                 row => row.Rule.Metadata.LastHit?.ToString("O") ?? string.Empty, kNotHideableColumn, "minw-80"));
         }
     }

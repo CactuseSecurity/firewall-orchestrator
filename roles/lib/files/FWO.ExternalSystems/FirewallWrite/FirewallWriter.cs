@@ -10,6 +10,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// first one is sent, and they run in one vendor session including publish, optional install, discard on error and logout.
     /// Deletions of objects, services and groups are only sent if the device specific setting <c>fwWriteDeleteObjects</c>
     /// allows them, because these may still be used elsewhere on the firewall; rule deletions are always sent.
+    /// New rules are written disabled if the device specific setting <c>provisionNewRulesDisabled</c> asks for it, see
+    /// <see cref="FirewallDisabledRules"/>.
     /// </summary>
     public sealed class FirewallWriter
     {
@@ -24,10 +26,10 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// The calls to send, the object deletions left out because deleting objects is switched off, and the steps left
-        /// out because their object type is excluded from provisioning.
+        /// out because their object type is excluded from provisioning, and whether new rules are written disabled.
         /// </summary>
         private sealed record RenderedTask(List<RenderedFirewallRequest> Requests, List<string> SkippedDeletions, List<string> Excluded,
-            List<string> ServiceGroups);
+            List<string> ServiceGroups, bool RulesCreatedDisabled = false);
 
         private readonly IFirewallWriteDataSource dataSource;
         private readonly IFirewallWriteClientFactory clientFactory;
@@ -52,7 +54,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <param name="implTask">Implementation task to write.</param>
         /// <param name="installOnGatewayIds">Gateways of the management a new rule is installed on, if it is shared by the
         /// tasks of several gateways; null for the gateway of the task.</param>
-        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null)
+        /// <param name="restrictToGateways">Whether the rule must stay on the listed gateways due to different pilot settings.</param>
+        public async Task<ModifyFirewallResult> ModifyFirewall(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds = null,
+            bool restrictToGateways = false)
         {
             ArgumentNullException.ThrowIfNull(implTask);
             RenderedTask rendered;
@@ -60,7 +64,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallWriteClient client;
             try
             {
-                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds);
+                context = (await dataSource.LoadContext(implTask)).WithInstallOnGateways(installOnGatewayIds, restrictToGateways);
                 if (context.Vendor == FirewallVendor.Unsupported)
                 {
                     string message = $"Device type {context.DeviceTypeId} of management '{context.Management.Name}' is not supported for firewall writes.";
@@ -119,7 +123,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 AddSessionStep(steps, FirewallWriteOperation.InstallPolicy, context, contextValues);
             }
             List<RenderedFirewallRequest> requests = [.. steps.Select(step => Render(step, context))];
-            return new RenderedTask(requests, skippedDeletions, excludedSteps, serviceGroups);
+            bool rulesCreatedDisabled = FirewallDisabledRules.Apply(requests, implTask, context);
+            return new RenderedTask(requests, skippedDeletions, excludedSteps, serviceGroups, rulesCreatedDisabled);
         }
 
         private static string SkippedNote(List<string> skippedDeletions) => skippedDeletions.Count == 0
@@ -129,6 +134,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         private static string ExcludedNote(List<string> excluded) => excluded.Count == 0
             ? ""
             : $" Not written, because the device specific settings exclude their object type from provisioning: {string.Join(", ", excluded)}.";
+
+        private static string DisabledNote(bool rulesCreatedDisabled) => rulesCreatedDisabled
+            ? " New rules are written disabled (device specific setting provisionNewRulesDisabled); enable them on the firewall."
+            : "";
 
         private static string ServiceGroupNote(List<string> serviceGroups) => serviceGroups.Count == 0
             ? ""
@@ -176,7 +185,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     }
                 }
                 completed = true;
-                return ModifyFirewallResult.Succeeded($"{results.Count} call(s) written to '{context.Management.Name}'.{SkippedNote(skipped)}{ExcludedNote(rendered.Excluded)}",
+                return ModifyFirewallResult.Succeeded($"{results.Count} call(s) written to '{context.Management.Name}'.{SkippedNote(skipped)}{ExcludedNote(rendered.Excluded)}{DisabledNote(rendered.RulesCreatedDisabled)}",
                     results, skipped);
             }
             catch (Exception exception)

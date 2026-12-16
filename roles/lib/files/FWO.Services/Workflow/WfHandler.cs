@@ -211,6 +211,43 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Loads only the workflow states and the state matrices of the phase, without action handler and ticket access:
+        /// enough to decide with <see cref="RestrictToVisibleParts"/> what the user may see of an already loaded ticket.
+        /// </summary>
+        /// <returns>True if the state matrices could be loaded.</returns>
+        public async Task<bool> InitStateMatrices()
+        {
+            if (apiConnection == null)
+            {
+                return false;
+            }
+            try
+            {
+                if (usedInMwServer)
+                {
+                    await apiConnection.RunWithRole(Roles.MiddlewareServer, async () => await LoadStateMatrices(apiConnection));
+                }
+                else
+                {
+                    await LoadStateMatrices(apiConnection);
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("init_environment"), "", true);
+            }
+            return false;
+        }
+
+        private async Task LoadStateMatrices(ApiConnection activeApiConnection)
+        {
+            List<WfState> states = await activeApiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
+            await stateMatrixDict.Init(Phase, activeApiConnection, states);
+            MasterStateMatrix = stateMatrixDict.Matrices[WfTaskType.master.ToString()];
+        }
+
+        /// <summary>
         /// Loads the ticket list with the owners and options of the last <see cref="Init"/>. Pages initialize without the
         /// tickets and load them with this afterwards, so that they are displayed before the ticket list arrives. Tickets
         /// opened or added in the meantime are kept, see <see cref="KeepTicketsInUse"/>.

@@ -13,20 +13,20 @@ namespace FWO.Ui.Display
 
         public string DisplayChangeTime(RuleChange ruleChange)
         {
-            return OutputCsv(ruleChange.ChangeImport.Time.ToString());
+            return OutputCsv(FwoTime.Iso(ruleChange.ChangeImport.Time));
         }
 
         public string DisplayChangeTime(ObjectChange objectChange)
         {
-            return OutputCsv(objectChange.ChangeImport.Time.ToString());
+            return OutputCsv(FwoTime.Iso(objectChange.ChangeImport.Time));
         }
         public string DisplayChangeTime(ServiceChange serviceChange)
         {
-            return OutputCsv(serviceChange.ChangeImport.Time.ToString());
+            return OutputCsv(FwoTime.Iso(serviceChange.ChangeImport.Time));
         }
         public string DisplayChangeTime(UserChange userChange)
         {
-            return OutputCsv(userChange.ChangeImport.Time.ToString());
+            return OutputCsv(FwoTime.Iso(userChange.ChangeImport.Time));
         }
 
         public string DisplayChangeAction(RuleChange ruleChange)

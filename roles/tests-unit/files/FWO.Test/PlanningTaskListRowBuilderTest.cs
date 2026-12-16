@@ -377,10 +377,10 @@ internal sealed class PlanningTaskListRowBuilderTest
         Assert.Multiple(() =>
         {
             Assert.That(access.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
-                Is.EqualTo(access.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+                Is.EqualTo(access.IndexOf(ApprovalTaskListRowBuilder.kId) + 1));
             Assert.That(accessPlanning, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
             Assert.That(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
-                Is.EqualTo(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+                Is.EqualTo(ruleDelete.IndexOf(ApprovalTaskListRowBuilder.kId) + 1));
             Assert.That(generic, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
         });
     }
@@ -389,10 +389,10 @@ internal sealed class PlanningTaskListRowBuilderTest
     public void Build_RuleImplementationTasksShowTheirImplementedRuleUids()
     {
         WfImplTask implTask = AccessImplTask(71, 7);
-        implTask.ImplementedRuleUids = ["uid-1", " ", "uid-2"];
+        implTask.SetImplementedRuleUids(["uid-1", " ", "uid-2"]);
         WfReqTask requestTask = AccessRequestTask(7, [implTask]);
         WfReqTask genericTask = RequestTaskWithImplTask(9, WfTaskType.generic);
-        genericTask.ImplementationTasks[0].ImplementedRuleUids = ["uid-generic"];
+        genericTask.ImplementationTasks[0].SetImplementedRuleUids(["uid-generic"]);
 
         PlanningTaskListRow row = CreateBuilder([requestTask], false)
             .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks).Single();

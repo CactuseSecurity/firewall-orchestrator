@@ -227,12 +227,21 @@ namespace FWO.Services.Workflow
             return true;
         }
 
+        /// <summary>Stores the additional info of an implementation task, e.g. the uids of the rules the firewall write wrote.</summary>
+        /// <param name="implTask">Implementation task with the new additional info.</param>
+        /// <param name="previousTicket">Stored ticket holding the task before the change, for the history entry; loaded if not given.</param>
+        /// <returns>Whether the additional info was stored.</returns>
+        public async Task<bool> UpdateImplTaskAdditionalInfo(WfImplTask implTask, WfTicket? previousTicket = null)
+        {
+            return dbAcc != null && await dbAcc.UpdateImplTaskAdditionalInfo(implTask, previousTicket);
+        }
+
         public async Task ConfAddCommentToImplTask(string commentText)
         {
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.ImplementationTask.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };

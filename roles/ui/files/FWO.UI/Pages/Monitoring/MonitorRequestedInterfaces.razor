@@ -140,7 +140,7 @@
             </Column>
             <Column TableItem="RequestedInterfaceRow" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.TicketCreationDate)" Sortable="true" Filterable="false">
                 <Template>
-                    @(context.TicketCreationDate?.ToString("g") ?? "-")
+                    @(context.TicketCreationDate.HasValue ? userConfig.FormatTime(context.TicketCreationDate) : "-")
                 </Template>
             </Column>
             <Pager ShowPageNumber="true" ShowTotalCount="true" />

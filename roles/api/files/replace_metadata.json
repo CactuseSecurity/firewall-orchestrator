@@ -1917,6 +1917,7 @@
                     "columns": [
                       "nwgrp_hash",
                       "removed_date",
+                      "show_in_request_module",
                       "state"
                     ],
                     "filter": {},
@@ -2911,6 +2912,7 @@
                   "permission": {
                     "columns": [
                       "removed_date",
+                      "show_in_request_module",
                       "state",
                       "svcgrp_hash"
                     ],
@@ -11489,6 +11491,7 @@
                         "_in": [
                           "commonServiceRulesetNameFormat",
                           "importerHostName",
+                          "managementTimeZone",
                           "sshLegacyKeyExchange"
                         ]
                       }
@@ -37433,6 +37436,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37464,6 +37468,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37495,6 +37500,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37526,6 +37532,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37558,6 +37565,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37590,6 +37598,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37621,6 +37630,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37653,6 +37663,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37685,6 +37696,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37716,6 +37728,7 @@
                       "stop",
                       "target_begin_date",
                       "target_end_date",
+                      "additional_info",
                       "rule_position",
                       "implementation_action"
                     ],
@@ -37761,6 +37774,7 @@
                       "assigned_group",
                       "current_handler",
                       "recent_handler",
+                      "additional_info",
                       "rule_position",
                       "start",
                       "state_id",

@@ -115,6 +115,14 @@
                     </Template>
                 </Column>
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
+                @if (Phase == WorkflowPhases.review)
+                {
+                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Template>
+                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
+                        </Template>
+                    </Column>
+                }
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("type"))" Field="@(x => x.Id)" Sortable="true" Filterable="false" >
                     <Template>
                         @(userConfig.GetText(implTask.TaskType))
@@ -157,14 +165,6 @@
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("gateway"))" Field="@(x => x.DeviceId)" Sortable="true">
                         <Template>
                             @(GetDeviceName(implTask))
-                        </Template>
-                    </Column>
-                }
-                @if (Phase == WorkflowPhases.review)
-                {
-                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
-                        <Template>
-                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
                         </Template>
                     </Column>
                 }

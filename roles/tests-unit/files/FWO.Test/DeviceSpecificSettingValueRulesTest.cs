@@ -69,6 +69,26 @@ internal class DeviceSpecificSettingValueRulesTest
         }
     }
 
+    [TestCase(" Europe/Berlin ", "Europe/Berlin")]
+    [TestCase("America/New_York", "America/New_York")]
+    [TestCase("UTC", "UTC")]
+    [TestCase(" ", "")]
+    public void ManagementTimeZonesAreTrimmedAndAnEmptyZoneIsKept(string zone, string expected)
+    {
+        Assert.That(DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.ManagementTimeZone, zone), Is.EqualTo(expected));
+    }
+
+    [TestCase("Mars/Base")]
+    [TestCase("W. Europe Standard Time")]
+    [TestCase("+01:00")]
+    public void AManagementTimeZoneThatIsNoIanaZoneNamesItsKey(string zone)
+    {
+        ArgumentException? exception = Assert.Throws<ArgumentException>(
+            () => DeviceSpecificSettingValueRules.Normalize(DeviceSpecificSettingKeys.ManagementTimeZone, zone));
+
+        Assert.That(exception!.ParamName, Is.EqualTo(DeviceSpecificSettingKeys.ManagementTimeZone.DatabaseKey));
+    }
+
     [Test]
     public void OtherValuesAreReturnedUnchanged()
     {

@@ -133,11 +133,11 @@ namespace FWO.Test
         [Parallelizable]
         public void DateTimeRange_NowCreatesClosedRangeAtCurrentTime()
         {
-            DateTime before = DateTime.Now;
+            DateTime before = DateTime.UtcNow;
 
             object range = CreateDateTimeRange(TokenKind.EEQ, "now");
 
-            DateTime after = DateTime.Now;
+            DateTime after = DateTime.UtcNow;
             DateTime? start = GetDateTimeRangeBound(range, "Start");
             DateTime? end = GetDateTimeRangeBound(range, "End");
 
@@ -150,7 +150,7 @@ namespace FWO.Test
         [Parallelizable]
         public void DateTimeRange_ThisYearCreatesYearBoundaries()
         {
-            int currentYear = DateTime.Now.Year;
+            int currentYear = DateTime.UtcNow.Year;
 
             object range = CreateDateTimeRange(TokenKind.EEQ, "this year");
 
@@ -162,7 +162,7 @@ namespace FWO.Test
         [Parallelizable]
         public void DateTimeRange_LastYearCreatesYearBoundaries()
         {
-            int currentYear = DateTime.Now.Year;
+            int currentYear = DateTime.UtcNow.Year;
 
             object range = CreateDateTimeRange(TokenKind.EEQ, "last year");
 
@@ -580,7 +580,7 @@ namespace FWO.Test
             StringAssert.Contains("next_recert_date: { _lte: $refDate }", query.OwnerWhereStatement);
             StringAssert.DoesNotContain("recert_active: { _eq: false }", query.OwnerWhereStatement);
             ClassicAssert.IsTrue(query.QueryVariables.ContainsKey("refDate"));
-            Assert.That((DateTime)query.QueryVariables["refDate"], Is.EqualTo(DateTime.Now).Within(TimeSpan.FromSeconds(5)));
+            Assert.That(query.QueryVariables["refDate"], Is.EqualTo(DateOnly.FromDateTime(DateTime.UtcNow)));
         }
 
         [Test]
@@ -1180,7 +1180,7 @@ namespace FWO.Test
 
             DynGraphqlQuery query = Compiler.Compile(template);
 
-            string expected = new DateTime(DateTime.Now.Year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified).ToString(DynGraphqlQuery.fullTimeFormat);
+            string expected = new DateTime(DateTime.UtcNow.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToString("O");
             Assert.That(query.QueryVariables["lastHitLimit0"], Is.EqualTo(expected));
         }
 
@@ -1196,7 +1196,7 @@ namespace FWO.Test
 
             DynGraphqlQuery query = Compiler.Compile(template);
 
-            string expected = new DateTime(DateTime.Now.Year - 1, 1, 1, 0, 0, 0, DateTimeKind.Local).ToString(DynGraphqlQuery.fullTimeFormat);
+            string expected = new DateTime(DateTime.UtcNow.Year - 1, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToString("O");
             Assert.That(query.QueryVariables["lastHitLimit0"], Is.EqualTo(expected));
         }
 
@@ -1212,7 +1212,7 @@ namespace FWO.Test
 
             DynGraphqlQuery query = Compiler.Compile(template);
 
-            string expected = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1, 0, 0, 0, DateTimeKind.Local).ToString(DynGraphqlQuery.fullTimeFormat);
+            string expected = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).ToString("O");
             Assert.That(query.QueryVariables["lastHitLimit0"], Is.EqualTo(expected));
         }
 
@@ -1229,7 +1229,7 @@ namespace FWO.Test
             DynGraphqlQuery query = Compiler.Compile(template);
 
             // AddMonths also covers January, where the month before is in the previous year
-            string expected = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1, 0, 0, 0, DateTimeKind.Local).AddMonths(-1).ToString(DynGraphqlQuery.fullTimeFormat);
+            string expected = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1).ToString("O");
             Assert.That(query.QueryVariables["lastHitLimit0"], Is.EqualTo(expected));
         }
 

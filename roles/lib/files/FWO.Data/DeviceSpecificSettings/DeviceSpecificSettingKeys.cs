@@ -35,6 +35,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<ProvisioningLoggingMode> RuleLoggingOverride =
         new("ruleLoggingOverride", AllScopeTypes);
 
+    /// <summary>
+    /// Whether new rules (access tasks) are written to the firewall disabled, e.g. in a pilot phase; a person enables them
+    /// on the firewall. While this is set, changes of existing rules keep their enabled state.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> ProvisionNewRulesDisabled =
+        new("provisionNewRulesDisabled", AllScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<ProvisioningObjectCreationMode> ServiceObjectCreation =
         new("serviceObjectCreation", AllScopeTypes);
 
@@ -105,6 +112,10 @@ public static class DeviceSpecificSettingKeys
 
     public static readonly DeviceSpecificSettingKey<string> ChangeIdCustomFieldName =
         new("changeIdCustomFieldName", ManagerScopeTypes);
+
+    /// <summary>IANA time zone for clocks supplied without an offset by the management.</summary>
+    public static readonly DeviceSpecificSettingKey<string> ManagementTimeZone =
+        new("managementTimeZone", ManagerScopeTypes);
 
     public static readonly DeviceSpecificSettingKey<string> ImporterHostName =
         new("importerHostName", ManagerScopeTypes);
@@ -177,6 +188,7 @@ public static class DeviceSpecificSettingKeys
         CommonServiceRulesetNameFormat,
         CheckPointLayerGuardZoneNameReplacements,
         RuleLoggingOverride,
+        ProvisionNewRulesDisabled,
         ServiceObjectCreation,
         AddressObjectCreation,
         TimeObjectCreation,
@@ -198,6 +210,7 @@ public static class DeviceSpecificSettingKeys
         SecurityProfiles,
         OwnerIdCustomFieldName,
         ChangeIdCustomFieldName,
+        ManagementTimeZone,
         ImporterHostName,
         SshLegacyKeyExchange,
         AutoPlanImplementation,

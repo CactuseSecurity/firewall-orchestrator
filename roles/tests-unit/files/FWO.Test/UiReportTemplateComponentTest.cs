@@ -131,6 +131,31 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ReportTemplateComponent_CreationDate_IsShownInTheZoneAndFormatOfTheUser()
+        {
+            ReportTemplate template = CreateTemplate(1, "Rules template", ReportType.Rules);
+            template.CreationDate = new DateTime(2026, 12, 14, 15, 52, 7, DateTimeKind.Utc);
+            SimulatedUserConfig userConfig = CreateUserConfig(kReporterRoles, kEmptyOwnerships);
+            userConfig.InstallationTimeZone = "Europe/Berlin";
+            userConfig.UserTimeZone = "America/New_York";
+            userConfig.DateTimeFormat = "mdy";
+            using BunitContext context = CreateContext(
+                new MonitoringTestAuthStateProvider(Roles.Reporter),
+                userConfig,
+                new ReportTemplateComponentTestApiConn([template], kEmptyOwners));
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<ReportTemplateComponent>());
+
+            wrapper.WaitForState(() => wrapper.Markup.Contains("Rules template"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(wrapper.Markup, Does.Contain("12/14/2026 10:52:07 AM -05:00"));
+                Assert.That(wrapper.Markup, Does.Not.Contain("3:52:07 PM"));
+            });
+        }
+
+        [Test]
         public void ReportTemplateComponent_Reporter_ShowsRuleTemplateButNotWorkflowTemplate()
         {
             List<ReportTemplate> templates =
@@ -1108,7 +1133,7 @@ namespace FWO.Test
 
             await OpenDialog(component, template);
 
-            Assert.That(component.Instance.DisplayTime(), Is.EqualTo($"{timeFilter.StartTime} - {timeFilter.EndTime}"));
+            Assert.That(component.Instance.DisplayTime(), Is.EqualTo("2026-01-01 08:00:00 +00:00 - 2026-02-01 08:00:00 +00:00"));
         }
 
         [Test]
@@ -1140,7 +1165,7 @@ namespace FWO.Test
             template.ReportParams.TimeFilter.ReportTime = reportTime;
 
             Assert.That(shortcutText, Is.EqualTo("now"));
-            Assert.That(component.Instance.DisplayTime(), Is.EqualTo(reportTime.ToString()));
+            Assert.That(component.Instance.DisplayTime(), Is.EqualTo("2026-03-04 05:06:00 +00:00"));
         }
 
         private const int kForeignOwnerId = 77;

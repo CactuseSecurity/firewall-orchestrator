@@ -140,10 +140,11 @@
     state: reloaded
   become: true
 
-# also catches a service left on the old runtime by an earlier run that upgraded the runtime and then failed;
-# skipped when the host runtime itself stays below the minimum (dotnet_runtime_allow_below_minimum), because
-# a restart cannot load a runtime the host does not have
-- name: find dotnet service processes running on a dotnet runtime below {{ dotnet_min_runtime_version }}
+# also catches a service left on the old runtime by an earlier run that upgraded the runtime and then failed.
+# roles/lib leaves dotnet_runtime_reachable_minimum: the minimum, or with dotnet_runtime_allow_below_minimum
+# the highest patch installed below it, because a restart cannot load a runtime the host does not have.
+# Skipped when a required framework has no runtime of the channel at all.
+- name: find dotnet service processes running on an outdated dotnet runtime
   include_tasks: find_service_on_outdated_dotnet_runtime.yml
   loop: >-
     {{ ([product_name ~ '-middleware'] if 'middlewareserver' in group_names else [])
@@ -151,7 +152,9 @@
        + ([ai_mcp_service_name, ai_harness_service_name] if ai_server_on_host | bool else []) }}
   loop_control:
     loop_var: dotnet_service_name
-  when: not dotnet_runtime_below_minimum_allowed | default(false) | bool
+  vars:
+    dotnet_service_runtime_minimum: "{{ dotnet_runtime_reachable_minimum | default(dotnet_min_runtime_version) }}"
+  when: dotnet_service_runtime_minimum | length > 0
 
 - name: finally restart MW
   ansible.builtin.systemd:

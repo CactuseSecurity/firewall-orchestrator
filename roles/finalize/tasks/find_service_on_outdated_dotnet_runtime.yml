@@ -1,5 +1,6 @@
 # Adds dotnet_service_name to dotnet_services_on_outdated_runtime when its running process still uses a
-# shared framework below dotnet_min_runtime_version.
+# shared framework below dotnet_service_runtime_minimum (set by the caller: dotnet_min_runtime_version, or the
+# highest installed patch below it when dotnet_runtime_allow_below_minimum let the host stay below it).
 #
 # roles/lib upgrades the host runtime and sets dotnet_runtime_upgraded only in the run that changed the
 # packages. When that run fails before this role, the next run finds the host runtime current and would
@@ -28,7 +29,7 @@
 - name: evaluate the dotnet runtime loaded by {{ dotnet_service_name }}
   include_tasks: "{{ role_path }}/../lib/tasks/evaluate_loaded_dotnet_runtimes.yml"
   vars:
-    dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+    dotnet_eval_minimum: "{{ dotnet_service_runtime_minimum }}"
     dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
     dotnet_process_maps: >-
       {{ dotnet_service_maps.content | b64decode if dotnet_service_maps.content is defined else '' }}
@@ -42,5 +43,5 @@
   debug:
     msg: >-
       {{ dotnet_service_name }} still runs on {{ dotnet_loaded_runtimes_below_minimum | join(', ') }},
-      below {{ dotnet_min_runtime_version }}, and is restarted
+      below {{ dotnet_service_runtime_minimum }}, and is restarted
   when: dotnet_loaded_runtimes_below_minimum | length > 0

@@ -10,18 +10,21 @@
 # dotnet_eval_* inputs, so extra vars such as -e dotnet_min_runtime_version=... do not change them.
 #
 # With dotnet_runtime_allow_below_minimum the installer accepted a host runtime below the minimum
-# on purpose, so the checks of this host accept a runtime below the minimum then.
+# on purpose: the host check accepts it then, and the running processes must have loaded the highest
+# patch installed (dotnet_runtime_reachable_minimum), as finalize restarts them otherwise.
 - name: Set the dotnet runtime minimum test inputs
   set_fact:
     dotnet_runtime_evaluation: "{{ role_path }}/../lib/tasks/evaluate_dotnet_runtime_versions.yml"
     dotnet_runtime_minimum_cases:
       - case: both frameworks at the minimum
         expected_shortfall: []
+        expected_reachable: "10.0.15"
         listing: |
           Microsoft.AspNetCore.App 10.0.15 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.NETCore.App 10.0.15 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
       - case: an old patch beside a newer one
         expected_shortfall: []
+        expected_reachable: "10.0.15"
         listing: |
           Microsoft.AspNetCore.App 10.0.9 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.AspNetCore.App 10.0.20 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
@@ -29,28 +32,42 @@
           Microsoft.NETCore.App 10.0.16 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
       - case: both frameworks one patch below
         expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_reachable: "10.0.14"
         listing: |
           Microsoft.AspNetCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
       - case: only ASP.NET Core below, compared as version and not as text
         expected_shortfall: [Microsoft.AspNetCore.App]
+        expected_reachable: "10.0.2"
         listing: |
           Microsoft.AspNetCore.App 10.0.2 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.NETCore.App 10.0.100 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
       - case: newer runtimes of other channels only
         expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_reachable: ""
         listing: |
           Microsoft.AspNetCore.App 11.0.1 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.NETCore.App 100.0.30 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
           Microsoft.NETCore.App 9.0.30 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
       - case: preview build of the channel
         expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_reachable: "10.0.0-rc.2.25502.107"
         listing: |
           Microsoft.AspNetCore.App 10.0.0-rc.2.25502.107 [/usr/share/dotnet/shared/Microsoft.AspNetCore.App]
           Microsoft.NETCore.App 10.0.0-rc.2.25502.107 [/usr/share/dotnet/shared/Microsoft.NETCore.App]
       - case: no runtime at all
         expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_reachable: ""
         listing: ""
+      # a lagging mirror upgraded 10.0.13 to 10.0.14, still below the minimum
+      - case: older and newer patch both below the minimum, highest patch differs per framework
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_reachable: "10.0.13"
+        listing: |
+          Microsoft.AspNetCore.App 10.0.12 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
+          Microsoft.AspNetCore.App 10.0.13 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
+          Microsoft.NETCore.App 10.0.12 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+          Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
 
 - name: Verify the dotnet runtime evaluation for every case
   include_tasks: test-dotnet-runtime-minimum-case.yml
@@ -116,6 +133,20 @@
       - case: no process
         expected_below_minimum: []
         maps: ""
+      # dotnet_runtime_allow_below_minimum: finalize compares with the highest installed patch below the
+      # minimum (dotnet_runtime_reachable_minimum), so a process left on an older one is still restarted
+      - case: below the minimum allowed, process on an older patch than the highest installed one
+        minimum: "10.0.14"
+        expected_below_minimum: [Microsoft.AspNetCore.App 10.0.12, Microsoft.NETCore.App 10.0.12]
+        maps: |
+          7f1c2a000000-7f1c2a1f0000 r-xp 00000000 08:01 1311 /usr/lib/dotnet/shared/Microsoft.NETCore.App/10.0.12/libcoreclr.so (deleted)
+          7f1c2b000000-7f1c2b010000 r--s 00000000 08:01 1422 /usr/lib/dotnet/shared/Microsoft.AspNetCore.App/10.0.12/Microsoft.AspNetCore.dll (deleted)
+      - case: below the minimum allowed, process on the highest installed patch
+        minimum: "10.0.14"
+        expected_below_minimum: []
+        maps: |
+          7f1c2a000000-7f1c2a1f0000 r-xp 00000000 08:01 1311 /usr/lib/dotnet/shared/Microsoft.NETCore.App/10.0.14/libcoreclr.so
+          7f1c2b000000-7f1c2b010000 r--s 00000000 08:01 1422 /usr/lib/dotnet/shared/Microsoft.AspNetCore.App/10.0.14/Microsoft.AspNetCore.dll
 
 - name: Verify the loaded dotnet runtime evaluation for every case
   include_tasks: test-dotnet-loaded-runtime-case.yml
@@ -146,10 +177,19 @@
     label: "{{ item.item }}"
   when: item.status.MainPID | default('0', true) | int > 0
 
+# dotnet_runtime_reachable_minimum comes from the evaluation of this host above: the minimum, or the highest
+# installed patch below it when the host is below the minimum
+- name: Set the runtime the running processes must have loaded at least
+  set_fact:
+    test_dotnet_service_runtime_minimum: >-
+      {{ dotnet_runtime_reachable_minimum
+         if dotnet_runtime_allow_below_minimum | bool and dotnet_runtime_reachable_minimum | length > 0
+         else dotnet_min_runtime_version }}
+
 - name: Evaluate the dotnet runtime loaded by the running middleware, UI and AI processes
   include_tasks: "{{ dotnet_loaded_runtime_evaluation }}"
   vars:
-    dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+    dotnet_eval_minimum: "{{ test_dotnet_service_runtime_minimum }}"
     dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
     dotnet_process_maps: >-
       {{ test_dotnet_service_maps.results
@@ -158,9 +198,9 @@
          | map('b64decode')
          | join('\n') }}
 
-- name: Assert that middleware, UI and AI services run on dotnet {{ dotnet_min_runtime_version }} or newer
+- name: Assert that middleware, UI and AI services run on dotnet {{ test_dotnet_service_runtime_minimum }} or newer
   assert:
-    that: dotnet_loaded_runtimes_below_minimum | length == 0 or dotnet_runtime_allow_below_minimum | bool
+    that: dotnet_loaded_runtimes_below_minimum | length == 0
     fail_msg: >-
       The installer finished, but a running middleware, UI or AI process still uses
-      {{ dotnet_loaded_runtimes_below_minimum | join(', ') }}, below {{ dotnet_min_runtime_version }}
+      {{ dotnet_loaded_runtimes_below_minimum | join(', ') }}, below {{ test_dotnet_service_runtime_minimum }}

@@ -7,8 +7,12 @@
 # Output: dotnet_runtime_shortfall - the required shared frameworks without a runtime of the
 #                                    channel at or above the minimum (empty when met)
 #         dotnet_runtime_evaluated_listing - the listing the decision was taken on
+#         dotnet_runtime_reachable_minimum - the lower of the minimum and the highest patch of the channel
+#                                            every required framework has installed: the runtime a restarted
+#                                            service gets at least ('' when a framework has none). Equals the
+#                                            minimum when the host meets it.
 #
-# Middleware and UI are published framework-dependent, so Kestrel, hosting and authentication come
+# Middleware, UI and the AI services are published framework-dependent, so Kestrel, hosting and authentication come
 # from the shared frameworks of the host. A framework-dependent app rolls forward to the highest
 # installed patch of its major.minor, so one runtime of the channel at or above the minimum is enough.
 #
@@ -22,6 +26,22 @@
          | reject('in', dotnet_frameworks_meeting_minimum)
          | list }}
     dotnet_runtime_evaluated_listing: "{{ dotnet_runtime_listing | default('') }}"
+    dotnet_runtime_reachable_minimum: >-
+      {%- set reachable = namespace(version=dotnet_eval_minimum, missing=false) -%}
+      {%- for framework in dotnet_eval_frameworks -%}
+        {%- set highest = namespace(version='') -%}
+        {%- for runtime in dotnet_channel_runtimes if runtime[0] == framework -%}
+          {%- if highest.version == '' or runtime[1] is version(highest.version, '>') -%}
+            {%- set highest.version = runtime[1] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if highest.version == '' -%}
+          {%- set reachable.missing = true -%}
+        {%- elif highest.version is version(reachable.version, '<') -%}
+          {%- set reachable.version = highest.version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ '' if reachable.missing else reachable.version }}
   vars:
     # one "<framework> <version>" entry per runtime of the channel; preview builds
     # (10.0.0-rc.2...) are in the channel but compare below every release of it

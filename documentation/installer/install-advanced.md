@@ -204,9 +204,10 @@ has not published it yet, install anyway with a warning instead of the stop:
 ```
 
 The installer still tries the upgrade first (unless `dotnet_runtime_upgrade_below_minimum=false`). The services
-then keep running on the older runtime without its security fixes, and finalize does not restart them for it.
-Update the runtime as soon as it is available and run the installer again without the parameter. Do not lower
-`dotnet_min_runtime_version` for this purpose.
+then run on the highest installed runtime below the minimum, without the security fixes of the minimum. A service
+still running on an older patch than that one, for example after an earlier run upgraded the runtime and then
+stopped, is restarted. Update the runtime as soon as it is available and run the installer again without the
+parameter. Do not lower `dotnet_min_runtime_version` for this purpose.
 
 `dotnet_min_runtime_version` is raised together with security-relevant ASP.NET Core package updates. Release notes
 then name the enforced minimum. If only package references are raised, they must not claim that the runtime fixes

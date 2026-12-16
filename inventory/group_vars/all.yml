@@ -704,7 +704,7 @@ importer_testonly_password: "not4production"
 dotnet_deb_name: "packages-microsoft-prod.deb"
 dotnet_rpm_name: "packages-microsoft-prod.rpm"
 dotnet_version: "10.0"
-# Minimum patch of the .NET runtime (channel dotnet_version) on middleware and UI hosts. Both are published
+# Minimum patch of the .NET runtime (channel dotnet_version) on middleware, UI and AI hosts. Their services are published
 # framework-dependent and run on the shared frameworks of the host, so raising the ASP.NET Core package
 # references does not bring runtime security fixes to existing installations. Raise this together with
 # security-relevant ASP.NET Core bumps; install and upgrade then enforce it (roles/lib/tasks/ensure_min_dotnet_runtime.yml)

@@ -15,3 +15,10 @@
     fail_msg: >-
       {{ dotnet_runtime_minimum_case.case }}: expected {{ dotnet_runtime_minimum_case.expected_shortfall }}
       below 10.0.15, the evaluation returned {{ dotnet_runtime_shortfall }}
+
+- name: "Assert the runtime a restart reaches: {{ dotnet_runtime_minimum_case.case }}"
+  assert:
+    that: dotnet_runtime_reachable_minimum == dotnet_runtime_minimum_case.expected_reachable
+    fail_msg: >-
+      {{ dotnet_runtime_minimum_case.case }}: expected the reachable minimum
+      '{{ dotnet_runtime_minimum_case.expected_reachable }}', the evaluation returned '{{ dotnet_runtime_reachable_minimum }}'

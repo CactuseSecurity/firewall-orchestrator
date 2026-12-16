@@ -117,21 +117,14 @@
         quiet: true
       when: not dotnet_runtime_allow_below_minimum | bool
 
-    # the middleware and UI keep running on the old runtime; finalize does not restart them for it,
-    # because a restart cannot load a runtime the host does not have
+    # finalize then restarts only services that loaded an older patch than dotnet_runtime_reachable_minimum,
+    # the highest one installed, because a restart cannot load a runtime the host does not have
     - name: warn that dotnet runtime {{ dotnet_min_runtime_version }} or newer is missing
       debug:
         msg: >-
           WARNING: {{ dotnet_runtime_shortfall_message }}
           Installing anyway because dotnet_runtime_allow_below_minimum is set - the runtime security
           fixes of {{ dotnet_min_runtime_version }} are missing on this host.
-      when:
-        - dotnet_runtime_allow_below_minimum | bool
-        - dotnet_runtime_shortfall | length > 0
-
-    - name: remember that the dotnet runtime stays below the minimum
-      set_fact:
-        dotnet_runtime_below_minimum_allowed: true
       when:
         - dotnet_runtime_allow_below_minimum | bool
         - dotnet_runtime_shortfall | length > 0

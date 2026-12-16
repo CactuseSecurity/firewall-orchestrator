@@ -37,6 +37,11 @@ namespace FWO.Test
         private const string kAnswerParagraph = ".ai-chat-answer .ai-chat-text p";
         private const string kStateMessage = ".ai-chat-state";
         private const string kIntro = ".ai-chat-intro";
+        private const string kTitle = ".ai-chat-title";
+        private const string kTitleLogo = ".ai-chat-title > svg.beo-logo";
+        private const string kMessagesLogo = ".ai-chat-messages svg.beo-logo";
+        private const string kAnswerLogo = ".ai-chat-answer-row > svg.beo-logo-avatar";
+        private const string kSuggestion = ".ai-chat-suggestions > button.ai-chat-suggestion";
         private const string kHelpLink = "a[href^='/help/']";
         private const string kChatHelpUrl = "/help/ai/chat?";
         private const string kScrollFunction = "scrollToEndIfNear";
@@ -121,6 +126,67 @@ namespace FWO.Test
                 Assert.That(panel.Find(kIntro).TextContent, Is.EqualTo(AiChatDisplay.kIntroTextKey));
                 Assert.That(panel.Markup, Does.Contain(AiChatDisplay.kDisclaimerTextKey));
                 Assert.That(panel.Find(kSendButton).HasAttribute(kDisabledAttribute), Is.True);
+            });
+        }
+
+        [Test]
+        public void Panel_ShowsTheNameOfTheAssistantWithItsLogoInTheTitleOnly()
+        {
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(panel.Find(kTitle).TextContent.Trim(), Is.EqualTo(AiChatDisplay.kAssistantNameTextKey));
+                Assert.That(panel.FindAll(kTitleLogo), Has.Count.EqualTo(1));
+                Assert.That(panel.FindAll(kMessagesLogo), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Answer_ShowsTheLogoOfBeoNextToItButNotNextToTheQuestion()
+        {
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+
+            panel.Find(kInput).Input(kQuestion);
+            panel.Find(kSendButton).Click();
+
+            WaitUntil(panel, () => panel.FindAll(kAnswerText).Count == 1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(panel.FindAll(kAnswerLogo), Has.Count.EqualTo(1));
+                Assert.That(panel.Find(kAnswerLogo).NextElementSibling?.ClassList, Does.Contain("ai-chat-answer"));
+                Assert.That(panel.FindAll($"{kUserEntry} svg"), Is.Empty);
+                Assert.That(panel.FindAll(kSuggestion), Is.Empty);
+                Assert.That(panel.FindAll(kTitleLogo), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public void Panel_SuggestsExampleQuestionsInTheEmptyChat()
+        {
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+
+            List<string> suggestions = [.. panel.FindAll(kSuggestion).Select(button => button.TextContent.Trim())];
+
+            Assert.That(suggestions, Is.EqualTo(AiChatDisplay.kSuggestionTextKeys));
+        }
+
+        [Test]
+        public void Suggestion_PutsTheQuestionIntoTheInputWithoutSendingIt()
+        {
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+            int focusesBefore = context.JSInterop.Invocations[kFocusFunction].Count;
+
+            panel.FindAll(kSuggestion)[1].Click();
+
+            WaitUntil(panel, () => context.JSInterop.Invocations[kFocusFunction].Count > focusesBefore);
+            Assert.Multiple(() =>
+            {
+                Assert.That(Session.Draft, Is.EqualTo(AiChatDisplay.kSuggestionTextKeys[1]));
+                Assert.That(panel.Find(kSendButton).HasAttribute(kDisabledAttribute), Is.False);
+                Assert.That(panel.FindAll(kUserEntry), Is.Empty);
+                Assert.That(panel.FindAll(kSuggestion), Has.Count.EqualTo(AiChatDisplay.kSuggestionTextKeys.Count));
+                Assert.That(chat.ChatClient.Calls, Is.Empty);
             });
         }
 

@@ -11,7 +11,7 @@
     <Sidebar PositionLeft="false" Collapsible="false" Resizeable="true" Width="@chatSession.PanelWidth" WidthChanged="OnWidthChanged"
              ContentShown="OnContentShown" SidebarContainerCssClass="ai-chat-sidebar" SidebarCssClass="ai-chat-content">
         <div class="d-flex align-items-center border-bottom px-2 py-1 ai-chat-header">
-            <h5 class="mb-0 me-auto">@(userConfig.GetText(AiChatDisplay.kChatTextKey))</h5>
+            <h5 class="d-flex align-items-center mb-0 me-auto ai-chat-title"><BeoLogo CssClass="me-2" />@(userConfig.GetText(AiChatDisplay.kAssistantNameTextKey))</h5>
             <HelpLink Page="@AiChatDisplay.kHelpPage" />
             <button type="button" class="btn btn-sm btn-success ms-1 ai-chat-new" @onclick="StartNewChat">
                 @(DisplayService.DisplayButton(userConfig, AiChatDisplay.kNewChatTextKey, Icons.Add))
@@ -23,7 +23,15 @@
         <div id="@kMessagesElementId" class="p-2 ai-chat-messages">
             @if (entries.Count == 0)
             {
-                <div class="text-secondary small ai-chat-intro">@(userConfig.GetText(AiChatDisplay.kIntroTextKey))</div>
+                <div class="text-center text-secondary small ai-chat-intro">@(userConfig.GetText(AiChatDisplay.kIntroTextKey))</div>
+                <div class="d-flex flex-wrap justify-content-center gap-1 mt-2 ai-chat-suggestions">
+                    @foreach (string suggestionTextKey in AiChatDisplay.kSuggestionTextKeys)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary ai-chat-suggestion" @onclick="() => UseSuggestion(suggestionTextKey)">
+                            @(userConfig.GetText(suggestionTextKey))
+                        </button>
+                    }
+                </div>
             }
             @foreach (AiChatEntry entry in entries)
             {
@@ -33,53 +41,56 @@
                 }
                 else
                 {
-                    <div @key="entry.Id" class="mb-2 ai-chat-answer">
-                        @if (!string.IsNullOrEmpty(entry.Text))
-                        {
-                            <div class="ai-chat-text">@((MarkupString)entry.AnswerHtml)</div>
-                        }
-                        @if (entry.State == AiChatAnswerState.Running)
-                        {
-                            <div class="d-flex align-items-center text-secondary small ai-chat-running">
-                                <Loading CssClass="me-2" />
-                                <span>@(userConfig.GetText(AiChatDisplay.kAnsweringTextKey))</span>
-                            </div>
-                        }
-                        @if (entry.Approvals.Count > 0)
-                        {
-                            <div class="border rounded mt-2 p-2 ai-chat-approval">
-                                <div class="small fw-bold">@(userConfig.GetText(AiChatDisplay.kApprovalRequestTextKey))</div>
-                                @foreach (AiChatApproval approval in entry.Approvals)
-                                {
-                                    <div @key="approval.RequestId" class="mt-2">
-                                        <code class="ai-chat-tool">@approval.ToolName</code>
-                                        @if (!string.IsNullOrEmpty(approval.Arguments))
-                                        {
-                                            <pre class="small mb-1 ai-chat-arguments">@approval.Arguments</pre>
-                                        }
-                                        @if (approval.Approved == null && entry.State == AiChatAnswerState.WaitingForApproval && !chatSession.IsRunning)
-                                        {
-                                            <div>
-                                                <button type="button" class="btn btn-sm btn-primary ai-chat-approve" @onclick="() => AnswerApproval(approval, true)">
-                                                    @(DisplayService.DisplayButton(userConfig, AiChatDisplay.kApproveTextKey, Icons.Approve))
-                                                </button>
-                                                <button type="button" class="btn btn-sm btn-danger ms-1 ai-chat-reject" @onclick="() => AnswerApproval(approval, false)">
-                                                    @(DisplayService.DisplayButton(userConfig, AiChatDisplay.kRejectTextKey, Icons.Reject))
-                                                </button>
-                                            </div>
-                                        }
-                                        else if (approval.Approved != null)
-                                        {
-                                            <span class="@AiChatDisplay.ApprovalBadgeClass(approval) ai-chat-approval-answer">@(userConfig.GetText(AiChatDisplay.ApprovalTextKey(approval)))</span>
-                                        }
-                                    </div>
-                                }
-                            </div>
-                        }
-                        @if (entry.State == AiChatAnswerState.Cancelled || entry.State == AiChatAnswerState.Failed)
-                        {
-                            <div class="@AiChatDisplay.StateAlertClass(entry) small mt-2 mb-0 py-1 ai-chat-state" role="alert">@AiChatDisplay.StateMessage(userConfig, entry)</div>
-                        }
+                    <div @key="entry.Id" class="d-flex align-items-start mb-2 ai-chat-answer-row">
+                        <BeoLogo CssClass="beo-logo-avatar me-2" />
+                        <div class="ai-chat-answer">
+                            @if (!string.IsNullOrEmpty(entry.Text))
+                            {
+                                <div class="ai-chat-text">@((MarkupString)entry.AnswerHtml)</div>
+                            }
+                            @if (entry.State == AiChatAnswerState.Running)
+                            {
+                                <div class="d-flex align-items-center text-secondary small ai-chat-running">
+                                    <Loading CssClass="me-2" />
+                                    <span>@(userConfig.GetText(AiChatDisplay.kAnsweringTextKey))</span>
+                                </div>
+                            }
+                            @if (entry.Approvals.Count > 0)
+                            {
+                                <div class="border rounded mt-2 p-2 ai-chat-approval">
+                                    <div class="small fw-bold">@(userConfig.GetText(AiChatDisplay.kApprovalRequestTextKey))</div>
+                                    @foreach (AiChatApproval approval in entry.Approvals)
+                                    {
+                                        <div @key="approval.RequestId" class="mt-2">
+                                            <code class="ai-chat-tool">@approval.ToolName</code>
+                                            @if (!string.IsNullOrEmpty(approval.Arguments))
+                                            {
+                                                <pre class="small mb-1 ai-chat-arguments">@approval.Arguments</pre>
+                                            }
+                                            @if (approval.Approved == null && entry.State == AiChatAnswerState.WaitingForApproval && !chatSession.IsRunning)
+                                            {
+                                                <div>
+                                                    <button type="button" class="btn btn-sm btn-primary ai-chat-approve" @onclick="() => AnswerApproval(approval, true)">
+                                                        @(DisplayService.DisplayButton(userConfig, AiChatDisplay.kApproveTextKey, Icons.Approve))
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-danger ms-1 ai-chat-reject" @onclick="() => AnswerApproval(approval, false)">
+                                                        @(DisplayService.DisplayButton(userConfig, AiChatDisplay.kRejectTextKey, Icons.Reject))
+                                                    </button>
+                                                </div>
+                                            }
+                                            else if (approval.Approved != null)
+                                            {
+                                                <span class="@AiChatDisplay.ApprovalBadgeClass(approval) ai-chat-approval-answer">@(userConfig.GetText(AiChatDisplay.ApprovalTextKey(approval)))</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            @if (entry.State == AiChatAnswerState.Cancelled || entry.State == AiChatAnswerState.Failed)
+                            {
+                                <div class="@AiChatDisplay.StateAlertClass(entry) small mt-2 mb-0 py-1 ai-chat-state" role="alert">@AiChatDisplay.StateMessage(userConfig, entry)</div>
+                            }
+                        </div>
                     </div>
                 }
             }
@@ -251,6 +262,15 @@
         {
             await Send();
         }
+    }
+
+    /// <summary>
+    /// Puts a suggested question into the input, where the user can change it before sending it.
+    /// </summary>
+    private void UseSuggestion(string suggestionTextKey)
+    {
+        chatSession.Draft = userConfig.PureLine(suggestionTextKey);
+        focusPending = true;
     }
 
     /// <summary>

@@ -120,7 +120,11 @@
     background-color: var(--bs-primary-bg-subtle);
 }
 
+/* An answer is a bubble next to the logo of BeO (BeoLogo). It takes the rest of the row; min-width: 0 lets it shrink
+   below the width of its content, so long words wrap and wide code blocks and tables scroll inside it. */
 .ai-chat-answer {
+    flex: 1 1 auto;
+    min-width: 0;
     margin-right: 10%;
     padding: 0.4rem 0.6rem;
     border-radius: 0.5rem;

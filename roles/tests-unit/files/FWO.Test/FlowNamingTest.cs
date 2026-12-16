@@ -11,12 +11,17 @@ namespace FWO.Test
     [TestFixture]
     internal class FlowNamingTest
     {
+        private sealed record SentUpdate(string Mutation, long Id, string Name, string NameCondition);
+
         private sealed class FlowNamingTestApiConn : SimulatedApiConnection
         {
             public Dictionary<string, List<FlowNamingCandidate>> CandidatesByQuery { get; } = [];
             public Dictionary<string, string> FilterByQuery { get; } = [];
-            public List<(string Mutation, long Id, string Name)> Updates { get; } = [];
+            public List<SentUpdate> Updates { get; } = [];
             public List<QueryChunkingOptions?> ChunkingOptions { get; } = [];
+
+            /// <summary>Flow objects renamed by someone else in the meantime: their update affects no row.</summary>
+            public HashSet<long> ChangedMeanwhile { get; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -29,16 +34,18 @@ namespace FWO.Test
 
                 ChunkingOptions.Add(chunkingOptions);
                 List<object> updates = (List<object>)(variables?.GetType().GetProperty("updates")?.GetValue(variables) ?? throw new AssertionException("Missing updates."));
+                List<MutationResult> results = [];
                 foreach (object update in updates)
                 {
-                    string json = JsonSerializer.Serialize(update);
-                    using JsonDocument document = JsonDocument.Parse(json);
+                    using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(update));
                     JsonElement where = document.RootElement.GetProperty("where");
-                    long id = where.EnumerateObject().Single().Value.GetProperty("_eq").GetInt64();
+                    JsonProperty idCondition = where.EnumerateObject().Single(property => property.Name.EndsWith("_id", StringComparison.Ordinal));
+                    long id = idCondition.Value.GetProperty("_eq").GetInt64();
+                    string nameCondition = where.GetProperty("name").GetRawText();
                     string name = document.RootElement.GetProperty("_set").GetProperty("name").GetString() ?? "";
-                    Updates.Add((query, id, name));
+                    Updates.Add(new SentUpdate(query, id, name, nameCondition));
+                    results.Add(new MutationResult { AffectedRows = ChangedMeanwhile.Contains(id) ? 0 : 1 });
                 }
-                List<MutationResult> results = [.. updates.Select(_ => new MutationResult { AffectedRows = 1 })];
                 return Task.FromResult((T)(object)results);
             }
         }
@@ -60,6 +67,25 @@ namespace FWO.Test
             return apiConn;
         }
 
+        private static List<(long Id, string Name)> SentNames(FlowNamingTestApiConn apiConn)
+        {
+            return [.. apiConn.Updates.Select(update => (update.Id, update.Name))];
+        }
+
+        private static readonly FlowRenameAudit kAudit = new("test", "tester", "uid=tester");
+
+        /// <summary>
+        /// Three flow objects: one without a name, one named after a mapped object of the lower-ranked management 7,
+        /// one with a name chosen by hand. Management 3 ranks first and gives the names.
+        /// </summary>
+        private static FlowNamingTestApiConn CreateMixedApiConn()
+        {
+            return CreateApiConn(
+                Candidate(1, null, (3, "from-3", true)),
+                Candidate(2, "from-7", (3, "top-3", true), (7, "from-7", true)),
+                Candidate(3, "my-name", (3, "other-3", true)));
+        }
+
         [Test]
         public async Task ApplyNames_WithoutRankingTakesTheLowestManagementId()
         {
@@ -67,7 +93,7 @@ namespace FWO.Test
 
             FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([]);
 
-            Assert.That(apiConn.Updates, Is.EqualTo(new List<(string, long, string)> { (FlowMutations.updateFlowNwObjects, 1, "from-3") }));
+            Assert.That(apiConn.Updates.Single(), Is.EqualTo(new SentUpdate(FlowMutations.updateFlowNwObjects, 1, "from-3", "{\"_is_null\":true}")));
             Assert.That(result.UpdatedCount, Is.EqualTo(1));
         }
 
@@ -80,7 +106,7 @@ namespace FWO.Test
 
             await new FlowNaming(apiConn).ApplyNamesAsync([9, 7, 3]);
 
-            Assert.That(apiConn.Updates.Select(update => (update.Id, update.Name)), Is.EqualTo(new List<(long, string)> { (1, "from-7"), (2, "only-3") }));
+            Assert.That(SentNames(apiConn), Is.EqualTo(new List<(long, string)> { (1, "from-7"), (2, "only-3") }));
         }
 
         [Test]
@@ -102,6 +128,7 @@ namespace FWO.Test
             FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([]);
 
             Assert.That(apiConn.Updates.Single().Name, Is.EqualTo("from-3"));
+            Assert.That(apiConn.Updates.Single().NameCondition, Is.EqualTo("{\"_eq\":\"  \"}"));
             Assert.That(result.BlankNameCount, Is.EqualTo(1));
         }
 
@@ -140,19 +167,78 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ApplyNames_OverwriteLoadsNamedObjectsAndSendsOnlyChanges()
+        public async Task ApplyNames_FillModeKeepsExistingNames()
+        {
+            FlowNamingTestApiConn apiConn = CreateMixedApiConn();
+
+            FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([3, 7]);
+
+            Assert.That(SentNames(apiConn), Is.EqualTo(new List<(long, string)> { (1, "from-3") }));
+            Assert.That(result.UpdatedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ApplyNames_SoftRenamesNamesFromMappedObjectsButKeepsNamesChosenByHand()
+        {
+            FlowNamingTestApiConn apiConn = CreateMixedApiConn();
+
+            FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([3, 7], FlowRenameMode.Soft, kAudit);
+
+            Assert.That(apiConn.FilterByQuery[FlowQueries.getFlowNwObjectNamingCandidates], Does.Not.Contain("_or"));
+            Assert.That(SentNames(apiConn), Is.EqualTo(new List<(long, string)> { (1, "from-3"), (2, "top-3") }));
+            Assert.That(apiConn.Updates[1].NameCondition, Is.EqualTo("{\"_eq\":\"from-7\"}"));
+            Assert.That(result.UpdatedCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task ApplyNames_HardRenamesAlsoNamesChosenByHandAndSendsOnlyChanges()
         {
             FlowNamingTestApiConn apiConn = CreateApiConn(
                 Candidate(1, "from-3", (3, "from-3", true)),
                 Candidate(2, "old", (3, "new", true)),
                 Candidate(3, "custom", []));
 
-            FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([], overwrite: true);
+            FlowNamingResult result = await new FlowNaming(apiConn).ApplyNamesAsync([], FlowRenameMode.Hard, kAudit);
 
-            Assert.That(apiConn.FilterByQuery[FlowQueries.getFlowNwObjectNamingCandidates], Does.Not.Contain("_or"));
-            Assert.That(apiConn.Updates.Select(update => (update.Id, update.Name)), Is.EqualTo(new List<(long, string)> { (2, "new") }));
+            Assert.That(SentNames(apiConn), Is.EqualTo(new List<(long, string)> { (2, "new") }));
             Assert.That(result.UpdatedCount, Is.EqualTo(1));
             Assert.That(result.UnnameableCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task PlanRenames_ListsTheChangesOfEachModeWithoutWriting()
+        {
+            FlowNamingTestApiConn apiConn = CreateMixedApiConn();
+
+            FlowRenamePlan plan = await new FlowNaming(apiConn).PlanRenamesAsync([3, 7]);
+
+            Assert.That(apiConn.Updates, Is.Empty);
+            Assert.That(plan.Changes, Is.EqualTo(new List<FlowRenameChange>
+            {
+                new(FlowNamingKind.NetworkObject, 1, null, "from-3", FlowRenameReason.MissingName, 3),
+                new(FlowNamingKind.NetworkObject, 2, "from-7", "top-3", FlowRenameReason.FromMappedObject, 3),
+                new(FlowNamingKind.NetworkObject, 3, "my-name", "other-3", FlowRenameReason.ChosenByHand, 3)
+            }));
+            Assert.Multiple(() =>
+            {
+                Assert.That(plan.ChangesFor(FlowRenameMode.FillMissing).Select(change => change.Id), Is.EqualTo(new List<long> { 1 }));
+                Assert.That(plan.ChangesFor(FlowRenameMode.Soft).Select(change => change.Id), Is.EqualTo(new List<long> { 1, 2 }));
+                Assert.That(plan.ChangesFor(FlowRenameMode.Hard).Select(change => change.Id), Is.EqualTo(new List<long> { 1, 2, 3 }));
+            });
+        }
+
+        [Test]
+        public async Task ApplyChanges_DoesNotCountObjectsRenamedInTheMeantime()
+        {
+            FlowNamingTestApiConn apiConn = CreateMixedApiConn();
+            FlowNaming naming = new(apiConn);
+            FlowRenamePlan plan = await naming.PlanRenamesAsync([3, 7]);
+            apiConn.ChangedMeanwhile.Add(2);
+
+            int renamedCount = await naming.ApplyChangesAsync(plan.ChangesFor(FlowRenameMode.Hard), kAudit);
+
+            Assert.That(apiConn.Updates, Has.Count.EqualTo(3));
+            Assert.That(renamedCount, Is.EqualTo(2));
         }
 
         [Test]
@@ -174,28 +260,84 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ApplyMissingName_NamesOnlyTheGivenObject()
+        public async Task RenameAfterLeadingChange_FillsAMissingNameOfTheGivenObject()
         {
             FlowNamingTestApiConn apiConn = new();
             apiConn.CandidatesByQuery[FlowQueries.getFlowSvcGroupNamingCandidates] = [Candidate(42, null, (3, "group-3", true))];
 
-            string? name = await new FlowNaming(apiConn).ApplyMissingNameAsync(FlowNamingKind.ServiceGroup, 42, []);
+            FlowLeadingRenameResult result = await new FlowNaming(apiConn).RenameAfterLeadingChangeAsync(FlowNamingKind.ServiceGroup, 42, 9, [], kAudit);
 
-            Assert.That(name, Is.EqualTo("group-3"));
-            Assert.That(apiConn.FilterByQuery[FlowQueries.getFlowSvcGroupNamingCandidates], Does.Contain("\"svcgrp_id\":{\"_eq\":42}"));
-            Assert.That(apiConn.Updates, Is.EqualTo(new List<(string, long, string)> { (FlowMutations.updateFlowSvcGroups, 42, "group-3") }));
+            Assert.That(result.Outcome, Is.EqualTo(FlowLeadingRenameOutcome.Renamed));
+            Assert.That(result.Change?.NewName, Is.EqualTo("group-3"));
+            string filter = apiConn.FilterByQuery[FlowQueries.getFlowSvcGroupNamingCandidates];
+            Assert.That(filter, Does.Contain("\"svcgrp_id\":{\"_eq\":42}"));
+            Assert.That(filter, Does.Not.Contain("_or"));
+            Assert.That(apiConn.Updates.Single().Mutation, Is.EqualTo(FlowMutations.updateFlowSvcGroups));
         }
 
         [Test]
-        public async Task ApplyMissingName_ReturnsNullWhileTheDuplicateIsUnresolved()
+        public async Task RenameAfterLeadingChange_NameTakenFromAMappedObjectFollowsTheTopRankedManagement()
+        {
+            FlowNamingTestApiConn apiConn = CreateApiConn(Candidate(5, "old-leading", (3, "old-leading", false), (3, "new-leading", true), (7, "lower", true)));
+
+            FlowLeadingRenameResult result = await new FlowNaming(apiConn).RenameAfterLeadingChangeAsync(FlowNamingKind.NetworkObject, 5, 3, [3, 7], kAudit);
+
+            Assert.That(result.Outcome, Is.EqualTo(FlowLeadingRenameOutcome.Renamed));
+            Assert.That(SentNames(apiConn), Is.EqualTo(new List<(long, string)> { (5, "new-leading") }));
+        }
+
+        [Test]
+        public async Task RenameAfterLeadingChange_LowerRankedManagementKeepsTheName()
+        {
+            FlowNamingTestApiConn apiConn = CreateApiConn(Candidate(5, "lower-old", (3, "top", true), (7, "lower-old", false), (7, "lower-new", true)));
+
+            FlowLeadingRenameResult result = await new FlowNaming(apiConn).RenameAfterLeadingChangeAsync(FlowNamingKind.NetworkObject, 5, 7, [3, 7], kAudit);
+
+            Assert.That(result.Outcome, Is.EqualTo(FlowLeadingRenameOutcome.Unchanged));
+            Assert.That(result.Change, Is.Null);
+            Assert.That(apiConn.Updates, Is.Empty);
+        }
+
+        [Test]
+        public async Task RenameAfterLeadingChange_AsksBeforeReplacingANameChosenByHand()
+        {
+            FlowNamingTestApiConn apiConn = CreateApiConn(Candidate(5, "my-name", (3, "old-leading", false), (3, "new-leading", true)));
+            FlowNaming naming = new(apiConn);
+
+            FlowLeadingRenameResult result = await naming.RenameAfterLeadingChangeAsync(FlowNamingKind.NetworkObject, 5, 3, [], kAudit);
+
+            Assert.That(result.Outcome, Is.EqualTo(FlowLeadingRenameOutcome.NeedsConfirmation));
+            Assert.That(apiConn.Updates, Is.Empty);
+            Assert.That(result.Change, Is.EqualTo(new FlowRenameChange(FlowNamingKind.NetworkObject, 5, "my-name", "new-leading", FlowRenameReason.ChosenByHand, 3)));
+
+            bool renamed = await naming.RenameAsync(result.Change!, kAudit);
+
+            Assert.That(renamed, Is.True);
+            Assert.That(apiConn.Updates.Single(), Is.EqualTo(new SentUpdate(FlowMutations.updateFlowNwObjects, 5, "new-leading", "{\"_eq\":\"my-name\"}")));
+        }
+
+        [Test]
+        public async Task RenameAfterLeadingChange_LeavesObjectsWaitingForADuplicateUnchanged()
         {
             FlowNamingTestApiConn apiConn = new();
             apiConn.CandidatesByQuery[FlowQueries.getFlowTimeObjectNamingCandidates] = [Candidate(5, null, (3, "a", false), (3, "b", false))];
 
-            string? name = await new FlowNaming(apiConn).ApplyMissingNameAsync(FlowNamingKind.TimeObject, 5, []);
+            FlowLeadingRenameResult result = await new FlowNaming(apiConn).RenameAfterLeadingChangeAsync(FlowNamingKind.TimeObject, 5, 3, [], kAudit);
 
-            Assert.That(name, Is.Null);
+            Assert.That(result.Outcome, Is.EqualTo(FlowLeadingRenameOutcome.Unchanged));
             Assert.That(apiConn.Updates, Is.Empty);
+        }
+
+        [Test]
+        public async Task RenameAsync_ReturnsFalseIfTheObjectWasRenamedInTheMeantime()
+        {
+            FlowNamingTestApiConn apiConn = CreateApiConn();
+            apiConn.ChangedMeanwhile.Add(5);
+            FlowRenameChange change = new(FlowNamingKind.NetworkObject, 5, "my-name", "new", FlowRenameReason.ChosenByHand, 3);
+
+            bool renamed = await new FlowNaming(apiConn).RenameAsync(change, kAudit);
+
+            Assert.That(renamed, Is.False);
         }
     }
 }

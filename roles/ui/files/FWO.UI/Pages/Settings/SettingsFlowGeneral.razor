@@ -1,5 +1,6 @@
 @page "/settings/flows/general"
 
+@using BlazorTable
 @using FWO.Api.Client.Queries
 @using FWO.Config.Api
 @using FWO.Config.Api.Data
@@ -67,7 +68,7 @@
                     }
                     @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
                 </button>
-                <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRecalculateConfirm">@(DisplayService.DisplayButton(userConfig, "recalculate_flow_names", Icons.Refresh))</button>
+                <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRenamePreview">@(DisplayService.DisplayButton(userConfig, "rename_flow_objects", Icons.Edit))</button>
             </div>
             <div class="text-muted small">
                 @($"{userConfig.GetText("current")}: {SelectedNamingManagement?.Name ?? "-"}")
@@ -158,8 +159,55 @@
     </div>
 </div>
 
-<Confirm @bind-Display="RecalculateConfirmMode" PerformAction="RecalculateFlowNames" Title="@(userConfig.GetText("recalculate_flow_names"))"
-         Message="@(userConfig.GetText("recalculate_flow_names_confirm"))" />
+<PopUp Title="@(userConfig.GetText("rename_flow_objects"))" Show="@(renamePlan != null)" Size=PopupSize.Large OnClose="CloseRenamePreview">
+    <Body>
+        @if (renamePlan != null)
+        {
+            <p>@(userConfig.GetText("U5341"))</p>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" id="flowRenameSoft" name="flowRenameMode" checked="@(renameMode == FlowRenameMode.Soft)"
+                       @onchange="() => SelectRenameMode(FlowRenameMode.Soft)" />
+                <label class="form-check-label" for="flowRenameSoft">@(FormatRenameModeLabel("flow_rename_soft", FlowRenameMode.Soft))</label>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" id="flowRenameHard" name="flowRenameMode" checked="@(renameMode == FlowRenameMode.Hard)"
+                       @onchange="() => SelectRenameMode(FlowRenameMode.Hard)" />
+                <label class="form-check-label" for="flowRenameHard">@(FormatRenameModeLabel("flow_rename_hard", FlowRenameMode.Hard))</label>
+            </div>
+            @if (selectedRenameChanges.Count > 0)
+            {
+                <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+                       TableItem="FlowRenameChange"
+                       Items="selectedRenameChanges"
+                       PageSize="10">
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("object_type"))" Field="@(change => change.Kind)" Sortable="true" Filterable="false" Context="change">
+                        <Template>@(userConfig.GetText(GetKindTextKey(change.Kind)))</Template>
+                    </Column>
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("old_name"))" Field="@(change => change.OldName)" Sortable="true" Filterable="true" Context="change">
+                        <Template>@(string.IsNullOrWhiteSpace(change.OldName) ? "-" : change.OldName)</Template>
+                    </Column>
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("new_name"))" Field="@(change => change.NewName)" Sortable="true" Filterable="true" />
+                    <Pager ShowPageNumber="true" ShowTotalCount="true" />
+                </Table>
+            }
+            else
+            {
+                <div class="text-muted small">@(userConfig.GetText("U5342"))</div>
+            }
+        }
+    </Body>
+    <Footer>
+        <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed || selectedRenameChanges.Count == 0)" @onclick="RequestRename">
+                @(DisplayService.DisplayButton(userConfig, "rename_flow_objects", Icons.Edit))
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseRenamePreview">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>
+        </div>
+    </Footer>
+</PopUp>
+
+<Confirm @bind-Display="HardRenameConfirmMode" PerformAction="ApplyRenames" Title="@(userConfig.GetText("rename_flow_objects"))"
+         Message="@(FormatCount("U5343", selectedRenameChanges.Count))" />
 
 <Confirm @bind-Display="ResetFlowDbConfirmMode" PerformAction="ResetFlowDb" Title="@(userConfig.GetText("reset_flow_db"))"
          Message="@(userConfig.GetText("reset_flow_db_confirm"))" />
@@ -181,7 +229,11 @@
     /// Only admins may change flow settings, auditors can only view them.
     /// </summary>
     private bool WriteAllowed => userConfig.CanUseAnyRole(Roles.Admin);
-    private bool RecalculateConfirmMode = false;
+    private bool HardRenameConfirmMode = false;
+    private FlowRenamePlan? renamePlan;
+    private FlowRenameMode renameMode = FlowRenameMode.Soft;
+    private List<FlowRenameChange> selectedRenameChanges = [];
+    private const string kRenameTrigger = "Settings > Flow > General";
     private bool ResetFlowDbConfirmMode = false;
 
     private static readonly List<FlowZoneNameMatchType> ZoneNameMatchTypes = [.. Enum.GetValues<FlowZoneNameMatchType>()];
@@ -234,10 +286,14 @@
             workInProgress = true;
             StateHasChanged();
 
-            await SaveNamingManagementRankingAsync();
+            bool rankingChanged = await SaveNamingManagementRankingAsync();
             FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds());
 
-            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), $"{userConfig.GetText("U5301")} {FormatRenamedCount(result)}", false);
+            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), $"{userConfig.GetText("U5301")} {FormatCount("U5338", result.UpdatedCount)}", false);
+            if (rankingChanged)
+            {
+                await LoadRenamePlan(onlyIfNamesChange: true);
+            }
             workInProgress = false;
         }
         catch (Exception exception)
@@ -249,16 +305,23 @@
         StateHasChanged();
     }
 
-    private async Task SaveNamingManagementRankingAsync()
+    /// <summary>
+    /// Saves the ranking shown on the page.
+    /// </summary>
+    /// <returns>True if the saved ranking changed.</returns>
+    private async Task<bool> SaveNamingManagementRankingAsync()
     {
         if (configData == null)
         {
-            return;
+            return false;
         }
 
-        List<int> preferredManagementRanking = GetNamingManagementRankingIds();
-        configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(preferredManagementRanking);
+        string previousRanking = FlowNamingHelper.SerializeManagementRanking(
+            FlowNamingHelper.ParseManagementRanking(configData.FlowNamingSourceManagementRanking));
+        string newRanking = FlowNamingHelper.SerializeManagementRanking(GetNamingManagementRankingIds());
+        configData.FlowNamingSourceManagementRanking = newRanking;
         await globalConfig.WriteToDatabase(configData, apiConnection);
+        return previousRanking != newRanking;
     }
 
     /// <summary>
@@ -279,9 +342,9 @@
             .Select(management => management!)];
     }
 
-    private string FormatRenamedCount(FlowNamingResult result)
+    private string FormatCount(string textKey, int count)
     {
-        return userConfig.GetText("U5338").Replace("@@COUNT@@", result.UpdatedCount.ToString());
+        return userConfig.GetText(textKey).Replace("@@COUNT@@", count.ToString());
     }
 
     private List<int> GetNamingManagementRankingIds()
@@ -301,35 +364,102 @@
         (namingManagementRanking[index], namingManagementRanking[targetIndex]) = (namingManagementRanking[targetIndex], namingManagementRanking[index]);
     }
 
-    private void OpenRecalculateConfirm()
-    {
-        RecalculateConfirmMode = true;
-    }
-
-    private async Task RecalculateFlowNames()
+    private async Task OpenRenamePreview()
     {
         try
         {
-            if (configData == null)
-            {
-                return;
-            }
-
-            await SaveNamingManagementRankingAsync();
-            RecalculateConfirmMode = false;
             workInProgress = true;
             StateHasChanged();
-
-            FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds(), overwrite: true);
-
+            await LoadRenamePlan(onlyIfNamesChange: false);
             workInProgress = false;
-            await Refresh();
-            DisplayMessageInUi(null, userConfig.GetText("recalculate_flow_names"), FormatRenamedCount(result), false);
         }
         catch (Exception exception)
         {
             workInProgress = false;
-            DisplayMessageInUi(exception, userConfig.GetText("recalculate_flow_names"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("rename_flow_objects"), "", true);
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Computes the renames of the ranking shown on the page and opens the dialog, which lists them per mode.
+    /// </summary>
+    /// <param name="onlyIfNamesChange">True after saving: open the dialog only if a mode would rename anything.</param>
+    private async Task LoadRenamePlan(bool onlyIfNamesChange)
+    {
+        FlowRenamePlan plan = await new FlowNaming(apiConnection).PlanRenamesAsync(GetNamingManagementRankingIds());
+        if (onlyIfNamesChange && plan.ChangesFor(FlowRenameMode.Hard).Count == 0)
+        {
+            return;
+        }
+        renamePlan = plan;
+        SelectRenameMode(FlowRenameMode.Soft);
+    }
+
+    private void SelectRenameMode(FlowRenameMode mode)
+    {
+        renameMode = mode;
+        selectedRenameChanges = renamePlan?.ChangesFor(mode) ?? [];
+    }
+
+    private string FormatRenameModeLabel(string textKey, FlowRenameMode mode)
+    {
+        return FormatCount(textKey, renamePlan?.ChangesFor(mode).Count ?? 0);
+    }
+
+    private static string GetKindTextKey(FlowNamingKind kind)
+    {
+        return kind switch
+        {
+            FlowNamingKind.NetworkObject => "network_object",
+            FlowNamingKind.NetworkGroup => "network_group",
+            FlowNamingKind.ServiceObject => "service",
+            FlowNamingKind.ServiceGroup => "service_group",
+            _ => "time_object"
+        };
+    }
+
+    private void CloseRenamePreview()
+    {
+        renamePlan = null;
+        selectedRenameChanges = [];
+    }
+
+    /// <summary>
+    /// A soft rename starts right away; a hard rename, which also replaces names chosen by hand, asks first.
+    /// </summary>
+    private async Task RequestRename()
+    {
+        if (renameMode == FlowRenameMode.Hard)
+        {
+            HardRenameConfirmMode = true;
+            return;
+        }
+        await ApplyRenames();
+    }
+
+    private async Task ApplyRenames()
+    {
+        try
+        {
+            HardRenameConfirmMode = false;
+            workInProgress = true;
+            StateHasChanged();
+
+            await SaveNamingManagementRankingAsync();
+            string trigger = $"{renameMode.ToString().ToLowerInvariant()} rename in {kRenameTrigger}";
+            int renamedCount = await new FlowNaming(apiConnection).ApplyChangesAsync(selectedRenameChanges,
+                new FlowRenameAudit(trigger, userConfig.User.Name, userConfig.User.Dn));
+            CloseRenamePreview();
+
+            workInProgress = false;
+            DisplayMessageInUi(null, userConfig.GetText("rename_flow_objects"), FormatCount("U5338", renamedCount), false);
+        }
+        catch (Exception exception)
+        {
+            workInProgress = false;
+            DisplayMessageInUi(exception, userConfig.GetText("rename_flow_objects"), "", true);
         }
 
         StateHasChanged();

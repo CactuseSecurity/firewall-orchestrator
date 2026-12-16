@@ -7,9 +7,13 @@
 - flow sync fix (naming): flow objects get their names in one step after all managements of a flow sync are synchronized, from the leading object of the highest-ranked management that has an object mapped to them; so far the management synchronized first named them, and a sub-management ranked above its super-management never named their shared global objects (#5924)
   - without a saved ranking the managements rank by id, also on Settings > Flow > General; so far new flow objects stayed unnamed until the ranking was saved (#5889)
   - blank names count as missing; flow objects with a blank name and unnamed flow objects that cannot be named are logged as warnings
-  - "Save" and "Recalculate flow names" on Settings > Flow > General use the same naming and report how many names changed; "Recalculate" only writes changed names, and resolving a duplicate fills a missing name the same way
+  - "Save" on Settings > Flow > General uses the same naming and reports how many names changed
   - the Hasura role `middleware-server` may update the name of flow objects; the naming loads only unnamed flow objects and writes in batches of 500
   - the flow sync classes moved to the namespace `FWO.Services.Flow`
+- flow naming feature: existing flow objects can be renamed after a ranking or leading-object change (#5902)
+  - "Rename flow objects" on Settings > Flow > General (replaces "Recalculate flow names") lists the name changes of the ranking shown, with the count per mode: soft renames only flow objects whose name equals the name of a mapped object, hard also names chosen by hand and asks first; after saving a changed ranking the dialog opens by itself if names would change
+  - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
+  - a name is only written if the flow object still has the old name, and every rename of a named flow object is written to the audit log; the flow sync still only fills missing names
 
 ## 10.2.1 - Unreleased
 - Guardicore labels: further addresses of assets carrying a label (a second network interface, a container bridge such as 172.17.0.1) no longer fail label writes. The variance analysis no longer requests removing addresses of assets that carry the label through a modelled address, unless another asset carrying the label holds them too; the firewall writer lets addresses no IP criterion holds leave the label with assets that no longer match it after the write and only fails the task, naming the addresses and assets, for assets that still carry the label

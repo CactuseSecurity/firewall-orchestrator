@@ -379,7 +379,7 @@ namespace FWO.Test
         private static readonly List<string> kUpdateNowButtonKeys = ["update_flow_data_now"];
 
         private static readonly List<string> kBulkVisibilityButtonKeys = ["show_in_request_module", "disable"];
-        private static readonly List<string> kGeneralWriteButtonKeys = ["save", "recalculate_flow_names", "reset_flow_db"];
+        private static readonly List<string> kGeneralWriteButtonKeys = ["save", "rename_flow_objects", "reset_flow_db"];
 
         private static List<IElement> FindButtons<TComponent>(IRenderedComponent<TComponent> component, List<string> textKeys)
             where TComponent : Microsoft.AspNetCore.Components.IComponent

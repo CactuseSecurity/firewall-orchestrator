@@ -302,8 +302,9 @@ namespace FWO.Test
                 {
                     foreach (object update in GetUpdates(variables))
                     {
-                        object where = update.GetType().GetProperty("where")?.GetValue(update) ?? throw new AssertionException("Missing where payload.");
-                        object nwObjectId = where.GetType().GetProperty("nwobj_id")?.GetValue(where) ?? throw new AssertionException("Missing nwobj_id payload.");
+                        Dictionary<string, object> where = update.GetType().GetProperty("where")?.GetValue(update) as Dictionary<string, object>
+                            ?? throw new AssertionException("Missing where payload.");
+                        object nwObjectId = where.GetValueOrDefault("nwobj_id") ?? throw new AssertionException("Missing nwobj_id payload.");
                         object equals = nwObjectId.GetType().GetProperty("_eq")?.GetValue(nwObjectId) ?? throw new AssertionException("Missing _eq payload.");
                         object set = update.GetType().GetProperty("_set")?.GetValue(update) ?? throw new AssertionException("Missing _set payload.");
                         string name = (string)(set.GetType().GetProperty("name")?.GetValue(set) ?? throw new AssertionException("Missing name payload."));

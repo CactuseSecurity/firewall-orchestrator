@@ -14,6 +14,7 @@
 @inject UserConfig userConfig
 
 <InProgress Display="workInProgress" />
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.ServiceObject" OnRenamed="ApplyFlowObjectRename" />
 
 <div class="input-group">
     <h3>@(userConfig.GetText("flow_service_objects"))</h3>
@@ -309,6 +310,7 @@ else
     private FlowSvcObject NewCustomFlowSvcObject = new();
     private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
+    private FlowLeadingRename? leadingRename;
 
     /// <summary>
     /// Only admins may change flow settings, auditors can only view them.
@@ -526,6 +528,10 @@ else
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
             await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.Service, row, mapping);
+            if (leadingRename != null)
+            {
+                await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
+            }
             await Refresh();
         }
         catch (Exception exception)
@@ -614,7 +620,7 @@ else
                 });
                 UpdateCustomServiceInCatalog(updatedService);
             }
-            await NameFlowObjectIfMissing();
+            await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
@@ -828,27 +834,27 @@ else
     }
 
     /// <summary>
-    /// Names the flow object of the resolved duplicate if it has no name yet, with the same rules as the flow sync: the
-    /// leading object of the highest-ranked management gives the name.
+    /// Updates the name of the flow object of the resolved duplicate: a missing name is filled in, and a name taken from
+    /// the previous leading object follows the new one if this management gives the name (<see cref="FlowLeadingRename"/>).
     /// </summary>
-    private async Task NameFlowObjectIfMissing()
+    private async Task UpdateNameAfterDuplicateResolved()
     {
-        if (SelectedDuplicateGroup == null)
+        if (SelectedDuplicateGroup != null && leadingRename != null)
         {
-            return;
+            await leadingRename.AfterLeadingChangeAsync(SelectedDuplicateGroup.FlowSvcObjectId, SelectedDuplicateGroup.ManagementId);
         }
+    }
 
-        FlowSvcObject? flowSvcObject = flowSvcObjects.FirstOrDefault(item => item.Id == SelectedDuplicateGroup.FlowSvcObjectId);
-        if (flowSvcObject == null)
+    /// <summary>
+    /// Shows the new name of a renamed flow object without reloading the page.
+    /// </summary>
+    private void ApplyFlowObjectRename(FlowRenameChange change)
+    {
+        FlowSvcObject? flowSvcObject = flowSvcObjects.FirstOrDefault(item => item.Id == change.Id);
+        if (flowSvcObject != null)
         {
-            return;
-        }
-
-        string? newName = await new FlowNaming(apiConnection).ApplyMissingNameAsync(FlowNamingKind.ServiceObject, flowSvcObject.Id,
-            FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking));
-        if (newName != null)
-        {
-            flowSvcObject.Name = newName;
+            flowSvcObject.Name = change.NewName;
+            StateHasChanged();
         }
     }
 

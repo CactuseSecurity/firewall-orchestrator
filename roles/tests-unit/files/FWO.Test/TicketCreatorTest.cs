@@ -622,7 +622,7 @@ namespace FWO.Test
                 Assert.That(GetVariable<string>(variables, "reason"), Is.EqualTo("Delete reason cleanup"));
                 Assert.That(GetVariable<int>(variables, "state"), Is.EqualTo(7));
                 Assert.That(GetVariable<int>(variables, "priority"), Is.EqualTo(5));
-                Assert.That(GetVariable<DateTime?>(variables, "deadline"), Is.EqualTo(deadline));
+                Assert.That(GetVariable<DateOnly?>(variables, "deadline"), Is.EqualTo(DateOnly.FromDateTime(deadline)));
                 Assert.That(writtenTask.Title, Is.EqualTo("Delete rule rule-1"));
                 Assert.That(writtenTask.Reason, Is.EqualTo("Delete task reason"));
             });

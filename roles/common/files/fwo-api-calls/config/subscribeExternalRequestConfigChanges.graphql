@@ -1,5 +1,6 @@
 ﻿subscription subscribeExternalRequestConfigChanges  {
   config (where: { config_user: {_eq: 0}, _or: [
+    {config_key: {_eq: "installationTimeZone"}},
     {config_key: {_eq: "externalRequestSleepTime"}},
     {config_key: {_eq: "externalRequestStartAt"}},
     {config_key: {_eq: "modRolloutBundleTasks"}},

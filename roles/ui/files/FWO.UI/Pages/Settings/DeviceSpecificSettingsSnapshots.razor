@@ -71,7 +71,7 @@
                     <Column TableItem="DeviceSpecificSettingsSnapshotSummary" Title="@(userConfig.GetText("description"))" Field="@(snapshot => snapshot.Description)" Sortable="true" Filterable="true" />
                     <Column TableItem="DeviceSpecificSettingsSnapshotSummary" Title="@(userConfig.GetText("dss_fwo_version"))" Field="@(snapshot => snapshot.FwoVersion)" Sortable="true" Filterable="true" />
                     <Column TableItem="DeviceSpecificSettingsSnapshotSummary" Title="@(userConfig.GetText("created"))" Field="@(snapshot => snapshot.Created)" Sortable="true" Filterable="false">
-                        <Template>@context.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</Template>
+                        <Template>@userConfig.FormatTime(context.Created)</Template>
                     </Column>
                 </Table>
             }

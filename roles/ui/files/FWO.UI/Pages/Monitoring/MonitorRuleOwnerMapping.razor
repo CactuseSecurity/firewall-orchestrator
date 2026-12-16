@@ -42,7 +42,7 @@ else
             @if (Handler.LastRunWithoutFindings != null)
             {
                 <text> &ndash; @(userConfig.GetText("rule_owner_last_clean_run")):
-                @(Handler.LastRunWithoutFindings.RunTime.ToLocalTime().ToString("g"))
+                @(userConfig.FormatTime(Handler.LastRunWithoutFindings.RunTime))
                 (@(userConfig.GetText("import_id")) @(Handler.LastRunWithoutFindings.ControlId))</text>
             }
         </div>
@@ -92,7 +92,7 @@ else
                     }
                     <tr data-toggle="tooltip" title="@(userConfig.PureLine("H7267"))">
                         <th scope="row" class="pe-4">@(userConfig.GetText("timestamp")):</th>
-                        <td>@(Handler.SelectedRun.RunTime.ToLocalTime().ToString("g"))</td>
+                        <td>@(userConfig.FormatTime(Handler.SelectedRun.RunTime))</td>
                     </tr>
                     <tr data-toggle="tooltip" title="@(userConfig.PureLine("H7268"))">
                         <th scope="row" class="pe-4">@(userConfig.GetText("import_id")):</th>
@@ -211,7 +211,7 @@ else
     private string GetDroppedChangeText()
     {
         return userConfig.GetText("U7556")
-            .Replace(Placeholder.DATE, Handler.SelectedRun!.DroppedChangeRecordedAt!.Value.ToLocalTime().ToString("g"));
+            .Replace(Placeholder.DATE, userConfig.FormatTime(Handler.SelectedRun!.DroppedChangeRecordedAt!.Value));
     }
 
     /// <summary>

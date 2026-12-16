@@ -1,5 +1,6 @@
 ﻿subscription subscribeDailyCheckConfigChanges {
   config (where: { config_user: {_eq: 0}, _or: [
+    {config_key: {_eq: "installationTimeZone"}},
     {config_key: {_eq: "dailyCheckStartAt"}},
     {config_key: {_eq: "dailyCheckModules"}},
     {config_key: {_eq: "recRefreshDaily"}},

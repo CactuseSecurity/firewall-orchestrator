@@ -93,6 +93,9 @@ public class GlobalDeviceSpecificSettings
     /// </summary>
     public string ImporterHostName { get; set; } = "";
 
+    /// <summary>Empty means that the importer uses the installation zone.</summary>
+    public string ManagementTimeZone { get; set; } = "";
+
     /// <summary>
     /// Whether the importer also offers the SHA-1 SSH key exchange diffie-hellman-group14-sha1, which current
     /// OpenSSH disables. Off by default; only for devices that offer nothing better (Cisco ASA).

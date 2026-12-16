@@ -210,13 +210,15 @@ namespace FWO.Test
             handler.SetTicketOpt(ObjAction.add);
             handler.ActTicket = new WfTicket { StateId = 0, Requester = new UiUser { DbId = 0, Name = "unstored" } };
 
+            DateTime before = DateTime.UtcNow;
             await handler.SaveTicket(new WfStatefulObject { StateId = 0 });
 
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.NewTicketCount, Is.EqualTo(1));
                 Assert.That(handler.ActTicket.Requester, Is.SameAs(handler.userConfig.User));
-                Assert.That(handler.ActTicket.CreationDate.Date, Is.EqualTo(DateTime.Now.Date));
+                Assert.That(handler.ActTicket.CreationDate.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(handler.ActTicket.CreationDate, Is.InRange(before, DateTime.UtcNow));
                 Assert.That(handler.TicketList, Has.Member(handler.ActTicket));
                 Assert.That(handler.AddTicketMode, Is.False);
             });
@@ -417,7 +419,7 @@ namespace FWO.Test
             {
                 Assert.That(lowerTask.StateId, Is.EqualTo(5));
                 Assert.That(higherTask.StateId, Is.EqualTo(7));
-                Assert.That(handler.ActTicket.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(3).Date));
+                Assert.That(handler.ActTicket.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(3)));
             });
         }
 

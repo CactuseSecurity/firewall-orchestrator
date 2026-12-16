@@ -272,9 +272,9 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         if (requiresZones)
         {
             ZoneResolution zoneResolution = await ResolveZonesAsync(context.Configuration!, networkInput, cancellationToken);
-            if (zoneResolution.Failure != null)
+            if (zoneResolution.ResolutionFailure != null)
             {
-                return InputPreparationResult.Failed(zoneResolution.Failure);
+                return InputPreparationResult.Failed(zoneResolution.ResolutionFailure);
             }
             zoneInput = zoneResolution.ZoneInput;
         }
@@ -316,7 +316,7 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
     }
 
     /// <summary>Resolved zones, or the failure that prevented their resolution.</summary>
-    private sealed record ZoneResolution(CreationRuleZoneInput? ZoneInput, RulePositioningFailure? Failure);
+    private sealed record ZoneResolution(CreationRuleZoneInput? ZoneInput, RulePositioningFailure? ResolutionFailure);
 
     /// <summary>Validated data required to select and execute one positioning recipe.</summary>
     private sealed record PreparedInputs(

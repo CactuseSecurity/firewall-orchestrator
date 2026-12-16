@@ -137,9 +137,13 @@ namespace FWO.Ui.Display
             return OutputCsv(DisplayComment(rule));
         }
 
+        /// <summary>
+        /// Day of the rule's last change as ISO date, taken in the user's display zone.
+        /// </summary>
         public string DisplayLastModifiedCsv(Rule rule)
         {
-            return OutputCsv(DisplayLastModified(rule));
+            DateOnly? day = LastModifiedDay(rule, userConfig);
+            return OutputCsv(day?.ToString(kIsoDateFormat, CultureInfo.InvariantCulture) ?? "");
         }
 
 

@@ -685,14 +685,39 @@ namespace FWO.Test
                 Id = 62,
                 Name = "time-object",
                 Uid = "uid-62",
-                StartTime = new DateTime(2026, 06, 01, 8, 0, 0),
-                EndTime = new DateTime(2026, 06, 01, 18, 0, 0)
+                StartTime = new DateTime(2026, 06, 01, 8, 0, 0, DateTimeKind.Utc),
+                EndTime = new DateTime(2026, 06, 01, 18, 0, 0, DateTimeKind.Utc)
             };
+            SimulatedUserConfig userConfig = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York", DateTimeFormat = "iso" };
 
-            string details = FlowAdminHelper.FormatTimeObjectTechnicalDetails(candidate);
+            string details = FlowAdminHelper.FormatTimeObjectTechnicalDetails(candidate, instant => userConfig.FormatTime(instant));
 
-            Assert.That(details, Does.Contain("uid-62"));
-            Assert.That(details, Does.Contain("2026-06-01"));
+            Assert.That(details, Is.EqualTo("2026-06-01 04:00:00 -04:00 - 2026-06-01 14:00:00 -04:00 [uid-62]"));
+        }
+
+        [Test]
+        public void FormatFlowTimeObjectTechnicalDetails_ShowsOpenBoundsInTheZoneOfTheUser()
+        {
+            SimulatedUserConfig userConfig = new() { InstallationTimeZone = "Europe/Berlin", DateTimeFormat = "dmy" };
+            FlowTimeObject startOnly = new() { StartTime = new DateTime(2026, 12, 14, 23, 30, 0, DateTimeKind.Utc) };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(startOnly, instant => userConfig.FormatTime(instant)),
+                    Is.EqualTo("15.12.2026 00:30:00 +01:00"));
+                Assert.That(FlowAdminHelper.FormatFlowTimeObjectTechnicalDetails(new FlowTimeObject(), instant => userConfig.FormatTime(instant)),
+                    Is.Empty);
+            });
+        }
+
+        [Test]
+        public void FormatDuplicateObjectSummary_FormatsTheBoundsOfTimeObjects()
+        {
+            List<TimeObject> objects = [new() { Id = 1, Uid = "uid-1", StartTime = new DateTime(2026, 1, 2, 3, 4, 0, DateTimeKind.Utc) }];
+
+            string summary = FlowAdminHelper.FormatDuplicateObjectSummary(objects, 5, "none", "more", _ => "BOUND");
+
+            Assert.That(summary, Does.Contain("BOUND [uid-1]"));
         }
 
         [Test]

@@ -506,8 +506,9 @@ namespace FWO.Test
         [Test]
         public void WfStatefulObject_DisplayAllComments_FormatsText()
         {
-            DateTime firstDate = new DateTime(2024, 1, 2);
-            DateTime secondDate = new DateTime(2024, 2, 3);
+            SimulatedUserConfig userConfig = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York", DateTimeFormat = "dmy" };
+            DateTime firstDate = new(2024, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+            DateTime secondDate = new(2024, 2, 3, 3, 0, 0, DateTimeKind.Utc);
             List<WfCommentDataHelper> comments =
             [
                 new WfCommentDataHelper(new WfComment
@@ -524,15 +525,14 @@ namespace FWO.Test
                 })
             ];
 
-            string text = WfStatefulObject.DisplayAllComments(comments);
+            string text = WfStatefulObject.DisplayAllComments(comments, userConfig.FormatDay);
 
-            Assert.That(text, Does.Contain(firstDate.ToShortDateString()));
-            Assert.That(text, Does.Contain("Alice: Hello"));
-            Assert.That(text, Does.Contain(secondDate.ToShortDateString()));
-            Assert.That(text, Does.Contain("Bob: World"));
+            Assert.That(text, Does.Contain("02.01.2024 Alice: Hello"));
+            // 03:00 UTC is still the previous day in New York
+            Assert.That(text, Does.Contain("02.02.2024 Bob: World"));
             Assert.That(text, Does.Contain("\r\n"));
 
-            string markup = WfStatefulObject.DisplayAllComments(comments, true);
+            string markup = WfStatefulObject.DisplayAllComments(comments, userConfig.FormatDay, true);
             Assert.That(markup, Does.Contain("<br>"));
         }
 
@@ -548,7 +548,7 @@ namespace FWO.Test
                 })
             ];
 
-            string rendered = WfStatefulObject.DisplayAllComments(comments);
+            string rendered = WfStatefulObject.DisplayAllComments(comments, new SimulatedUserConfig().FormatDay);
 
             Assert.That(rendered, Does.Contain("system: Automatically approved"));
             Assert.That(rendered, Does.Not.Contain("default: Automatically approved"));

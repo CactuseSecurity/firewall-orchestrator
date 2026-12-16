@@ -66,7 +66,7 @@
                         </div>
                         @if(!SvcGroupHandler.AddMode)
                         {
-                            <label class="col-sm-12 mt-2 small">@(userConfig.GetText("created_by")): @(SvcGroupHandler.ActServiceGroup.Creator), @(userConfig.GetText("creation_date")): @(SvcGroupHandler.ActServiceGroup.CreationDate)</label>
+                            <label class="col-sm-12 mt-2 small">@(userConfig.GetText("created_by")): @(SvcGroupHandler.ActServiceGroup.Creator), @(userConfig.GetText("creation_date")): @(userConfig.FormatTime(SvcGroupHandler.ActServiceGroup.CreationDate))</label>
                         }
                     </div>
                 </div>

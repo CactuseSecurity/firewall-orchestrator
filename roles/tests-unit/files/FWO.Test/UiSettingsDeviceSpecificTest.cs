@@ -116,6 +116,32 @@ internal sealed class UiSettingsDeviceSpecificTest
         }
     }
 
+    [TestCase("Mars/Base", null, "E5308")]
+    [TestCase(" Europe/Berlin ", "Europe/Berlin", null)]
+    public async Task Admin_SavesOnlyAnIanaManagementTimeZone(string enteredZone, string? expectedStored, string? expectedMessage)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        List<(Exception? Exception, string Message, bool IsError)> displayedMessages = [];
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context,
+            (exception, _, message, isError) => displayedMessages.Add((exception, message, isError)));
+        string key = DeviceSpecificSettingKeys.ManagementTimeZone.DatabaseKey;
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await page.Find($"#dss-field-{key} input[type=text]").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = enteredZone });
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.ManagementTimeZone),
+                expectedStored == null ? Is.Null : Is.EqualTo(new Newtonsoft.Json.Linq.JValue(expectedStored)));
+            Assert.That(displayedMessages.Select(message => message.Message),
+                expectedMessage == null ? Is.Empty : Is.EqualTo(new[] { expectedMessage }));
+        }
+    }
+
     [Test]
     public async Task Admin_CanSaveLayerGuardZoneNameReplacementsAndSeeThemAtGateway()
     {

@@ -111,13 +111,10 @@ public sealed class ManualImplementationTaskChangeResponse
 public sealed class AuditProofCriticalChangeResponse
 {
     /// <summary>
-    /// Gets or sets the time the change was recorded, without a UTC offset.
+    /// Gets or sets the time the change was recorded, in UTC.
     /// </summary>
     /// <remarks>
-    /// The underlying column is a timezone-naive timestamp, so the value carries the wall clock of
-    /// the database server and no offset can be stated for it. A reader that needs an absolute
-    /// instant has to apply the timezone of the installation. Null when the stored row carries no
-    /// timestamp; such rows sort last.
+    /// Rows without a timestamp sort last.
     /// </remarks>
     [JsonPropertyName("changeTime")]
     public DateTime? ChangeTime { get; set; }

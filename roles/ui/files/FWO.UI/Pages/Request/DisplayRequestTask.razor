@@ -352,7 +352,7 @@
 
     private async Task InitComments()
     {
-        allComments = WfStatefulObject.DisplayAllComments(WfHandler.ActReqTask.Comments);
+        allComments = WfStatefulObject.DisplayAllComments(WfHandler.ActReqTask.Comments, userConfig.FormatDay);
         await DefaultInit.DoNothing(); // qad avoid compiler warning
     }
 

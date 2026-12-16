@@ -143,6 +143,46 @@
     group: "{{ postgres_group }}"
   become: true 
 
+- name: detect the database host's IANA time zone
+  ansible.builtin.stat:
+    path: /etc/localtime
+    follow: false
+  register: localtime_file
+
+- name: resolve installation time zone
+  ansible.builtin.set_fact:
+    fwo_installation_zone: >-
+      {{ installation_time_zone | default('', true) or
+         (localtime_file.stat.lnk_source | default('') | regex_replace('^/usr/share/zoneinfo/', ''))
+         or ansible_facts['date_time']['tz'] }}
+
+- name: validate time zone names before passing connection options
+  ansible.builtin.assert:
+    that:
+      - item is match('^[a-zA-Z0-9_+/-]+$')
+      - "'/' in item or item in ['UTC', 'GMT']"
+    fail_msg: Specify an IANA time zone such as Europe/Berlin or UTC.
+  loop:
+    - "{{ fwo_installation_zone }}"
+    - "{{ historical_database_time_zone | default(fwo_installation_zone, true) }}"
+    - "{{ historical_importer_time_zone | default(fwo_installation_zone, true) }}"
+
+- name: check PostgreSQL time zone data
+  community.postgresql.postgresql_query:
+    db: postgres
+    query: SELECT name FROM pg_timezone_names WHERE name = %(zone)s
+    named_args:
+      zone: "{{ item }}"
+  loop:
+    - "{{ fwo_installation_zone }}"
+    - "{{ historical_database_time_zone | default(fwo_installation_zone, true) }}"
+    - "{{ historical_importer_time_zone | default(fwo_installation_zone, true) }}"
+  register: zone_check
+  failed_when: zone_check.rowcount != 1
+  changed_when: false
+  become: true
+  become_user: postgres
+
 - name: create new database
   import_tasks: install-database.yml
   when: installation_mode == "new"
@@ -150,6 +190,16 @@
 - name: check the Hasura database user for objects the upgrade SQL could run
   import_tasks: check-api-user-objects.yml
   when: installation_mode == "upgrade"
+
+- name: initialize installation time zone on fresh installs
+  community.postgresql.postgresql_query:
+    db: "{{ fworch_db_name }}"
+    query: UPDATE public.config SET config_value = %(zone)s WHERE config_key = 'installationTimeZone' AND config_user = 0
+    named_args:
+      zone: "{{ fwo_installation_zone }}"
+  become: true
+  become_user: postgres
+  when: installation_mode == "new"
 
 - name: upgrade database
   import_tasks: upgrade-database.yml

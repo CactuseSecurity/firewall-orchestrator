@@ -203,13 +203,13 @@
     private bool disposed;
 
     private string LastUpdatedDisplay => Usage.CollectedAt == DateTime.MinValue
-        ? "-" : Usage.CollectedAt.ToLocalTime().ToString("G");
+        ? "-" : userConfig.FormatTime(Usage.CollectedAt);
 
     private string LoadAverageDisplay => SystemUsageDisplay.FormatLoadAverage(Usage);
 
-    private string HistoryStartTime => HistoryTimes.Count > 0 ? HistoryTimes[0].ToLocalTime().ToString("T") : "";
+    private string HistoryStartTime => HistoryTimes.Count > 0 ? userConfig.FormatTime(HistoryTimes[0]) : "";
 
-    private string HistoryEndTime => HistoryTimes.Count > 0 ? HistoryTimes[^1].ToLocalTime().ToString("T") : "";
+    private string HistoryEndTime => HistoryTimes.Count > 0 ? userConfig.FormatTime(HistoryTimes[^1]) : "";
 
     private bool CanViewUsage => userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor);
 

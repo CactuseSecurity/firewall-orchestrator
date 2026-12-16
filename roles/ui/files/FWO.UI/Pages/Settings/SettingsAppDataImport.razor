@@ -197,10 +197,10 @@ else
     private List<string> PathsToDeleteSubnet = [];
     private string actPath = "";
     private string SubnetActPath = "";
-    private DateTime appDataDate = DateTime.Today;
-    private DateTime appDataTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
-    private DateTime subnetDataDate = DateTime.Today;
-    private DateTime subnetDataTime = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+    private DateTime appDataDate;
+    private DateTime appDataTime;
+    private DateTime subnetDataDate;
+    private DateTime subnetDataTime;
     private Dictionary<int, List<string>> RolesToSetByType = [];
     private List<string> availableRoles { get; set; } = [];
     private Dictionary<int, Dictionary<string, bool>> rolesByTypeDict = [];
@@ -456,7 +456,7 @@ OnCSVAppServerImportEvent(_.EventArgs));
 
         Log.WriteAudit(
             Title: "Importer Settings",
-            Text: $"Importer settings changed at {DateTimeOffset.Now:O}: {string.Join("; ", changes)}",
+            Text: $"Importer settings changed at {DateTimeOffset.UtcNow:O}: {string.Join("; ", changes)}",
             UserName: userConfig.User.Name,
             UserDN: userConfig.User.Dn);
     }

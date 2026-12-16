@@ -89,7 +89,7 @@
                             }
                             @if(context.CreateTime.Time.Year > 1)
                             {
-                                <Detail Title="@(userConfig.GetText("last_changed"))" Data=@context.CreateTime.Time.ToString() />
+                                <Detail Title="@(userConfig.GetText("last_changed"))" Data=@userConfig.FormatTime(context.CreateTime.Time) />
                             }
                             <Detail Title="@(userConfig.GetText("comment"))" Data=@context.Comment />
                         </DetailTemplate>
@@ -171,7 +171,7 @@
                             }
                             @if(context.CreateTime.Time.Year > 1)
                             {
-                                <Detail Title="@(userConfig.GetText("last_changed"))" Data=@context.CreateTime.Time.ToString() />
+                                <Detail Title="@(userConfig.GetText("last_changed"))" Data=@userConfig.FormatTime(context.CreateTime.Time) />
                             }
                             <Detail Title="@(userConfig.GetText("comment"))" Data=@context.Comment />
                         </DetailTemplate>
@@ -225,7 +225,7 @@
                                     </Content2>
                                 </ContentSwap>
                             }
-                            <Detail Title="@(userConfig.GetText("last_changed"))" Data=@context.CreateTime.Time.ToString() />
+                            <Detail Title="@(userConfig.GetText("last_changed"))" Data=@userConfig.FormatTime(context.CreateTime.Time) />
                             <Detail Title="@(userConfig.GetText("comment"))" Data=@context.Comment />
                         </DetailTemplate>
                     </Table>

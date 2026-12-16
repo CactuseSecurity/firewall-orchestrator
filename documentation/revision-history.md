@@ -1,6 +1,10 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.0 - Unreleased
+- Installation and personal time zones, independent display formats and DST-aware schedules.
+- Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
+
 ## 10.2.1 - Unreleased
 - auth: a session ends at the latest `sessionMaxLifetime` after its login (Settings - Defaults, default 1 day, never shorter than the refresh token lifetime); refreshing the tokens no longer extends it. Each refresh token records the login time of its session (`refresh_token.session_started_at`); a refresh after the session end is refused and revokes the token. Sessions running at the upgrade count from their last token refresh
 - database: the Hasura database user (`fwo_api`) gets only what Hasura needs - USAGE on the schemas, SELECT, INSERT, UPDATE and DELETE on tables, USAGE, SELECT and UPDATE on sequences, EXECUTE on functions; no longer CREATE on the database or the schemas, nor TRIGGER, TRUNCATE or REFERENCES on tables (MAINTAIN only on `view_rule_with_owner` from PostgreSQL 17 on, for its refresh). The installer creates Hasura's schema `hdb_catalog` for it and revokes CREATE on schema `public` from PUBLIC (the default before PostgreSQL 15). An upgrade stops before its SQL if `fwo_api` owns functions, operators, schemas, tables or triggers outside `hdb_catalog`

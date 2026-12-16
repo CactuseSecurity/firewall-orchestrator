@@ -255,7 +255,7 @@ namespace FWO.Services.Workflow
             }
             if (ActReqTask.Start == null && ActReqTask.StateId >= ActStateMatrix.LowestStartedState)
             {
-                ActReqTask.Start = DateTime.Now;
+                ActReqTask.Start = DateTime.UtcNow;
             }
             await UpdateActReqTaskState();
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
@@ -524,7 +524,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.RequestTask.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };

@@ -52,7 +52,7 @@ namespace FWO.Report
             }
             Dictionary<string, object> ImpIdQueryVariables = new()
             {
-                [QueryVar.Time] = time.ToString(DynGraphqlQuery.fullTimeFormat),
+                [QueryVar.Time] = FWO.Basics.FwoTime.Iso(time),
                 [QueryVar.MgmIds] = managementId
             };
             return await apiConnection.SendQueryAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, ImpIdQueryVariables);

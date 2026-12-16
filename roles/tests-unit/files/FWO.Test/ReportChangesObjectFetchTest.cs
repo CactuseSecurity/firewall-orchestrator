@@ -146,7 +146,7 @@ namespace FWO.Test
             const long kUserId = 301;
             ReportChanges report = BuildReport();
             NetworkLocation globalSource = new(new NetworkUser { Id = kUserId }, new NetworkObject { Id = kGlobalObjectId });
-            report.ReportData.ManagementData[0].RuleChanges![0].NewRule.Froms = [globalSource];
+            report.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Froms = [globalSource];
             RecordingApiConnection api = new();
 
             bool complete = await report.GetObjectsForManagementInReport(BuildQueryVariables(limit: 10), ObjCategory.all, 5, api, _ => Task.CompletedTask);

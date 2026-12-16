@@ -151,13 +151,16 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Checks that internal zone ids are used correctly: the auto-calculated internet zone may only be imported
-        /// when auto-calculation is enabled and must not contain subnets, the undefined-internal zone is never importable.
+        /// Checks that internal zone ids are used correctly: the auto-calculated zones may only be imported
+        /// when auto-calculation is enabled and must not contain subnets.
         /// </summary>
         private static void CheckReservedZoneIds(ImportNwZoneMatrixData importedZoneMatrixData, List<string> errorList, GlobalConfig globalConfig)
         {
             NetworkZoneData? internetZone = importedZoneMatrixData.NetworkZones
-                .FirstOrDefault(zone => zone.IdString == NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+                .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+            NetworkZoneData? undefinedInternalZone = importedZoneMatrixData.NetworkZones
+                .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
+            
             if (internetZone != null)
             {
                 if (!globalConfig.AutoCalculateInternetZone)
@@ -169,15 +172,22 @@ namespace FWO.Middleware.Server
                     errorList.Add($"{NetworkZoneService.kAutoCalculatedInternetZoneIdString} must not contain subnets, its ranges are calculated automatically.");
                 }
             }
-            if (importedZoneMatrixData.NetworkZones.Any(zone => zone.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString))
+            if (undefinedInternalZone != null)
             {
-                errorList.Add($"Use of internally reserved zone {NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} - please use a different id_string for your zone.");
+                if (!globalConfig.AutoCalculateUndefinedInternalZone)
+                {
+                    errorList.Add($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} is not enabled - please activate it in the Internet settings.");
+                }
+                if (undefinedInternalZone.IpData.Count > 0)
+                {
+                    errorList.Add($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} must not contain subnets, its ranges are calculated automatically.");
+                }
             }
         }
 
         /// <summary>
         /// Checks that every allowed communication names a zone the document defines.
-        /// The auto-calculated internet zone is accepted while it is enabled, because the import creates it itself.
+        /// The auto-calculated zones are accepted while they are enabled, because the import creates them itself.
         /// </summary>
         private static void CheckCommunicationTargets(ImportNwZoneMatrixData importedZoneMatrixData, List<string> errorList, GlobalConfig globalConfig)
         {
@@ -185,6 +195,10 @@ namespace FWO.Middleware.Server
             if (globalConfig.AutoCalculateInternetZone)
             {
                 knownZones.Add(NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+            }
+            if (globalConfig.AutoCalculateUndefinedInternalZone)
+            {
+                knownZones.Add(NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
             }
 
             foreach (NetworkZoneData zone in importedZoneMatrixData.NetworkZones)
@@ -377,9 +391,10 @@ namespace FWO.Middleware.Server
         /// </summary>
         private async Task<string> ImportMatrix(ImportNwZoneMatrixData importedMatrix, string importFileName, DeviceNameResolver deviceLookup)
         {
-            // The auto-calculated internet zone is created by UpdateSpecialZones, only its communications are imported.
+            // The auto-calculated zones are created by UpdateSpecialZones, only their communications are imported.
             List<NetworkZoneData> regularZones = [.. importedMatrix.NetworkZones
-                .Where(zone => zone.IdString != NetworkZoneService.kAutoCalculatedInternetZoneIdString)];
+                .Where(zone => zone.IdString != NetworkZoneService.kAutoCalculatedInternetZoneIdString
+                && zone.IdString != NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString)];
             counters = new() { AllZones = regularZones.Count };
             ZoneIds.Clear();
             if (MatrixId == 0)
@@ -564,15 +579,6 @@ namespace FWO.Middleware.Server
             NetworkZone? existingZone = ExistingZones.FirstOrDefault(x => x.IdString == incomingZoneData.IdString);
             if (existingZone != null)
             {
-                // Dont allow auto-calculated undefine-internal to have allowed communications.
-
-                if (globalConfig.AutoCalculateInternetZone
-                    && globalConfig.AutoCalculateUndefinedInternalZone
-                    && incomingZoneData.CommData.Any(communication => communication.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString))
-                {
-                    throw new ArgumentException("Matrix contains allowed communication data for readonly auto-calculated undefined-internal zone.");
-                }
-
                 List<int> existDestZoneIds = [.. existingZone.AllowedCommunicationDestinations.Select(x => x.Id)];
                 List<int> incomingDestZoneIds = [.. incomingZoneData.CommData.Select(x => ZoneIds[x.IdString])];
 

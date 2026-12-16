@@ -272,22 +272,23 @@ namespace FWO.Services
                 existingZones.Remove(specialZone);
             }
 
+            // Create special zones
+
+            List<IPAddressRange> privateRanges = GetInternalZoneRanges(globalConfig);
+            if (globalConfig.AutoCalculateUndefinedInternalZone)
+            {
+                await CreateUndefinedInternalZone(matrixId, apiConnection, privateRanges, existingZones);
+            }
             if (globalConfig.AutoCalculateInternetZone)
             {
-
-                await CreateAndAddUndefinedInternalZone(matrixId, apiConnection, globalConfig, existingZones);
-
-                // Add new internet zone
-
-                await AddOrUpdateInternetZone(matrixId, apiConnection, existingZones);
-
+                await AddOrUpdateInternetZone(matrixId, apiConnection, privateRanges, existingZones);
             }
         }
 
         /// <summary>
         /// Calculates and persists the Internet zone, replacing the ranges of an imported placeholder when present.
         /// </summary>
-        private static async Task AddOrUpdateInternetZone(int matrixId, ApiConnection apiConnection, List<NetworkZone> existingZones)
+        private static async Task AddOrUpdateInternetZone(int matrixId, ApiConnection apiConnection, List<IPAddressRange> privateRanges, List<NetworkZone> existingZones)
         {
             bool dummyInternetZoneExists = TryUpdateInternetZoneObject(existingZones, matrixId, out NetworkZone internetZone);
             List<IPAddressRange> dummyInternetZoneRanges = internetZone.IPRanges.ToList();
@@ -314,13 +315,13 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Creates the undefined-internal zone, optionally persists it, and adds it to the ranges excluded from the Internet zone.
+        /// Creates the undefined-internal zone, optionally persists it.
         /// </summary>
         /// <param name="matrixId">Compliance matrix identifier.</param>
         /// <param name="apiConnection">API connection used to persist the zone.</param>
         /// <param name="globalConfig">Global configuration that defines internal address ranges.</param>
         /// <param name="existingZones">Zones that define the calculated Internet zone.</param>
-        private static async Task CreateAndAddUndefinedInternalZone(int matrixId, ApiConnection apiConnection, GlobalConfig globalConfig, List<NetworkZone> existingZones)
+        private static async Task CreateUndefinedInternalZone(int matrixId, ApiConnection apiConnection, List<IPAddressRange> privateRanges, List<NetworkZone> existingZones)
         {
             NetworkZone undefinedInternalZone = new()
             {
@@ -330,17 +331,12 @@ namespace FWO.Services
                 CriterionId = matrixId,
             };
 
-            CalculateUndefinedInternalZone(undefinedInternalZone, GetInternalZoneRanges(globalConfig), existingZones);
-            if (globalConfig.AutoCalculateUndefinedInternalZone)
+            CalculateUndefinedInternalZone(undefinedInternalZone, privateRanges, existingZones);
+            AdditionsDeletions undefinedInternalZoneAddDel = new()
             {
-                AdditionsDeletions undefinedInternalZoneAddDel = new()
-                {
-                    IpRangesToAdd = undefinedInternalZone.IPRanges.ToList()
-                };
-                await AddZone(undefinedInternalZone, undefinedInternalZoneAddDel, apiConnection);
-            }
-
-            existingZones.Add(undefinedInternalZone);
+                IpRangesToAdd = undefinedInternalZone.IPRanges.ToList()
+            };
+            await AddZone(undefinedInternalZone, undefinedInternalZoneAddDel, apiConnection);
         }
 
         /// <summary>

@@ -42,8 +42,14 @@
   postgresql_query:
     db: fworchdb
     query: >
-      SELECT control_id, successful_import, import_errors
-      FROM import_control
+      SELECT control_id, successful_import, import_errors,
+             stop_time >= start_time AS chronological,
+             to_char(stop_time AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS berlin_stop,
+             (SELECT max(other.control_id) FROM import_control other
+                WHERE other.mgm_id = current_import.mgm_id AND other.successful_import
+                  AND other.changes_found AND other.policy_changes_found
+                  AND other.stop_time <= current_import.stop_time) AS report_id
+      FROM import_control current_import
       WHERE mgm_id={{ test_checkpoint_mgm_id.query_result.0.mgm_id }}
         AND control_id>{{ test_checkpoint_previous_import.query_result.0.control_id }}
       ORDER BY control_id DESC
@@ -58,6 +64,7 @@
       - test_checkpoint_import_result.rc == 0
       - test_checkpoint_import_status.query_result | length == 1
       - test_checkpoint_import_status.query_result.0.successful_import | bool
+      - test_checkpoint_import_status.query_result.0.chronological | bool
       - >
         test_checkpoint_import_status.query_result.0.import_errors is none
         or test_checkpoint_import_status.query_result.0.import_errors | string | length == 0
@@ -66,6 +73,60 @@
       command rc={{ test_checkpoint_import_result.rc }},
       import status={{ test_checkpoint_import_status.query_result | default([]) }},
       stderr={{ test_checkpoint_import_result.stderr | default('') }}
+
+# The report query filters out unchanged repeats of an existing configuration.
+- name: check report visibility immediately after the Check Point import
+  when: api_hasura_admin_secret is defined
+  block:
+    - name: resolve a Berlin report selection on a UTC host
+      ansible.builtin.command:
+        argv:
+          - "{{ importer_venv_dir }}/bin/python3"
+          - -c
+          - |
+            import sys
+            from datetime import datetime, timezone
+            from zoneinfo import ZoneInfo
+            selection = datetime.fromisoformat(sys.argv[1]).replace(tzinfo=ZoneInfo("Europe/Berlin"))
+            print(selection.astimezone(timezone.utc).isoformat())
+          - "{{ test_checkpoint_import_status.query_result.0.berlin_stop }}"
+      environment:
+        TZ: UTC
+      register: report_selection
+      changed_when: false
+
+    - name: run the production report query at import completion
+      ansible.builtin.uri:
+        url: https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/v1/graphql
+        method: POST
+        headers:
+          x-hasura-admin-secret: "{{ api_hasura_admin_secret }}"
+        body:
+          query: "{{ lookup('file', role_path + '/../common/files/fwo-api-calls/report/getRelevantImportIdsAtTime.graphql') }}"
+          variables:
+            time: "{{ report_selection.stdout }}"
+            mgmIds:
+              - "{{ test_checkpoint_mgm_id.query_result.0.mgm_id | int }}"
+            ruleChangesFound: true
+        body_format: json
+        ca_path: "{{ internalca_trust_bundle }}"
+        client_cert: "{{ internalca_client_certificate }}"
+        client_key: "{{ internalca_client_private_key }}"
+      become: true
+      register: fresh_import_report
+      changed_when: false
+      no_log: true
+
+    - name: verify the latest reportable policy is visible at the selected instant
+      ansible.builtin.assert:
+        that:
+          - fresh_import_report.json.errors is not defined
+          - test_checkpoint_import_status.query_result.0.report_id is not none
+          - >
+            fresh_import_report.json.data.management
+            | selectattr('id', 'equalto', test_checkpoint_mgm_id.query_result.0.mgm_id)
+            | map(attribute='import.aggregate.max.id') | first | int
+            == test_checkpoint_import_status.query_result.0.report_id | int
 
 - name: show checkpoint import result
   debug:

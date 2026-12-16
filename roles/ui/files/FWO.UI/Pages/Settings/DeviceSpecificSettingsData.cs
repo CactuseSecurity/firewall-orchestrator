@@ -210,12 +210,14 @@ namespace FWO.Ui.Pages.Settings
             { "dss_modelling_create_app_zones", "H5199i" },
             { "dss_modelling_implement_network_area_objects", "H5199j" },
             { "dss_modelling_dyn_ip_labels_visible_as_groups", "H5199k" },
+            { "dss_management_time_zone", "H5166a" },
             { "dss_importer_host_name", "H5199l" },
             { "dss_ssh_legacy_key_exchange", "H5199x" },
             { "dss_request_response_timeout", "H5199z" },
             { "dss_request_max_attempts", "H5200" },
             { "dss_request_cycles_between_attempts", "H5200" },
             { "dss_logging", "H5190" },
+            { "dss_provision_new_rules_disabled", "H5200h" },
             { "dss_service_object_creation", "H5191" },
             { "dss_address_object_creation", "H5192" },
             { "dss_rule_type", "H5193" },
@@ -237,6 +239,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_resolve_service_groups", "H5200b" },
             { "dss_implementation_mode_for_new_rules", "H5200c" },
             { "dss_auto_complete_planning", "H5200d" },
+            { "dss_ignore_in_workflows", "H5200g" },
             { "dss_fw_write_check_certificates", "H5199n" },
             { "dss_fw_write_install_policy", "H5199o" },
             { "dss_fw_write_delete_objects", "H5199t" },
@@ -322,6 +325,7 @@ namespace FWO.Ui.Pages.Settings
                     (ProvisioningLoggingMode.Log, "dss_opt_log"),
                     (ProvisioningLoggingMode.LogTrack, "dss_opt_log_track"),
                     (ProvisioningLoggingMode.None, "dss_opt_none"))),
+            BoolField(DeviceSpecificSettingKeys.ProvisionNewRulesDisabled, "dss_provision_new_rules_disabled", s => s.ProvisionNewRulesDisabled),
             EnumField(DeviceSpecificSettingKeys.ServiceObjectCreation, "dss_service_object_creation", s => s.ServiceObjectCreation,
                 EnumOptions(
                     (ProvisioningObjectCreationMode.Supermanager, "dss_opt_supermanager"),
@@ -396,12 +400,14 @@ namespace FWO.Ui.Pages.Settings
             },
             TextField(DeviceSpecificSettingKeys.OwnerIdCustomFieldName, "dss_owner_id_custom_field_name", s => s.OwnerIdCustomFieldName, maxLevel: DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.ChangeIdCustomFieldName, "dss_change_id_custom_field_name", s => s.ChangeIdCustomFieldName, maxLevel: DeviceSpecificScopeType.Management),
+            TextField(DeviceSpecificSettingKeys.ManagementTimeZone, "dss_management_time_zone", s => s.ManagementTimeZone, maxLevel: DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.ImporterHostName, "dss_importer_host_name", s => s.ImporterHostName, maxLevel: DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.SshLegacyKeyExchange, "dss_ssh_legacy_key_exchange", s => s.SshLegacyKeyExchange,
                 DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.AutoPlanImplementation, "dss_auto_plan_implementation", s => s.AutoPlanImplementation),
             BoolField(DeviceSpecificSettingKeys.AutoPlanImplementationForRules, "dss_auto_plan_implementation_for_rules", s => s.AutoPlanImplementationForRules),
             BoolField(DeviceSpecificSettingKeys.AutoCompletePlanning, "dss_auto_complete_planning", s => s.AutoCompletePlanning),
+            BoolField(DeviceSpecificSettingKeys.IgnoreInWorkflows, "dss_ignore_in_workflows", s => s.IgnoreInWorkflows),
             BoolField(DeviceSpecificSettingKeys.ModellingCreateAppZones, "dss_modelling_create_app_zones", s => s.ModellingCreateAppZones,
                 DeviceSpecificScopeType.Management),
             BoolField(DeviceSpecificSettingKeys.ModellingImplementNetworkAreaObjects, "dss_modelling_implement_network_area_objects", s => s.ModellingImplementNetworkAreaObjects,
@@ -710,7 +716,7 @@ namespace FWO.Ui.Pages.Settings
                 MaxLevel = maxLevel,
                 FortinetOnly = fortinetOnly,
                 Read = get,
-                SetOverride = (changes, value) => changes.Set(key, value)
+                SetOverride = (changes, value) => changes.Set(key, (string)DeviceSpecificSettingValueRules.Normalize(key, value))
             };
 
         /// <summary>

@@ -183,6 +183,56 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(null, 21, 20, true)]
+        [TestCase(null, null, 21, true)]
+        [TestCase(2, 20, 20, true)]
+        [TestCase(1, 21, 21, false)]
+        public async Task AddImplTask_ChecksEffectiveWorkflowTarget(int? gatewayId, int? managementId, int requestManagementId, bool rejected)
+        {
+            string taskType = gatewayId == null ? nameof(WfTaskType.group_create) : nameof(WfTaskType.access);
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                IgnoredInWorkflows = new WorkflowIgnoreList([21], [2]),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1, ManagementId = requestManagementId },
+                ActImplTask = new WfImplTask { TaskType = taskType, StateId = 1, TaskNumber = 1, DeviceId = gatewayId, ManagementId = managementId }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+
+            if (rejected)
+            {
+                ImplTaskCreationApiConnection api = new(handler.ActTicket);
+                SetDbAccess(handler, api);
+                Assert.That(async () => await handler.AddImplTask(), Throws.InvalidOperationException.With.Message.EqualTo(handler.userConfig.GetText("E8020")));
+                Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
+                Assert.That(api.InsertCount, Is.Zero);
+            }
+            else
+            {
+                await handler.AddImplTask();
+                Assert.That(handler.ActReqTask.ImplementationTasks, Has.Count.EqualTo(1), "a gateway may override the ignored setting of its management");
+            }
+        }
+
+        [Test]
+        public async Task ChangeImplTask_KeepsExistingTaskOnIgnoredTargetEditable()
+        {
+            string taskType = nameof(WfTaskType.group_create);
+            WfImplTask existing = new() { Id = 1, TaskType = taskType, StateId = 1, TaskNumber = 1, ManagementId = 21 };
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                IgnoredInWorkflows = new WorkflowIgnoreList([21], []),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1, ImplementationTasks = [existing] },
+                ActImplTask = new WfImplTask(existing) { Title = "Updated" }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+
+            await handler.ChangeImplTask();
+
+            Assert.That(handler.ActReqTask.ImplementationTasks.Single().Title, Is.EqualTo("Updated"));
+        }
+
         [Test]
         public async Task AddImplTask_ActivatesRulePositioningThroughCreationSeam()
         {

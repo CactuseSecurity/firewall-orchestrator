@@ -123,60 +123,12 @@
         body_format: json
       changed_when: false
 
-    - name: read the ui admin password
-      slurp:
-        src: "{{ ui_admin_password_file }}"
-      register: ai_mcp_test_admin_password
-      become: true
-      no_log: true
-
-    - name: get a token of the admin
-      ansible.builtin.uri:
-        url: "{{ test_middleware_uri }}api/AuthenticationToken/GetTokenPair/"
-        method: POST
-        status_code: 200
-        body:
-          Username: admin
-          Password: "{{ ai_mcp_test_admin_password.content | b64decode | trim }}"
-        body_format: json
-        validate_certs: true
-        ca_path: "{{ internalca_trust_bundle }}"
-        return_content: true
-      register: ai_mcp_test_admin_token_pair
-      changed_when: false
-      no_log: true
-
-    - name: list the tools the ai mcp server offers to the admin
-      ansible.builtin.uri:
-        url: "{{ ai_mcp_native_mcp_uri }}"
-        method: POST
-        status_code: 200
-        headers:
-          Accept: "application/json, text/event-stream"
-          Authorization: "Bearer {{ ai_mcp_test_admin_token_pair.json.AccessToken }}"
-        body:
-          jsonrpc: "2.0"
-          id: 1
-          method: tools/list
-        body_format: json
-        return_content: true
-      register: ai_mcp_test_tools_list
-      changed_when: false
-
-    - name: the ai mcp server must offer the admin its tools
-      assert:
-        that:
-          - "'get_current_user' in ai_mcp_test_tools_list.content"
-          - "'list_help_pages' in ai_mcp_test_tools_list.content"
-          - "'get_help_page' in ai_mcp_test_tools_list.content"
-        fail_msg: "unexpected tools/list response for the admin: {{ ai_mcp_test_tools_list.content }}"
-
-    # the help pages are embedded when the installer builds the server, their texts come from the api
-    # with the jwt of the caller. The help is open to every fwo role, so read it as a user whose only
-    # role is reporter: hasura applies the permissions of that role, whereas the admin role bypasses
-    # them. The test users have no role in test installs, so user2 holds the role for this check only;
-    # the middleware reads the roles from ldap at each login.
-    - name: read the online help through the ai mcp server as a user with the role reporter
+    # Every check below runs as a user whose only role is reporter: the tools are open to every fwo role, and
+    # hasura applies the permissions of that role to the help texts, whereas the admin role would bypass them.
+    # The admin is not used, because the installer writes its password file only on a new install, so the file
+    # no longer matches once an operator has changed the password. The test users have no role in test installs,
+    # so user2 holds the role for these checks only; the middleware reads the roles from ldap at each login.
+    - name: check the ai mcp server as a user with the role reporter
       vars:
         ai_mcp_test_reporter_role_dn: "cn=reporter,ou=role,{{ openldap_path }}"
         ai_mcp_test_reporter_user_dn: "uid=user2{{ test_postfix }},ou=tenant2{{ test_postfix }},ou=operator,ou=user,{{ openldap_path }}"
@@ -209,6 +161,33 @@
           changed_when: false
           no_log: true
 
+        - name: list the tools the ai mcp server offers to the reporter
+          ansible.builtin.uri:
+            url: "{{ ai_mcp_native_mcp_uri }}"
+            method: POST
+            status_code: 200
+            headers:
+              Accept: "application/json, text/event-stream"
+              Authorization: "Bearer {{ ai_mcp_test_reporter_token_pair.json.AccessToken }}"
+            body:
+              jsonrpc: "2.0"
+              id: 1
+              method: tools/list
+            body_format: json
+            return_content: true
+          register: ai_mcp_test_tools_list
+          changed_when: false
+
+        - name: the ai mcp server must offer the reporter its tools
+          assert:
+            that:
+              - "'get_current_user' in ai_mcp_test_tools_list.content"
+              - "'list_help_pages' in ai_mcp_test_tools_list.content"
+              - "'get_help_page' in ai_mcp_test_tools_list.content"
+            fail_msg: "unexpected tools/list response for the reporter: {{ ai_mcp_test_tools_list.content }}"
+
+        # the help pages are embedded when the installer builds the server, their texts come from the api
+        # with the jwt of the caller
         - name: read a page of the online help through the ai mcp server as reporter
           ansible.builtin.uri:
             url: "{{ ai_mcp_native_mcp_uri }}"
@@ -239,6 +218,31 @@
               - "'\"isError\":true' not in ai_mcp_test_help_page.content"
             fail_msg: "unexpected get_help_page response for a reporter: {{ ai_mcp_test_help_page.content }}"
 
+        - name: list the tools the ai mcp server offers to the reporter through apache
+          ansible.builtin.uri:
+            url: "{{ ai_mcp_test_public_uri }}"
+            method: POST
+            status_code: 200
+            headers:
+              Accept: "application/json, text/event-stream"
+              Authorization: "Bearer {{ ai_mcp_test_reporter_token_pair.json.AccessToken }}"
+            body:
+              jsonrpc: "2.0"
+              id: 1
+              method: tools/list
+            body_format: json
+            validate_certs: true
+            ca_path: "{{ internalca_trust_bundle }}"
+            return_content: true
+          register: ai_mcp_test_public_tools_list
+          changed_when: false
+
+        - name: apache must pass the ai mcp server's answer on unchanged
+          assert:
+            that:
+              - "'get_current_user' in ai_mcp_test_public_tools_list.content"
+            fail_msg: "unexpected tools/list response through apache: {{ ai_mcp_test_public_tools_list.content }}"
+
       always:
         # the cleanup handler deletes the test users but not their role memberships, so take the role
         # back here; a missing membership is tolerated so that a failed grant stays the reported error
@@ -256,31 +260,6 @@
             - "'No such attribute' not in ai_mcp_test_reporter_revoke.stderr"
           changed_when: ai_mcp_test_reporter_revoke.rc == 0
           become: true
-
-    - name: list the tools the ai mcp server offers to the admin through apache
-      ansible.builtin.uri:
-        url: "{{ ai_mcp_test_public_uri }}"
-        method: POST
-        status_code: 200
-        headers:
-          Accept: "application/json, text/event-stream"
-          Authorization: "Bearer {{ ai_mcp_test_admin_token_pair.json.AccessToken }}"
-        body:
-          jsonrpc: "2.0"
-          id: 1
-          method: tools/list
-        body_format: json
-        validate_certs: true
-        ca_path: "{{ internalca_trust_bundle }}"
-        return_content: true
-      register: ai_mcp_test_public_tools_list
-      changed_when: false
-
-    - name: apache must pass the ai mcp server's answer on unchanged
-      assert:
-        that:
-          - "'get_current_user' in ai_mcp_test_public_tools_list.content"
-        fail_msg: "unexpected tools/list response through apache: {{ ai_mcp_test_public_tools_list.content }}"
 
   rescue:
     - name: get ai mcp server service status

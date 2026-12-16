@@ -189,6 +189,12 @@ Create index idx_flow_nwgroup_member_nwobj on flow.nwgroup_member (nwobj_id);
 
 Create index idx_flow_svcgroup_member_svcobj on flow.svcgroup_member (svcobj_id);
 
+Create index idx_flow_sync_skip_cause_mgm on flow.sync_skip_cause (mgm_id);
+Create index idx_flow_sync_skip_cause_obj on flow.sync_skip_cause (obj_id);
+Create index idx_flow_sync_skip_cause_svc on flow.sync_skip_cause (svc_id);
+Create index idx_flow_sync_skip_cause_time_obj on flow.sync_skip_cause (time_obj_id);
+Create index idx_flow_sync_skip_cause_rule_rule on flow.sync_skip_cause_rule (rule_id);
+
 Create unique index if not exists service_flow_svcobj_id_active_only_one_per_mgm on firewall.nw_service (mgm_id, flow_svcobj_id) where flow_active = true;
 Create unique index if not exists service_flow_svcgrp_id_active_only_one_per_mgm on firewall.nw_service (mgm_id, flow_svcgrp_id) where flow_active = true;
 Create unique index if not exists time_object_flow_timeobj_id_active_only_one_per_mgm on firewall.time_object (mgm_id, flow_timeobj_id) where flow_active = true;

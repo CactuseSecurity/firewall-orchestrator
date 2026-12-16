@@ -1,5 +1,11 @@
 insert into config (config_key, config_value, config_user) VALUES ('DefaultLanguage', 'English', 0);
-insert into config (config_key, config_value, config_user) VALUES ('colorScheme', 'color_scheme_blue', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiTheme', 'fwo', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeBrand', '#054b8c', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeNav', '#054b8c', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeHeading', '#2684be', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemePageBg', '#eef2f6', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeTableHead', '#e3e9f0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeSoftColors', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('uiHostName', 'http://localhost:5000', 0);
 -- insert into config (config_key, config_value, config_user) VALUES ('maxMessages', '3', 0);
 insert into config (config_key, config_value, config_user) VALUES ('elementsPerFetch', '100', 0);
@@ -225,7 +231,13 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelValu
 INSERT INTO config (config_key, config_value, config_user) VALUES ('groupLabelValueFormat', '{id}', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('labelModellingMode', 'Standard', 0);
 
--- keys of personal settings (properties marked [UserConfigData] in ConfigData.cs)
+-- keys of personal settings (properties marked [UserConfigData] in the partial class ConfigData (ConfigData*.cs))
+INSERT INTO config (config_key, config_value, config_user) VALUES
+    ('installationTimeZone', current_setting('TimeZone'), 0),
+    ('userTimeZone', '', 0),
+    ('dateTimeFormat', 'iso', 0);
+INSERT INTO config_user_key (config_key) VALUES ('userTimeZone');
+INSERT INTO config_user_key (config_key) VALUES ('dateTimeFormat');
 INSERT INTO config_user_key (config_key) VALUES ('maxMessages');
 INSERT INTO config_user_key (config_key) VALUES ('elementsPerFetch');
 INSERT INTO config_user_key (config_key) VALUES ('defaultManagementRulebaseView');

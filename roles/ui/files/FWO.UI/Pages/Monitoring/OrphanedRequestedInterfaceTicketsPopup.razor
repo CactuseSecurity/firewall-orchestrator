@@ -46,7 +46,7 @@
                     <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("state"))" Field="@(x => x.TicketState)" Sortable="true" Filterable="true" />
                     <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.TicketCreationDate)" Sortable="true" Filterable="false">
                         <Template>
-                            @(context.TicketCreationDate?.ToString("g") ?? "-")
+                            @(context.TicketCreationDate.HasValue ? userConfig.FormatTime(context.TicketCreationDate) : "-")
                         </Template>
                     </Column>
                     <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("requested_interfaces"))" Field="@(x => x.InterfaceNames)" Sortable="true" Filterable="true" />

@@ -38,7 +38,7 @@
         </Column>
         <Column TableItem="FwoNotification" Title="@(userConfig.GetText("last_sent"))" Field="@(x => x.LastSent)" Sortable="true" Filterable="false" >
             <Template>
-                @(context.LastSent)
+                @(userConfig.FormatTime(context.LastSent))
                 @if(context.LastSent != null)
                 {
                     <div class="btn-group m-1">

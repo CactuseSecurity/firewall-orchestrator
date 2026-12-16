@@ -1,7 +1,8 @@
 @typeparam TItem
 @using BlazorTable
+@using FWO.Data.Flow
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+<div class="d-flex flex-wrap align-items-center gap-3 mb-2">
     <div class="input-group input-group-sm cwidth-400">
         <span class="input-group-text">@SearchLabel</span>
         <input type="text" class="form-control" value="@SearchText" @oninput="HandleSearchInput" />
@@ -17,17 +18,27 @@
             </button>
         }
     </div>
+    @if (Coverage != null && !string.IsNullOrEmpty(GapFilterLabel))
+    {
+        <div class="form-check">
+            <input class="form-check-input" id="@gapFilterId" type="checkbox" @bind="onlyGaps" @bind:after="UpdateShownItems">
+            <label class="form-check-label" for="@gapFilterId"><small>@($"{GapFilterLabel} ({gapCount})")</small></label>
+        </div>
+    }
 </div>
 
-@if (!string.IsNullOrWhiteSpace(SearchText))
+@if (!string.IsNullOrWhiteSpace(SearchText) || onlyGaps)
 {
     <div class="text-muted small mb-2">
-        @($"{FilteredCount} / {TotalCount}")
+        @($"{shownItems.Count} / {TotalCount}")
     </div>
+}
 
+@if (ShowWithoutSearch || !string.IsNullOrWhiteSpace(SearchText))
+{
     <Table TableClass="@TableClass"
            TableItem="TItem"
-           Items="FilteredItems"
+           Items="shownItems"
            PageSize="PageSize"
            ColumnReorder="true">
         @ChildContent
@@ -54,8 +65,26 @@
     [Parameter]
     public EventCallback<string> SearchTextChanged { get; set; }
 
+    /// <summary>
+    /// True if all rows are shown before anything is searched, e.g. in the catalogs of Settings > Flow; otherwise the
+    /// table only appears with a search text.
+    /// </summary>
     [Parameter]
-    public int FilteredCount { get; set; }
+    public bool ShowWithoutSearch { get; set; }
+
+    /// <summary>
+    /// In which managements the flow objects are mapped. If set, the rows that are flow objects or groups get their
+    /// count before the table sorts, so that a <c>FlowManagementCoverageColumn</c> can be sorted.
+    /// </summary>
+    [Parameter]
+    public FlowManagementCoverage? Coverage { get; set; }
+
+    /// <summary>
+    /// Label of the checkbox next to the search that shows only the flow objects missing in some management. The
+    /// checkbox is offered if the label and <see cref="Coverage"/> are set; the number of matching rows is appended.
+    /// </summary>
+    [Parameter]
+    public string GapFilterLabel { get; set; } = "";
 
     [Parameter]
     public int TotalCount { get; set; }
@@ -65,6 +94,32 @@
 
     [Parameter]
     public string TableClass { get; set; } = "table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header";
+
+    private readonly string gapFilterId = $"flowObjectGapFilter{Guid.NewGuid():N}";
+    private bool onlyGaps = false;
+    private List<TItem> shownItems = [];
+    private int gapCount;
+
+    protected override void OnParametersSet()
+    {
+        Coverage?.ApplyTo(FilteredItems.OfType<IFlowCatalogItem>());
+        UpdateShownItems();
+    }
+
+    /// <summary>
+    /// Takes the rows matching the search, and the gap filter if it is checked, once per change instead of per render.
+    /// </summary>
+    private void UpdateShownItems()
+    {
+        List<TItem> gaps = [.. FilteredItems.Where(HasGap)];
+        gapCount = gaps.Count;
+        shownItems = onlyGaps ? gaps : [.. FilteredItems];
+    }
+
+    private bool HasGap(TItem item)
+    {
+        return Coverage != null && item is IFlowCatalogItem catalogItem && Coverage.HasGap(catalogItem.Id);
+    }
 
     private async Task ClearSearch()
     {

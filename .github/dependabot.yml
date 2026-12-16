@@ -33,9 +33,17 @@ updates:
     directory: "/roles/"
     target-branch: "develop"
     schedule:
-      interval: "daily"
+      interval: "weekly"
     registries:
       - private-github
+    ignore:
+      # FWO targets .NET 10; major version 11 of these packages belongs to .NET 11
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.Validation"
+        update-types: ["version-update:semver-major"]
     groups:
       nuget-minor-and-patch:
         update-types:

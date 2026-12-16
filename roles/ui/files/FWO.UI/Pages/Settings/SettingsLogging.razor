@@ -278,7 +278,7 @@ else
         {
             Log.WriteAudit(
                 Title: "Log Data Import Settings",
-                Text: $"Log data import settings changed at {DateTimeOffset.Now:O}: {string.Join("; ", changes)}",
+                Text: $"Log data import settings changed at {DateTimeOffset.UtcNow:O}: {string.Join("; ", changes)}",
                 UserName: userConfig.User.Name,
                 UserDN: userConfig.User.Dn);
         }

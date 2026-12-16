@@ -90,11 +90,16 @@
 
     protected override void OnInitialized()
     {
-        if(Apps.Count > 0)
-        {
-            SelectedOwner = Apps.First();
-        }
         InterfaceName = userConfig.ModReqInterfaceName;
+    }
+
+    /// <summary>
+    /// Keeps the selected app valid for the current app list, preselecting the first app if needed.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        // Apps are loaded lazily when the popup opens, so the selection has to follow every parameter update
+        SelectedOwner = Apps.FirstOrDefault(app => app.Id == SelectedOwner.Id) ?? Apps.FirstOrDefault() ?? new();
     }
 
     private async Task SendRequest()

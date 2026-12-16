@@ -99,11 +99,11 @@ namespace FWO.Report
                 report.Append(OutputCsv(BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig).ToString()));
                 report.Append(OutputCsv(ticket.RequesterDisplayName));
                 report.Append(OutputCsv(ResolveStateName(ticket.StateId)));
-                report.Append(OutputCsv(ticket.CreationDate.ToString()));
-                report.Append(OutputCsv(ticket.CompletionDate.ToString()));
+                report.Append(OutputCsv(FwoTime.Iso(ticket.CreationDate)));
+                report.Append(OutputCsv(ticket.CompletionDate.HasValue ? FwoTime.Iso(ticket.CompletionDate.Value) : ""));
                 if (HasReferenceDateColumn())
                 {
-                    report.Append(OutputCsv(GetTicketReferenceDateValue(ticket)));
+                    report.Append(OutputCsv(GetTicketReferenceDateValue(ticket, true)));
                 }
                 if (HasAddInfoColumn())
                 {
@@ -136,7 +136,7 @@ namespace FWO.Report
             }
 
             report.AppendLine("</table>");
-            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report, new HtmlFrameOptions
+            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report, new HtmlFrameOptions
             {
                 OtherFilter = BuildWorkflowFilterSummary()
             });
@@ -231,8 +231,8 @@ namespace FWO.Report
             report.AppendLine($"<td>{BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.RequesterDisplayName)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(ticket.StateId))}</td>");
-            report.AppendLine($"<td>{ticket.CreationDate}</td>");
-            report.AppendLine($"<td>{ticket.CompletionDate}</td>");
+            report.AppendLine($"<td>{userConfig.FormatTime(ticket.CreationDate)}</td>");
+            report.AppendLine($"<td>{userConfig.FormatTime(ticket.CompletionDate)}</td>");
             if (HasReferenceDateColumn())
             {
                 report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(GetTicketReferenceDateValue(ticket))}</td>");
@@ -360,8 +360,8 @@ namespace FWO.Report
                 report.AppendLine($"<td>{approval.Id}</td>");
                 report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(approval.ApproverGroup)}</td>");
                 report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ResolveStateName(approval.StateId))}</td>");
-                report.AppendLine($"<td>{approval.DateOpened}</td>");
-                report.AppendLine($"<td>{approval.ApprovalDate}</td>");
+                report.AppendLine($"<td>{userConfig.FormatTime(approval.DateOpened)}</td>");
+                report.AppendLine($"<td>{userConfig.FormatTime(approval.ApprovalDate)}</td>");
                 report.AppendLine("</tr>");
             }
 
@@ -378,10 +378,10 @@ namespace FWO.Report
             return ReportType == ReportType.TicketChangeReport;
         }
 
-        private string GetTicketReferenceDateValue(WfTicket ticket)
+        private string GetTicketReferenceDateValue(WfTicket ticket, bool machineReadable = false)
         {
             DateTime? referenceDate = GetStoredTicketReferenceDate(ticket);
-            return referenceDate?.ToString() ?? "";
+            return machineReadable && referenceDate.HasValue ? FwoTime.Iso(referenceDate.Value) : userConfig.FormatTime(referenceDate);
         }
 
         private IEnumerable<WfTicket> GetSortedTickets()
@@ -490,7 +490,7 @@ namespace FWO.Report
         {
             StringBuilder report = new();
             report.AppendLine($"# report type: {userConfig.GetText(ReportType.ToString())}");
-            report.AppendLine($"# report generation date: {DateTime.Now.ToUniversalTime():yyyy-MM-ddTHH:mm:ssK} (UTC)");
+            report.AppendLine($"# report generation date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssK}");
             if (ReportType == ReportType.TicketChangeReport
                 && Query.QueryVariables.TryGetValue("ticket_time_start", out object? startObj)
                 && Query.QueryVariables.TryGetValue("ticket_time_end", out object? endObj))

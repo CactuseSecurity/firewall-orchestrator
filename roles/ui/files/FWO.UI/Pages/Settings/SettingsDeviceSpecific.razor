@@ -378,6 +378,7 @@ else
     /// <summary>Whether the local value of the field can be edited now: admin, not saving, and overridden at this level.</summary>
     private bool CanChangeLocalValue(DeviceSpecificFieldState state) => !saving && CanEdit && state.IsLocal;
 
+    /// <summary>Renders a node of the tree and, while it is open, its children.</summary>
     private RenderFragment RenderTreeNode(DeviceSpecificNode node) =>
         @<li class="nav-item @(node.Parent == null ? "" : "ms-2")">
             <button type="button" class="btn btn-sm w-100 text-start mb-1 @(form?.Node == node ? "btn-primary" : "btn-light")"

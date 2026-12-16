@@ -960,22 +960,35 @@ namespace FWO.Services
                 {
                     case ChangelogActionType.INSERT:
                     case ChangelogActionType.REACTIVATE:
-                        rulesToMap.Add(change.NewRule);
+                        AddIfPresent(rulesToMap, change.NewRule);
                         break;
 
                     case ChangelogActionType.DELETE:
                     case ChangelogActionType.DEACTIVATE:
-                        rulesToRemove.Add(change.OldRule);
+                        AddIfPresent(rulesToRemove, change.OldRule);
                         break;
 
                     case ChangelogActionType.CHANGE:
-                        rulesToRemove.Add(change.OldRule);
-                        rulesToMap.Add(change.NewRule);
+                        AddIfPresent(rulesToRemove, change.OldRule);
+                        AddIfPresent(rulesToMap, change.NewRule);
                         break;
                 }
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Adds a rule version of a change. An inserted rule has no old and a deleted rule no new version.
+        /// </summary>
+        /// <param name="rules">Rules to add the version to.</param>
+        /// <param name="rule">Rule version or null if the change has none.</param>
+        private static void AddIfPresent(List<Rule> rules, Rule? rule)
+        {
+            if (rule != null)
+            {
+                rules.Add(rule);
+            }
         }
     }
 }

@@ -28,6 +28,8 @@
 - name: evaluate the dotnet runtime loaded by {{ dotnet_service_name }}
   include_tasks: "{{ role_path }}/../lib/tasks/evaluate_loaded_dotnet_runtimes.yml"
   vars:
+    dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+    dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
     dotnet_process_maps: >-
       {{ dotnet_service_maps.content | b64decode if dotnet_service_maps.content is defined else '' }}
 

@@ -5,8 +5,8 @@
 # bring runtime security fixes to the host. Below the minimum, the dotnet packages installed through
 # the package manager are upgraded from the configured sources (apt pins such as the Microsoft origin
 # on the Ubuntu fallback still apply), unless dotnet_runtime_upgrade_below_minimum is false. A runtime
-# that is still below the minimum afterwards stops the installation. A runtime that meets the
-# minimum changes nothing.
+# that is still below the minimum afterwards stops the installation, or only warns with
+# dotnet_runtime_allow_below_minimum. A runtime that meets the minimum changes nothing.
 - name: read the installed dotnet runtimes
   command: dotnet --list-runtimes
   register: dotnet_runtimes_before
@@ -18,6 +18,9 @@
   include_tasks: evaluate_dotnet_runtime_versions.yml
   vars:
     dotnet_runtime_listing: "{{ dotnet_runtimes_before.stdout | default('') }}"
+    dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+    dotnet_eval_channel: "{{ dotnet_version }}"
+    dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
 
 - name: upgrade the dotnet packages to reach runtime {{ dotnet_min_runtime_version }}
   when:
@@ -72,12 +75,15 @@
       include_tasks: evaluate_dotnet_runtime_versions.yml
       vars:
         dotnet_runtime_listing: "{{ dotnet_runtimes_after.stdout | default('') }}"
+        dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+        dotnet_eval_channel: "{{ dotnet_version }}"
+        dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
 
 # In check mode the upgrade above is only reported, so the runtime cannot have changed yet.
-- name: require dotnet runtime {{ dotnet_min_runtime_version }} or newer
-  assert:
-    that: dotnet_runtime_shortfall | length == 0
-    fail_msg: >-
+- name: check dotnet runtime {{ dotnet_min_runtime_version }} or newer
+  when: not (ansible_check_mode and (dotnet_runtime_upgraded | default(false) | bool))
+  vars:
+    dotnet_runtime_shortfall_message: >-
       {{ dotnet_runtime_shortfall | join(' and ') }} {{ dotnet_min_runtime_version }} or newer is required,
       but this host provides {{ dotnet_runtime_shortfall_installed | default('none', true) }}.
       {% if not dotnet_runtime_upgrade_below_minimum | bool %}
@@ -92,14 +98,40 @@
       {%- endif %}
       Update the .NET {{ dotnet_version }} runtime of this host to {{ dotnet_min_runtime_version }} or newer
       (Microsoft.AspNetCore.App and Microsoft.NETCore.App, check with "dotnet --list-runtimes") and run the
-      installer again. The {{ product_name }} middleware and UI use the runtime of the host, so its security fixes
+      installer again. The {{ product_name }} middleware, UI and AI services use the runtime of the host, so its security fixes
       do not ship with {{ product_name }}.
-    quiet: true
-  vars:
     # "<framework> <version>" of every installed runtime of the frameworks below the minimum
     dotnet_runtime_shortfall_installed: >-
       {{ dotnet_runtime_evaluated_listing.splitlines()
          | select('search', '^(' ~ (dotnet_runtime_shortfall | map('regex_escape') | join('|')) ~ ') ')
          | map('regex_replace', '\s*\[.*$', '')
          | join(', ') }}
-  when: not (ansible_check_mode and (dotnet_runtime_upgraded | default(false) | bool))
+  block:
+    - name: require dotnet runtime {{ dotnet_min_runtime_version }} or newer
+      assert:
+        that: dotnet_runtime_shortfall | length == 0
+        fail_msg: >-
+          {{ dotnet_runtime_shortfall_message }}
+          To install anyway, e.g. while an offline mirror is not synchronized yet, set
+          dotnet_runtime_allow_below_minimum=true.
+        quiet: true
+      when: not dotnet_runtime_allow_below_minimum | bool
+
+    # the middleware and UI keep running on the old runtime; finalize does not restart them for it,
+    # because a restart cannot load a runtime the host does not have
+    - name: warn that dotnet runtime {{ dotnet_min_runtime_version }} or newer is missing
+      debug:
+        msg: >-
+          WARNING: {{ dotnet_runtime_shortfall_message }}
+          Installing anyway because dotnet_runtime_allow_below_minimum is set - the runtime security
+          fixes of {{ dotnet_min_runtime_version }} are missing on this host.
+      when:
+        - dotnet_runtime_allow_below_minimum | bool
+        - dotnet_runtime_shortfall | length > 0
+
+    - name: remember that the dotnet runtime stays below the minimum
+      set_fact:
+        dotnet_runtime_below_minimum_allowed: true
+      when:
+        - dotnet_runtime_allow_below_minimum | bool
+        - dotnet_runtime_shortfall | length > 0

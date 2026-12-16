@@ -140,14 +140,18 @@
     state: reloaded
   become: true
 
-# also catches a service left on the old runtime by an earlier run that upgraded the runtime and then failed
-- name: find middleware and UI processes running on a dotnet runtime below {{ dotnet_min_runtime_version }}
+# also catches a service left on the old runtime by an earlier run that upgraded the runtime and then failed;
+# skipped when the host runtime itself stays below the minimum (dotnet_runtime_allow_below_minimum), because
+# a restart cannot load a runtime the host does not have
+- name: find dotnet service processes running on a dotnet runtime below {{ dotnet_min_runtime_version }}
   include_tasks: find_service_on_outdated_dotnet_runtime.yml
   loop: >-
     {{ ([product_name ~ '-middleware'] if 'middlewareserver' in group_names else [])
-       + ([product_name ~ '-ui'] if 'frontends' in group_names else []) }}
+       + ([product_name ~ '-ui'] if 'frontends' in group_names else [])
+       + ([ai_mcp_service_name, ai_harness_service_name] if ai_server_on_host | bool else []) }}
   loop_control:
     loop_var: dotnet_service_name
+  when: not dotnet_runtime_below_minimum_allowed | default(false) | bool
 
 - name: finally restart MW
   ansible.builtin.systemd:
@@ -163,6 +167,16 @@
     state: restarted
   become: true
   when: "'frontends' in group_names and (ui_deploy_changed | default(false) or internalca_client_identity_changed | default(false) or dotnet_runtime_upgraded | default(false) | bool or (product_name ~ '-ui') in dotnet_services_on_outdated_runtime | default([]))"
+
+# the ai role restarts its services after a dotnet runtime upgrade of this run; this catches those an
+# earlier run left on the old runtime
+- name: finally restart AI services still running on an outdated dotnet runtime
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+  become: true
+  loop: "{{ [ai_mcp_service_name, ai_harness_service_name] | select('in', dotnet_services_on_outdated_runtime | default([])) | list }}"
+  when: ai_server_on_host | bool
 
 # the importer is deliberately not started here: it has to come up after every task which restarts
 # one of its dependencies, and the plays which follow this role still restart the middleware and

@@ -93,13 +93,13 @@ namespace FWO.Test
         [Test]
         public async Task FullMgmRollback_DeletesEveryImportAndLatestConfig_WhenSettingIsEnabled()
         {
-            // FullMgmRollback queries getLastImport once for the initial count check and then again
-            // inside the loop until no import id remains. Two loop iterations return an id (each
-            // triggering a rollback), the third returns null to stop; afterwards the latest config
-            // row of the management is removed.
+            // FullMgmRollback queries getLastImport once for the initial count check, then collects
+            // all import ids of the management via getImportIdsByManagement and rolls them back in a
+            // single batch (one data-only rollback call); afterwards the latest config row is removed.
             RecordingRollbackApiConn apiConnection = new()
             {
-                RemainingImportIds = new Queue<long?>([99, 10, 9, null])
+                RemainingImportIds = new Queue<long?>([99]),
+                ManagementImportIds = [99, 10]
             };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             ImportRollback component = RenderRollbackComponent(context, managementId: 42);
@@ -108,7 +108,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(2));
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
                 Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
             });
         }
@@ -157,7 +157,11 @@ namespace FWO.Test
         [Test]
         public async Task ConfirmedFullRollbackRemovesLatestConfiguration()
         {
-            RecordingRollbackApiConn apiConnection = new();
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([88]),
+                ManagementImportIds = [88]
+            };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             List<bool> closingStates = [];
             IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context, [], closingStates);
@@ -227,7 +231,7 @@ namespace FWO.Test
             RecordingRollbackApiConn apiConnection = new()
             {
                 RemainingImportIds = new Queue<long?>([88]),
-                ThrowOnGetLastImportCall = 2
+                ThrowOnGetImportIds = true
             };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             List<Exception?> errors = [];
@@ -235,10 +239,12 @@ namespace FWO.Test
 
             await InvokePrivateAsync(component, "FullMgmRollback");
 
+            // a failed enumeration must not roll back data or remove the latest config
             Assert.Multiple(() =>
             {
                 Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
-                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.RollbackImportCallCount, Is.Zero);
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
             });
         }
 
@@ -274,7 +280,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
-                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
             });
         }
 
@@ -439,10 +445,14 @@ namespace FWO.Test
             public int ThrowOnGetLastImportCall { get; init; }
             public bool ThrowOnRollback { get; init; }
             public bool ThrowOnDelete { get; init; }
+            public bool ThrowOnGetImportIds { get; init; }
 
             // sequence of "latest import id" answers returned by getLastImport; a null id signals
-            // that no more imports remain for the management.
+            // that no import exists for the management.
             public Queue<long?> RemainingImportIds { get; init; } = new([null]);
+
+            // import ids returned by getImportIdsByManagement for the full-management rollback.
+            public IReadOnlyList<long> ManagementImportIds { get; init; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -457,6 +467,13 @@ namespace FWO.Test
                         throw new InvalidOperationException("Import lookup failed");
                     long? nextId = RemainingImportIds.Count > 0 ? RemainingImportIds.Dequeue() : null;
                     List<ImportControl> result = nextId == null ? [] : [new ImportControl { ControlId = nextId.Value }];
+                    return Task.FromResult((QueryResponseType)(object)result);
+                }
+                if (query == ImportQueries.getImportIdsByManagement && typeof(QueryResponseType) == typeof(List<ImportControl>))
+                {
+                    if (ThrowOnGetImportIds)
+                        throw new InvalidOperationException("Import enumeration failed");
+                    List<ImportControl> result = ManagementImportIds.Select(id => new ImportControl { ControlId = id }).ToList();
                     return Task.FromResult((QueryResponseType)(object)result);
                 }
                 if (query == ImportQueries.rollbackImport && typeof(QueryResponseType) == typeof(ReturnId))

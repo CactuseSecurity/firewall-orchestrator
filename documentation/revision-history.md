@@ -4,6 +4,9 @@
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.
 - Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
+- improve import rollback: an import that fails after it has already written data keeps its import_control record, so the error stays visible in the UI. Its rule label changes are rolled back together with its data (importer may now delete the label change events of an import). Imports that fail before any data was written - a failed login above all - are still removed completely and remain visible only as a failed import attempt of the management.
+- optimize full management rollback to roll back all imports in a single mutation call
+- report import rollback failures instead of silently showing success
 
 ## 10.2.1 - Unreleased
 - Guardicore labels: further addresses of assets carrying a label (a second network interface, a container bridge such as 172.17.0.1) no longer fail label writes. The variance analysis no longer requests removing addresses of assets that carry the label through a modelled address, unless another asset carrying the label holds them too; the firewall writer lets addresses no IP criterion holds leave the label with assets that no longer match it after the write and only fails the task, naming the addresses and assets, for assets that still carry the label

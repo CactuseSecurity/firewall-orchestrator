@@ -127,6 +127,30 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A button writing manual targets that is blocked by a running request releases nothing: no request takes its
+        /// release over, so the tasks on manual targets stay with a person and are not hidden.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_BlockedButtonWritingManualTargets_DoesNotHideTheManualTasks()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            apiConnection.UnfinishedRequests.Add(new ExternalRequest { Id = 99, TicketId = kTicketId, ExtRequestState = ExtStates.ExtReqInProgress.ToString() });
+            using ExternalRequestHandler handler = new ExternalRequestHandler(new SimulatedUserConfig(), apiConnection, null)
+                .WithProvisioningSettings(new GlobalDeviceSpecificSettings { ImplementationMode = ProvisioningImplementationMode.Manual });
+
+            bool result = await handler.StartProvisioning(kTicketId, writeManualTargets: true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
         /// <summary>Tasks marked for a request that could not be created are shown again, as nothing writes them.</summary>
         [Test]
         public async Task StartProvisioning_RequestCannotBeCreated_HandsTheMarkedTasksBack()
@@ -180,6 +204,33 @@ namespace FWO.Test
                 Assert.That(result, Is.True);
                 Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
                 Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// A state that keeps the request running, or a final state that could not be stored, leaves the tasks to the
+        /// provisioning, which still writes them.
+        /// </summary>
+        [TestCase(ExtStates.ExtReqInProgress, false)]
+        [TestCase(ExtStates.ExtReqRequested, false)]
+        [TestCase(ExtStates.ExtReqDiscarded, true)]
+        public async Task PatchStateByAdmin_RequestStillProcessed_KeepsTheMarks(ExtStates state, bool stateWriteFails)
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            if (stateWriteFails)
+            {
+                apiConnection.FailingQueries.Add(ExtRequestQueries.updateExtRequestFinal);
+            }
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.PatchStateByAdmin(Request(state.ToString()));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
             }
         }
 

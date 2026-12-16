@@ -71,12 +71,11 @@ namespace FWO.Middleware.Server
                 }
                 List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
                 bool blocked = BlocksNewRequests(unfinishedRequests, writeManualTargets);
-                ProvisioningRelease? release = writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
-                if (blocked)
-                {
-                    // the release a button gave the running request holds for the tasks after it
-                    release ??= unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null);
-                }
+                // a blocked button releases nothing, as no request takes its release over; the release a button gave
+                // the running request holds for the tasks after it
+                ProvisioningRelease? release = blocked
+                    ? ReleaseOf(previousRequest) ?? unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null)
+                    : writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
                 // the gaps are reported when the provisioning reaches them
                 ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release, reportGaps: !blocked);
                 // marked also while another request of the ticket runs, so that nobody implements a task FWO writes later

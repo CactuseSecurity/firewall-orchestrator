@@ -42,7 +42,19 @@ namespace FWO.Services.Workflow
         /// events following it, e.g. a chain of auto-forwards, move all tasks, as the user cannot see the tasks in states
         /// of other groups and the chain would otherwise stop there.
         /// </summary>
-        private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && (!SystemContext || ActsForCaller) && stateEventActionDepth == 0;
+        private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && ActsDirectlyForPerson;
+
+        /// <summary>
+        /// Whether the promotion is done directly by a person, in the UI or by a button the middleware executes for the
+        /// user, and not by a job or the actions of a state event.
+        /// </summary>
+        private bool ActsDirectlyForPerson => (!SystemContext || ActsForCaller) && stateEventActionDepth == 0;
+
+        /// <summary>
+        /// Whether a promotion by a person leaves an implementation task to the provisioning, as it is writing the task
+        /// (see <see cref="IsBeingImplementedAutomatically"/>).
+        /// </summary>
+        private bool IsLeftToTheProvisioning(WfImplTask implTask) => ActsDirectlyForPerson && IsBeingImplementedAutomatically(implTask);
 
         /// <summary>
         /// Marks the actions of a state event (e.g. on set, on leave) as running until the returned scope is disposed:
@@ -164,8 +176,9 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Promotes the request tasks of the active ticket the acting user can see, with their approvals, and then the ticket:
         /// into the requested state if no request task is left behind, otherwise into the state derived from its request tasks.
-        /// A request task with open implementation tasks the user does not see, e.g. as the provisioning is writing them,
-        /// only gets its visible implementation tasks promoted and follows all of them; it counts as left behind.
+        /// A request task with open implementation tasks the user may not promote, as the user does not see them or the
+        /// provisioning is writing them, only gets the other implementation tasks promoted and follows all of them; it
+        /// counts as left behind.
         /// </summary>
         private async Task<bool> PromoteVisibleTasksAndActTicket(TicketPromotionRequest request)
         {
@@ -175,17 +188,18 @@ namespace FWO.Services.Workflow
                 ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
                 return false;
             }
-            HashSet<long> partlyLoadedTaskIds = GetTaskIdsWithUnloadedImplTasks(request.StoredTicket, visibleTasks, request.TargetStateId);
-            List<WfReqTask> tasksToPromote = [.. visibleTasks.Where(reqTask => !partlyLoadedTaskIds.Contains(reqTask.Id))];
-            List<WfReqTask> partlyLoadedTasks = [.. visibleTasks.Where(reqTask => partlyLoadedTaskIds.Contains(reqTask.Id))];
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(visibleTasks);
+            HashSet<long> partlyPromotableTaskIds = GetTaskIdsPromotedInPart(request.StoredTicket, visibleTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
+            List<WfReqTask> tasksToPromote = [.. visibleTasks.Where(reqTask => !partlyPromotableTaskIds.Contains(reqTask.Id))];
+            List<WfReqTask> partlyPromotableTasks = [.. visibleTasks.Where(reqTask => partlyPromotableTaskIds.Contains(reqTask.Id))];
 
             // the request tasks promoted with the ticket in the planning phase are planned by the user
             HashSet<long> promotedTaskIds = [.. tasksToPromote.Where(reqTask => reqTask.StateId < request.TargetStateId).Select(reqTask => reqTask.Id)];
             await UpdateRequestTasksFromTicket(targetTicketStateId: request.TargetStateId, approvalComment: request.Comment,
                 storedTicket: request.StoredTicket, requestTasksToUpdate: tasksToPromote);
             await UpgradeImplTaskStatesToReqTasksInPlanning(tasksToPromote);
-            HashSet<long> partlyPromotedTaskIds = await PromoteLoadedImplTasks(partlyLoadedTasks, request.TargetStateId);
-            if (tasksToPromote.Count == 0 && partlyLoadedTasks.Count > 0 && partlyPromotedTaskIds.Count == 0)
+            HashSet<long> partlyPromotedTaskIds = await PromoteLoadedImplTasks(partlyPromotableTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
+            if (tasksToPromote.Count == 0 && partlyPromotableTasks.Count > 0 && partlyPromotedTaskIds.Count == 0)
             {
                 ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
                 return false;
@@ -238,20 +252,23 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Gets the request tasks whose stored implementation tasks below the target state are not all loaded, e.g. hidden
-        /// from the user by visibility or as written automatically: set to the target state, they would pass them.
+        /// Gets the request tasks with an implementation task below the target state that the promotion may not move: one
+        /// the loaded ticket leaves out (see <see cref="AllImplTasksOf"/>), one the acting user does not see, or one the
+        /// provisioning is writing. Set to the target state as a whole, they would pass it.
         /// </summary>
         /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
         /// <param name="reqTasks">Loaded request tasks.</param>
         /// <param name="targetStateId">Target state of the promotion.</param>
-        private static HashSet<long> GetTaskIdsWithUnloadedImplTasks(WfTicket? storedTicket, List<WfReqTask> reqTasks, int targetStateId)
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow, see <see cref="PrepareVisibilityCheck"/>.</param>
+        private HashSet<long> GetTaskIdsPromotedInPart(WfTicket? storedTicket, List<WfReqTask> reqTasks, int targetStateId,
+            HashSet<int> exclusiveVisibilityGroupIds)
         {
             HashSet<long> taskIds = [];
             foreach (WfReqTask reqTask in reqTasks)
             {
                 HashSet<long> loadedIds = [.. reqTask.ImplementationTasks.Select(implTask => implTask.Id)];
-                if (StoredVersion(storedTicket, reqTask)?.ImplementationTasks
-                    .Any(implTask => !loadedIds.Contains(implTask.Id) && implTask.StateId < targetStateId) == true)
+                if (AllImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < targetStateId && (!loadedIds.Contains(implTask.Id)
+                    || !IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds) || IsLeftToTheProvisioning(implTask))))
                 {
                     taskIds.Add(reqTask.Id);
                 }
@@ -266,23 +283,19 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Promotes the loaded implementation tasks of the given request tasks the acting user can see; each request task
-        /// follows all its implementation tasks, the loaded and the stored ones.
+        /// Promotes the loaded implementation tasks of the given request tasks the acting user can see and the provisioning
+        /// is not writing; each request task follows all its implementation tasks, the loaded and the stored ones.
         /// </summary>
         /// <returns>The ids of the request tasks with a promoted implementation task.</returns>
-        private async Task<HashSet<long>> PromoteLoadedImplTasks(List<WfReqTask> reqTasks, int targetStateId)
+        private async Task<HashSet<long>> PromoteLoadedImplTasks(List<WfReqTask> reqTasks, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds)
         {
             HashSet<long> promotedTaskIds = [];
-            if (reqTasks.Count == 0)
-            {
-                return promotedTaskIds;
-            }
-            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(reqTasks);
             foreach (WfReqTask reqTask in reqTasks.OrderBy(task => task.TaskNumber))
             {
-                Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks that are not loaded; " +
-                    "only the loaded ones are promoted, and the request task follows all of them.");
-                if (await PromoteManualImplTasks(reqTask, FrozenSet<long>.Empty, targetStateId, exclusiveVisibilityGroupIds) > 0)
+                Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks the promotion may not move; " +
+                    "only the others are promoted, and the request task follows all of them.");
+                FrozenSet<long> writtenAutomatically = reqTask.ImplementationTasks.Where(IsLeftToTheProvisioning).Select(implTask => implTask.Id).ToFrozenSet();
+                if (await PromoteManualImplTasks(reqTask, writtenAutomatically, targetStateId, exclusiveVisibilityGroupIds) > 0)
                 {
                     promotedTaskIds.Add(reqTask.Id);
                 }

@@ -413,6 +413,8 @@ namespace FWO.Test
             };
             WfReqTask assignedTask = ReqTask(2, kHiddenState, kAutomaticManagementId);
             assignedTask.AssignedGroup = kAssignedGroupDn;
+            // an implementation task the caller does not see would keep its request task back
+            assignedTask.ImplementationTasks[0].AssignedGroup = kAssignedGroupDn;
             WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kAutomaticManagementId), assignedTask);
 
             bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
@@ -641,6 +643,66 @@ namespace FWO.Test
                 Assert.That(ticket.StateId, Is.EqualTo(kImplementedState));
                 Assert.That(promotedByButton, Is.True);
                 Assert.That(ReqTaskState(nextTicket, 4), Is.EqualTo(kHiddenState), "after the event, a button of the user is narrowed again");
+            });
+        }
+
+        /// <summary>
+        /// In the middleware every task is loaded: a request task with an implementation task in a state the caller does
+        /// not see is not set to the target state as a whole; its visible task is promoted, and it follows both.
+        /// </summary>
+        [Test]
+        public async Task AllSelection_CallerContext_ImplTaskTheCallerCannotSee_KeepsTheRequestTaskBack()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(VisibilityBased: true, SystemContext: true, ActsForCaller: true));
+            WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kManualManagementId);
+            reqTask.ImplementationTasks[1].StateId = kHiddenState;
+            WfTicket ticket = Ticket(handler, reqTask, ReqTask(2, kOpenState, kManualManagementId));
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kHiddenState));
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
+                Assert.That(ReqTaskState(handler.ActTicket, 2), Is.EqualTo(kImplementedState));
+                Assert.That(handler.ActTicket.StateId, Is.LessThan(kImplementedState));
+            });
+        }
+
+        /// <summary>
+        /// A button of a person leaves a task the provisioning is writing to the provisioning, also where every task is
+        /// loaded; the actions of a state event move it like any other task.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AllSelection_ImplTaskBeingWrittenAutomatically_IsLeftToTheProvisioning(bool stateEvent)
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(SystemContext: true, ActsForCaller: true));
+            WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kAutomaticManagementId);
+            reqTask.ImplementationTasks[1].SetImplementedAutomatically(true);
+            WfTicket ticket = Ticket(handler, reqTask);
+
+            bool promoted;
+            using (stateEvent ? handler.BeginStateEventActions() : null)
+            {
+                promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                if (stateEvent)
+                {
+                    Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kImplementedState), "the request task is promoted as a whole");
+                    return;
+                }
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kOpenState));
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
             });
         }
 

@@ -3,7 +3,7 @@ namespace FWO.Ai.Harness.Mcp;
 /// <summary>Publishes the enabled servers independently of the AI model factory.</summary>
 internal sealed class ExternalMcpServers(Func<ExternalMcpServer, HttpMessageHandler>? transportHandlerFactory = null)
 {
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     private Dictionary<Guid, ExternalMcpServer> current = [];
 
     /// <summary>Creates a transport handler that keeps redirects from escaping the configured endpoint.</summary>

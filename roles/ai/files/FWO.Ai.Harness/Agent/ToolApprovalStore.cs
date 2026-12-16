@@ -12,7 +12,7 @@ internal sealed class ToolApprovalStore(TimeProvider? timeProvider = null)
 {
     private const int kMaxPendingApprovals = 512;
     private static readonly TimeSpan kLifetime = TimeSpan.FromMinutes(5);
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     private readonly Dictionary<string, PendingApproval> pending = new(StringComparer.Ordinal);
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 

@@ -48,7 +48,7 @@ internal class UiExternalMcpSettingsTest
         page.Find(kToggle).Change(true);
         page.WaitForAssertion(() => Assert.That(api.Saved!.Enabled, Is.True));
         page.Find("section button.btn-danger").Click();
-        page.FindAll("button.btn-danger").Last().Click();
+        page.FindAll("button.btn-danger")[^1].Click();
         page.WaitForAssertion(() => Assert.That(api.Saved, Is.Null));
     }
 

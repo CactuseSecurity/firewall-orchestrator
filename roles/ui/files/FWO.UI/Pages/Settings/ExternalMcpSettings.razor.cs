@@ -108,7 +108,8 @@ public partial class ExternalMcpSettings
         ? "ai_external_mcp_token_manual" : "ai_external_mcp_token_discovery");
 
     /// <summary>Updates the server switch independently of the provider settings.</summary>
-    private Task ToggleAsync(ExternalMcpServerSettings server) => MutateAsync(async () =>
+    /// <returns>Whether the switch was stored.</returns>
+    private Task<bool> ToggleAsync(ExternalMcpServerSettings server) => MutateAsync(async () =>
     {
         MutationResult result = await apiConnection.SendQueryAsync<MutationResult>(AiQueries.updateExternalMcpServer,
             new { id = server.Id, expectedRevision = server.Revision, changes = new { revision = Guid.NewGuid(), enabled = !server.Enabled } });

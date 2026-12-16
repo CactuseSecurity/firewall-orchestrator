@@ -29,7 +29,7 @@ namespace FWO.Ui.Services
         /// <summary>
         /// Class of the paragraph that shows an answer as plain text; the chat panel keeps its line breaks.
         /// </summary>
-        public const string kPlainTextClass = "ai-chat-plain-text";
+        internal const string kPlainTextClass = "ai-chat-plain-text";
 
         private const string kLogTitle = "AI chat";
         private const string kHelpRoute = "help";

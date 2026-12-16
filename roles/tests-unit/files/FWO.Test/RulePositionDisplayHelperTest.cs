@@ -1,0 +1,79 @@
+using FWO.Config.Api;
+using FWO.Config.Api.Data;
+using FWO.Data.RulePositioning;
+using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.RulePositioning.CheckPoint;
+using FWO.Data.Workflow;
+using FWO.Ui.Services;
+using NUnit.Framework;
+
+namespace FWO.Test;
+
+[TestFixture]
+public class RulePositionDisplayHelperTest
+{
+    [Test]
+    public void FormatForTask_ShowsTheStoredPosition()
+    {
+        WfImplTask task = new()
+        {
+            RulePosition = new CheckPointRulePosition("layer-1", CheckPointPositionAnchorKind.Bottom, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase),
+            RulePositioningStatus = RulePositioningTaskStatus.kStored
+        };
+
+        Assert.That(RulePositionDisplayHelper.FormatForTask(task, new StatusUserConfig()), Is.EqualTo("At end of layer layer-1"));
+    }
+
+    [TestCase(null, null, 0, "")]
+    [TestCase(RulePositioningTaskStatus.kStored, null, 1, "")]
+    [TestCase(RulePositioningTaskStatus.kPending, null, 1, "Being calculated")]
+    [TestCase(RulePositioningTaskStatus.kFailed, "NoSuccessfulImport", 1, "Could not be calculated: NoSuccessfulImport")]
+    [TestCase(RulePositioningTaskStatus.kFailed, null, 1, "Could not be calculated: unknown")]
+    [TestCase(RulePositioningTaskStatus.kTimedOut, null, 2, "Not calculated in time (2 attempt(s)), retried automatically")]
+    [TestCase(RulePositioningTaskStatus.kTimedOut, null, RulePositioningTaskStatus.kMaxAttempts,
+        "Not calculated after 5 attempts, not retried any more")]
+    public void FormatForTask_ShowsTheStatusWithoutPosition(string? status, string? failure, int attempts, string expected)
+    {
+        WfImplTask task = new() { RulePositioningStatus = status, RulePositioningFailure = failure, RulePositioningAttempts = attempts };
+
+        Assert.That(RulePositionDisplayHelper.FormatForTask(task, new StatusUserConfig()), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void FormatForTask_ReturnsMarkupInTheFailureAsPlainTextForRazorEncoding()
+    {
+        const string payload = "<img src=x onerror=\"alert('x')\">";
+        WfImplTask task = new() { RulePositioningStatus = RulePositioningTaskStatus.kFailed, RulePositioningFailure = payload };
+
+        Assert.That(RulePositionDisplayHelper.FormatForTask(task, new StatusUserConfig()),
+            Is.EqualTo($"Could not be calculated: {payload}"));
+    }
+
+    [TestCase(0, ConfigData.kDefaultRulePositioningTimeout)]
+    [TestCase(-5, ConfigData.kDefaultRulePositioningTimeout)]
+    [TestCase(90, 90)]
+    [TestCase(ConfigData.kMaximumRulePositioningTimeout + 1, ConfigData.kMaximumRulePositioningTimeout)]
+    public void GetRulePositioningTimeLimit_UsesDefaultAndMaximum(int configured, int expectedSeconds)
+    {
+        ConfigData configData = new() { RulePositioningTimeout = configured };
+
+        Assert.That(configData.GetRulePositioningTimeLimit(), Is.EqualTo(TimeSpan.FromSeconds(expectedSeconds)));
+    }
+
+    private sealed class StatusUserConfig : UserConfig
+    {
+        public override string GetText(string key)
+        {
+            return key switch
+            {
+                "rule_position_at_end_of_layer" => "At end of layer {0}",
+                "rule_positioning_pending" => "Being calculated",
+                "rule_positioning_failed" => "Could not be calculated: {0}",
+                "rule_positioning_timed_out" => "Not calculated in time ({0} attempt(s)), retried automatically",
+                "rule_positioning_given_up" => "Not calculated after {0} attempts, not retried any more",
+                _ => key
+            };
+        }
+    }
+}

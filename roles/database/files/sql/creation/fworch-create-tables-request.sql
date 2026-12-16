@@ -307,7 +307,11 @@ create table request.impltask
 	target_end_date timestamptz,
 	mgm_id int, -- management the task is implemented on; NULL means the management of the request task
 	rule_position jsonb,
-	additional_info varchar -- bookkeeping values as JSON object of strings, e.g. the uids of the rules written to the firewall
+	additional_info varchar, -- bookkeeping values as JSON object of strings, e.g. the uids of the rules written to the firewall
+	rule_positioning_status varchar, -- pending, stored, failed or timed_out; NULL if no position was ever calculated
+	rule_positioning_failure varchar, -- failure category of the last failed calculation
+	rule_positioning_attempts int NOT NULL DEFAULT 0,
+	rule_positioning_time timestamptz -- start or end of the last calculation attempt
 );
 
 -- Records which state the workflow actions of an object were last executed for, so that

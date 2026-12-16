@@ -132,6 +132,29 @@ namespace FWO.Config.Api.Data
         [JsonProperty("whileSetActionSleepTime"), JsonPropertyName("whileSetActionSleepTime")]
         public int WhileSetActionSleepTime { get; set; } = 10;
 
+        /// <summary>
+        /// Time in seconds that one workflow operation may spend on calculating the rule positions of the implementation
+        /// tasks it creates. Positions not calculated in time are calculated later by the middleware.
+        /// </summary>
+        [JsonProperty("rulePositioningTimeout"), JsonPropertyName("rulePositioningTimeout")]
+        public int RulePositioningTimeout { get; set; } = kDefaultRulePositioningTimeout;
+
+        /// <summary>Default of <see cref="RulePositioningTimeout"/> in seconds.</summary>
+        public const int kDefaultRulePositioningTimeout = 60;
+
+        /// <summary>Largest accepted value of <see cref="RulePositioningTimeout"/> in seconds.</summary>
+        public const int kMaximumRulePositioningTimeout = 3600;
+
+        /// <summary>
+        /// Time limit of the rule positioning of one workflow operation: the configured seconds, the default if the value
+        /// is not positive, at most <see cref="kMaximumRulePositioningTimeout"/>.
+        /// </summary>
+        public TimeSpan GetRulePositioningTimeLimit()
+        {
+            int seconds = RulePositioningTimeout > 0 ? RulePositioningTimeout : kDefaultRulePositioningTimeout;
+            return TimeSpan.FromSeconds(Math.Min(seconds, kMaximumRulePositioningTimeout));
+        }
+
         [JsonProperty("externalRequestWaitCycles"), JsonPropertyName("externalRequestWaitCycles")]
         public int ExternalRequestWaitCycles { get; set; } = 0;
 

@@ -9,7 +9,10 @@ public interface IRulePositioningWorkflowCaller
     /// <summary>Checks task shape and identity before loading any external context.</summary>
     bool IsApplicable(WfReqTask? requestTask, WfImplTask? implementationTask);
 
-    /// <summary>Runs one independent best-effort calculation and persistence attempt.</summary>
+    /// <summary>
+    /// Runs one best-effort calculation and persistence attempt and records its status on the implementation task.
+    /// A calculation that the token stops is recorded as timed out, so that it is retried, and is not thrown.
+    /// </summary>
     Task<RulePositioningWorkflowOutcome> CalculateAndPersistAsync(
         WfReqTask requestTask,
         WfImplTask implementationTask,
@@ -22,7 +25,8 @@ public enum RulePositioningWorkflowStatus
     NotApplicable,
     Stored,
     ClearedAfterFailure,
-    PersistenceFailed
+    PersistenceFailed,
+    TimedOut
 }
 
 /// <summary>Safe typed result of one rule-positioning workflow call.</summary>

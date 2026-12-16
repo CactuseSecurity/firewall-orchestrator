@@ -1,12 +1,38 @@
 using FWO.Config.Api;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
+using FWO.Data.Workflow;
 
 namespace FWO.Ui.Services;
 
 /// <summary>Formats persisted rule positions for human-readable workflow displays.</summary>
 public static class RulePositionDisplayHelper
 {
+    /// <summary>
+    /// Returns the localized rule position of an implementation task, or, while it has none, the state of its
+    /// calculation: running, failed with its reason, or timed out and retried.
+    /// </summary>
+    public static string FormatForTask(WfImplTask implementationTask, UserConfig userConfig)
+    {
+        if (implementationTask.RulePosition != null)
+        {
+            return Format(implementationTask.RulePosition, userConfig);
+        }
+        return implementationTask.RulePositioningStatus switch
+        {
+            RulePositioningTaskStatus.kPending => userConfig.GetText("rule_positioning_pending"),
+            RulePositioningTaskStatus.kFailed => string.Format(
+                userConfig.GetText("rule_positioning_failed"),
+                implementationTask.RulePositioningFailure ?? userConfig.GetText("unknown")),
+            RulePositioningTaskStatus.kTimedOut => string.Format(
+                userConfig.GetText(implementationTask.RulePositioningAttempts >= RulePositioningTaskStatus.kMaxAttempts
+                    ? "rule_positioning_given_up"
+                    : "rule_positioning_timed_out"),
+                implementationTask.RulePositioningAttempts),
+            _ => ""
+        };
+    }
+
     /// <summary>Returns a localized description of a rule position or its JSON fallback.</summary>
     public static string Format(RulePosition? rulePosition, UserConfig userConfig)
     {

@@ -479,21 +479,32 @@ internal class RulePositioningWorkflowCallerTest
     }
 
     [Test]
-    public async Task CalculateAndPersistAsync_CallerCancellationDoesNotLogCalculationFailure()
+    public async Task CalculateAndPersistAsync_CancelledBeforeStartRecordsTimeoutWithoutAttempt()
     {
         RecordingApiConnection api = new();
         RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
         (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
+        RulePositioningWorkflowOutcome? outcome = null;
 
         string output = await ConsoleOutput.CaptureAsync(async () =>
         {
-            Assert.CatchAsync<OperationCanceledException>(async () =>
-                await caller.CalculateAndPersistAsync(requestTask, implementationTask, cancellation.Token));
+            outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, cancellation.Token);
         });
 
-        Assert.That(CalculationErrorLines(output), Is.Empty);
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome!.Status, Is.EqualTo(RulePositioningWorkflowStatus.TimedOut));
+            Assert.That(CalculationErrorLines(output), Is.Empty);
+            Assert.That(api.StartWrites, Is.Zero);
+            Assert.That(api.TargetReads, Is.Zero);
+            Assert.That(api.PositionWrites, Is.Zero);
+            Assert.That(api.StatusWrites, Is.EqualTo(1));
+            Assert.That(api.LastStatus, Is.EqualTo(RulePositioningTaskStatus.kTimedOut));
+            Assert.That(output, Does.Contain("timed out for implementation task"));
+            Assert.That(output, Does.Contain($"step '{RulePositioningStepTracker.kStartStep}'"));
+        });
     }
 
     [Test]
@@ -514,13 +525,17 @@ internal class RulePositioningWorkflowCallerTest
             cancellation.Cancel();
             api.FailTargetRead(new InvalidOperationException("sensitive late target failure"));
 
-            Assert.CatchAsync<OperationCanceledException>(async () => await call);
+            Assert.That((await call).Status, Is.EqualTo(RulePositioningWorkflowStatus.TimedOut));
         });
 
         Assert.Multiple(() =>
         {
             Assert.That(CalculationErrorLines(output), Is.Empty);
             Assert.That(api.PositionWrites, Is.Zero);
+            Assert.That(api.StartWrites, Is.EqualTo(1));
+            Assert.That(api.LastStatus, Is.EqualTo(RulePositioningTaskStatus.kTimedOut));
+            Assert.That(output, Does.Contain("step 'context read'"));
+            Assert.That(output, Does.Not.Contain("sensitive late target failure"));
         });
     }
 
@@ -618,7 +633,7 @@ internal class RulePositioningWorkflowCallerTest
     }
 
     [Test]
-    public void CalculateAndPersistAsync_CancellationBeforeWritePreservesExistingPosition()
+    public async Task CalculateAndPersistAsync_CancellationBeforeWritePreservesExistingPosition()
     {
         RecordingApiConnection api = new();
         RecordingStrategy strategy = new(Success());
@@ -627,11 +642,108 @@ internal class RulePositioningWorkflowCallerTest
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() => caller.CalculateAndPersistAsync(
+        RulePositioningWorkflowOutcome outcome = await caller.CalculateAndPersistAsync(
             requestTask,
             implementationTask,
-            cancellation.Token));
-        Assert.That(api.PositionWrites, Is.Zero);
+            cancellation.Token);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Status, Is.EqualTo(RulePositioningWorkflowStatus.TimedOut));
+            Assert.That(api.PositionWrites, Is.Zero);
+            Assert.That(strategy.CalculationCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task CalculateAndPersistAsync_RecordsStartAndStoredStatus()
+    {
+        RecordingApiConnection api = new();
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+        (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
+
+        RulePositioningWorkflowOutcome outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Status, Is.EqualTo(RulePositioningWorkflowStatus.Stored));
+            Assert.That(api.StartWrites, Is.EqualTo(1));
+            Assert.That(api.PositionWrites, Is.EqualTo(1));
+            Assert.That(api.LastStatus, Is.EqualTo(RulePositioningTaskStatus.kStored));
+            Assert.That(api.LastFailure, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task CalculateAndPersistAsync_RecordsFailedStatusWithCategory()
+    {
+        RecordingApiConnection api = new();
+        RulePositioningWorkflowCaller caller = Caller(
+            api,
+            new RecordingStrategy(new RulePositioningFailure(RulePositioningFailureCategory.ConfigurationInvalid)));
+        (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
+
+        RulePositioningWorkflowOutcome outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Status, Is.EqualTo(RulePositioningWorkflowStatus.ClearedAfterFailure));
+            Assert.That(api.LastPosition, Is.Null);
+            Assert.That(api.LastStatus, Is.EqualTo(RulePositioningTaskStatus.kFailed));
+            Assert.That(api.LastFailure, Is.EqualTo(nameof(RulePositioningFailureCategory.ConfigurationInvalid)));
+        });
+    }
+
+    [Test]
+    public async Task CalculateAndPersistAsync_StoresPositionCalculatedAsTheTimeLimitEnds()
+    {
+        RecordingApiConnection api = new();
+        using CancellationTokenSource timeLimit = new();
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()) { OnCalculate = timeLimit.Cancel });
+        (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
+
+        RulePositioningWorkflowOutcome outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, timeLimit.Token);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome.Status, Is.EqualTo(RulePositioningWorkflowStatus.Stored));
+            Assert.That(api.PositionWrites, Is.EqualTo(1));
+            Assert.That(api.StatusWrites, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task CalculateAndPersistAsync_UnrecordedTimeoutIsPersistenceFailed()
+    {
+        RecordingApiConnection api = new() { ThrowOnStatusWrite = true };
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+        (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        RulePositioningWorkflowOutcome outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, cancellation.Token);
+
+        Assert.That(outcome.Status, Is.EqualTo(RulePositioningWorkflowStatus.PersistenceFailed));
+    }
+
+    [Test]
+    public async Task CalculateAndPersistAsync_UnrecordedStartDoesNotStopTheCalculation()
+    {
+        RecordingApiConnection api = new() { ThrowOnStartWrite = true };
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+        (WfReqTask requestTask, WfImplTask implementationTask) = Tasks();
+        RulePositioningWorkflowOutcome? outcome = null;
+
+        string output = await ConsoleOutput.CaptureAsync(async () =>
+        {
+            outcome = await caller.CalculateAndPersistAsync(requestTask, implementationTask, CancellationToken.None);
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outcome!.Status, Is.EqualTo(RulePositioningWorkflowStatus.Stored));
+            Assert.That(output, Does.Contain("could not be recorded"));
+        });
     }
 
     [Test]
@@ -823,6 +935,7 @@ internal class RulePositioningWorkflowCallerTest
     {
         public int CalculationCount { get; private set; }
         public RulePositioningContext? Context { get; private set; }
+        public Action? OnCalculate { get; init; }
 
         public bool CanHandle(DeviceType deviceType, ProvisioningPositioningAlgorithm positioningAlgorithm)
         {
@@ -836,6 +949,7 @@ internal class RulePositioningWorkflowCallerTest
             cancellationToken.ThrowIfCancellationRequested();
             CalculationCount++;
             Context = context;
+            OnCalculate?.Invoke();
             return Task.FromResult(result);
         }
     }
@@ -858,7 +972,13 @@ internal class RulePositioningWorkflowCallerTest
         public int TicketReads { get; private set; }
         public int ConfigReads { get; private set; }
         public int PositionWrites { get; private set; }
-        public int AllCalls => TargetReads + SettingsReads + TicketReads + ConfigReads + PositionWrites;
+        public int StartWrites { get; private set; }
+        public int StatusWrites { get; private set; }
+        public bool ThrowOnStatusWrite { get; set; }
+        public bool ThrowOnStartWrite { get; set; }
+        public string? LastStatus { get; private set; }
+        public string? LastFailure { get; private set; }
+        public int AllCalls => TargetReads + SettingsReads + TicketReads + ConfigReads + PositionWrites + StartWrites + StatusWrites;
         public RulePosition? LastPosition { get; private set; }
         public ProvisioningPositioningAlgorithm PositioningAlgorithm { get; set; } =
             ProvisioningPositioningAlgorithm.DefaultEndOfRulebase;
@@ -959,10 +1079,32 @@ internal class RulePositioningWorkflowCallerTest
                 TicketReads++;
                 return (T)(object)(Ticket ?? throw new InvalidOperationException("Missing ticket fixture."));
             }
+            if (query == RequestQueries.startImplementationTaskRulePositioning)
+            {
+                StartWrites++;
+                LastStatus = RulePositioningTaskStatus.kPending;
+                if (ThrowOnStartWrite)
+                {
+                    throw new InvalidOperationException("start write failure");
+                }
+                return (T)(object)new ReturnId { UpdatedIdLong = kImplementationTaskId };
+            }
+            if (query == RequestQueries.updateImplementationTaskRulePositioningStatus)
+            {
+                StatusWrites++;
+                LastStatus = ReadVariable<string>(variables, "status");
+                if (ThrowOnStatusWrite)
+                {
+                    throw new InvalidOperationException("status write failure");
+                }
+                return (T)(object)new ReturnId { UpdatedIdLong = kImplementationTaskId };
+            }
             if (query == RequestQueries.updateImplementationTaskRulePosition)
             {
                 PositionWrites++;
                 LastPosition = ReadVariable<RulePosition?>(variables, "rulePosition");
+                LastStatus = ReadVariable<string>(variables, "status");
+                LastFailure = ReadVariable<string?>(variables, "failure");
                 if (ThrowOnPositionWrite)
                 {
                     throw new InvalidOperationException("sensitive persistence failure");

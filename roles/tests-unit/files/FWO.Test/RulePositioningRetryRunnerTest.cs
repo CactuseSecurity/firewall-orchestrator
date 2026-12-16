@@ -1,0 +1,208 @@
+using System.Reflection;
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
+using FWO.Data;
+using FWO.Data.RulePositioning;
+using FWO.Data.Workflow;
+using FWO.Middleware.Server.Services;
+using FWO.Services.RulePositioning;
+using NUnit.Framework;
+
+namespace FWO.Test;
+
+[TestFixture]
+public class RulePositioningRetryRunnerTest
+{
+    private const long kFirstTicketId = 7;
+    private const long kSecondTicketId = 8;
+    private static readonly DateTimeOffset kNow = new(2026, 12, 16, 9, 0, 0, TimeSpan.Zero);
+
+    [Test]
+    public async Task Run_RetriesWaitingTasksTicketByTicketInOneTimeLimit()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.AddRange([Awaiting(41, kFirstTicketId), Awaiting(42, kFirstTicketId), Awaiting(51, kSecondTicketId)]);
+        api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41, 42, 43);
+        api.Tickets[kSecondTicketId] = Ticket(kSecondTicketId, 32, 51);
+        List<CancellationToken> tokens = [];
+        RecordingRulePositioningWorkflowCaller caller = new()
+        {
+            Calculation = token =>
+            {
+                tokens.Add(token);
+                return Task.FromResult(new RulePositioningWorkflowOutcome(RulePositioningWorkflowStatus.Stored));
+            }
+        };
+
+        int attempted = await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.EqualTo(3));
+            Assert.That(caller.Calls.Select(call => call.ImplementationTask.Id), Is.EqualTo(new long[] { 41, 42, 51 }));
+            Assert.That(caller.Calls[0].RequestTask.Id, Is.EqualTo(31));
+            Assert.That(caller.Calls[2].RequestTask.Id, Is.EqualTo(32));
+            Assert.That(tokens[1], Is.EqualTo(tokens[0]));
+            Assert.That(tokens[2], Is.Not.EqualTo(tokens[0]));
+            Assert.That(api.TicketReads, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task Run_QueriesWithStaleLimitMaxAttemptsAndRunLimit()
+    {
+        RetryApiConnection api = new();
+        RulePositioningRetryRunner runner = Runner(api, new RecordingRulePositioningWorkflowCaller(), new WorkflowTicketLocks());
+
+        int attempted = await runner.Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.Zero);
+            Assert.That(api.StaleBefore, Is.EqualTo(kNow.UtcDateTime - runner.StalePendingAge));
+            Assert.That(api.MaxAttempts, Is.EqualTo(RulePositioningTaskStatus.kMaxAttempts));
+            Assert.That(api.Limit, Is.EqualTo(RulePositioningRetryRunner.kMaxTasksPerRun));
+        });
+    }
+
+    [Test]
+    public async Task Run_SkipsTicketsLockedByWorkflowActions()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41);
+        WorkflowTicketLocks locks = new();
+        RecordingRulePositioningWorkflowCaller caller = new();
+
+        using IDisposable? actionLock = locks.TryAcquireImmediately(kFirstTicketId, "workflow action");
+        int attempted = await Runner(api, caller, locks).Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.Zero);
+            Assert.That(caller.CalculationCount, Is.Zero);
+            Assert.That(api.TicketReads, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task Run_IgnoresTasksWithoutTicketAndMissingTickets()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.AddRange([new() { Id = 40 }, Awaiting(41, kFirstTicketId)]);
+        RecordingRulePositioningWorkflowCaller caller = new();
+
+        int attempted = await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.Zero);
+            Assert.That(caller.CalculationCount, Is.Zero);
+            Assert.That(api.TicketReads, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Run_StopsBetweenTicketsWhenCancelled()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        using CancellationTokenSource stop = new();
+        stop.Cancel();
+
+        Assert.CatchAsync<OperationCanceledException>(async () =>
+            await Runner(api, new RecordingRulePositioningWorkflowCaller(), new WorkflowTicketLocks()).Run(stop.Token));
+    }
+
+    [Test]
+    public async Task Run_LastTimedOutAttemptIsLoggedAsGivenUp()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41);
+        api.Tickets[kFirstTicketId].Tasks[0].ImplementationTasks[0].RulePositioningAttempts = RulePositioningTaskStatus.kMaxAttempts - 1;
+        RecordingRulePositioningWorkflowCaller caller = new() { Outcome = new(RulePositioningWorkflowStatus.TimedOut) };
+
+        string output = await Helpers.ConsoleOutput.CaptureAsync(async () =>
+            await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None));
+
+        Assert.That(output, Does.Contain("is not retried any more"));
+    }
+
+    [TestCase(1, 10)]
+    [TestCase(60, 600)]
+    [TestCase(3600, 7200)]
+    public void RetryTimeLimit_IsTenTimesTheOperationLimitAtMostTwoHours(int operationSeconds, int expectedSeconds)
+    {
+        RulePositioningRetryRunner runner = new(new RetryApiConnection(), new RecordingRulePositioningWorkflowCaller(),
+            new WorkflowTicketLocks(), TimeSpan.FromSeconds(operationSeconds));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(runner.RetryTimeLimit, Is.EqualTo(TimeSpan.FromSeconds(expectedSeconds)));
+            Assert.That(runner.StalePendingAge, Is.EqualTo(runner.RetryTimeLimit + RulePositioningRetryRunner.kPendingMargin));
+        });
+    }
+
+    private static RulePositioningRetryRunner Runner(ApiConnection api, IRulePositioningWorkflowCaller caller, WorkflowTicketLocks locks)
+    {
+        return new RulePositioningRetryRunner(api, caller, locks, TimeSpan.FromMinutes(1), new FixedTimeProvider(kNow));
+    }
+
+    private static RulePositioningRetryRunner.AwaitingImplTask Awaiting(long implTaskId, long ticketId)
+    {
+        return new() { Id = implTaskId, ReqTask = new() { TicketId = ticketId } };
+    }
+
+    private static WfTicket Ticket(long ticketId, long reqTaskId, params long[] implTaskIds)
+    {
+        WfReqTask reqTask = new()
+        {
+            Id = reqTaskId,
+            TicketId = ticketId,
+            ImplementationTasks = [.. implTaskIds.Select(id => new WfImplTask { Id = id, ReqTaskId = reqTaskId })]
+        };
+        return new WfTicket { Id = ticketId, Tasks = [reqTask] };
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class RetryApiConnection : SimulatedApiConnection
+    {
+        public List<RulePositioningRetryRunner.AwaitingImplTask> Awaiting { get; } = [];
+        public Dictionary<long, WfTicket> Tickets { get; } = [];
+        public int TicketReads { get; private set; }
+        public DateTime? StaleBefore { get; private set; }
+        public int? MaxAttempts { get; private set; }
+        public int? Limit { get; private set; }
+
+        public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null,
+            QueryChunkingOptions? chunkingOptions = null)
+        {
+            if (query == RequestQueries.getImplTasksAwaitingRulePositioning)
+            {
+                StaleBefore = Read<DateTime>(variables, "staleBefore");
+                MaxAttempts = Read<int>(variables, "maxAttempts");
+                Limit = Read<int>(variables, "limit");
+                return Task.FromResult((T)(object)Awaiting);
+            }
+            if (query == RequestQueries.getTicketById)
+            {
+                TicketReads++;
+                long id = Read<long>(variables, "id");
+                return Task.FromResult((T)(object)(Tickets.TryGetValue(id, out WfTicket? ticket) ? ticket : null)!);
+            }
+            throw new InvalidOperationException($"Unexpected query in retry runner test: {query}");
+        }
+
+        private static TValue Read<TValue>(object? variables, string name)
+        {
+            PropertyInfo property = variables!.GetType().GetProperty(name)
+                ?? throw new InvalidOperationException($"Missing variable {name}.");
+            return (TValue)property.GetValue(variables)!;
+        }
+    }
+}

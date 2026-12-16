@@ -176,14 +176,26 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
         return LoggedOutcome(implementationTask.Id, status, tracker);
     }
 
+    /// <inheritdoc />
+    public Task<bool> RecordNotRetriedAsync(long implementationTaskId)
+    {
+        return UpdateStatusAsync(
+            implementationTaskId,
+            RulePositioningTaskStatus.kFailed,
+            RulePositioningFailureCategory.UnsupportedTask);
+    }
+
     /// <summary>Writes a positioning status without changing the stored position.</summary>
-    private async Task<bool> UpdateStatusAsync(long implementationTaskId, string status)
+    private async Task<bool> UpdateStatusAsync(
+        long implementationTaskId,
+        string status,
+        RulePositioningFailureCategory? failureCategory = null)
     {
         try
         {
             ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(
                 RequestQueries.updateImplementationTaskRulePositioningStatus,
-                new { id = implementationTaskId, status, failure = (string?)null, time = DateTime.UtcNow });
+                new { id = implementationTaskId, status, failure = failureCategory?.ToString(), time = DateTime.UtcNow });
             return result.UpdatedIdLong == implementationTaskId;
         }
         catch (Exception)

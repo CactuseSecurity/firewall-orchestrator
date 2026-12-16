@@ -479,6 +479,33 @@ internal class RulePositioningWorkflowCallerTest
     }
 
     [Test]
+    public async Task RecordNotRetriedAsync_WritesFailedUnsupportedTaskWithoutCalculation()
+    {
+        RecordingApiConnection api = new();
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+
+        bool recorded = await caller.RecordNotRetriedAsync(kImplementationTaskId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(recorded, Is.True);
+            Assert.That(api.StatusWrites, Is.EqualTo(1));
+            Assert.That(api.LastStatus, Is.EqualTo(RulePositioningTaskStatus.kFailed));
+            Assert.That(api.LastFailure, Is.EqualTo(nameof(RulePositioningFailureCategory.UnsupportedTask)));
+            Assert.That(api.AllCalls, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task RecordNotRetriedAsync_ReturnsFalseWhenTheStatusCannotBeWritten()
+    {
+        RecordingApiConnection api = new() { ThrowOnStatusWrite = true };
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+
+        Assert.That(await caller.RecordNotRetriedAsync(kImplementationTaskId), Is.False);
+    }
+
+    [Test]
     public async Task CalculateAndPersistAsync_CancelledBeforeStartRecordsTimeoutWithoutAttempt()
     {
         RecordingApiConnection api = new();
@@ -1093,6 +1120,7 @@ internal class RulePositioningWorkflowCallerTest
             {
                 StatusWrites++;
                 LastStatus = ReadVariable<string>(variables, "status");
+                LastFailure = ReadVariable<string?>(variables, "failure");
                 if (ThrowOnStatusWrite)
                 {
                     throw new InvalidOperationException("status write failure");

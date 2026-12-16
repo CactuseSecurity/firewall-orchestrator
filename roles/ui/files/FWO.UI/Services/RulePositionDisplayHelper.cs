@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
@@ -8,6 +9,9 @@ namespace FWO.Ui.Services;
 /// <summary>Formats persisted rule positions for human-readable workflow displays.</summary>
 public static class RulePositionDisplayHelper
 {
+    /// <summary>Prefix of the text keys of the failure categories, followed by the stored category name.</summary>
+    internal const string kFailureTextKeyPrefix = "rule_positioning_failure_";
+
     /// <summary>
     /// Returns the localized rule position of an implementation task, or, while it has none, the state of its
     /// calculation: running, failed with its reason, or timed out and retried.
@@ -23,14 +27,40 @@ public static class RulePositionDisplayHelper
             RulePositioningTaskStatus.kPending => userConfig.GetText("rule_positioning_pending"),
             RulePositioningTaskStatus.kFailed => string.Format(
                 userConfig.GetText("rule_positioning_failed"),
-                implementationTask.RulePositioningFailure ?? userConfig.GetText("unknown")),
-            RulePositioningTaskStatus.kTimedOut => string.Format(
-                userConfig.GetText(implementationTask.RulePositioningAttempts >= RulePositioningTaskStatus.kMaxAttempts
-                    ? "rule_positioning_given_up"
-                    : "rule_positioning_timed_out"),
-                implementationTask.RulePositioningAttempts),
+                FormatFailure(implementationTask.RulePositioningFailure, userConfig)),
+            RulePositioningTaskStatus.kTimedOut => FormatTimeout(implementationTask.RulePositioningAttempts, userConfig),
             _ => ""
         };
+    }
+
+    /// <summary>
+    /// Returns the localized reason of a failed calculation. A stored reason without a text of its own is shown as it is.
+    /// </summary>
+    private static string FormatFailure(string? failure, UserConfig userConfig)
+    {
+        if (string.IsNullOrWhiteSpace(failure))
+        {
+            return userConfig.GetText("unknown");
+        }
+        string localizedFailure = userConfig.GetText(kFailureTextKeyPrefix + failure);
+        return localizedFailure == GlobalConst.kUndefinedText ? failure : localizedFailure;
+    }
+
+    /// <summary>
+    /// Describes a timed out calculation: retried, given up after the last attempt, or not yet started, because the time
+    /// limit was used up by other implementation tasks of the same operation.
+    /// </summary>
+    private static string FormatTimeout(int attempts, UserConfig userConfig)
+    {
+        if (attempts <= 0)
+        {
+            return userConfig.GetText("rule_positioning_timed_out_not_started");
+        }
+        return string.Format(
+            userConfig.GetText(attempts >= RulePositioningTaskStatus.kMaxAttempts
+                ? "rule_positioning_given_up"
+                : "rule_positioning_timed_out"),
+            attempts);
     }
 
     /// <summary>Returns a localized description of a rule position or its JSON fallback.</summary>

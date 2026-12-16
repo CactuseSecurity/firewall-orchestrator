@@ -11,8 +11,9 @@ namespace FWO.Middleware.Server.Services
 {
     /// <summary>
     /// Calculates the rule positions that a workflow operation could not finish: positions that timed out, and attempts
-    /// the middleware stopped during. One run handles a bounded number of implementation tasks, ticket by ticket, with
-    /// the lock of the ticket, so that it never works on a ticket that a workflow action request is changing.
+    /// the middleware stopped during. One run handles a bounded number of implementation tasks, ticket by ticket. It
+    /// reads a ticket only while holding its lock, so that it never reads a ticket that a workflow action request is
+    /// changing, and releases the lock before the calculation, so that workflow actions do not wait for it.
     /// </summary>
     public sealed class RulePositioningRetryRunner
     {
@@ -71,7 +72,8 @@ namespace FWO.Middleware.Server.Services
         internal TimeSpan StalePendingAge => RetryTimeLimit + kPendingMargin;
 
         /// <summary>
-        /// Retries the positioning of the implementation tasks that wait for it.
+        /// Retries the positioning of the implementation tasks that wait for it. Tasks the retry cannot handle are given
+        /// up, so that they do not stay at the head of the queue.
         /// </summary>
         /// <param name="cancellationToken">Stops the run; a calculation it stops is recorded as timed out.</param>
         /// <returns>Number of implementation tasks whose positioning was attempted.</returns>
@@ -81,10 +83,13 @@ namespace FWO.Middleware.Server.Services
             List<AwaitingImplTask> awaitingTasks = await apiConnection.SendQueryAsync<List<AwaitingImplTask>>(
                 RequestQueries.getImplTasksAwaitingRulePositioning,
                 new { staleBefore, maxAttempts = RulePositioningTaskStatus.kMaxAttempts, limit = kMaxTasksPerRun });
+            foreach (AwaitingImplTask taskWithoutTicket in awaitingTasks.Where(task => !HasTicket(task)))
+            {
+                await GiveUp(taskWithoutTicket.Id, "has no ticket");
+            }
+
             int attempted = 0;
-            foreach (IGrouping<long, AwaitingImplTask> ticketTasks in awaitingTasks
-                .Where(task => task.ReqTask?.TicketId > 0)
-                .GroupBy(task => task.ReqTask!.TicketId))
+            foreach (IGrouping<long, AwaitingImplTask> ticketTasks in awaitingTasks.Where(HasTicket).GroupBy(task => task.ReqTask!.TicketId))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 attempted += await RetryTicket(ticketTasks.Key, [.. ticketTasks.Select(task => task.Id)], cancellationToken);
@@ -92,18 +97,14 @@ namespace FWO.Middleware.Server.Services
             return attempted;
         }
 
+        /// <summary>Checks whether the request task of an awaiting implementation task belongs to a ticket.</summary>
+        private static bool HasTicket(AwaitingImplTask task) => task.ReqTask?.TicketId > 0;
+
         /// <summary>Retries the waiting tasks of one ticket within one time limit, if the ticket is not busy.</summary>
         private async Task<int> RetryTicket(long ticketId, HashSet<long> implTaskIds, CancellationToken cancellationToken)
         {
-            using IDisposable? ticketLock = ticketLocks.TryAcquireImmediately(ticketId, kTicketLockOwner);
-            if (ticketLock == null)
-            {
-                Log.WriteDebug(kLogTitle, $"Ticket {ticketId} is currently processed by a workflow action request; its rule positions are retried in the next run.");
-                return 0;
-            }
-
-            WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
-            if (ticket?.Tasks == null)
+            List<(WfReqTask ReqTask, WfImplTask ImplTask)>? tasksToRetry = await LoadTasksToRetry(ticketId, implTaskIds);
+            if (tasksToRetry == null)
             {
                 return 0;
             }
@@ -112,16 +113,58 @@ namespace FWO.Middleware.Server.Services
             using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
                 RulePositioningOperationScope.GetDeadline(RetryTimeLimit), cancellationToken);
             int attempted = 0;
-            foreach (WfReqTask reqTask in ticket.Tasks)
+            foreach ((WfReqTask reqTask, WfImplTask implTask) in tasksToRetry)
             {
-                foreach (WfImplTask implTask in reqTask.ImplementationTasks.Where(implTask => implTaskIds.Contains(implTask.Id)))
+                RulePositioningWorkflowOutcome outcome = await positioningCaller.CalculateAndPersistAsync(reqTask, implTask, stop.Token);
+                if (outcome.Status == RulePositioningWorkflowStatus.NotApplicable)
                 {
-                    RulePositioningWorkflowOutcome outcome = await positioningCaller.CalculateAndPersistAsync(reqTask, implTask, stop.Token);
-                    ++attempted;
-                    LogGivingUp(implTask, outcome);
+                    await GiveUp(implTask.Id, "does not need a rule position any more");
+                    continue;
                 }
+                ++attempted;
+                LogGivingUp(implTask, outcome);
             }
             return attempted;
+        }
+
+        /// <summary>
+        /// Loads the waiting tasks of a ticket while holding its lock, so that the snapshot is not taken while a workflow
+        /// action changes the ticket. Gives up the tasks that are not part of the ticket any more. The lock is released
+        /// before the calculation, which may take up to <see cref="RetryTimeLimit"/>: a workflow action on the ticket must
+        /// not wait for it. The calculation writes only the positioning columns of the implementation task, and nothing
+        /// else writes them meanwhile: a workflow action positions an implementation task only when it creates it, and
+        /// the retry job does not run concurrently with itself.
+        /// </summary>
+        /// <returns>The tasks to retry with their request task, or null if a workflow action holds the ticket lock.</returns>
+        private async Task<List<(WfReqTask ReqTask, WfImplTask ImplTask)>?> LoadTasksToRetry(long ticketId, HashSet<long> implTaskIds)
+        {
+            using IDisposable? ticketLock = ticketLocks.TryAcquireImmediately(ticketId, kTicketLockOwner);
+            if (ticketLock == null)
+            {
+                Log.WriteDebug(kLogTitle, $"Ticket {ticketId} is currently processed by a workflow action request; its rule positions are retried in the next run.");
+                return null;
+            }
+
+            WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
+            List<(WfReqTask ReqTask, WfImplTask ImplTask)> tasksToRetry = [.. (ticket?.Tasks ?? [])
+                .SelectMany(reqTask => reqTask.ImplementationTasks
+                    .Where(implTask => implTaskIds.Contains(implTask.Id))
+                    .Select(implTask => (reqTask, implTask)))];
+            foreach (long missingImplTaskId in implTaskIds.Except(tasksToRetry.Select(task => task.ImplTask.Id)))
+            {
+                await GiveUp(missingImplTaskId, $"is not part of ticket {ticketId}");
+            }
+            return tasksToRetry;
+        }
+
+        /// <summary>Marks a task the retry cannot handle as failed, so that it is not selected again.</summary>
+        private async Task GiveUp(long implTaskId, string reason)
+        {
+            Log.WriteWarning(kLogTitle, $"Implementation task {implTaskId} {reason}; its rule position is not retried any more.");
+            if (!await positioningCaller.RecordNotRetriedAsync(implTaskId))
+            {
+                Log.WriteWarning(kLogTitle, $"The end of the rule positioning retries of implementation task {implTaskId} could not be recorded.");
+            }
         }
 
         /// <summary>Logs a task whose last allowed attempt timed out, as it is not retried any more.</summary>

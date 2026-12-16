@@ -17,6 +17,13 @@ public interface IRulePositioningWorkflowCaller
         WfReqTask requestTask,
         WfImplTask implementationTask,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records that the position of an implementation task is not calculated, as the task cannot be positioned any more,
+    /// so that it is not retried.
+    /// </summary>
+    /// <returns>True if the status was written.</returns>
+    Task<bool> RecordNotRetriedAsync(long implementationTaskId);
 }
 
 /// <summary>Stable outcomes of a rule-positioning workflow call.</summary>

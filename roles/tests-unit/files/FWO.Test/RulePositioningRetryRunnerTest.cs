@@ -86,19 +86,91 @@ public class RulePositioningRetryRunnerTest
     }
 
     [Test]
-    public async Task Run_IgnoresTasksWithoutTicketAndMissingTickets()
+    public async Task Run_GivesUpTasksWithoutTicketOrMissingFromTheirTicket()
     {
         RetryApiConnection api = new();
-        api.Awaiting.AddRange([new() { Id = 40 }, Awaiting(41, kFirstTicketId)]);
+        api.Awaiting.AddRange([new() { Id = 40 }, Awaiting(41, kFirstTicketId), Awaiting(52, kSecondTicketId)]);
+        api.Tickets[kSecondTicketId] = Ticket(kSecondTicketId, 32, 51);
         RecordingRulePositioningWorkflowCaller caller = new();
+
+        string output = await Helpers.ConsoleOutput.CaptureAsync(async () =>
+            await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(caller.CalculationCount, Is.Zero);
+            Assert.That(caller.NotRetried, Is.EquivalentTo(new long[] { 40, 41, 52 }));
+            Assert.That(api.TicketReads, Is.EqualTo(2));
+            Assert.That(output, Does.Contain("Implementation task 40 has no ticket"));
+            Assert.That(output, Does.Contain($"Implementation task 52 is not part of ticket {kSecondTicketId}"));
+        });
+    }
+
+    [Test]
+    public async Task Run_GivesUpTasksThatAreNotApplicableAnyMore()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.AddRange([Awaiting(41, kFirstTicketId), Awaiting(42, kFirstTicketId)]);
+        api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41, 42);
+        int calculations = 0;
+        RecordingRulePositioningWorkflowCaller caller = new()
+        {
+            // the first task (41) does not need a position any more, e.g. because its request task was changed
+            Calculation = _ => Task.FromResult(new RulePositioningWorkflowOutcome(++calculations == 1
+                ? RulePositioningWorkflowStatus.NotApplicable
+                : RulePositioningWorkflowStatus.Stored))
+        };
 
         int attempted = await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None);
 
         Assert.Multiple(() =>
         {
-            Assert.That(attempted, Is.Zero);
-            Assert.That(caller.CalculationCount, Is.Zero);
-            Assert.That(api.TicketReads, Is.EqualTo(1));
+            Assert.That(attempted, Is.EqualTo(1));
+            Assert.That(caller.CalculationCount, Is.EqualTo(2));
+            Assert.That(caller.NotRetried, Is.EqualTo(new long[] { 41 }));
+        });
+    }
+
+    [Test]
+    public async Task Run_LogsWhenGivingUpCannotBeRecorded()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(new() { Id = 40 });
+        RecordingRulePositioningWorkflowCaller caller = new() { NotRetriedRecorded = false };
+
+        string output = await Helpers.ConsoleOutput.CaptureAsync(async () =>
+            await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None));
+
+        Assert.That(output, Does.Contain("retries of implementation task 40 could not be recorded"));
+    }
+
+    [Test]
+    public async Task Run_DoesNotHoldTheTicketLockDuringTheCalculation()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41);
+        WorkflowTicketLocks locks = new();
+        bool actionGotLock = false;
+        RecordingRulePositioningWorkflowCaller caller = new()
+        {
+            Calculation = async _ =>
+            {
+                // a workflow action on the same ticket must not wait for a long running retry
+                using IDisposable? actionLock = await locks.TryAcquireAsync(kFirstTicketId, "workflow action")
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+                actionGotLock = actionLock != null;
+                return new RulePositioningWorkflowOutcome(RulePositioningWorkflowStatus.Stored);
+            }
+        };
+
+        int attempted = await Runner(api, caller, locks).Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.EqualTo(1));
+            Assert.That(actionGotLock, Is.True);
+            Assert.That(locks.Count, Is.Zero);
         });
     }
 

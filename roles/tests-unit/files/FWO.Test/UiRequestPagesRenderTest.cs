@@ -471,6 +471,25 @@ internal sealed class UiRequestPagesRenderTest
     }
 
     [Test]
+    public async Task RequestTickets_ResetReloadsTheTicketsWithTheInitialization()
+    {
+        List<string> messages = [];
+        await using BunitContext context = CreateContext(CreateUserConfig(Roles.Admin), new PageApiConnection(CreateTicket()));
+        IRenderedComponent<RequestTickets> page = RenderPage<RequestTickets>(context, messages);
+        WfHandler handler = Handler(page.Instance);
+        handler.TicketList = [];
+
+        await InvokeOnPage(page, "Reset");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(messages, Is.Empty);
+            Assert.That(handler.InitDone, Is.True);
+            Assert.That(handler.TicketList.ConvertAll(ticket => ticket.Id), Is.EqualTo(new List<long> { kTicketId }));
+        });
+    }
+
+    [Test]
     public async Task RequestTickets_ShowsTheLoadingIndicatorIfTheInitializationFails()
     {
         List<string> messages = [];

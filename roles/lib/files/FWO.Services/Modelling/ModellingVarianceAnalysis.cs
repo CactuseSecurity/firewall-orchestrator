@@ -251,7 +251,6 @@ namespace FWO.Services.Modelling
             List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
             if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
             {
-                await LoadManagementSettings();
                 await GetNwObjectsProductionState(cancellationToken);
                 PreAnalyseAllAppRoles(connectionsToCompare);
             }
@@ -282,7 +281,6 @@ namespace FWO.Services.Modelling
         {
             appServerComparer = new(namingConvention);
             await InitManagements();
-            await LoadManagementSettings();
             await LoadAreas();
             await GetModelledRulesProductionState(new() { AnalyseRemainingRules = false, AllowWaitForRuleOwnerMapping = allowWait }, cancellationToken);
             await GetNwObjectsProductionState(cancellationToken);
@@ -360,7 +358,7 @@ namespace FWO.Services.Modelling
                         .FirstOrDefault(ticket => extStateHandler.IsDone(ticket.StateId));
                     if (newestDoneTicket != null)
                     {
-                        return $"{userConfig.GetText("last_successful")}: {newestDoneTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {newestDoneTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {newestDoneTicket.Requester?.Name}";
+                        return $"{userConfig.GetText("last_successful")}: {userConfig.FormatTime(newestDoneTicket.CreationDate)}, {userConfig.GetText("implemented")}: {userConfig.FormatTime(newestDoneTicket.CompletionDate)}, {newestDoneTicket.Requester?.Name}";
                     }
                 }
                 return userConfig.GetText("never_succ_req");
@@ -407,7 +405,7 @@ namespace FWO.Services.Modelling
             }
             if (WritesLabels(mgt))
             {
-                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
+                return LabelMembersChanged(modelledAppZone.AppServers, prodAppRole, mgt) ? new(prodAppRole) { ManagementName = mgt.Name } : null;
             }
             ModellingAppZone prodAppZone = new(prodAppRole);
             if (appZoneComparer.Equals(prodAppZone, modelledAppZone))

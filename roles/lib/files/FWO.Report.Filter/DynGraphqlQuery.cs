@@ -66,9 +66,13 @@ namespace FWO.Report.Filter
                                         offset: $offset ";
 
 
-        public static DynGraphqlQuery GenerateQuery(ReportTemplate filter, AstNode? ast)
+        public static DynGraphqlQuery GenerateQuery(ReportTemplate filter, AstNode? ast, FWO.Config.Api.UserConfig? userConfig = null)
         {
-            DynGraphqlQuery query = new(filter.Filter);
+            DynGraphqlQuery query = new(filter.Filter)
+            {
+                UserZone = userConfig?.DisplayZone() ?? TimeZoneInfo.Utc,
+                InstallationZone = userConfig?.InstallationZone() ?? TimeZoneInfo.Utc
+            };
             query.ManagementRulebaseView = filter.ReportParams.IsManagementRulebaseView();
             ConstructWhereStatements(query, filter, ast);
             if (((ReportType)filter.ReportParams.ReportType).IsResolvedReport() || (ReportType)filter.ReportParams.ReportType == ReportType.AppRules)
@@ -402,9 +406,9 @@ namespace FWO.Report.Filter
 
             if (includeTimeRange)
             {
-                query.QueryParameters.Add("$ticket_time_start: timestamp ");
-                query.QueryParameters.Add("$ticket_time_end: timestamp ");
-                (string ticketTimeStart, string ticketTimeEnd) = ResolveTimeRange(filter.ReportParams.TimeFilter);
+                query.QueryParameters.Add("$ticket_time_start: timestamptz ");
+                query.QueryParameters.Add("$ticket_time_end: timestamptz ");
+                (string ticketTimeStart, string ticketTimeEnd) = query.ResolveUtcRange(filter.ReportParams.TimeFilter);
                 query.QueryVariables["ticket_time_start"] = ticketTimeStart;
                 query.QueryVariables["ticket_time_end"] = ticketTimeEnd;
             }
@@ -680,7 +684,7 @@ namespace FWO.Report.Filter
                             $"user_create: {{_lte: $import_id_end }}" +
                             $"_or: [{{removed: {{_gt: $import_id_start}} }}, {{removed: {{_is_null: true}} }}]";
                         query.ReportTimeString = timeFilter.IsShortcut ?
-                            DateTime.Now.ToString(fullTimeFormat) : timeFilter.ReportTime.ToString(fullTimeFormat);
+                            FwoTime.Iso(DateTime.UtcNow) : query.FixedInstant(timeFilter.ReportTime);
                         break;
                     case ReportType.Changes:
                     case ReportType.ResolvedChanges:
@@ -701,9 +705,9 @@ namespace FWO.Report.Filter
                         query.NwObjWhereStatement += "{}";
                         query.SvcObjWhereStatement += "{}";
                         query.UserObjWhereStatement += "{}";
-                        query.ReportTimeString = DateTime.Now.AddDays(recertFilter.RecertificationDisplayPeriod).ToString(fullTimeFormat);
-                        query.QueryParameters.Add("$refdate1: timestamp! ");
-                        query.QueryVariables["refdate1"] = query.ReportTimeString;
+                        query.ReportTimeString = FwoTime.Iso(DateTime.UtcNow);
+                        query.QueryParameters.Add("$refdate1: date! ");
+                        query.QueryVariables["refdate1"] = query.InstallationToday().AddDays(recertFilter.RecertificationDisplayPeriod);
                         query.RuleWhereStatement += $@" rule_metadatum: {{ recertifications: {{ next_recert_date: {{ _lte: $refdate1 }} }} }} ";
                         break;
                     case ReportType.Connections:
@@ -722,13 +726,13 @@ namespace FWO.Report.Filter
         }
 
         /// <summary>
-        /// Resolves the report time filter to a start and stop string relative to the current local time.
+        /// Resolves the report time filter to a start and stop string relative to UTC.
         /// </summary>
         /// <param name="timeFilter">The time filter holding range type, shortcut, interval or fixed dates.</param>
         /// <returns>Start and stop of the time range, formatted for use as GraphQL query variables.</returns>
         public static (string, string) ResolveTimeRange(TimeFilter timeFilter)
         {
-            return ResolveTimeRange(timeFilter, DateTime.Now);
+            return ResolveTimeRange(timeFilter, DateTime.UtcNow);
         }
 
         /// <summary>
@@ -740,9 +744,18 @@ namespace FWO.Report.Filter
         /// <returns>Start and stop of the time range, formatted for use as GraphQL query variables.</returns>
         public static (string, string) ResolveTimeRange(TimeFilter timeFilter, DateTime referenceTime)
         {
+            (DateTime start, DateTime stop) = ResolveBounds(timeFilter, referenceTime);
+            string format = timeFilter.TimeRangeType == TimeRangeType.Shortcut ? dateFormat : fullTimeFormat;
+            return (start.ToString(format, System.Globalization.CultureInfo.InvariantCulture),
+                stop.ToString(format, System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Keep full precision until a boundary is converted into the query time zone.</summary>
+        private static (DateTime, DateTime) ResolveBounds(TimeFilter timeFilter, DateTime referenceTime)
+        {
             return timeFilter.TimeRangeType switch
             {
-                TimeRangeType.Shortcut => ResolveShortcutRange(timeFilter.TimeRangeShortcut, referenceTime),
+                TimeRangeType.Shortcut => ResolveShortcutRange(timeFilter.TimeRangeShortcut, referenceTime.Date),
                 TimeRangeType.Interval => ResolveIntervalRange(timeFilter, referenceTime),
                 TimeRangeType.Fixeddates => ResolveFixedDatesRange(timeFilter),
                 _ => throw new NotSupportedException($"Found unexpected TimeRangeType")
@@ -755,7 +768,7 @@ namespace FWO.Report.Filter
         /// <param name="shortcut">One of <see cref="TimeRangeShortcuts.Ranges"/>.</param>
         /// <param name="referenceTime">The point in time the shortcut is resolved against.</param>
         /// <returns>Start (inclusive) and stop (exclusive) date.</returns>
-        private static (string, string) ResolveShortcutRange(string shortcut, DateTime referenceTime)
+        private static (DateTime, DateTime) ResolveShortcutRange(string shortcut, DateTime referenceTime)
         {
             DateTime startOfCurrentYear = new(referenceTime.Year, 1, 1, 0, 0, 0, referenceTime.Kind);
             DateTime startOfCurrentMonth = new(referenceTime.Year, referenceTime.Month, 1, 0, 0, 0, referenceTime.Kind);
@@ -764,14 +777,14 @@ namespace FWO.Report.Filter
 
             return shortcut switch
             {
-                "this year" => (startOfCurrentYear.ToString(dateFormat), startOfCurrentYear.AddYears(1).ToString(dateFormat)),
-                "last year" => (startOfCurrentYear.AddYears(-1).ToString(dateFormat), startOfCurrentYear.ToString(dateFormat)),
-                "this month" => (startOfCurrentMonth.ToString(dateFormat), startOfCurrentMonth.AddMonths(1).ToString(dateFormat)),
-                "last month" => (startOfCurrentMonth.AddMonths(-1).ToString(dateFormat), startOfCurrentMonth.ToString(dateFormat)),
-                "this week" => (startOfCurrentWeek.ToString(dateFormat), tomorrow.ToString(dateFormat)),
-                "last week" => (startOfCurrentWeek.AddDays(-GlobalConst.kDaysPerWeek).ToString(dateFormat), startOfCurrentWeek.ToString(dateFormat)),
-                "today" => (referenceTime.ToString(dateFormat), tomorrow.ToString(dateFormat)),
-                "yesterday" => (referenceTime.AddDays(-1).ToString(dateFormat), referenceTime.ToString(dateFormat)),
+                "this year" => (startOfCurrentYear, startOfCurrentYear.AddYears(1)),
+                "last year" => (startOfCurrentYear.AddYears(-1), startOfCurrentYear),
+                "this month" => (startOfCurrentMonth, startOfCurrentMonth.AddMonths(1)),
+                "last month" => (startOfCurrentMonth.AddMonths(-1), startOfCurrentMonth),
+                "this week" => (startOfCurrentWeek, tomorrow),
+                "last week" => (startOfCurrentWeek.AddDays(-GlobalConst.kDaysPerWeek), startOfCurrentWeek),
+                "today" => (referenceTime, tomorrow),
+                "yesterday" => (referenceTime.AddDays(-1), referenceTime),
                 _ => throw new NotSupportedException($"Error: wrong time range format:" + shortcut)
             };
         }
@@ -783,7 +796,7 @@ namespace FWO.Report.Filter
         /// <param name="timeFilter">The time filter holding interval and offset.</param>
         /// <param name="referenceTime">The end of the time window.</param>
         /// <returns>Start and stop timestamp.</returns>
-        private static (string, string) ResolveIntervalRange(TimeFilter timeFilter, DateTime referenceTime)
+        private static (DateTime, DateTime) ResolveIntervalRange(TimeFilter timeFilter, DateTime referenceTime)
         {
             DateTime start = timeFilter.Interval switch
             {
@@ -793,7 +806,7 @@ namespace FWO.Report.Filter
                 SchedulerInterval.Years => referenceTime.AddYears(-timeFilter.Offset),
                 _ => throw new NotSupportedException($"Error: wrong time interval format:" + timeFilter.Interval.ToString()),
             };
-            return (start.ToString(fullTimeFormat), referenceTime.ToString(fullTimeFormat));
+            return (start, referenceTime);
         }
 
         /// <summary>
@@ -801,11 +814,11 @@ namespace FWO.Report.Filter
         /// </summary>
         /// <param name="timeFilter">The time filter holding the fixed dates.</param>
         /// <returns>Start and stop timestamp.</returns>
-        private static (string, string) ResolveFixedDatesRange(TimeFilter timeFilter)
+        private static (DateTime, DateTime) ResolveFixedDatesRange(TimeFilter timeFilter)
         {
             DateTime start = timeFilter.OpenStart ? DateTime.MinValue : timeFilter.StartTime;
             DateTime stop = timeFilter.OpenEnd ? DateTime.MaxValue : timeFilter.EndTime;
-            return (start.ToString(fullTimeFormat), stop.ToString(fullTimeFormat));
+            return (start, stop);
         }
 
         private static void SetRecertFilter(ref DynGraphqlQuery query, RecertFilter? recertFilter)
@@ -836,8 +849,8 @@ namespace FWO.Report.Filter
                 string activeOwnersFilter = $@"{{ recert_active: {{ _eq: true }} }}";
                 if (!modellingFilter.ShowAllOwners)
                 {
-                    query.QueryParameters.Add("$refDate: timestamp");
-                    query.QueryVariables["refDate"] = DateTime.Now.AddDays(recertFilter?.RecertificationDisplayPeriod ?? 0);
+                    query.QueryParameters.Add("$refDate: date");
+                    query.QueryVariables["refDate"] = query.InstallationToday().AddDays(recertFilter?.RecertificationDisplayPeriod ?? 0);
                     activeOwnersFilter = $@"{{ _and: [{{ recert_active: {{ _eq: true }} }}, {{ next_recert_date: {{ _lte: $refDate }} }}] }}";
                 }
                 ownerStateFilters.Add(activeOwnersFilter);
@@ -903,10 +916,10 @@ namespace FWO.Report.Filter
         {
             if (unusedFilter != null)
             {
-                query.QueryParameters.Add("$cut: timestamp");
-                query.QueryParameters.Add("$tolerance: timestamp");
-                query.QueryVariables["cut"] = DateTime.Now.AddDays(-unusedFilter.UnusedForDays);
-                query.QueryVariables["tolerance"] = DateTime.Now.AddDays(-unusedFilter.CreationTolerance);
+                query.QueryParameters.Add("$cut: timestamptz");
+                query.QueryParameters.Add("$tolerance: timestamptz");
+                query.QueryVariables["cut"] = DateTime.UtcNow.AddDays(-unusedFilter.UnusedForDays);
+                query.QueryVariables["tolerance"] = DateTime.UtcNow.AddDays(-unusedFilter.CreationTolerance);
                 query.RuleWhereStatement += $@"{{rule_metadatum: {{_or: [
                     {{_and: [{{rule_last_hit: {{_is_null: false}} }}, {{rule_last_hit: {{_lte: $cut}} }} ] }},
                     {{_and: [{{rule_last_hit: {{_is_null: true}} }}, {{created_import: {{ start_time: {{_lte: $tolerance}} }} }} ] }}

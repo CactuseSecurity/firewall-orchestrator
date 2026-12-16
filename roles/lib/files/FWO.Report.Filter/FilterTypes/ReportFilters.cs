@@ -141,15 +141,15 @@ namespace FWO.Report.Filter.FilterTypes
                         }
                         else if (TimeFilter.OpenStart)
                         {
-                            DisplayedTimeSelection = userConfig?.GetText("until") + " " + TimeFilter.EndTime.ToString();
+                            DisplayedTimeSelection = userConfig?.GetText("until") + " " + (userConfig?.FormatReportTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
                         }
                         else if (TimeFilter.OpenEnd)
                         {
-                            DisplayedTimeSelection = userConfig?.GetText("from") + " " + TimeFilter.StartTime.ToString();
+                            DisplayedTimeSelection = userConfig?.GetText("from") + " " + (userConfig?.FormatReportTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime));
                         }
                         else
                         {
-                            DisplayedTimeSelection = TimeFilter.StartTime.ToString() + " - " + TimeFilter.EndTime.ToString();
+                            DisplayedTimeSelection = (userConfig?.FormatReportTime(TimeFilter.StartTime) ?? FwoTime.Iso(TimeFilter.StartTime)) + " - " + (userConfig?.FormatReportTime(TimeFilter.EndTime) ?? FwoTime.Iso(TimeFilter.EndTime));
                         }
                         break;
                     default:
@@ -166,7 +166,7 @@ namespace FWO.Report.Filter.FilterTypes
                 }
                 else
                 {
-                    DisplayedTimeSelection = TimeFilter.ReportTime.ToString();
+                    DisplayedTimeSelection = (userConfig?.FormatReportTime(TimeFilter.ReportTime) ?? FwoTime.Iso(TimeFilter.ReportTime));
                 }
             }
             return true;

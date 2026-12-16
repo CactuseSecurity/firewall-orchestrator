@@ -375,12 +375,12 @@ namespace FWO.Test
             string upcoming = InvokePrivate<string>(recertCheck, "PrepareOwnerBody", new FwoOwner
             {
                 Name = "Owner A",
-                NextRecertDate = DateTime.Today.AddDays(1)
+                NextRecertDay = globalConfig.Today().AddDays(1)
             }, false);
             string overdue = InvokePrivate<string>(recertCheck, "PrepareOwnerBody", new FwoOwner
             {
                 Name = "Owner B",
-                NextRecertDate = DateTime.Today.AddDays(-1)
+                NextRecertDay = globalConfig.Today().AddDays(-1)
             }, false);
 
             Assert.Multiple(() =>

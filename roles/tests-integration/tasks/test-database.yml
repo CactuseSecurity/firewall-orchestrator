@@ -225,3 +225,31 @@
   changed_when: false
   become: true
   become_user: postgres
+
+# Run only against an empty, uniquely named database. No FWO tables are renamed or locked.
+- name: test historical timestamp conversion during the 10.3.0 database upgrade
+  become: true
+  become_user: postgres
+  block:
+    - name: create isolated database for historical timestamp fixtures
+      community.postgresql.postgresql_db:
+        name: "{{ time_test_db }}"
+        template: template0
+      register: time_test_creation
+
+    - name: check historical writers, dependent views and repeatability
+      ansible.builtin.command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ time_test_db }}"
+      args:
+        stdin: >-
+          {{ lookup('file', 'database/test-upgrade-10.3.0-time-zones.sql')
+             | replace('-- @run-upgrade-10.3.0', lookup('file', role_path + '/../database/files/upgrade/10.3.0.sql')) }}
+      changed_when: false
+      when: time_test_creation.changed
+  always:
+    - name: remove the isolated timestamp test database
+      community.postgresql.postgresql_db:
+        name: "{{ time_test_db }}"
+        state: absent
+      when: time_test_creation.changed | default(false) | bool
+  vars:
+    time_test_db: "fwo_time_test_{{ ansible_facts['date_time']['epoch'] }}"

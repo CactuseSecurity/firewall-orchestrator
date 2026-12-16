@@ -19,6 +19,7 @@ namespace FWO.Services.Workflow
         private string taskTitle = "";
         private string taskReason = "";
         private int priority;
+        private bool skipGatewayIgnoredInWorkflows;
 
 
         public TicketCreator(ApiConnection apiConnection, UserConfig userConfig, System.Security.Claims.ClaimsPrincipal authUser, MiddlewareClient middlewareClient,
@@ -223,9 +224,14 @@ namespace FWO.Services.Workflow
             taskTitle = userConfig.RecDeleteRuleReqTaskTitle;
             taskReason = userConfig.RecDeleteRuleReqTaskReason;
             priority = userConfig.RecDeleteRuleTicketPriority;
+            // the recertification is no ticket workflow, so its decisions are kept for gateways ignored in workflows
+            skipGatewayIgnoredInWorkflows = false;
             await CreateRuleDeleteTicket(deviceId, ruleUids, comment, deadline);
         }
 
+        /// <summary>
+        /// Creates a ticket deleting unused rules of a gateway, e.g. from a report; none for a gateway ignored in workflows.
+        /// </summary>
         public async Task CreateUnusedRuleDeleteTicket(int deviceId, List<string> ruleUids, string comment = "", DateTime? deadline = null)
         {
             stateId = userConfig.RecDeleteRuleInitState;
@@ -234,12 +240,18 @@ namespace FWO.Services.Workflow
             taskTitle = userConfig.GetText("delete_unused_rule");
             taskReason = "";
             priority = userConfig.RecDeleteRuleTicketPriority;
+            skipGatewayIgnoredInWorkflows = true;
             await CreateRuleDeleteTicket(deviceId, ruleUids, comment, deadline);
         }
 
         private async Task CreateRuleDeleteTicket(int deviceId, List<string> ruleUids, string comment = "", DateTime? deadline = null)
         {
             await wfHandler.Init();
+            if (skipGatewayIgnoredInWorkflows && wfHandler.IgnoredInWorkflows.IsGatewayIgnored(deviceId))
+            {
+                Log.WriteInfo("Create Ticket", $"No rule delete ticket created: gateway {deviceId} is ignored in workflows.");
+                return;
+            }
             wfHandler.ActTicket = new WfTicket()
             {
                 StateId = stateId,

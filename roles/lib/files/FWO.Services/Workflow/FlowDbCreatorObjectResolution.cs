@@ -52,7 +52,7 @@ namespace FWO.Services.Workflow
             }
             if (snapshot.FlowNetworkGroupId.HasValue)
             {
-                return TryResolveNetworkGroupId(snapshot, context);
+                return TryResolveNetworkGroupId(snapshot, context, groupMaps);
             }
             return TryResolveOriginalNetworkObject(snapshot, context)
                 ?? TryResolveNetworkGroupName(snapshot, groupMaps, allowGroupNameReference)
@@ -87,13 +87,18 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Resolves the Flow network group a request element names by id, refusing a group that is no
-        /// longer offered or live for the same reason as an ineligible object.
+        /// longer offered or live for the same reason as an ineligible object. A group that a group_modify task of
+        /// this run replaced resolves to its new group, before the check, as the replaced group is no longer offered.
         /// </summary>
-        private FlowNetworkReference? TryResolveNetworkGroupId(FlowObjectSnapshot snapshot, FlowSyncFlowData context)
+        private FlowNetworkReference? TryResolveNetworkGroupId(FlowObjectSnapshot snapshot, FlowSyncFlowData context, FlowGroupMaps groupMaps)
         {
             if (!snapshot.FlowNetworkGroupId.HasValue)
             {
                 return null;
+            }
+            if (groupMaps.ReplacedNetworkGroups.TryGetValue(snapshot.FlowNetworkGroupId.Value, out FlowNetworkReference? newGroup))
+            {
+                return newGroup;
             }
             if (context.NwGroupsById.TryGetValue(snapshot.FlowNetworkGroupId.Value, out FlowNwGroup? namedGroup)
                 && !FlowObjectEligibility.IsLive(namedGroup))
@@ -311,7 +316,9 @@ namespace FWO.Services.Workflow
                 ShowInRequestModule = true
             };
             List<FlowNwObjectInsert> objects = [insert];
-            FlowNwObject inserted = (await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowQueries.insertFlowNwObjects, new { objects })).Returning.First();
+            FlowNwObject inserted = context is FlowPreview preview
+                ? new FlowNwObject { Id = preview.NextId() }
+                : (await apiConnection.SendQueryAsync<FlowNwObjectInsertResult>(FlowQueries.insertFlowNwObjects, new { objects })).Returning.First();
             inserted.Name = name;
             inserted.IpStart = ipStart;
             inserted.IpEnd = ipEnd;
@@ -378,7 +385,7 @@ namespace FWO.Services.Workflow
             }
             if (snapshot.FlowServiceGroupId.HasValue)
             {
-                return TryResolveServiceGroupId(snapshot, context);
+                return TryResolveServiceGroupId(snapshot, context, groupMaps);
             }
             return TryResolveOriginalServiceObject(snapshot, context)
                 ?? TryResolveServiceGroupName(snapshot, groupMaps, allowGroupNameReference)
@@ -413,13 +420,18 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Resolves the Flow service group a request element names by id, refusing a group that is no
-        /// longer offered or live for the same reason as an ineligible object.
+        /// longer offered or live for the same reason as an ineligible object. A group that a group_modify task of
+        /// this run replaced resolves to its new group, before the check, as the replaced group is no longer offered.
         /// </summary>
-        private FlowServiceReference? TryResolveServiceGroupId(FlowServiceSnapshot snapshot, FlowSyncFlowData context)
+        private FlowServiceReference? TryResolveServiceGroupId(FlowServiceSnapshot snapshot, FlowSyncFlowData context, FlowGroupMaps groupMaps)
         {
             if (!snapshot.FlowServiceGroupId.HasValue)
             {
                 return null;
+            }
+            if (groupMaps.ReplacedServiceGroups.TryGetValue(snapshot.FlowServiceGroupId.Value, out FlowServiceReference? newGroup))
+            {
+                return newGroup;
             }
             if (context.SvcGroupsById.TryGetValue(snapshot.FlowServiceGroupId.Value, out FlowSvcGroup? namedGroup)
                 && !FlowObjectEligibility.IsLive(namedGroup))
@@ -539,7 +551,9 @@ namespace FWO.Services.Workflow
                 ShowInRequestModule = true
             };
             List<FlowSvcObjectInsert> objects = [insert];
-            FlowSvcObject inserted = (await apiConnection.SendQueryAsync<FlowSvcObjectInsertResult>(FlowQueries.insertFlowSvcObjects, new { objects })).Returning.First();
+            FlowSvcObject inserted = context is FlowPreview preview
+                ? new FlowSvcObject { Id = preview.NextId() }
+                : (await apiConnection.SendQueryAsync<FlowSvcObjectInsertResult>(FlowQueries.insertFlowSvcObjects, new { objects })).Returning.First();
             inserted.Name = name;
             inserted.PortStart = portStart;
             inserted.PortEnd = portEnd;

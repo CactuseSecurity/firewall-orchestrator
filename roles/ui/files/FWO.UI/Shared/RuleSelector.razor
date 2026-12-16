@@ -126,7 +126,7 @@
             actRulebase = newRulebase;
             var Variables = new
             {
-                time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                time = DateTime.UtcNow.ToString("O"),
                 mgmIds = actManagement.Id
             };
             List<Management> managementsWithRelevantImportId =

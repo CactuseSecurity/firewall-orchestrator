@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using FWO.Basics;
 
 namespace FWO.Data.Workflow
 {
@@ -94,7 +95,25 @@ namespace FWO.Data.Workflow
         }
 
         /// <summary>
-        /// Builds the conventional date-based fallback name using the configured precision.
+        /// Builds the conventional date-based fallback name of two instants on the clock of the given zone. Flow
+        /// creation persists this name, so callers that show it in advance pass the same zone, the installation zone.
+        /// </summary>
+        /// <param name="start">The start instant of the validity interval.</param>
+        /// <param name="end">The end instant of the validity interval.</param>
+        /// <param name="precision">The configured display precision.</param>
+        /// <param name="zone">The zone whose clock the name shows.</param>
+        /// <returns>A date-based name, including open-bound markers where applicable.</returns>
+        public static string BuildDateBasedName(DateTime? start, DateTime? end, string precision, TimeZoneInfo zone)
+        {
+            DateTime? startClock = start.HasValue ? FwoTime.Local(start.Value, zone) : null;
+            DateTime? endClock = end.HasValue ? FwoTime.Local(end.Value, zone) : null;
+            return BuildDateBasedName(startClock, endClock, precision);
+        }
+
+        /// <summary>
+        /// Builds the conventional date-based fallback name of two clock readings using the configured precision.
+        /// An open start at date precision whose end lies within its day, such as the default end time of the editor,
+        /// is marked "&lt;=", because the object is still valid on that day; a midnight end stays exclusive ("&lt;").
         /// </summary>
         /// <param name="start">The start of the validity interval.</param>
         /// <param name="end">The end of the validity interval.</param>
@@ -118,7 +137,13 @@ namespace FWO.Data.Workflow
             {
                 return $">= {Format(start.Value)}";
             }
-            return end.HasValue ? $"< {Format(end.Value)}" : "";
+            if (!end.HasValue)
+            {
+                return "";
+            }
+            bool endsWithinDay = precision == FlowIntegrationTimePrecisionOptions.Date && end.Value.TimeOfDay != TimeSpan.Zero;
+            string endMarker = endsWithinDay ? "<=" : "<";
+            return $"{endMarker} {Format(end.Value)}";
         }
     }
 
@@ -158,6 +183,40 @@ namespace FWO.Data.Workflow
                 FlowIntegrationTimePrecisionOptions.Hours => date.ToString($"{dateFormat} H 'h'", CultureInfo.InvariantCulture),
                 FlowIntegrationTimePrecisionOptions.Minutes => date.ToString($"{dateFormat} HH:mm", CultureInfo.InvariantCulture),
                 _ => date.ToString($"{dateFormat} HH:mm:ss", CultureInfo.InvariantCulture)
+            };
+        }
+
+        /// <summary>
+        /// Formats one validity boundary, stored as instant, on the clock of the given zone (see
+        /// <see cref="FormatValue(DateTime?, string, bool, string)"/>).
+        /// </summary>
+        /// <param name="value">The stored validity boundary.</param>
+        /// <param name="precision">The configured time-object precision.</param>
+        /// <param name="isEndDate">Whether the boundary is the end of the validity interval.</param>
+        /// <param name="dateFormat">The date portion format, usually the reader's date pattern.</param>
+        /// <param name="zone">The zone whose clock is shown, usually the reader's display zone.</param>
+        /// <returns>The formatted value, or an empty string when no value is present.</returns>
+        public static string FormatInstant(DateTime? value, string precision, bool isEndDate, string dateFormat, TimeZoneInfo zone)
+        {
+            DateTime? clock = value.HasValue ? FwoTime.Local(value.Value, zone) : null;
+            return FormatValue(clock, precision, isEndDate, dateFormat);
+        }
+
+        /// <summary>
+        /// Aligns a clock reading entered in a time-object editor to the configured precision: hours drop minutes and
+        /// seconds, minutes drop seconds. A date-precision bound keeps its time of day, because the editor sets it to the
+        /// start or end of the day.
+        /// </summary>
+        /// <param name="clock">The clock reading of the editor.</param>
+        /// <param name="precision">The configured time-object precision.</param>
+        /// <returns>The aligned clock reading, without fractions of a second.</returns>
+        public static DateTime AlignClock(DateTime clock, string precision)
+        {
+            return precision.Trim().ToLowerInvariant() switch
+            {
+                FlowIntegrationTimePrecisionOptions.Hours => new DateTime(clock.Year, clock.Month, clock.Day, clock.Hour, 0, 0, clock.Kind),
+                FlowIntegrationTimePrecisionOptions.Minutes => new DateTime(clock.Year, clock.Month, clock.Day, clock.Hour, clock.Minute, 0, clock.Kind),
+                _ => new DateTime(clock.Year, clock.Month, clock.Day, clock.Hour, clock.Minute, clock.Second, clock.Kind)
             };
         }
     }

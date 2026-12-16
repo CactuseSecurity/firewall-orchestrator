@@ -113,8 +113,8 @@ else
     private readonly OwnerMappingSourceHandler ownerMappingSourceHandler = new();
 
     private static readonly List<RuleHitImportIntervalUnit> ruleHitIntervalUnits = [.. Enum.GetValues<RuleHitImportIntervalUnit>()];
-    private DateTime ruleHitsDate = DateTime.Today;
-    private DateTime ruleHitsTime = DateTime.Today;
+    private DateTime ruleHitsDate;
+    private DateTime ruleHitsTime;
 
     private string ActiveChangeIdKey = "";
     private List<string> ChangeIdKeys = [];

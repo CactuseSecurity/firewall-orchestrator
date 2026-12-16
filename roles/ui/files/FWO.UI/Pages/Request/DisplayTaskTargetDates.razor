@@ -14,7 +14,7 @@
                     <div class="@DateValueClass">
                         @if (CanEditTargetBeginDate && (ShowManualTimeObjectSelection || ForceManualTimeObjectSelection))
                         {
-                            <TimeInputFields Value="@TargetBeginDate" ValueChanged="HandleTargetBeginDateChanged"
+                            <TimeInputFields Zone="@userConfig.DisplayZone()" Value="@TargetBeginDate" ValueChanged="HandleTargetBeginDateChanged"
                                 ValidChanged="HandleTargetBeginDateValidChanged" InputValid="@targetBeginDateValid"
                                 Precision="@ActiveTimeObjectPrecision" DefaultStartTimeInput="@DefaultStartTimeInput"
                                 DefaultEndTimeInput="@DefaultEndTimeInput" DateInputId="@BeginDateInputId"
@@ -36,7 +36,7 @@
                     <div class="@DateValueClass">
                         @if (CanEditTargetEndDate && (ShowManualTimeObjectSelection || ForceManualTimeObjectSelection))
                         {
-                            <TimeInputFields Value="@TargetEndDate" ValueChanged="HandleTargetEndDateChanged"
+                            <TimeInputFields Zone="@userConfig.DisplayZone()" Value="@TargetEndDate" ValueChanged="HandleTargetEndDateChanged"
                                 ValidChanged="HandleTargetEndDateValidChanged" InputValid="@EndDateInputValid"
                                 Precision="@ActiveTimeObjectPrecision" IsEndValue="true" DisplayEndDateAsInclusive="true"
                                 DefaultStartTimeInput="@DefaultStartTimeInput" DefaultEndTimeInput="@DefaultEndTimeInput"
@@ -200,18 +200,15 @@
         }
         try
         {
-            return TimeObjectDisplayHelper.FormatValue(dateTime, ActiveTimeObjectPrecision, isEndDate, dateFormat: "dd.MM.yyyy");
+            DateTime clock = FwoTime.Local(dateTime.Value, userConfig.DisplayZone());
+            return TimeObjectDisplayHelper.FormatValue(clock, ActiveTimeObjectPrecision, isEndDate, userConfig.DatePattern());
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("display"), "", true);
-            return SafeDateTimeDisplay(dateTime);
+            return userConfig.FormatTime(dateTime);
         }
     }
 
-    private static string SafeDateTimeDisplay(DateTime? dateTime)
-    {
-        return dateTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
-    }
 
 }

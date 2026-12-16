@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
 
@@ -60,7 +61,7 @@ namespace FWO.Services.Workflow
         public bool IsImportedAfter(int managementId, DateTime since)
         {
             return latestImportStartByManagementId.TryGetValue(GetImportManagementId(managementId), out DateTime importStart)
-                && importStart > since;
+                && FwoTime.Utc(importStart) > FwoTime.Utc(since);
         }
 
         /// <summary>

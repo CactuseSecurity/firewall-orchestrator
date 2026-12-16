@@ -390,7 +390,7 @@
                 foreach ((int gatewayId, List<string> ruleUids) in deleteList)
                 {
                     await ticketCreator.CreateDecertRuleDeleteTicket(gatewayId, ruleUids, actComment,
-                    DateTime.Now.AddDays(userConfig.RuleRemovalGracePeriod));
+                    userConfig.Today().AddDays(userConfig.RuleRemovalGracePeriod).ToDateTime(TimeOnly.MinValue));
                 }
                 if (rulesToDeleteWithoutGateway.Count > 0)
                 {

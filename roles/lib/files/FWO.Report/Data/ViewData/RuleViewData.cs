@@ -71,7 +71,7 @@ namespace FWO.Report.Data.ViewData
             ChangeID = SafeCall(rule, "ChangeID", () => natRuleDisplayHtml.DisplayChangeId(rule));
             AdoITID = SafeCall(rule, "AdoITID", () => { var value = CustomFieldResolver.ExtractCustomFieldValue<string>(rule, AdoItIdCustomFieldKeys, out var errorMessage); return value ?? errorMessage ?? ""; });
             Comment = SafeCall(rule, "Comment", () => rule.Comment ?? "");
-            LastModified = SafeCall(rule, "LastModified", () => RuleDisplayBase.DisplayLastModified(rule));
+            LastModified = SafeCall(rule, "LastModified", () => natRuleDisplayHtml.DisplayLastModified(rule));
             RuleTime = SafeCall(rule, "RuleTime", () => natRuleDisplayHtml.DisplayRuleTime(rule));
             RulebaseId = SafeCall(rule, "RulebaseId", () => rule.RulebaseId.ToString());
             RulebaseName = SafeCall(rule, "RulebaseName", () => rule.Rulebase?.Name ?? "");

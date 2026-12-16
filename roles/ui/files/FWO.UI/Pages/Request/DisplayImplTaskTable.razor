@@ -115,6 +115,14 @@
                     </Template>
                 </Column>
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
+                @if (Phase == WorkflowPhases.review)
+                {
+                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
+                        <Template>
+                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
+                        </Template>
+                    </Column>
+                }
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("type"))" Field="@(x => x.Id)" Sortable="true" Filterable="false" >
                     <Template>
                         @(userConfig.GetText(implTask.TaskType))
@@ -157,14 +165,6 @@
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("gateway"))" Field="@(x => x.DeviceId)" Sortable="true">
                         <Template>
                             @(GetDeviceName(implTask))
-                        </Template>
-                    </Column>
-                }
-                @if (Phase == WorkflowPhases.review)
-                {
-                    <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implemented_rule_uids"))" Field="@(x => x.Id)" Sortable="false" Filterable="false">
-                        <Template>
-                            @(PlanningImplTaskDisplayLogic.ImplementedRuleUids(implTask))
                         </Template>
                     </Column>
                 }
@@ -363,15 +363,16 @@
     private void AddImplTask()
     {
         WfReqTask requestTask = RequestTaskForCreation ?? WfHandler.ActReqTask;
+        List<Device> workflowDevices = WfHandler.WorkflowDevices;
         WfImplTask newTask = new (requestTask, false)
         {
             TaskNumber = WfHandler.ActReqTask.HighestImplTaskNumber() + 1,
-            DeviceId = (WfHandler.Devices.Count > 0 ? WfHandler.Devices[0].Id : 0),
+            DeviceId = (workflowDevices.Count > 0 ? workflowDevices[0].Id : 0),
             ManagementId = requestTask.ManagementId
         };
-        if(WfHandler.Devices.Count > 0)
+        if(workflowDevices.Count > 0)
         {
-            newTask.Title += ": "+ WfHandler.Devices[WfHandler.Devices.FindIndex(x => x.Id == WfHandler.Devices[0].Id)].Name;
+            newTask.Title += ": "+ workflowDevices[0].Name;
         }
         WfHandler.SelectImplTask(newTask, ObjAction.add);
     }
@@ -411,7 +412,8 @@
 
     private async Task CheckImplTasks()
     {
-        List<Device> foundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
+        List<Device> allFoundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
+        List<Device> foundDevices = WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(allFoundDevices);
         deviceCheck = [];
         foreach(var dev in foundDevices)
         {

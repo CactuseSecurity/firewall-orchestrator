@@ -16,7 +16,7 @@
 @if(InitComplete)
 {
     <DisplayTicketTable Phase="WorkflowPhases.approval" States="states" WfHandler="wfHandler" 
-        ResetParent="Reset" StartPhase="StartApproveTask"/>
+        ResetParent="Reset" StartPhase="StartApproveTask" TicketsLoading="TicketsLoading"/>
 }
 else
 {
@@ -39,6 +39,7 @@ else
     private readonly WfStateDict states = new ();
     private List<int>? OwnerIds = null;
     private bool InitComplete = false;
+    private bool TicketsLoading = false;
     private bool WorkInProgress = false;
 
 
@@ -46,26 +47,41 @@ else
     {
         try
         {
-            await states.Init(apiConnection);
-
             if(userConfig.ReqOwnerBased)
             {
                 OwnerIds = (await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi)).ConvertAll(x => x.Id);
             }
             wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.approval, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient)){};
-            await Reset();
-            await HandleTicketId();
+            if (!await InitHandler(false))
+            {
+                return;
+            }
+            states.Init(wfHandler.States);
+            if (await HandleTicketId())
+            {
+                return;
+            }
             wfHandler.SetContinueEnv(ObjAction.approve);
 
+            // the page is displayed before the tickets, which may take a while to load
+            TicketsLoading = true;
             InitComplete = true;
+            StateHasChanged();
+            await wfHandler.LoadTicketList();
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
         }
+        finally
+        {
+            TicketsLoading = false;
+        }
     }
 
-    private async Task HandleTicketId()
+    /// <summary>Opens the ticket of a direct link, or navigates to the phase it is in.</summary>
+    /// <returns>True if the page navigates to another phase.</returns>
+    private async Task<bool> HandleTicketId()
     {
         if(long.TryParse(TicketId, out long ticketId))
         {
@@ -73,20 +89,31 @@ else
             if(newPhase != "")
             {
                 NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{TicketId}");
+                return true;
             }
         }
+        return false;
     }
 
+    /// <summary>Reloads the workflow data and the tickets.</summary>
     private async Task Reset()
+    {
+        await InitHandler(true);
+    }
+
+    /// <summary>Initializes the workflow handler, with or without the tickets.</summary>
+    /// <returns>True if the initialization succeeded.</returns>
+    private async Task<bool> InitHandler(bool fetchTickets)
     {
         try
         {
             wfHandler.ReadOnlyMode = !userConfig.CanUseAnyRole(Roles.Approver, Roles.Admin);
-            await wfHandler.Init(true, OwnerIds);
+            return await wfHandler.Init(fetchTickets, OwnerIds);
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("init_environment"), "", true);
+            return false;
         }
     }
 

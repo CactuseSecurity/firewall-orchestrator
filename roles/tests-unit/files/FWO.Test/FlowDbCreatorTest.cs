@@ -1715,6 +1715,27 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The recheck of a group change names why its target group can no longer be changed: gone, no longer live
+        /// with every failed condition, or renamed since the request was built.
+        /// </summary>
+        [Test]
+        public void DescribeRefusedReplacementTarget_NamesTheReason()
+        {
+            FlowNwGroup hidden = new() { Id = 500, Name = "grp-app", State = FlowState.Implemented, ShowInRequestModule = false };
+            FlowNwGroup unnamed = new() { Id = 501, Name = "", State = FlowState.Implemented, ShowInRequestModule = true };
+            FlowSvcGroup renamed = new() { Id = 600, Name = "svc-new", State = FlowState.Implemented, ShowInRequestModule = true };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowDbCreator.DescribeRefusedReplacementTarget(null, "grp-app"), Is.EqualTo("it no longer exists"));
+                Assert.That(FlowDbCreator.DescribeRefusedReplacementTarget(hidden, "grp-app"), Is.EqualTo("it is hidden from the request module"));
+                Assert.That(FlowDbCreator.DescribeRefusedReplacementTarget(unnamed, "grp-app"), Is.EqualTo("it has no name"));
+                Assert.That(FlowDbCreator.DescribeRefusedReplacementTarget(renamed, "svc-old"),
+                    Is.EqualTo("its name changed from 'svc-old' to 'svc-new'"));
+            });
+        }
+
+        /// <summary>
         /// The canonical any-IP-protocol service is attached by the flow creation itself, so an element
         /// already pointing at it stays resolvable; only user roles are kept away from it, by the Hasura
         /// permissions on request.reqelement (SEC-09).

@@ -376,6 +376,14 @@ expected issuer and verifies the advertised issuer before using the token endpoi
 HTTPS token URL and can use HTTP Basic at that endpoint. Add a scope or override the resource identifier when
 needed. The latter defaults to the MCP endpoint. An unavailable external server is skipped during tool discovery.
 
+The resolved credentials (for discovery: the resource and issuer metadata) and the access token belong to the server's
+configuration revision and are shared by all chat runs (`ExternalMcpTokenSource`), so a turn does not repeat discovery
+and the token request. A changed configuration or credential starts a new revision and resolves them again. So does
+the next run after one hour (`ExternalMcpTokenSource.kLifetime`), after a failed token request, and after the server
+refused a token with 401, so a changed authorization server needs no change in FWO. Concurrent runs share one
+resolution, limited to 8 seconds. All servers request their tokens through one token client of `ExternalMcpServers`.
+Each run still opens its own MCP connection and lists the tools, as before.
+
 The harness reads enabled entries and their assigned credentials from `v_ai_external_mcp_server`. External
 tools use the shared [tool confirmation](#tool-confirmation) flow. Once the settings refresh has applied a
 deactivation, the harness blocks new requests to that server and rejects outstanding approvals for it.

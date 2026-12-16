@@ -1,3 +1,4 @@
+using FWO.Basics.Exceptions;
 using FWO.Basics.OAuth;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
@@ -11,11 +12,14 @@ internal sealed class ExternalMcpConnection(McpClient client, HttpClientTranspor
 {
     internal McpClient Client { get; } = client;
 
-    /// <summary>Opens a Streamable HTTP connection with the credentials selected for this server.</summary>
+    /// <summary>
+    /// Opens a Streamable HTTP connection with the credentials selected for this server. An OAuth server uses the token
+    /// provider of its revision, which the runs share.
+    /// </summary>
     internal static async Task<ExternalMcpConnection> OpenAsync(ExternalMcpServers catalog, ExternalMcpServer server,
         ILoggerFactory? loggerFactory, CancellationToken cancellationToken)
     {
-        CachedOAuthTokenProvider? tokens = await CreateTokenProviderAsync(server, cancellationToken);
+        CachedOAuthTokenProvider? tokens = await catalog.GetTokenProviderAsync(server, cancellationToken);
         ExternalMcpHandler handler = new(catalog, server, tokens) { InnerHandler = catalog.CreateTransportHandler(server) };
         HttpClient http = new(handler);
         HttpClientTransportOptions options = new()
@@ -50,18 +54,6 @@ internal sealed class ExternalMcpConnection(McpClient client, HttpClientTranspor
         }
     }
 
-    /// <summary>Reads discovery metadata for OAuth configurations and creates a cache for the lifetime of the transport.</summary>
-    private static async Task<CachedOAuthTokenProvider?> CreateTokenProviderAsync(ExternalMcpServer server, CancellationToken cancellationToken)
-    {
-        if (!server.Settings.UsesOAuth)
-        {
-            return null;
-        }
-        using HttpClient discoveryClient = ExternalMcpOAuth.CreateDiscoveryClient();
-        OAuthClientCredentials credential = await ExternalMcpOAuth.ResolveAsync(server, discoveryClient, cancellationToken);
-        return new(new OAuthTokenClient(), credential);
-    }
-
     private sealed class ExternalMcpHandler(ExternalMcpServers catalog, ExternalMcpServer server, CachedOAuthTokenProvider? tokens)
         : DelegatingHandler
     {
@@ -72,24 +64,30 @@ internal sealed class ExternalMcpConnection(McpClient client, HttpClientTranspor
             {
                 throw new HttpRequestException("The external MCP endpoint is not active for this request.");
             }
-            string? token = tokens == null ? null : await tokens.GetAccessTokenAsync(cancellationToken);
+            string? token = tokens == null ? null : await GetAccessTokenAsync(tokens, cancellationToken);
             request.Headers.Authorization = token == null ? null : new AuthenticationHeaderValue("Bearer", token);
             HttpResponseMessage response = await catalog.Dispatch(server, () => base.SendAsync(request, cancellationToken));
             if (token != null && response.StatusCode == HttpStatusCode.Unauthorized)
             {
+                // the token, or the credentials it was made with, no longer fit the server: the next run resolves them again
                 tokens!.Invalidate(token);
+                server.TokenSource.MarkStale(tokens);
             }
             return response;
         }
 
-        /// <summary>Disposes the OAuth cache when the transport closes.</summary>
-        protected override void Dispose(bool disposing)
+        /// <summary>Returns the access token; if the token request fails, the next run resolves the credentials again.</summary>
+        private async Task<string> GetAccessTokenAsync(CachedOAuthTokenProvider provider, CancellationToken cancellationToken)
         {
-            if (disposing)
+            try
             {
-                tokens?.Dispose();
+                return await provider.GetAccessTokenAsync(cancellationToken);
             }
-            base.Dispose(disposing);
+            catch (OAuthTokenException)
+            {
+                server.TokenSource.MarkStale(provider);
+                throw;
+            }
         }
     }
 }

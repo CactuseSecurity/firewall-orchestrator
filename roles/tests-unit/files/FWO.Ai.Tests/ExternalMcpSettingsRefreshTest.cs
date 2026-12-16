@@ -20,7 +20,7 @@ internal class ExternalMcpSettingsRefreshTest
         AiTestTokens.UseRepositoryQueries();
         RecordingAiApiConnection connection = new();
         using FwoAiConfigReader reader = CreateReader(connection);
-        ExternalMcpServers servers = new();
+        using ExternalMcpServers servers = new();
         ExternalMcpSettingsRefresh refresh = new(reader, servers, () => kKey);
         ExternalMcpServerRow oauth = new()
         {
@@ -65,7 +65,7 @@ internal class ExternalMcpSettingsRefreshTest
         AiTestTokens.UseRepositoryQueries();
         RecordingAiApiConnection connection = new() { ExternalMcpServers = [new() { Configuration = CreateSettings() }] };
         using FwoAiConfigReader reader = CreateReader(connection);
-        ExternalMcpServers servers = new();
+        using ExternalMcpServers servers = new();
         ExternalMcpSettingsRefresh refresh = new(reader, servers);
         await refresh.RefreshAsync(CancellationToken.None);
         ExternalMcpServer previous = servers.GetSnapshot().Single();

@@ -49,7 +49,8 @@ internal class ExternalMcpRedirectTest
             Endpoint = "https://external.example.test/mcp",
             Enabled = true
         });
-        using HttpClient client = new(new ExternalMcpServers().CreateTransportHandler(server));
+        using ExternalMcpServers servers = new();
+        using HttpClient client = new(servers.CreateTransportHandler(server));
 
         (HttpStatusCode status, List<string> requested) = await RequestRedirect(client);
 

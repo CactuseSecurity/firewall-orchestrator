@@ -1682,6 +1682,39 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A Flow group without a name, as synchronized without management names, is not offered either. The
+        /// refusal names it by its id, because an empty name would not tell the user which group was refused.
+        /// </summary>
+        [Test]
+        public async Task CreateFlowInFlowDb_RefusesSelectedUnnamedFlowGroupByItsId()
+        {
+            FlowDbCreatorTestApiConn apiConn = new();
+            apiConn.ExistingNetworkObjects.Add(new FlowNwObject { Id = 11, Hash = "dst-member", ShowInRequestModule = true });
+            apiConn.ExistingNetworkGroups.Add(new FlowNwGroup
+            {
+                Id = 103,
+                Name = "",
+                Hash = "dst-group",
+                State = FlowState.Implemented,
+                ShowInRequestModule = true,
+                NwGroupMembers = [new FlowNwGroupMember { NwGroupId = 103, NwObjectId = 11 }]
+            });
+            FlowDbCreator flowDbCreator = new(apiConn);
+            WfReqTask task = CreateAccessTask(11, "10.0.0.1", "", 443);
+            task.Elements.Single(element => element.Field == ElemFieldType.destination.ToString()).FlowNetworkGroupId = 103;
+
+            bool? result = await flowDbCreator.CreateFlowInFlowDb(new WfStateAction { Name = "Create flow" }, task, WfObjectScopes.RequestTask, null, task.TicketId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConn.InsertedAccess, Is.Null);
+                Assert.That(flowDbCreator.Refusals.Single().ReasonTextKey, Is.EqualTo("flow_creation_ineligible_flow_object"));
+                Assert.That(flowDbCreator.Refusals.Single().RefusedValue, Is.EqualTo("#103"));
+            });
+        }
+
+        /// <summary>
         /// The canonical any-IP-protocol service is attached by the flow creation itself, so an element
         /// already pointing at it stays resolvable; only user roles are kept away from it, by the Hasura
         /// permissions on request.reqelement (SEC-09).

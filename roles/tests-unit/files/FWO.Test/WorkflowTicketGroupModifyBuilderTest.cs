@@ -352,9 +352,67 @@ internal class WorkflowTicketGroupModifyBuilderTest
         Assert.Multiple(() =>
         {
             Assert.That(errors.Select(error => error.Path), Is.EquivalentTo(["addressGroups[0].id", "serviceGroups[0].id"]));
-            Assert.That(MessageAt(errors, "addressGroups[0].id"), Does.Contain("Flow network group id 500 is not offered"));
-            Assert.That(MessageAt(errors, "serviceGroups[0].id"), Does.Contain("Flow service group id 600 is not offered"));
+            Assert.That(MessageAt(errors, "addressGroups[0].id"),
+                Is.EqualTo("Flow network group id 500 is not offered in the request module, so it cannot be modified: it is hidden from the request module."));
+            Assert.That(MessageAt(errors, "serviceGroups[0].id"),
+                Is.EqualTo("Flow service group id 600 is not offered in the request module, so it cannot be modified: it was removed."));
         });
+    }
+
+    [Test]
+    public void ModifyGroup_NamesMissingNameAsReason()
+    {
+        FlowReferenceCatalog flowReferences = CreateFlowReferences();
+        flowReferences.NetworkGroups[kNetworkGroupId].Name = "";
+        flowReferences.NetworkGroups[kNetworkGroupId].State = FlowState.Implemented;
+        CreateTicketRequest request = CreateRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13] }
+        ];
+
+        List<RequestValidationError> errors = BuildErrors(request, flowReferences);
+
+        Assert.That(MessageAt(errors, "addressGroups[0].id"),
+            Is.EqualTo("Flow network group id 500 is not offered in the request module, so it cannot be modified: it has no name."));
+    }
+
+    [Test]
+    [TestCase(FlowState.Denied, "its state is 'denied'")]
+    [TestCase(FlowState.Removed, "it was removed")]
+    public void ModifyGroup_NamesDeadStateAsReason(string state, string expectedReason)
+    {
+        FlowReferenceCatalog flowReferences = CreateFlowReferences();
+        flowReferences.ServiceGroups[kServiceGroupId].State = state;
+        CreateTicketRequest request = CreateRequest();
+        request.ServiceGroups =
+        [
+            new CreateTicketRequest.CreateServiceGroupRequest { Predicate = "modify", Id = kServiceGroupId, AddMemberIds = [23] }
+        ];
+
+        List<RequestValidationError> errors = BuildErrors(request, flowReferences);
+
+        Assert.That(MessageAt(errors, "serviceGroups[0].id"), Does.EndWith($"cannot be modified: {expectedReason}."));
+    }
+
+    [Test]
+    public void ModifyGroup_NamesAllReasonsOfAGroup()
+    {
+        FlowReferenceCatalog flowReferences = CreateFlowReferences();
+        FlowNwGroup networkGroup = flowReferences.NetworkGroups[kNetworkGroupId];
+        networkGroup.Name = " ";
+        networkGroup.ShowInRequestModule = false;
+        networkGroup.RemovedDate = DateTime.UtcNow;
+        CreateTicketRequest request = CreateRequest();
+        request.AddressGroups =
+        [
+            new CreateTicketRequest.CreateAddressGroupRequest { Predicate = "modify", Id = kNetworkGroupId, AddMemberIds = [13] }
+        ];
+
+        List<RequestValidationError> errors = BuildErrors(request, flowReferences);
+
+        Assert.That(MessageAt(errors, "addressGroups[0].id"),
+            Does.EndWith("cannot be modified: it has no name; it is hidden from the request module; it was removed."));
     }
 
     [Test]

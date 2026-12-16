@@ -36,7 +36,7 @@
                     <div @key="entry.Id" class="mb-2 ai-chat-answer">
                         @if (!string.IsNullOrEmpty(entry.Text))
                         {
-                            <div class="ai-chat-text">@entry.Text</div>
+                            <div class="ai-chat-text">@((MarkupString)entry.AnswerHtml)</div>
                         }
                         @if (entry.State == AiChatAnswerState.Running)
                         {

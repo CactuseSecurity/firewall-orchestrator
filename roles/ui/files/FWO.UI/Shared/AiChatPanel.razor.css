@@ -13,8 +13,40 @@
 
 .ai-chat-text,
 .ai-chat-arguments {
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+/* The question of the user and the arguments of an action are plain text, their line breaks are kept. */
+.ai-chat-user,
+.ai-chat-arguments {
+    white-space: pre-wrap;
+}
+
+/* An answer is html rendered from Markdown (AiAnswerMarkdown), which carries no scope attribute, hence ::deep.
+   Line breaks are already <br> elements there, so pre-wrap would turn the line breaks between the elements into gaps. */
+.ai-chat-text ::deep > :last-child {
+    margin-bottom: 0;
+}
+
+/* An answer Markdig cannot render is plain text (AiAnswerMarkdown.kPlainTextClass), its line breaks are kept. */
+.ai-chat-text ::deep .ai-chat-plain-text {
+    white-space: pre-wrap;
+}
+
+.ai-chat-text ::deep pre {
+    overflow-x: auto;
+    padding: 0.25rem;
+    background-color: var(--fwo-surface);
+}
+
+.ai-chat-text ::deep table {
+    margin-bottom: 1rem;
+}
+
+.ai-chat-text ::deep th,
+.ai-chat-text ::deep td {
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--fwo-table-line);
 }
 
 .ai-chat-user {

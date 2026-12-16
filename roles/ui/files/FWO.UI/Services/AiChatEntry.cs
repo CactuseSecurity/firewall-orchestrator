@@ -109,6 +109,8 @@ namespace FWO.Ui.Services
     /// </summary>
     public sealed class AiChatEntry
     {
+        private RenderedText? renderedText;
+
         /// <summary>
         /// Creates an entry.
         /// </summary>
@@ -130,6 +132,26 @@ namespace FWO.Ui.Services
         /// <summary>Text of the entry; for an answer the text received so far.</summary>
         public string Text { get; internal set; }
 
+        /// <summary>
+        /// The text of an answer as html (see <see cref="AiAnswerMarkdown.ToHtml"/>). It is rendered again only after the
+        /// text changed, so that a render of the chat panel (each keystroke, each streaming update) parses only the answer
+        /// that grows. The panel reads it outside the lock of the session, so text and html are kept as one object.
+        /// </summary>
+        public string AnswerHtml
+        {
+            get
+            {
+                string text = Text;
+                RenderedText? rendered = renderedText;
+                if (rendered == null || rendered.Text != text)
+                {
+                    rendered = new RenderedText(text, AiAnswerMarkdown.ToHtml(text));
+                    renderedText = rendered;
+                }
+                return rendered.Html;
+            }
+        }
+
         /// <summary>State of an answer; a message of the user is always completed.</summary>
         public AiChatAnswerState State { get; internal set; }
 
@@ -141,5 +163,8 @@ namespace FWO.Ui.Services
 
         /// <summary>Tool calls of the answer the AI asked the user to approve.</summary>
         public IReadOnlyList<AiChatApproval> Approvals { get; internal set; } = [];
+
+        /// <summary>Html rendered from a text, together with that text.</summary>
+        private sealed record RenderedText(string Text, string Html);
     }
 }

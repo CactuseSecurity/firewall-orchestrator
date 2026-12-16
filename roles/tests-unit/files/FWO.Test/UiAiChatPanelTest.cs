@@ -34,6 +34,7 @@ namespace FWO.Test
         private const string kRejectButton = "button.ai-chat-reject";
         private const string kUserEntry = ".ai-chat-user";
         private const string kAnswerText = ".ai-chat-answer .ai-chat-text";
+        private const string kAnswerParagraph = ".ai-chat-answer .ai-chat-text p";
         private const string kStateMessage = ".ai-chat-state";
         private const string kIntro = ".ai-chat-intro";
         private const string kHelpLink = "a[href^='/help/']";
@@ -47,6 +48,8 @@ namespace FWO.Test
         private static readonly List<string> kInjectedAttributes = ["onerror", "onmouseover", "onclick"];
         private static readonly List<string> kInjectedElements = ["img", "script"];
         private static readonly List<string> kApprovalAnswerTextKeys = [AiChatDisplay.kApprovedTextKey, AiChatDisplay.kRejectedTextKey];
+
+        private static readonly List<string> kLocalAnswerLinks = ["/help/ai"];
 
         private static readonly List<string> kInjectionPayloads =
         [
@@ -156,7 +159,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(panel.Find(kUserEntry).TextContent, Is.EqualTo(kQuestion));
-                Assert.That(panel.Find(kAnswerText).TextContent, Is.EqualTo(kAnswer));
+                Assert.That(panel.Find(kAnswerParagraph).TextContent, Is.EqualTo(kAnswer));
                 Assert.That(panel.FindAll(kIntro), Is.Empty);
                 Assert.That(Session.Draft, Is.Empty);
                 Assert.That(chat.ChatClient.Calls.Single().Messages.Single().Text, Is.EqualTo(kQuestion));
@@ -240,9 +243,41 @@ namespace FWO.Test
                 Assert.That(panel.FindAll(".ai-chat-approval-answer").Select(badge => badge.TextContent),
                     Is.EqualTo(kApprovalAnswerTextKeys.Select(userConfig.GetText)));
                 Assert.That(panel.FindAll(kApproveButton), Is.Empty);
-                Assert.That(panel.Find(kAnswerText).TextContent, Is.EqualTo(kAnswer));
+                Assert.That(panel.Find(kAnswerParagraph).TextContent, Is.EqualTo(kAnswer));
                 Assert.That(chat.ChatClient.Calls.Single().Messages.Last().Contents.OfType<ToolApprovalResponseContent>().Count(), Is.EqualTo(2));
             });
+        }
+
+        [Test]
+        public void Answer_IsRenderedAsMarkdownWithLocalLinksOnly()
+        {
+            const string markdownAnswer = "**Rule 7** allows ssh, see [the help](/help/ai) and [this page](javascript:alert(1)).";
+            chat.ChatClient = CreateAnsweringClient(markdownAnswer);
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+            panel.Find(kInput).Input(kQuestion);
+
+            panel.Find(kSendButton).Click();
+
+            WaitUntil(panel, () => panel.FindAll(kAnswerText).Count == 1);
+            IElement answer = panel.Find(kAnswerText);
+            Assert.Multiple(() =>
+            {
+                Assert.That(answer.QuerySelector("strong")?.TextContent, Is.EqualTo("Rule 7"));
+                Assert.That(answer.QuerySelectorAll("a").Select(link => link.GetAttribute("href")), Is.EqualTo(kLocalAnswerLinks));
+                Assert.That(answer.TextContent, Does.Contain("this page (javascript:alert(1))"));
+            });
+        }
+
+        [Test]
+        public void Answer_KeepsTheLineBreaksOfTheModel()
+        {
+            IRenderedComponent<AiChatPanel> panel = RenderOpenPanel();
+            panel.Find(kInput).Input(kQuestion);
+
+            panel.Find(kSendButton).Click();
+
+            WaitUntil(panel, () => panel.FindAll(kAnswerText).Count == 1);
+            Assert.That(panel.FindAll(kAnswerParagraph + " br"), Has.Count.EqualTo(1));
         }
 
         [Test]
@@ -279,7 +314,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(panel.Find(kUserEntry).TextContent, Is.EqualTo(payload));
-                Assert.That(panel.Find(kAnswerText).TextContent, Is.EqualTo(payload));
+                Assert.That(panel.Find(kAnswerParagraph).TextContent, Is.EqualTo(payload));
                 Assert.That(panel.Find(".ai-chat-tool").TextContent, Is.EqualTo(payload));
                 foreach (string element in kInjectedElements)
                 {

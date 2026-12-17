@@ -794,6 +794,17 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject> { new() { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) } });
                 }
 
+                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>)
+                    && (query == ModellingQueries.getTimeObjectsByName || query == ModellingQueries.getTimeObjectsByEndDate))
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject>());
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<FirewallTimeObjectName>) && query == ModellingQueries.getFirewallTimeObjectNames)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<FirewallTimeObjectName>());
+                }
+
                 if (typeof(QueryResponseType) == typeof(List<ModellingServiceGroup>) && query == ModellingQueries.getServiceGroupsByIdString)
                 {
                     return Task.FromResult((QueryResponseType)(object)new List<ModellingServiceGroup>());

@@ -41,6 +41,12 @@ namespace FWO.Services.Modelling
         /// <summary>Existing time objects with the entered end date, offered to be taken over.</summary>
         public List<ModellingTimeObject> SameEndDate { get; private set; } = [];
 
+        /// <summary>
+        /// The name the time object of the dialog would get with the entered end date; empty if it keeps its name or no end
+        /// date is entered, null if no name fits. The final name is chosen when saving, as others may take this one before.
+        /// </summary>
+        public string? PreviewName { get; private set; } = "";
+
         /// <summary>Whether connections of apps the user may not change use the time object of the dialog.</summary>
         public bool UsedByOtherApps => Usage.Any(connection => !IsEditableApp(connection.AppId));
 
@@ -69,6 +75,7 @@ namespace FWO.Services.Modelling
             EndDate = null;
             Usage = [];
             SameEndDate = [];
+            PreviewName = "";
             EditMode = true;
         }
 
@@ -80,22 +87,34 @@ namespace FWO.Services.Modelling
             StartDate = timeObject.StartDate;
             EndDate = timeObject.EndDate;
             SameEndDate = [];
+            PreviewName = "";
             Usage = await LoadUsage(timeObject.Id);
             EditMode = true;
         }
 
-        /// <summary>Loads the existing time objects with the entered end date, to offer them instead of a new one.</summary>
+        /// <summary>
+        /// Refreshes the dialog after the end date was entered: the name the time object would get, and for a new time object
+        /// the existing ones with this end date, to offer them instead.
+        /// </summary>
         public async Task RefreshSuggestions()
         {
             SameEndDate = [];
-            if (!AddMode || EndDate == null)
+            PreviewName = "";
+            if (EndDate == null)
             {
                 return;
             }
             try
             {
-                SameEndDate = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
-                    new { endDate = ModellingTimeObject.DbDate(EndDate) });
+                if (AddMode || ActTimeObject.EndDate != EndDate)
+                {
+                    PreviewName = await GenerateName(EndDate.Value);
+                }
+                if (AddMode)
+                {
+                    SameEndDate = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
+                        new { endDate = ModellingTimeObject.DbDate(EndDate) });
+                }
             }
             catch (Exception exception)
             {

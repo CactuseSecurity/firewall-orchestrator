@@ -332,7 +332,7 @@ namespace FWO.Test
 
             List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(ConnectionsWithServiceGroup);
 
-            Assert.That(Task(tasks, "New Servicegroup: DnsGroup").Elements.Single().Name, Is.EqualTo("Dns"));
+            Assert.That(Task(tasks, "New Servicegroup: DnsGroup").Elements.Single().Name, Is.EqualTo("udp_53"), "named by its values on Check Point");
         }
 
         /// <summary>

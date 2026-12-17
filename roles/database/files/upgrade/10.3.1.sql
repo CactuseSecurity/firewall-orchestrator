@@ -1,5 +1,5 @@
 -- #5744: time objects of modelling connections, firewall names (id strings) of service groups
--- and the switches for separate service requests and time objects in the network modelling
+-- and the switch for time objects in the network modelling
 
 -- validity of connections, as calendar dates: valid from the start of start_date (or at once) to the end of end_date
 CREATE TABLE IF NOT EXISTS modelling.time_object
@@ -44,5 +44,7 @@ FROM (
 ) AS naming
 WHERE id_string IS NULL OR id_string = '';
 
-INSERT INTO config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'false', 0) ON CONFLICT DO NOTHING;
 INSERT INTO config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0) ON CONFLICT DO NOTHING;
+-- services are always requested as objects of their own in the fully integrated mode; the switch of a development
+-- state of this version is removed
+DELETE FROM config WHERE config_key = 'modRequestServicesAsObjects';

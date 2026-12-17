@@ -8,10 +8,10 @@
         <Body>
             <div class="form-group row">
                 <label class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("name")):</label>
-                <label class="col-sm-8 col-form-label col-form-label-sm">@(Handler.AddMode ? userConfig.GetText("generated_on_save") : Handler.ActTimeObject.Name)</label>
+                <label class="col-sm-8 col-form-label col-form-label-sm">@NameDisplay()</label>
             </div>
             <div class="form-group row mt-2">
-                <label for="timeObjectStart" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9088"))">@(userConfig.GetText("valid_from")):</label>
+                <label for="timeObjectStart" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9088"))">@(userConfig.GetText("start_date")):</label>
                 <div class="col-sm-5">
                     <input id="timeObjectStart" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.StartDate" />
                 </div>
@@ -21,7 +21,7 @@
                 }
             </div>
             <div class="form-group row mt-2">
-                <label for="timeObjectEnd" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9089"))">@(userConfig.GetText("valid_until"))*:</label>
+                <label for="timeObjectEnd" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9089"))">@(userConfig.GetText("end_date"))*:</label>
                 <div class="col-sm-5">
                     <input id="timeObjectEnd" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.EndDate" @bind:after="Handler.RefreshSuggestions" />
                 </div>
@@ -49,7 +49,7 @@
                 <h6 class="mt-3">@(userConfig.GetText("used_in"))</h6>
                 @if (Handler.Usage.Count == 0)
                 {
-                    <span>-</span>
+                    <span>@(userConfig.GetText("not_used_anywhere"))</span>
                 }
                 @foreach (ModellingConnection connection in Handler.Usage)
                 {
@@ -105,6 +105,27 @@
 
     /// <summary>A time object used by connections of other apps can only be looked at.</summary>
     private bool ReadOnly => Handler != null && !Handler.AddMode && Handler.UsedByOtherApps;
+
+    /// <summary>
+    /// The name of the time object: the preview of the generated name once an end date is entered, marked as preliminary,
+    /// as the final name is chosen when saving; the name of an existing time object whose end date is unchanged.
+    /// </summary>
+    private string NameDisplay()
+    {
+        if (Handler == null)
+        {
+            return "";
+        }
+        if (Handler.PreviewName == null)
+        {
+            return userConfig.GetText("E9049");
+        }
+        if (Handler.PreviewName.Length > 0)
+        {
+            return $"{Handler.PreviewName} ({userConfig.GetText("preliminary")})";
+        }
+        return Handler.AddMode ? userConfig.GetText("generated_on_save") : Handler.ActTimeObject.Name;
+    }
 
     private string DisplayPeriod(ModellingTimeObject timeObject)
     {

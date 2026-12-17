@@ -40,7 +40,7 @@ namespace FWO.Services.Modelling
                 // a management that writes labels writes all rules of the connection with one task, see LabelRuleStepPlanner
                 foreach (var rule in WritesLabels(mgt) ? differingRules.Take(1) : differingRules)
                 {
-                    List<WfReqElement> ruleElements = KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule);
+                    List<WfReqElement> ruleElements = KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule, mgt, conn);
                     RequestMissingServiceObjects(conn, mgt, ruleElements);
                     ChangeAccessTaskList.Add(ConstructRuleTask(mgt, rule, conn, false, ruleElements));
                 }
@@ -678,7 +678,7 @@ namespace FWO.Services.Modelling
             {
                 if (ResolvesServiceGroups(mgt))
                 {
-                    AddResolvedServiceGroup(svcGrp);
+                    AddResolvedServiceGroup(svcGrp, mgt);
                     continue;
                 }
 
@@ -696,18 +696,18 @@ namespace FWO.Services.Modelling
             }
         }
 
-        private void AddResolvedServiceGroup(ModellingServiceGroup svcGrp)
+        private void AddResolvedServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
             foreach (ModellingService svc in ModellingServiceWrapper.Resolve(svcGrp.Services))
             {
-                ReqElements.Add(ServiceElement(svc, RequestAction.create, null));
+                ReqElements.Add(ServiceElement(svc, RequestAction.create, null, mgt));
             }
         }
 
         private void RequestNewServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
             List<WfReqElement> groupMembers = [.. ModellingServiceWrapper.Resolve(svcGrp.Services)
-                .Select(svc => ServiceElement(svc, RequestAction.create, svcGrp.FirewallName()))];
+                .Select(svc => ServiceElement(svc, RequestAction.create, svcGrp.FirewallName(), mgt))];
             Dictionary<string, string> addInfo = ServiceGroupAddInfo(svcGrp);
             TaskList.Add(new()
             {
@@ -720,11 +720,11 @@ namespace FWO.Services.Modelling
             });
         }
 
-        private void AnalyseServicesForRequest(ModellingConnection conn)
+        private void AnalyseServicesForRequest(ModellingConnection conn, Management mgt)
         {
             foreach (ModellingService svc in ModellingServiceWrapper.Resolve(conn.Services))
             {
-                ReqElements.Add(ServiceElement(svc, RequestAction.create, null));
+                ReqElements.Add(ServiceElement(svc, RequestAction.create, null, mgt));
             }
         }
     }

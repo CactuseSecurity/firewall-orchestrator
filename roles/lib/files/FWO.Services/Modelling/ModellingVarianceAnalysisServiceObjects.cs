@@ -8,10 +8,11 @@ using System.Text.Json;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Part of the variance analysis requesting services and service groups as firewall objects. With services requested
-    /// as objects (<c>modRequestServicesAsObjects</c>, fully integrated mode only) every service is named by its values
-    /// (<see cref="ServiceNaming"/>), in object tasks, rules and service groups alike, and a service missing on a
-    /// management is requested in an object task before the rule tasks; an app requests only its own and global services.
+    /// Part of the variance analysis requesting services and service groups as firewall objects. In the fully integrated
+    /// mode every service is named by its values (<see cref="ServiceNaming"/>), in object tasks, rules and service groups
+    /// alike, and a service missing on a management is requested in an object task before the rule tasks; an app requests
+    /// only its own and global services. Managements that write labels or hand tasks to an external ticket system keep the
+    /// modelled names, as their rules hold the services or the ticket system references some services (e.g. ICMP) by name.
     /// Foreign objects are never reused, and a rule change keeps the names of the services the rule already has with the
     /// same values. Service groups that are not resolved are named by their id string on the firewall and requested like
     /// app roles: created if missing, changed if their members differ.
@@ -20,18 +21,59 @@ namespace FWO.Services.Modelling
     {
         private readonly Dictionary<int, Dictionary<string, NetworkService>> prodServicesByName = [];
 
-        /// <summary>Whether services are requested as objects of their own.</summary>
-        private bool RequestsServicesAsObjects => userConfig.ModRequestServicesAsObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated;
-
-        /// <summary>The name a modelled service is requested by: generated from its values for services requested as objects, else its modelled name.</summary>
-        private string ServiceRequestName(ModellingService service) => RequestsServicesAsObjects ? ServiceNaming.GeneratedName(service) : service.Name;
-
         /// <summary>
-        /// Whether services are requested as objects on the management: not on managements that write labels, whose rules
-        /// hold their services, and not where object tasks go to an external ticket system.
+        /// Whether the services of the management are named by their values and requested as objects of their own: only in
+        /// the fully integrated mode, not on managements that write labels, whose rules hold their services, and not where
+        /// rule or object tasks go to an external ticket system, which references some services (e.g. ICMP) by their name.
         /// </summary>
         private bool RequestsServiceObjectsOn(Management mgt) =>
-            RequestsServicesAsObjects && !WritesLabels(mgt) && !SettingsOf(mgt).UsesExternalTicketSystem(false);
+            userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated && !WritesLabels(mgt)
+            && !SettingsOf(mgt).UsesExternalTicketSystem(false) && !SettingsOf(mgt).UsesExternalTicketSystem(true);
+
+        /// <summary>The name a modelled service is requested by on the management: generated from its values where services are requested as objects, else its modelled name.</summary>
+        private string ServiceRequestName(ModellingService service, Management mgt) => RequestsServiceObjectsOn(mgt) ? ServiceNaming.GeneratedName(service) : service.Name;
+
+        /// <summary>
+        /// Whether the rule comparison accepts the generated names of modelled services besides their modelled names: only
+        /// if it regards the names of services and the services of the management are named by their values.
+        /// </summary>
+        private bool ComparesGeneratedServiceNames(Management mgt) => ruleRecognitionOption.SvcRegardName && RequestsServiceObjectsOn(mgt);
+
+        /// <summary>
+        /// Names the modelled services, and the members of modelled service groups, by their values as on the firewall,
+        /// unless the rules use their modelled names: rules written before keep matching, new rules carry generated names.
+        /// The services are copies made for the comparison.
+        /// </summary>
+        /// <param name="services">Modelled services and service groups converted for the comparison.</param>
+        /// <param name="ruleServiceNames">Names of the services of the rules, also of the members of their service groups.</param>
+        private static void UseGeneratedServiceNames(List<NetworkService> services, HashSet<string> ruleServiceNames)
+        {
+            foreach (NetworkService service in services)
+            {
+                List<NetworkService?> members = service.Type.Name == ServiceType.Group
+                    ? [.. service.ServiceGroupFlats.Select(flat => flat.Object), .. service.ServiceGroups.Select(member => member.Object)]
+                    : [service];
+                foreach (NetworkService member in members.OfType<NetworkService>().Where(member => member.Type.Name != ServiceType.Group && !ruleServiceNames.Contains(member.Name)))
+                {
+                    member.Name = ServiceNaming.GeneratedName(member.ProtoId, member.DestinationPort, member.DestinationPortEnd);
+                }
+            }
+        }
+
+        /// <summary>The names of the services of rules, also of the members of their service groups.</summary>
+        private static HashSet<string> RuleServiceNames(List<Rule> rules)
+        {
+            List<NetworkService> services = [.. rules.SelectMany(rule => rule.Services.Select(wrapper => wrapper.Content))];
+            IEnumerable<NetworkService?> members = services.SelectMany(service => service.ServiceGroupFlats.Select(flat => flat.Object));
+            return [.. services.Select(service => service.Name), .. members.OfType<NetworkService>().Select(member => member.Name)];
+        }
+
+        /// <summary>The modelled names of the services of a connection, also of the members of its service groups.</summary>
+        private static HashSet<string> ModelledServiceNames(ModellingConnection conn)
+        {
+            IEnumerable<ModellingService> groupMembers = ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups).SelectMany(group => ModellingServiceWrapper.Resolve(group.Services));
+            return [.. ModellingServiceWrapper.Resolve(conn.Services).Concat(groupMembers).Select(service => service.Name)];
+        }
 
         /// <summary>
         /// Loads the services and service groups of the management that the connections would request, by their names, to
@@ -47,11 +89,11 @@ namespace FWO.Services.Modelling
             HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
             foreach (ModellingConnection conn in connections)
             {
-                ModellingServiceWrapper.Resolve(conn.Services).ToList().ForEach(service => names.Add(ServiceRequestName(service)));
+                ModellingServiceWrapper.Resolve(conn.Services).ToList().ForEach(service => names.Add(ServiceRequestName(service, mgt)));
                 foreach (ModellingServiceGroup group in ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups))
                 {
                     names.Add(group.FirewallName());
-                    ModellingServiceWrapper.Resolve(group.Services).ToList().ForEach(member => names.Add(ServiceRequestName(member)));
+                    ModellingServiceWrapper.Resolve(group.Services).ToList().ForEach(member => names.Add(ServiceRequestName(member, mgt)));
                 }
             }
             names.RemoveWhere(string.IsNullOrWhiteSpace);
@@ -104,18 +146,18 @@ namespace FWO.Services.Modelling
                         RequestAction = RequestAction.create.ToString(),
                         ManagementId = mgt.Id,
                         OnManagement = mgt,
-                        Elements = [ServiceElement(service, RequestAction.create, null)]
+                        Elements = [ServiceElement(service, RequestAction.create, null, mgt)]
                     });
                 }
             }
         }
 
-        /// <summary>A service element with its request name and values, as member of the group if a group name is given.</summary>
-        private WfReqElement ServiceElement(ModellingService service, RequestAction action, string? groupName) => new()
+        /// <summary>A service element with its request name on the management and its values, as member of the group if a group name is given.</summary>
+        private WfReqElement ServiceElement(ModellingService service, RequestAction action, string? groupName, Management mgt) => new()
         {
             RequestAction = action.ToString(),
             Field = ElemFieldType.service.ToString(),
-            Name = ServiceRequestName(service),
+            Name = ServiceRequestName(service, mgt),
             Port = service.Port,
             PortEnd = service.PortEnd,
             ProtoId = service.ProtoId,
@@ -141,10 +183,10 @@ namespace FWO.Services.Modelling
             string updateTitle = userConfig.GetText("update_svc_grp") + groupName;
             List<ModellingService> members = [.. ModellingServiceWrapper.Resolve(svcGrp.Services)];
             HashSet<string> prodMembers = new(prodGroup.ServiceGroups.Select(member => member.Object?.Name).OfType<string>(), StringComparer.OrdinalIgnoreCase);
-            HashSet<string> modelledMembers = new(members.Select(ServiceRequestName), StringComparer.OrdinalIgnoreCase);
+            HashSet<string> modelledMembers = new(members.Select(member => ServiceRequestName(member, mgt)), StringComparer.OrdinalIgnoreCase);
             List<WfReqElement> changes =
             [
-                .. members.Where(member => !prodMembers.Contains(ServiceRequestName(member))).Select(member => ServiceElement(member, RequestAction.create, groupName)),
+                .. members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))).Select(member => ServiceElement(member, RequestAction.create, groupName, mgt)),
                 .. prodMembers.Where(name => !modelledMembers.Contains(name)).Select(name => new WfReqElement
                 {
                     RequestAction = RequestAction.delete.ToString(),
@@ -177,15 +219,20 @@ namespace FWO.Services.Modelling
 
         /// <summary>
         /// The elements of a rule change, where services the rule already has with the same protocol and ports keep their
-        /// names instead of the generated ones, so that a change of other fields does not exchange them.
+        /// names instead of the generated ones, so that a change of other fields does not exchange them. If the rule
+        /// comparison regards service names, only modelled names are kept, as it accepts no other: a foreign name is
+        /// replaced by the generated one, else the rule would never match.
         /// </summary>
-        private List<WfReqElement> KeepRuleServiceNames(List<WfReqElement> elements, Rule rule)
+        private List<WfReqElement> KeepRuleServiceNames(List<WfReqElement> elements, Rule rule, Management mgt, ModellingConnection conn)
         {
-            if (!RequestsServicesAsObjects)
+            if (!RequestsServiceObjectsOn(mgt))
             {
                 return elements;
             }
-            return elements.ConvertAll(element => ExistingServiceName(element, rule) is string name ? new WfReqElement(element) { Name = name } : element);
+            HashSet<string>? acceptedNames = ruleRecognitionOption.SvcRegardName ? ModelledServiceNames(conn) : null;
+            return elements.ConvertAll(element => ExistingServiceName(element, rule) is string name && (acceptedNames == null || acceptedNames.Contains(name))
+                ? new WfReqElement(element) { Name = name }
+                : element);
         }
 
         private static string? ExistingServiceName(WfReqElement element, Rule rule)

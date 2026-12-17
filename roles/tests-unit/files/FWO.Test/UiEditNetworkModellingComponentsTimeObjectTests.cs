@@ -114,9 +114,12 @@ namespace FWO.Test
             userConfig.ModTimeObjects = true;
             ModellingConnection connection = new() { Id = 3, Name = "conn" };
             ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, connection);
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            await handler.Load();
 
             IRenderedComponent<EditConnTimeObjects> component = context.Render<EditConnTimeObjects>(parameters => parameters
-                .Add(library => library.ConnHandler, connHandler));
+                .Add(library => library.ConnHandler, connHandler)
+                .Add(library => library.Handler, handler));
             await component.InvokeAsync(() => component.FindAll("button.btn-primary")[0].Click());
 
             Assert.Multiple(() =>
@@ -124,6 +127,62 @@ namespace FWO.Test
                 Assert.That(component.Markup, Does.Contain("20301231"));
                 Assert.That(connHandler.ActConn.TimeObjectId, Is.EqualTo(4));
                 Assert.That(connHandler.ActConn.TimeObject?.Name, Is.EqualTo("20301231"));
+            });
+        }
+
+        [Test]
+        public async Task EditConnTimeObjects_InTheOverviewOpensTheDialogsButGivesNoTimeObjectToAConnection()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            userConfig.ModTimeObjects = true;
+            ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, new ModellingConnection { Id = 3, Name = "conn" });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            await handler.Load();
+            int handlerChangedCalls = 0;
+
+            IRenderedComponent<EditConnTimeObjects> component = context.Render<EditConnTimeObjects>(parameters => parameters
+                .Add(library => library.ConnHandler, connHandler)
+                .Add(library => library.Handler, handler)
+                .Add(library => library.OverviewMode, true)
+                .Add(library => library.HandlerChanged, () => handlerChangedCalls++));
+            await component.InvokeAsync(() => component.Find("button.btn-warning").Click());
+            bool editOpened = handler.EditMode;
+            handler.EditMode = false;
+            await component.InvokeAsync(() => component.Find("button.btn-success").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.FindAll("button.btn-primary"), Is.Empty);
+                Assert.That(editOpened, Is.True);
+                Assert.That(handler.EditMode && handler.AddMode, Is.True);
+                Assert.That(handlerChangedCalls, Is.EqualTo(2), "the parent shows the dialogs outside of the sidebar");
+            });
+        }
+
+        [Test]
+        public async Task EditTimeObject_ShowsThePreliminaryNameAndAnUnusedTimeObject()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            await handler.Edit(new ModellingTimeObject { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) });
+            IRenderedComponent<EditTimeObject> unused = context.Render<EditTimeObject>(parameters => parameters
+                .Add(editor => editor.Display, true)
+                .Add(editor => editor.Handler, handler));
+            string unusedMarkup = unused.Markup;
+
+            handler.Create();
+            handler.EndDate = new DateOnly(2031, 1, 31);
+            await handler.RefreshSuggestions();
+            IRenderedComponent<EditTimeObject> preview = context.Render<EditTimeObject>(parameters => parameters
+                .Add(editor => editor.Display, true)
+                .Add(editor => editor.Handler, handler));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(unusedMarkup, Does.Contain("not_used_anywhere"));
+                Assert.That(unusedMarkup, Does.Contain("start_date"));
+                Assert.That(unusedMarkup, Does.Contain("end_date"));
+                Assert.That(preview.Markup, Does.Contain("20310131 (preliminary)"));
             });
         }
     }

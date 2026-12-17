@@ -318,7 +318,7 @@ namespace FWO.Services.Modelling
                     AnalyseAppServersForRequest(conn);
                     AnalyseConnectionLabelsForRequest(conn, mgt);
                     AnalyseServiceGroupsForRequest(conn, mgt);
-                    AnalyseServicesForRequest(conn);
+                    AnalyseServicesForRequest(conn, mgt);
                     await AnalyseTimeObjectForRequest(conn, mgt);
                     if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
                     {

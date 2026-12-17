@@ -6,6 +6,7 @@
 @implements IDisposable
 
 @inject UserConfig userConfig
+@inject ApiConnection apiConnection
 
 @if(ConnHandler != null)
 {
@@ -149,10 +150,8 @@
                     }
                 </div>
             }
-            @if(!OverviewMode)
-            {
-                <EditConnTimeObjects ConnHandler="ConnHandler" ConnHandlerChanged="ConnHandlerChanged"/>
-            }
+            <EditConnTimeObjects ConnHandler="ConnHandler" ConnHandlerChanged="ConnHandlerChanged" Handler="timeObjectHandler"
+                HandlerChanged="StateHasChanged" OverviewMode="OverviewMode"/>
             @if(!ConnHandler.ActConn.IsInterface && !ConnHandler.ActConn.IsCommonService && ConnHandler.ActConn.UsedInterfaceId == null)
             {
                 <br><br>
@@ -230,6 +229,12 @@
         Title="@userConfig.GetText("remove_nw_object")" DeleteMessage="@ConnHandler.Message" AllowedRoles="@Roles.Modeller" Remove="true" Enabled="ConnHandler.IsOwner"/>
     <RequestInterfacePopup @bind-Display="SelectAppMode" Apps="ConnHandler.RequestableApps" RequestingOwner="ConnHandler.Application" RefreshParent="async () => await WrapAsync(ConnHandler.RefreshPreselectedInterfaces)"/>
     <EditConnPopup @bind-Display="ConnHandler.DisplaySelectedInterfaceMode" ConnHandler="ConnHandler.IntConnHandler"/>
+    @if (timeObjectHandler != null)
+    {
+        <EditTimeObject @bind-Display="timeObjectHandler.EditMode" Handler="timeObjectHandler" OnSaved="AfterTimeObjectSaved"/>
+        <ConfirmDelete @bind-Display="timeObjectHandler.DeleteMode" PerformAction="timeObjectHandler.Delete" AllowedRoles="@Roles.Modeller"
+            Title="@userConfig.GetText("delete_time_object")" DeleteMessage="@(userConfig.GetText("U9049") + timeObjectHandler.ActTimeObject.Name + "?")"/>
+    }
 }
 
 @code
@@ -287,6 +292,34 @@
     }
 
     private List<KeyValuePair<int, long>> AvailableNwElements = [];
+    private ModellingTimeObjectHandler? timeObjectHandler;
+    private int timeObjectHandlerAppId;
+
+    /// <summary>Loads the time objects of the app, again when the overview shows another app.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!userConfig.ModTimeObjects || ConnHandler == null)
+        {
+            timeObjectHandler = null;
+            return;
+        }
+        if (timeObjectHandler == null || timeObjectHandlerAppId != ConnHandler.Application.Id)
+        {
+            timeObjectHandlerAppId = ConnHandler.Application.Id;
+            timeObjectHandler = new ModellingTimeObjectHandler(apiConnection, userConfig, ConnHandler.Application, DisplayMessageInUi);
+            await timeObjectHandler.Load();
+        }
+    }
+
+    /// <summary>A changed time object is shown with its new period on the connection that uses it.</summary>
+    private async Task AfterTimeObjectSaved(ModellingTimeObject timeObject)
+    {
+        if (ConnHandler != null && ConnHandler.ActConn.TimeObjectId == timeObject.Id)
+        {
+            ConnHandler.ActConn.TimeObject = new(timeObject);
+            await ConnHandlerChanged.InvokeAsync(ConnHandler);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

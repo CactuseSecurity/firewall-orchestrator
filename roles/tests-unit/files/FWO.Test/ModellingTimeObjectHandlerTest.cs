@@ -289,6 +289,34 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Preview_ShowsTheGeneratedNameForNewTimeObjectsAndChangedEnds()
+        {
+            TimeObjectApiConnection apiConnection = new() { ByName = [new() { Id = 9, Name = "20301231", StartDate = new DateOnly(2030, 1, 1), EndDate = kEnd }] };
+            (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
+            handler.Create();
+            string? withoutEnd = handler.PreviewName;
+            handler.EndDate = kEnd;
+            await handler.RefreshSuggestions();
+            string? newName = handler.PreviewName;
+
+            await handler.Edit(new ModellingTimeObject { Id = 9, Name = "20301231", StartDate = new DateOnly(2030, 1, 1), EndDate = kEnd });
+            await handler.RefreshSuggestions();
+            string? unchangedEnd = handler.PreviewName;
+            handler.EndDate = new DateOnly(2031, 1, 31);
+            await handler.RefreshSuggestions();
+            string? changedEnd = handler.PreviewName;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutEnd, Is.Empty);
+                Assert.That(newName, Is.EqualTo("20301231_2"), "the name of the other time object is taken");
+                Assert.That(unchangedEnd, Is.Empty, "a time object keeps its name while its end stays");
+                Assert.That(changedEnd, Is.EqualTo("20310131"));
+                Assert.That(handler.SameEndDate, Is.Empty, "suggestions are only made for new time objects");
+            });
+        }
+
+        [Test]
         public async Task Admin_MayChangeTimeObjectsOfOtherApps()
         {
             TimeObjectApiConnection apiConnection = new() { Usage = [new() { Id = 2, Name = "foreign", AppId = kOtherAppId }] };

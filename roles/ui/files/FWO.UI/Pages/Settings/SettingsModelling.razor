@@ -152,7 +152,7 @@
         </SettingsRow>
         <SettingsRow LabelKey="timeObjectDateFormat" TooltipKey="H5685">
             <div class="settings-input-md">
-                <Dropdown ElementType="string" @bind-SelectedElement="namingConvention.TimeObjectDateFormat"
+                <Dropdown ElementType="string" @bind-SelectedElement="namingConvention.TimeObjectDateFormat" InputClass="@TimeObjectNameInvalidClass"
                         ElementToString="@(format => format)" Elements="ModellingTimeObjectNaming.DateFormats">
                     <ElementTemplate Context="format">
                         @format
@@ -162,12 +162,23 @@
         </SettingsRow>
         <SettingsRow LabelKey="timeObjectUserChars" TooltipKey="H5684" LabelFor="timeObjectUserChars">
             <input id="timeObjectUserChars" type="number" min="0" max="@ModellingTimeObjectNaming.MaxUserChars(namingConvention.TimeObjectDateFormat)"
-                class="form-control form-control-sm settings-input-sm" @bind="namingConvention.TimeObjectUserChars" />
+                class="form-control form-control-sm settings-input-sm @TimeObjectNameInvalidClass" aria-describedby="timeObjectNameFeedback"
+                @bind="namingConvention.TimeObjectUserChars" />
         </SettingsRow>
         <SettingsRow LabelKey="timeObjectNameExample" TooltipKey="H5686">
             <div>
-                <span>@TimeObjectNameExample()</span>
-                <div class="form-text">@(userConfig.GetText("time_object_name_counter_info"))</div>
+                <span class="@(TimeObjectNameTooLong ? "text-danger" : "")">@TimeObjectNameExample()</span>
+                <span class="form-text ms-2">= @TimeObjectNameStructure()</span>
+                <div id="timeObjectNameFeedback" aria-live="polite">
+                    @if (TimeObjectNameTooLong)
+                    {
+                        <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@TimeObjectNameLengthMessage()</span>
+                    }
+                </div>
+                <details class="mt-1">
+                    <summary class="form-text">@(userConfig.GetText("time_object_name_collisions"))</summary>
+                    <div class="form-text">@(userConfig.GetText("time_object_name_counter_info"))</div>
+                </details>
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="dns_lookup" TooltipKey="H5643" LabelFor="cbx_dns_lookup">
@@ -226,11 +237,6 @@
         <SettingsRow LabelKey="modRequestOnlyOwnObjects" TooltipKey="H5668" LabelFor="cbx_request_only_own_objects">
             <div class="form-check form-switch">
                 <input id="cbx_request_only_own_objects" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModRequestOnlyOwnObjects">
-            </div>
-        </SettingsRow>
-        <SettingsRow LabelKey="modRequestServicesAsObjects" TooltipKey="H5681" LabelFor="cbx_request_services_as_objects">
-            <div class="form-check form-switch">
-                <input id="cbx_request_services_as_objects" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModRequestServicesAsObjects">
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="modTimeObjects" TooltipKey="H5682" LabelFor="cbx_time_objects">
@@ -503,6 +509,12 @@ else
     {
         try
         {
+            // checked before normalizing, which would shorten a too long time object name without notice
+            if (TimeObjectNameTooLong)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("modelling_settings"), userConfig.GetText("E5604"), true);
+                return;
+            }
             namingConvention.Normalize();
             string? namingConventionError = GetNamingConventionError();
             if (namingConventionError != null)
@@ -543,10 +555,6 @@ else
     /// </summary>
     private string? GetNamingConventionError()
     {
-        if (!ModellingTimeObjectNaming.IsValid(namingConvention))
-        {
-            return "E5604";
-        }
         if (namingConvention.IsAreaConversionValid())
         {
             return null;
@@ -561,6 +569,27 @@ else
     private string TimeObjectNameExample()
     {
         return ModellingTimeObjectNaming.BaseName(userConfig.Today(), userConfig.User.Name, namingConvention);
+    }
+
+    /// <summary>Whether date format and user name characters give time object names longer than Check Point accepts.</summary>
+    private bool TimeObjectNameTooLong => !ModellingTimeObjectNaming.IsValid(namingConvention);
+
+    private string TimeObjectNameInvalidClass => TimeObjectNameTooLong ? "is-invalid" : "";
+
+    /// <summary>The parts of the example name: the user part, if any, and the end date, which is today in the example.</summary>
+    private string TimeObjectNameStructure()
+    {
+        string userPart = ModellingTimeObjectNaming.UserPart(userConfig.User.Name, namingConvention.TimeObjectUserChars);
+        string endDate = userConfig.GetText("time_object_name_end_date");
+        return userPart.Length > 0 ? $"{userPart} + {endDate}" : endDate;
+    }
+
+    /// <summary>The length of date format and user name characters against the length Check Point accepts, e.g. "8 + 4 = 12 ...".</summary>
+    private string TimeObjectNameLengthMessage()
+    {
+        int dateLength = namingConvention.TimeObjectDateFormat.Length;
+        int userChars = namingConvention.TimeObjectUserChars;
+        return string.Format(userConfig.GetText("time_object_name_length"), dateLength, userChars, dateLength + userChars, ModellingTimeObjectNaming.kMaxNameLength);
     }
 
     private void PrepareConfigData()

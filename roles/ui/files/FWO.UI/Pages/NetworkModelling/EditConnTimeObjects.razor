@@ -1,59 +1,56 @@
 @using FWO.Services.Modelling
 
-@inject ApiConnection apiConnection
 @inject UserConfig userConfig
 
-@if (userConfig.ModTimeObjects && ConnHandler != null && timeObjectHandler != null && !ConnHandler.ActConn.IsInterface)
+@if (userConfig.ModTimeObjects && ConnHandler != null && Handler != null && !ConnHandler.ActConn.IsInterface)
 {
     <br><br>
     <h5 data-toggle="tooltip" title="@(userConfig.PureLine("H9091"))">@(userConfig.GetText("time_objects"))</h5>
-    @foreach (ModellingTimeObject timeObject in timeObjectHandler.TimeObjects)
+    @foreach (ModellingTimeObject timeObject in Handler.TimeObjects)
     {
         <div class="row mt-1">
             <span class="col-sm-6">@timeObject.Name (@DisplayPeriod(timeObject))</span>
             <div class="col-sm-6 btn-group">
-                @if (!ConnHandler.ReadOnly)
+                @if (!OverviewMode && !ConnHandler.ReadOnly)
                 {
                     <button type="button" class="btn btn-sm btn-primary" @onclick="() => AssignToConnection(timeObject)">
                         @(DisplayService.DisplayButton(userConfig, "to_connection", Icons.Use))</button>
                 }
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => timeObjectHandler.Edit(timeObject)">
+                <button type="button" class="btn btn-sm btn-warning" @onclick="() => Edit(timeObject)">
                     @(DisplayService.DisplayButton(userConfig, "edit_time_object", Icons.Edit))</button>
-                <button type="button" class="btn btn-sm btn-danger" @onclick="() => timeObjectHandler.RequestDelete(timeObject)">
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => RequestDelete(timeObject)">
                     @(DisplayService.DisplayButton(userConfig, "delete", Icons.Delete))</button>
             </div>
         </div>
     }
     <div class="btn-group mt-1">
-        <button type="button" class="btn btn-sm btn-success" @onclick="timeObjectHandler.Create">
+        <button type="button" class="btn btn-sm btn-success" @onclick="Create">
             @(DisplayService.DisplayButton(userConfig, "add_time_object", Icons.Add))</button>
     </div>
-    <EditTimeObject @bind-Display="timeObjectHandler.EditMode" Handler="timeObjectHandler" OnSaved="AfterSave"/>
-    <ConfirmDelete @bind-Display="timeObjectHandler.DeleteMode" PerformAction="timeObjectHandler.Delete"
-        Title="@userConfig.GetText("delete_time_object")" DeleteMessage="@(userConfig.GetText("U9049") + timeObjectHandler.ActTimeObject.Name + "?")"/>
 }
 
 @code
 {
-    [CascadingParameter]
-    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
-
     [Parameter]
     public ModellingConnectionHandler? ConnHandler { get; set; }
 
     [Parameter]
     public EventCallback<ModellingConnectionHandler> ConnHandlerChanged { get; set; }
 
-    private ModellingTimeObjectHandler? timeObjectHandler;
+    /// <summary>
+    /// The time objects of the app and the state of their dialogs. The dialogs are shown by the parent outside of the
+    /// library sidebar, so that they do not take over its colours.
+    /// </summary>
+    [Parameter]
+    public ModellingTimeObjectHandler? Handler { get; set; }
 
-    protected override async Task OnParametersSetAsync()
-    {
-        if (timeObjectHandler == null && ConnHandler != null && userConfig.ModTimeObjects)
-        {
-            timeObjectHandler = new ModellingTimeObjectHandler(apiConnection, userConfig, ConnHandler.Application, DisplayMessageInUi);
-            await timeObjectHandler.Load();
-        }
-    }
+    /// <summary>Called when a dialog of the handler is to be opened, so that the parent shows it.</summary>
+    [Parameter]
+    public EventCallback HandlerChanged { get; set; }
+
+    /// <summary>In the overview no connection is edited, so time objects cannot be given to one.</summary>
+    [Parameter]
+    public bool OverviewMode { get; set; }
 
     private string DisplayPeriod(ModellingTimeObject timeObject)
     {
@@ -72,13 +69,27 @@
         }
     }
 
-    /// <summary>A changed time object is shown with its new period on the connection that uses it.</summary>
-    private async Task AfterSave(ModellingTimeObject timeObject)
+    private async Task Create()
     {
-        if (ConnHandler != null && ConnHandler.ActConn.TimeObjectId == timeObject.Id)
+        Handler?.Create();
+        await HandlerChanged.InvokeAsync();
+    }
+
+    private async Task Edit(ModellingTimeObject timeObject)
+    {
+        if (Handler != null)
         {
-            ConnHandler.ActConn.TimeObject = new(timeObject);
-            await ConnHandlerChanged.InvokeAsync(ConnHandler);
+            await Handler.Edit(timeObject);
+            await HandlerChanged.InvokeAsync();
+        }
+    }
+
+    private async Task RequestDelete(ModellingTimeObject timeObject)
+    {
+        if (Handler != null)
+        {
+            await Handler.RequestDelete(timeObject);
+            await HandlerChanged.InvokeAsync();
         }
     }
 }

@@ -36,17 +36,19 @@ namespace FWO.Test
         private static readonly List<(string?, string)> kOwnRemovedForeignKept = [("20291231", "delete"), ("Weekend", "unchanged")];
         private static readonly List<(string?, string)> kForeignRemoved = [("Weekend", "delete")];
         private static readonly List<string?> kKeptServiceNames = ["http-alt", "tcp_443", null];
+        private static readonly List<string?> kGeneratedServiceNames = ["tcp_8080", "tcp_443", null];
+        private static readonly List<string?> kKeptModelledServiceNames = ["Web8080", "tcp_443", null];
 
         private readonly ExtStateHandler extStateHandler = new(new ExtStateTestApiConn());
 
-        private static SimulatedUserConfig Config(bool timeObjects = true, bool servicesAsObjects = true) => new()
-        {
-            ModNamingConvention = "{}",
-            RuleRecognitionOption = kRecognition,
-            ModTimeObjects = timeObjects,
-            ModRequestServicesAsObjects = servicesAsObjects,
-            ModIntegrationMode = ModIntegrationMode.FullyIntegrated
-        };
+        private static SimulatedUserConfig Config(bool timeObjects = true, bool regardServiceNames = false,
+            ModIntegrationMode integrationMode = ModIntegrationMode.FullyIntegrated) => new()
+            {
+                ModNamingConvention = "{}",
+                RuleRecognitionOption = regardServiceNames ? kRecognition.Replace("\"svcRegardName\":false", "\"svcRegardName\":true") : kRecognition,
+                ModTimeObjects = timeObjects,
+                ModIntegrationMode = integrationMode
+            };
 
         private static ModellingConnection Connection(bool withTime = true) => new()
         {
@@ -144,9 +146,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task SwitchesOff_KeepModelledNamesAndRequestNoObjects()
+        public async Task TufinManagement_KeepsModelledServiceNamesAndRequestsNoObjects()
         {
-            List<WfReqTask> tasks = await Request(CheckPoint(), Config(false, false), Connection());
+            ModellingVarianceAnalysisTestApiConn apiConnection = CheckPoint();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, ExternalTicketSystemKind.TufinSecureChange);
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem);
+            List<WfReqTask> tasks = await Request(apiConnection, Config(timeObjects: false), Connection());
             WfReqTask accessTask = tasks.Single();
 
             Assert.Multiple(() =>
@@ -155,6 +160,19 @@ namespace FWO.Test
                 Assert.That(accessTask.Elements.Any(element => element.Field == ElemFieldType.time.ToString()), Is.False);
                 Assert.That(accessTask.Elements.Where(element => element.Field == ElemFieldType.service.ToString()).Select(element => element.Name),
                     Is.EquivalentTo(kModelledNames));
+            });
+        }
+
+        [Test]
+        public async Task NotificationMode_KeepsModelledServiceNamesAndRequestsNoServiceObjects()
+        {
+            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, integrationMode: ModIntegrationMode.WorkflowNotifications), Connection());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasks.Any(task => task.Title.StartsWith(Config().GetText("new_service"))), Is.False);
+                Assert.That(tasks.SelectMany(task => task.Elements).Where(element => element.Field == ElemFieldType.service.ToString()).Select(element => element.Name),
+                    Is.SubsetOf(kModelledNames));
             });
         }
 
@@ -267,14 +285,52 @@ namespace FWO.Test
                 new() { Field = ElemFieldType.service.ToString(), Name = "tcp_443", ProtoId = 6, Port = 443 },
                 new() { Field = ElemFieldType.service.ToString(), GroupName = "SG001" }
             ];
-            List<WfReqElement> kept = Invoke<List<WfReqElement>>(analysis, "KeepRuleServiceNames", elements, RuleWithTimes());
-            List<WfReqElement> unchanged = Invoke<List<WfReqElement>>(Analysis(Config(servicesAsObjects: false)), "KeepRuleServiceNames", elements, RuleWithTimes());
+            ModellingVarianceAnalysis regardingNames = Analysis(Config(regardServiceNames: true));
+            Rule ruleWithModelledName = RuleWithTimes();
+            ruleWithModelledName.Services[0].Content.Name = "Web8080";
+
+            List<WfReqElement> kept = Invoke<List<WfReqElement>>(analysis, "KeepRuleServiceNames", elements, RuleWithTimes(), CheckPointManagement, Connection());
+            List<WfReqElement> foreignReplaced = Invoke<List<WfReqElement>>(regardingNames, "KeepRuleServiceNames", elements, RuleWithTimes(), CheckPointManagement, Connection());
+            List<WfReqElement> modelledKept = Invoke<List<WfReqElement>>(regardingNames, "KeepRuleServiceNames", elements, ruleWithModelledName, CheckPointManagement, Connection());
 
             Assert.Multiple(() =>
             {
                 Assert.That(kept.Select(element => element.Name), Is.EqualTo(kKeptServiceNames));
                 Assert.That(elements[0].Name, Is.EqualTo("tcp_8080"), "the shared request elements stay unchanged");
-                Assert.That(unchanged, Is.SameAs(elements));
+                Assert.That(foreignReplaced.Select(element => element.Name), Is.EqualTo(kGeneratedServiceNames), "a comparison regarding names accepts no foreign name");
+                Assert.That(modelledKept.Select(element => element.Name), Is.EqualTo(kKeptModelledServiceNames));
+            });
+        }
+
+        [TestCase("tcp_8080", true, true)]
+        [TestCase("tcp_8080", false, false)]
+        [TestCase("Web8080", true, true)]
+        [TestCase("http-alt", true, false)]
+        public void ServiceComparisonRegardingNames_AcceptsModelledAndGeneratedNames(string ruleServiceName, bool generatedNames, bool expected)
+        {
+            ModellingVarianceAnalysis analysis = Analysis(Config(regardServiceNames: true));
+            typeof(ModellingVarianceAnalysis).GetField("networkServiceComparer", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(analysis, new NetworkServiceComparer(new RuleRecognitionOption { SvcRegardName = true }));
+            ModellingConnection connection = Connection(false);
+            connection.Services = [new() { Content = Web }];
+            Rule rule = new()
+            {
+                Uid = "r1",
+                Services = [new() { Content = new NetworkService { Name = ruleServiceName, ProtoId = 6, DestinationPort = 8080, Type = new() { Name = ServiceType.SimpleService } } }]
+            };
+
+            bool isImpl = Invoke<bool>(analysis, "IsSvcPartImplementation", new List<Rule> { rule }, connection, true, generatedNames);
+
+            Assert.That(isImpl, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GeneratedNames_AreComparedOnlyIfTheRecognitionRegardsServiceNames()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(Invoke<bool>(Analysis(Config(regardServiceNames: true)), "ComparesGeneratedServiceNames", CheckPointManagement), Is.True);
+                Assert.That(Invoke<bool>(Analysis(Config()), "ComparesGeneratedServiceNames", CheckPointManagement), Is.False);
             });
         }
     }

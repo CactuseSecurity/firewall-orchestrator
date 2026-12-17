@@ -203,6 +203,79 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// Verifies that a too long time object name is refused when saving instead of being shortened without notice.
+        /// </summary>
+        [Test]
+        public async Task Save_WithTooLongTimeObjectName_IsRefusedWithoutShortening()
+        {
+            SimulatedGlobalConfig globalConfig = new();
+            globalConfig.LangDict[GlobalConst.kEnglish]["modelling_settings"] = "Modelling Settings";
+            globalConfig.LangDict[GlobalConst.kEnglish]["E5604"] = "Time object name too long";
+            SettingsModelling component = CreateComponent();
+            SetPrivateProperty(component, "userConfig", UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false));
+            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectUserChars = 4 };
+            SetPrivateField(component, "namingConvention", namingConvention);
+            List<string> messages = [];
+            SetPrivateProperty(component, "DisplayMessageInUi",
+                new Action<Exception?, string, string, bool>((_, _, message, _) => messages.Add(message)));
+
+            await (Task)GetPrivateMethod("Save").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.EqualTo(new List<string> { "Time object name too long" }));
+                Assert.That(namingConvention.TimeObjectUserChars, Is.EqualTo(4), "the entered value stays to be corrected by the user");
+            });
+        }
+
+        /// <summary>Verifies the limit of user name characters: 11 minus the length of the date format.</summary>
+        [TestCase("yyMMdd", 5, false)]
+        [TestCase("yyMMdd", 6, true)]
+        [TestCase("yyyyMMdd", 3, false)]
+        [TestCase("yyyyMMdd", 4, true)]
+        public void TimeObjectNameTooLong_MarksTheFieldsBeyondElevenCharacters(string dateFormat, int userChars, bool tooLong)
+        {
+            SettingsModelling component = CreateComponent();
+            SetPrivateField(component, "namingConvention", new ModellingNamingConvention { TimeObjectDateFormat = dateFormat, TimeObjectUserChars = userChars });
+
+            bool result = (bool)typeof(SettingsModelling).GetProperty("TimeObjectNameTooLong", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
+            string invalidClass = (string)typeof(SettingsModelling).GetProperty("TimeObjectNameInvalidClass", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.EqualTo(tooLong));
+                Assert.That(invalidClass, Is.EqualTo(tooLong ? "is-invalid" : ""));
+            });
+        }
+
+        /// <summary>Verifies the explanation of a too long name and of the parts of the example name.</summary>
+        [Test]
+        public void TimeObjectName_ExplainsLengthAndParts()
+        {
+            SimulatedGlobalConfig globalConfig = new();
+            globalConfig.LangDict[GlobalConst.kEnglish]["time_object_name_length"] = "{0} + {1} = {2} > {3}";
+            globalConfig.LangDict[GlobalConst.kEnglish]["time_object_name_end_date"] = "end date";
+            SettingsModelling component = CreateComponent();
+            UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
+            userConfig.User.Name = "admin";
+            SetPrivateProperty(component, "userConfig", userConfig);
+            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectUserChars = 4 };
+            SetPrivateField(component, "namingConvention", namingConvention);
+
+            string lengthMessage = (string)GetPrivateMethod("TimeObjectNameLengthMessage").Invoke(component, null)!;
+            string withUserPart = (string)GetPrivateMethod("TimeObjectNameStructure").Invoke(component, null)!;
+            namingConvention.TimeObjectUserChars = 0;
+            string onlyDate = (string)GetPrivateMethod("TimeObjectNameStructure").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lengthMessage, Is.EqualTo("8 + 4 = 12 > 11"));
+                Assert.That(withUserPart, Is.EqualTo("admi + end date"));
+                Assert.That(onlyDate, Is.EqualTo("end date"));
+            });
+        }
+
+        /// <summary>
         /// Verifies that negative lengths are repaired before the naming convention is validated.
         /// The repaired values are observable although the validation aborts the save, which is only
         /// possible if the repair runs ahead of the validation.

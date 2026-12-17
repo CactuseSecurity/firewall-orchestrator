@@ -10,6 +10,7 @@ using FWO.Data.Workflow;
 using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using FWO.Services;
+using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -265,6 +266,8 @@ namespace FWO.Middleware.Server.Controllers
             // single flush entry point and removes the bundle itself. Removing it on an action request
             // would discard captured emails whenever the action fails.
             wfHandler.ActionHandler!.EmailBundleCollector = GetEmailBundleCollector(parameters, lockTicketId);
+            // all rule positions calculated for this request share one time limit, see MiddlewareClient.ExecuteWorkflowActions
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             result.Success = await ExecuteResolvedAction(wfHandler, parameters, scope, statefulObject, owner, actionTicketId, userGrpDn);
             return result;
         }

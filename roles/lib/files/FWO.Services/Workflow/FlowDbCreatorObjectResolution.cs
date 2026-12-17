@@ -78,8 +78,8 @@ namespace FWO.Services.Workflow
             }
             if (!FlowObjectEligibility.IsLive(flowObject))
             {
-                RefuseFlowObject(snapshot.WorkflowElementId, flowObject!.Name ?? snapshot.FlowNetworkObjectId.Value.ToString(),
-                    $"Flow network object id {snapshot.FlowNetworkObjectId.Value} is not offered in the request module or no longer live");
+                RefuseFlowObject(snapshot.WorkflowElementId, GetRefusedLabel(flowObject!.Name, flowObject.Id),
+                    $"Flow network object id {flowObject.Id} is not offered in the request module: {FlowObjectEligibility.DescribeWhyNotLive(flowObject)}");
                 return null;
             }
             return FlowNetworkReference.FromObject(flowObject!);
@@ -103,8 +103,8 @@ namespace FWO.Services.Workflow
             if (context.NwGroupsById.TryGetValue(snapshot.FlowNetworkGroupId.Value, out FlowNwGroup? namedGroup)
                 && !FlowObjectEligibility.IsLive(namedGroup))
             {
-                RefuseFlowObject(snapshot.WorkflowElementId, namedGroup!.Name,
-                    $"Flow network group id {snapshot.FlowNetworkGroupId.Value} is not offered in the request module or no longer live");
+                RefuseFlowObject(snapshot.WorkflowElementId, GetRefusedLabel(namedGroup!.Name, namedGroup.Id),
+                    $"Flow network group id {namedGroup.Id} is not offered in the request module: {FlowObjectEligibility.DescribeWhyNotLive(namedGroup)}");
                 return null;
             }
             FlowNetworkReference? groupReference = TryBuildNetworkGroupReference(snapshot.FlowNetworkGroupId.Value, context);
@@ -233,12 +233,24 @@ namespace FWO.Services.Workflow
         /// administrator hid or retired cannot re-enter a flow through an id that was stored earlier.
         /// </summary>
         /// <param name="workflowElementId">Id of the refused workflow element.</param>
-        /// <param name="refusedValue">Name of the Flow entry the element pointed at.</param>
+        /// <param name="refusedValue">Name of the Flow entry the element pointed at, or its id if it has no name.</param>
         /// <param name="logDetail">The same reason spelled out for the log.</param>
         private void RefuseFlowObject(long workflowElementId, string refusedValue, string logDetail)
         {
             Log.WriteWarning(LogMessageTitle, $"Refused workflow element {workflowElementId}: {logDetail}.");
             refusals.Add(new FlowCreationRefusal { ReasonTextKey = kIneligibleFlowObjectTextKey, RefusedValue = refusedValue });
+        }
+
+        /// <summary>
+        /// Returns the label of a refused Flow entry shown to the user: its name, or its id for an entry without
+        /// a name, such as a Flow group synchronized without management names.
+        /// </summary>
+        /// <param name="name">The name of the Flow entry.</param>
+        /// <param name="id">The id of the Flow entry.</param>
+        /// <returns>The name, or "#" followed by the id.</returns>
+        private static string GetRefusedLabel(string? name, long id)
+        {
+            return string.IsNullOrWhiteSpace(name) ? $"#{id}" : name;
         }
 
         /// <summary>
@@ -411,8 +423,8 @@ namespace FWO.Services.Workflow
             }
             if (!FlowObjectEligibility.IsLive(flowObject))
             {
-                RefuseFlowObject(snapshot.WorkflowElementId, flowObject!.Name,
-                    $"Flow service object id {snapshot.FlowServiceObjectId.Value} is not offered in the request module or no longer live");
+                RefuseFlowObject(snapshot.WorkflowElementId, GetRefusedLabel(flowObject!.Name, flowObject.Id),
+                    $"Flow service object id {flowObject.Id} is not offered in the request module: {FlowObjectEligibility.DescribeWhyNotLive(flowObject)}");
                 return null;
             }
             return FlowServiceReference.FromObject(flowObject!);
@@ -436,8 +448,8 @@ namespace FWO.Services.Workflow
             if (context.SvcGroupsById.TryGetValue(snapshot.FlowServiceGroupId.Value, out FlowSvcGroup? namedGroup)
                 && !FlowObjectEligibility.IsLive(namedGroup))
             {
-                RefuseFlowObject(snapshot.WorkflowElementId, namedGroup!.Name,
-                    $"Flow service group id {snapshot.FlowServiceGroupId.Value} is not offered in the request module or no longer live");
+                RefuseFlowObject(snapshot.WorkflowElementId, GetRefusedLabel(namedGroup!.Name, namedGroup.Id),
+                    $"Flow service group id {namedGroup.Id} is not offered in the request module: {FlowObjectEligibility.DescribeWhyNotLive(namedGroup)}");
                 return null;
             }
             FlowServiceReference? groupReference = TryBuildServiceGroupReference(snapshot.FlowServiceGroupId.Value, context);

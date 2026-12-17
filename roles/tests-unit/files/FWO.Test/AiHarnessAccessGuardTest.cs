@@ -9,7 +9,7 @@ namespace FWO.Test;
 
 /// <summary>
 /// Guards what the technical role of the AI harness may read: the AI items of the global config, and the secret of the
-/// single credential the AI settings reference, through the view v_ai_provider_credential, and nothing else. The keys
+/// credential the AI provider references, and the settings and credentials of enabled external MCP servers. The keys
 /// live in several places that have to agree with <see cref="AiSettings.kKeys"/>: the Hasura filter, the view, the
 /// config seeds of a new installation and of the upgrade. Also checks that every error text of the AI settings page
 /// exists in all languages.
@@ -21,12 +21,14 @@ internal class AiHarnessAccessGuardTest
     private const string kPublicSchema = "public";
     private const string kConfigTable = "config";
     private const string kCredentialView = "v_ai_provider_credential";
+    private const string kExternalMcpView = "v_ai_external_mcp_server";
     private const string kSelectPermissions = "select_permissions";
     private const string kUpgradeFile = "10.1.0.sql";
 
     private static readonly List<string> kPermissionKinds = ["select_permissions", "insert_permissions", "update_permissions", "delete_permissions"];
     private static readonly List<string> kConfigColumns = ["config_key", "config_value", "config_user"];
     private static readonly List<string> kCredentialViewColumns = ["id", "is_key_pair", "secret", "username"];
+    private static readonly List<string> kExternalViewColumns = ["id", "configuration", "client_id", "client_secret"];
     private static readonly List<string> kLanguages = ["German", "English"];
     private static readonly List<string> kAiHarnessRoleOnly = [Roles.AiHarness];
 
@@ -72,16 +74,21 @@ internal class AiHarnessAccessGuardTest
     /// The AI harness reads a credential only through the view, and the view is readable by the AI harness only.
     /// </summary>
     [Test]
-    public void CredentialView_IsTheOnlyCredentialAccessOfTheAiHarness()
+    public void CredentialViews_AreReadableOnlyByTheAiHarness()
     {
         JsonNode view = FindTable(kCredentialView);
         JsonNode? permission = FindPermission(view, kSelectPermissions, Roles.AiHarness);
+        JsonNode externalView = FindTable(kExternalMcpView);
+        JsonNode? externalPermission = FindPermission(externalView, kSelectPermissions, Roles.AiHarness);
 
         Assert.Multiple(() =>
         {
             Assert.That(permission, Is.Not.Null, "The ai-harness role cannot read the credential view.");
             Assert.That(ReadColumns(permission), Is.EquivalentTo(kCredentialViewColumns));
             Assert.That(RolesOf(view), Is.EquivalentTo(kAiHarnessRoleOnly));
+            Assert.That(externalPermission, Is.Not.Null);
+            Assert.That(ReadColumns(externalPermission), Is.EquivalentTo(kExternalViewColumns));
+            Assert.That(RolesOf(externalView), Is.EquivalentTo(kAiHarnessRoleOnly));
         });
     }
 
@@ -97,7 +104,7 @@ internal class AiHarnessAccessGuardTest
             string name = table["table"]?["name"]?.GetValue<string>() ?? "";
             foreach (string permissionKind in kPermissionKinds)
             {
-                bool isExpected = permissionKind == kSelectPermissions && (name == kConfigTable || name == kCredentialView);
+                bool isExpected = permissionKind == kSelectPermissions && name is kConfigTable or kCredentialView or kExternalMcpView;
                 if (!isExpected && FindPermission(table, permissionKind, Roles.AiHarness) != null)
                 {
                     grants.Add($"{name}: {permissionKind}");
@@ -118,6 +125,8 @@ internal class AiHarnessAccessGuardTest
 
         Assert.That(viewSql, Does.Contain($"config.config_key = '{AiSettings.kCredentialIdKey}'"));
         Assert.That(viewSql, Does.Contain("config.config_user = 0"));
+        Assert.That(viewSql, Does.Contain("cred.id = server.credential_id"));
+        Assert.That(viewSql, Does.Contain("WHERE server.enabled"));
     }
 
     /// <summary>

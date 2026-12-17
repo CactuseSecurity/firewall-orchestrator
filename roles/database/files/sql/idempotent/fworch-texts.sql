@@ -7542,8 +7542,8 @@ INSERT INTO txt VALUES ('H5103', 'English', 'For firewall gateways without a sep
 ');
 INSERT INTO txt VALUES ('H5104', 'German',  'Wenn Beispieldaten (definiert durch die Endung "_demo" vom Namen) existieren, wird eine Schaltfl&auml;che angezeigt, um diese und alle verkn&uuml;pften <a href="/help/settings/gateways">Gateways</a> zu l&ouml;schen.');
 INSERT INTO txt VALUES ('H5104', 'English', 'If there are sample data (defined by the ending "_demo" of the name), a button is displayed to delete them and all related <a href="/help/settings/gateways">gateways</a>.');
-INSERT INTO txt VALUES ('H5110', 'German',  'Uid: Eindeutige ID des Managements.');
-INSERT INTO txt VALUES ('H5110', 'English', 'Uid: Unique id of the mangement.');
+INSERT INTO txt VALUES ('H5110', 'German',  'Uid: Eindeutige ID des Managements. Ein Super-Management und seine Sub-Managements brauchen jeweils eine eigene, eindeutige Uid (f&uuml;r Palo Alto Panorama und Cisco Firepower Management Center von Hand einzutragen, z.B. der Name der Device Group bzw. die Uid der Domain).');
+INSERT INTO txt VALUES ('H5110', 'English', 'Uid: Unique id of the management. A super management and its sub-managements each need a uid of their own (enter it by hand for Palo Alto Panorama and Cisco Firepower Management Center, e.g. the name of the device group or the uid of the domain).');
 INSERT INTO txt VALUES ('H5111', 'German',  'Name*: Name des Managements. <br>
     F&uuml;r die meisten Firewalls ist dies ein willk&uuml;rlicher Name. Ausnahmen sind direkt verbundene Gateways von Fortigate, Netscreen und Juniper.
     Hier muss der Name des Firewallgateways eingetragen werden.<br>

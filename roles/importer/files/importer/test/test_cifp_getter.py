@@ -468,8 +468,48 @@ def test_sub_domain_skips_policies_read_for_the_global_domain() -> None:
     assert "b/policy/accesspolicies/pol-1" not in fake_fmc.requested
 
 
-def test_super_manager_with_gateways_of_its_own_fails() -> None:
-    fmc = make_management("fmc", [{"name": "ftd-1", "uid": "d1"}], is_super_manager=True)
+@pytest.mark.parametrize(
+    ("devices", "sub_manager_uid", "message"),
+    [
+        ([{"name": "ftd-1", "uid": "d1"}], "branch", "Cisco Firepower Domain"),
+        ([], " ", "management 'branch' has no uid"),
+        ([], "fmc", "share the uid 'fmc'"),
+    ],
+)
+def test_wrong_super_manager_setup_fails_before_the_login(
+    mocker: MockerFixture, devices: list[dict[str, Any]], sub_manager_uid: str, message: str
+) -> None:
+    session_class = mocker.patch.object(cifp_getter.requests, "Session")
+    branch = make_management(sub_manager_uid, [], domain_name="Global/Branch")
+    branch.name = "branch"
+    fmc = make_management("fmc", devices, is_super_manager=True, sub_managers=[branch])
 
-    with pytest.raises(FwoImporterError, match="Cisco Firepower Domain"):
-        cifp_getter.fetch_native_config(make_client(), [FmcDomainRef("g", "Global")], fmc, False)
+    with pytest.raises(FwoImporterError, match=message):
+        cifp_getter.get_native_config(fmc, False)
+    session_class.assert_not_called()
+
+
+def test_global_policy_without_owner_in_the_list_is_read_before_its_rules() -> None:
+    fake_fmc = FakeFmc(
+        {
+            "g/policy/accesspolicies": [
+                {"id": "pol-g", "name": "G", "type": "AccessPolicy"},
+                {"id": "pol-x", "name": "X", "type": "AccessPolicy"},
+            ],
+            "g/policy/accesspolicies/pol-g": {"id": "pol-g", "name": "G", "type": "AccessPolicy"},
+            "g/policy/accesspolicies/pol-x": {
+                "id": "pol-x",
+                "name": "X",
+                "type": "AccessPolicy",
+                "metadata": {"domain": {"id": "b"}},
+            },
+            "g/policy/accesspolicies/pol-g/accessrules": [{"id": "r1", "name": "r1", "action": "ALLOW"}],
+        }
+    )
+    domain_config = cifp_getter.FmcDomainConfig(domain_uid="g", domain_name="Global")
+
+    cifp_getter.fetch_global_policies(make_client(MagicMock(get=fake_fmc.get)), domain_config)
+
+    # a policy whose owner stays unknown counts as Global; one owned by a sub-domain is skipped without its rules
+    assert [(policy.id, len(policy.rules)) for policy in domain_config.access_policies] == [("pol-g", 1)]
+    assert "g/policy/accesspolicies/pol-x/accessrules" not in fake_fmc.requested

@@ -18,6 +18,7 @@ from utils.vendor_normalization import (
     network_object_from_ip_literal,
     parse_port_range,
     reject_super_manager_devices,
+    require_manager_uids,
 )
 
 
@@ -163,3 +164,27 @@ def test_reject_super_manager_devices() -> None:
     reject_super_manager_devices(management, [], "Cisco Firepower Domain")
     with pytest.raises(FwoImporterError, match="use the type 'Cisco Firepower Domain'"):
         reject_super_manager_devices(management, [{"name": "ftd"}], "Cisco Firepower Domain")
+
+
+def make_named_manager(name: str, uid: str) -> MagicMock:
+    manager = MagicMock()
+    manager.name = name
+    manager.uid = uid
+    return manager
+
+
+def test_require_manager_uids_accepts_unique_uids() -> None:
+    require_manager_uids(make_named_manager("fmc", "u1"), [make_named_manager("branch", "u2")])
+
+
+@pytest.mark.parametrize(
+    ("super_uid", "sub_uid", "message"),
+    [
+        ("", "u2", "management 'fmc' has no uid"),
+        ("u1", "  ", "management 'branch' has no uid"),
+        ("u1", "u1", "managements 'fmc' and 'branch' share the uid 'u1'"),
+    ],
+)
+def test_require_manager_uids_rejects_blank_and_shared_uids(super_uid: str, sub_uid: str, message: str) -> None:
+    with pytest.raises(FwoImporterError, match=message):
+        require_manager_uids(make_named_manager("fmc", super_uid), [make_named_manager("branch", sub_uid)])

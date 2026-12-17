@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic.alias_generators import to_camel
 
 
 class FmcBaseModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True, extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_null_values(cls, data: object) -> object:
+        """The FMC may send null for an unset field: the field then keeps its default (e.g. an empty list)."""
+        if isinstance(data, dict):
+            return {key: value for key, value in cast("dict[str, object]", data).items() if value is not None}
+        return data
 
 
 class FmcRef(FmcBaseModel):
@@ -96,6 +104,14 @@ class FmcCriteriaSelection(FmcBaseModel):
     """A rule criterion the importer does not normalize (users, URLs, VLAN tags, ...): only whether it is set counts."""
 
     model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def wrap_other_shapes(cls, data: object) -> object:
+        """A criterion in another shape than an object (e.g. a plain list) is kept as its only entry."""
+        if isinstance(data, dict):
+            return cast("dict[str, object]", data)
+        return {"entries": data}
 
     def has_entries(self) -> bool:
         """Whether any list or value of the criterion is non-empty: '{"objects": []}' is not set."""

@@ -36,7 +36,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list, format_url_host, reject_super_manager_devices
+from utils.vendor_normalization import check_super_manager, dict_list, format_url_host
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -300,13 +300,17 @@ def get_policy_resource(policy_id: str) -> str:
     return f"{cifp_const.FMC_ACCESS_POLICY_RESOURCE}/{quote(policy_id, safe='')}"
 
 
-def fetch_access_policy(client: FmcClient, domain_uid: str, policy_id: str) -> FmcAccessPolicy:
-    """Read an access policy with its owning domain and its rules in rule order."""
+def read_policy(client: FmcClient, domain_uid: str, policy_id: str) -> FmcOwnedObject:
+    """Read an access policy with its owning domain, without its rules."""
     policy_resource = get_policy_resource(policy_id)
-    policy = parse_items(
+    return parse_items(
         FmcOwnedObject, [client.get_json(client.domain_url(domain_uid, policy_resource), {})], "access policy"
     )[0]
-    return fetch_policy_rules(client, domain_uid, policy)
+
+
+def fetch_access_policy(client: FmcClient, domain_uid: str, policy_id: str) -> FmcAccessPolicy:
+    """Read an access policy with its owning domain and its rules in rule order."""
+    return fetch_policy_rules(client, domain_uid, read_policy(client, domain_uid, policy_id))
 
 
 def fetch_policy_rules(client: FmcClient, domain_uid: str, policy: FmcOwnedObject) -> FmcAccessPolicy:
@@ -331,8 +335,12 @@ def fetch_global_policies(client: FmcClient, domain_config: FmcDomainConfig) -> 
     )
     for policy in policies:
         # the expanded list names the owning domain, so policies of other domains are skipped before reading rules
-        if policy.owner_domain_uid in (None, domain_config.domain_uid):
-            domain_config.access_policies.append(fetch_policy_rules(client, domain_config.domain_uid, policy))
+        owned_policy = policy
+        if owned_policy.owner_domain_uid is None:
+            # the list lacks the owner: read the policy itself, so a policy of a sub-domain is not taken as Global
+            owned_policy = read_policy(client, domain_config.domain_uid, policy.id)
+        if owned_policy.owner_domain_uid in (None, domain_config.domain_uid):
+            domain_config.access_policies.append(fetch_policy_rules(client, domain_config.domain_uid, owned_policy))
 
 
 def fetch_domain(
@@ -370,9 +378,6 @@ def fetch_native_config(
         domain = find_domain(domains, mgm_details)
         devices = get_importable_devices(mgm_details.devices, force_import)
         return FmcNativeConfig(is_multi_domain=False, domains=[fetch_domain(client, domain, devices)])
-    reject_super_manager_devices(
-        mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
-    )
     native_config = FmcNativeConfig(is_multi_domain=True)
     global_domain_config = fetch_domain(client, get_global_domain(domains), [])
     fetch_global_policies(client, global_domain_config)
@@ -398,6 +403,11 @@ def get_native_config(mgm_details: Management, force_import: bool) -> FmcNativeC
         FmcNativeConfig: The native configuration.
 
     """
+    if mgm_details.is_super_manager:
+        # before the login, so that a wrong setup costs no API session
+        check_super_manager(
+            mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
+        )
     with requests.Session() as session:
         # keep a CA bundle path (the host trust store); an unset certificate check (None) means verify
         session.verify = fwo_globals.verify_certs if fwo_globals.verify_certs is not None else True

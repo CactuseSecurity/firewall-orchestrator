@@ -28,7 +28,7 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid, reject_super_manager_devices
+from utils.vendor_normalization import build_ordered_rulebase_links, check_super_manager, get_gateway_uid
 
 if TYPE_CHECKING:
     from typing import Any
@@ -163,7 +163,7 @@ def normalize_multi_domain(
     Normalize a multi-domain FMC: the super manager holds the objects and access policies of the Global domain,
     each sub-manager those of its domain. Objects of intermediate domains are imported into each sub-manager below.
     """
-    reject_super_manager_devices(
+    check_super_manager(
         mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
     )
     domain_refs = get_domain_refs(native_config)

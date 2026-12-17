@@ -269,6 +269,39 @@ def get_gateway_uid(device: dict[str, Any]) -> str:
     return gateway_uid
 
 
+def check_super_manager(mgm_details: Management, devices: list[dict[str, Any]], sub_management_type: str) -> None:
+    """
+    Check the setup of a super manager before importing it: no gateways of its own and a unique uid for it and each
+    sub-manager.
+
+    Raises:
+        FwoImporterError: If the setup would lose gateways or put configs into the wrong management.
+
+    """
+    reject_super_manager_devices(mgm_details, devices, sub_management_type)
+    require_manager_uids(mgm_details, mgm_details.sub_managers)
+
+
+def require_manager_uids(mgm_details: Management, sub_managers: list[Management]) -> None:
+    """
+    The import assigns the configs of a super manager and its sub-managers to the managements by their uids, so
+    missing or shared uids would put rulebases, rules and objects into the wrong management.
+
+    Raises:
+        FwoImporterError: If a manager has no uid or two managers share one.
+
+    """
+    managers_by_uid: dict[str, str] = {}
+    for manager in [mgm_details, *sub_managers]:
+        if not manager.uid.strip():
+            raise FwoImporterError(f"management '{manager.name}' has no uid; set a unique uid for it")
+        if manager.uid in managers_by_uid:
+            raise FwoImporterError(
+                f"managements '{managers_by_uid[manager.uid]}' and '{manager.name}' share the uid '{manager.uid}'"
+            )
+        managers_by_uid[manager.uid] = manager.name
+
+
 def reject_super_manager_devices(
     mgm_details: Management, devices: list[dict[str, Any]], sub_management_type: str
 ) -> None:

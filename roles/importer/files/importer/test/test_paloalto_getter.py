@@ -6,7 +6,7 @@ import pytest
 import requests
 from fw_modules.paloaltomanagement2023ff import palo_getter
 from fw_modules.paloaltomanagement2023ff.palo_getter import PaloRestClient
-from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
+from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError, FwoImporterError
 from model_controllers.management_controller import (
     ConnectionInfo,
     CredentialInfo,
@@ -282,3 +282,24 @@ def test_get_native_config_logs_in_and_dispatches(mocker: MockerFixture) -> None
 
 def test_build_base_url_brackets_ipv6_hosts() -> None:
     assert palo_getter.build_base_url("fd00::1", 443) == "https://[fd00::1]:443"
+
+
+@pytest.mark.parametrize(
+    ("devices", "sub_manager_uid", "message"),
+    [
+        ([{"name": "fw-a", "local_rulebase_name": "vsys1"}], "dg", "Palo Alto Management"),
+        ([], "", "has no uid"),
+        ([], "mgm", "share the uid 'mgm'"),
+    ],
+)
+def test_wrong_panorama_setup_fails_before_the_key_is_generated(
+    mocker: MockerFixture, devices: list[dict[str, Any]], sub_manager_uid: str, message: str
+) -> None:
+    session_class = mocker.patch.object(palo_getter.requests, "Session")
+    sub_manager = make_management(False, [], [])
+    sub_manager.uid = sub_manager_uid
+    panorama = make_management(True, devices, [sub_manager])
+
+    with pytest.raises(FwoImporterError, match=message):
+        palo_getter.get_native_config(panorama, False)
+    session_class.assert_not_called()

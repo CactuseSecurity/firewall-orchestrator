@@ -390,3 +390,20 @@ def test_fmc_super_manager_with_gateways_of_its_own_fails() -> None:
 
     with pytest.raises(FwoImporterError, match="Cisco Firepower Domain"):
         cifp_normalizer.normalize_config(load_native_config(), fmc, False)
+
+
+def test_null_values_of_the_fmc_keep_the_defaults() -> None:
+    rule = FmcAccessRule.model_validate(
+        {"id": "r", "name": "r", "action": "ALLOW", "timeRangeObjects": None, "sourceNetworks": None, "users": None}
+    )
+
+    assert rule.time_range_objects == []
+    assert rule.source_networks is None or rule.source_networks.objects == []
+
+
+@pytest.mark.parametrize(("users", "is_set"), [(["u1"], True), ([], False), ("group", True)])
+def test_criteria_in_other_shapes_are_kept(users: object, is_set: bool) -> None:
+    rule = FmcAccessRule.model_validate({"id": "r", "name": "r", "action": "ALLOW", "users": users})
+
+    assert rule.users is not None
+    assert rule.users.has_entries() is is_set

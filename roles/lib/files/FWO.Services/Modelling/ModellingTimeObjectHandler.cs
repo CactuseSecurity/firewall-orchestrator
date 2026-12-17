@@ -8,11 +8,12 @@ using FWO.Data.Modelling;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Manages the time objects of the network modelling: the time objects an app created, took over or uses, the dialog
-    /// to create or change one, its deletion and the removal of a taken over one from the library. Time objects belong to
-    /// no app. One with the same period is taken over instead of being created twice and stays in the library; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>) and gets a
-    /// counter if another time object in FWO or a foreign object on a firewall has it. A time object can only be changed
-    /// while connections of other apps do not use it, and only be deleted while no connection uses it.
+    /// Manages the time objects of the network modelling: the library of an app, which holds the time objects it created
+    /// or took over until they are removed from its list, and those its connections use; the dialog to create or change
+    /// one, its deletion and its removal from the list. Time objects belong to no app. One with the same period is taken
+    /// over instead of being created twice; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>)
+    /// and gets a counter if another time object in FWO or a foreign object on a firewall has it. A time object can only
+    /// be changed while connections of other apps do not use it, and only be deleted while no connection uses it.
     /// </summary>
     public class ModellingTimeObjectHandler(ApiConnection apiConnection, UserConfig userConfig, FwoOwner application,
         Action<Exception?, string, string, bool> displayMessageInUi)
@@ -76,10 +77,10 @@ namespace FWO.Services.Modelling
         /// <summary>Whether a connection belongs to an app the user may not change.</summary>
         public bool IsOtherApp(ModellingConnection connection) => !IsEditableApp(connection.AppId);
 
-        /// <summary>Whether the app created the time object; others are only taken over into its library.</summary>
+        /// <summary>Whether the app created the time object; only then it may delete it, others are only removed from its list.</summary>
         public bool IsOwn(ModellingTimeObject timeObject) => timeObject.AppId == application.Id;
 
-        /// <summary>Loads the time objects the app created, took over or uses.</summary>
+        /// <summary>Loads the library of the app: the time objects in its list and those its connections use.</summary>
         public async Task Load()
         {
             try
@@ -195,17 +196,27 @@ namespace FWO.Services.Modelling
             }
         }
 
-        /// <summary>Asks to delete a time object; only one no connection uses can be deleted.</summary>
+        /// <summary>
+        /// Asks to delete a time object the app created: one no connection uses is deleted; one only other apps use is
+        /// kept for them and only removed from the list of this app; one connections of this app use stays.
+        /// </summary>
         public async Task RequestDelete(ModellingTimeObject timeObject)
         {
             ActTimeObject = new(timeObject);
             Usage = await LoadUsage(timeObject.Id);
-            if (Usage.Count > 0)
+            if (Usage.Count == 0)
+            {
+                DeleteMode = true;
+            }
+            else if (Usage.Any(connection => connection.AppId == application.Id))
             {
                 displayMessageInUi(null, userConfig.GetText("delete_time_object"), userConfig.GetText("E9050"), true);
-                return;
             }
-            DeleteMode = true;
+            else
+            {
+                // only other apps use it: it is kept for them and only leaves the list of this app
+                RemoveMode = true;
+            }
         }
 
         /// <summary>
@@ -295,9 +306,9 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Takes over the existing time object with the same period: a new one is not created, and one of another app is
-        /// kept in the library of the app, also while none of its connections uses it. A changed one would duplicate it,
-        /// so the change is refused with the name of the existing one.
+        /// Takes over the existing time object with the same period: a new one is not created, and one not in the library
+        /// yet is put there, where it stays also while none of the connections of the app uses it. A changed one would
+        /// duplicate it, so the change is refused with the name of the existing one.
         /// </summary>
         private async Task<ModellingTimeObject?> TakeOver(ModellingTimeObject samePeriod)
         {
@@ -308,15 +319,18 @@ namespace FWO.Services.Modelling
             }
             if (TimeObjects.All(timeObject => timeObject.Id != samePeriod.Id))
             {
-                if (!IsOwn(samePeriod))
-                {
-                    await apiConnection.SendQueryAsync<object>(ModellingQueries.addSelectedTimeObject, new { appId = application.Id, timeObjectId = samePeriod.Id });
-                }
+                await SelectForApp(samePeriod.Id);
                 TimeObjects.Add(samePeriod);
             }
             LastSaveTookOver = true;
             EditMode = false;
             return samePeriod;
+        }
+
+        /// <summary>Puts the time object into the library of the app, where it stays until it is removed from the list.</summary>
+        private async Task SelectForApp(int timeObjectId)
+        {
+            await apiConnection.SendQueryAsync<object>(ModellingQueries.addSelectedTimeObject, new { appId = application.Id, timeObjectId });
         }
 
         /// <summary>The entered start: none for "immediately", and none for a day not in the future either.</summary>
@@ -350,6 +364,7 @@ namespace FWO.Services.Modelling
                 })).ReturnIds;
                 ActTimeObject.Id = returnIds?.FirstOrDefault()?.NewId ?? 0;
                 ActTimeObject.Creator = userConfig.User.Name;
+                await SelectForApp(ActTimeObject.Id);
                 TimeObjects.Add(ActTimeObject);
             }
             else

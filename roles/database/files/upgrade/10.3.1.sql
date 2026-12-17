@@ -25,7 +25,7 @@ ALTER TABLE modelling.time_object DROP CONSTRAINT IF EXISTS modelling_time_objec
 ALTER TABLE modelling.time_object ADD CONSTRAINT modelling_time_object_owner_foreign_key
 	FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 
--- time objects of other apps an app took over into its library, also while none of its connections uses them
+-- the library of an app: the time objects it created or took over, also while none of its connections uses them
 CREATE TABLE IF NOT EXISTS modelling.selected_time_objects
 (
 	app_id int,
@@ -38,6 +38,11 @@ ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_ti
 ALTER TABLE modelling.selected_time_objects DROP CONSTRAINT IF EXISTS modelling_selected_time_objects_time_object_foreign_key;
 ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_time_objects_time_object_foreign_key
 	FOREIGN KEY (time_object_id) REFERENCES modelling.time_object(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+-- the library of an app holds the time objects it created, so time objects of a development state of this version are
+-- put into the list of the app that created them
+INSERT INTO modelling.selected_time_objects (app_id, time_object_id)
+	SELECT app_id, id FROM modelling.time_object WHERE app_id IS NOT NULL
+	ON CONFLICT DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
 

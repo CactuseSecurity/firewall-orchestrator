@@ -29,12 +29,14 @@ namespace FWO.Test
             public List<ModellingConnection> Usage { get; set; } = [];
             public List<string> Queries { get; } = [];
             public object? LastVariables { get; private set; }
+            public Dictionary<string, object?> VariablesByQuery { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
                 LastVariables = variables;
+                VariablesByQuery[query] = variables;
                 object result = query switch
                 {
                     _ when query == ModellingQueries.getTimeObjectsByEndDate => SameEnd,
@@ -106,8 +108,10 @@ namespace FWO.Test
                 Assert.That(saved?.StartDate, Is.Null, "a start until today means at once");
                 Assert.That(handler.TimeObjects, Has.Member(saved));
                 Assert.That(handler.EditMode, Is.False);
-                Assert.That(TimeObjectApiConnection.Variable(apiConnection.LastVariables, "endDate"), Is.EqualTo("2030-12-31"));
-                Assert.That(TimeObjectApiConnection.Variable(apiConnection.LastVariables, "appId"), Is.EqualTo(kAppId));
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.newTimeObject], "endDate"), Is.EqualTo("2030-12-31"));
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.newTimeObject], "appId"), Is.EqualTo(kAppId));
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.addSelectedTimeObject], "timeObjectId"), Is.EqualTo(42),
+                    "a new time object is put into the list of the app");
             });
         }
 
@@ -151,7 +155,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(saved?.Name, Is.EqualTo("20301231_3"));
-                Assert.That(TimeObjectApiConnection.Variable(apiConnection.LastVariables, "name"), Is.EqualTo("20301231_3"));
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.newTimeObject], "name"), Is.EqualTo("20301231_3"));
             });
         }
 
@@ -354,21 +358,48 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task TakeOver_KeepsOwnTimeObjectsWithoutSelectingThem()
+        public async Task TakeOver_PutsOnlyTimeObjectsNotInTheListIntoIt()
         {
-            ModellingTimeObject own = new() { Id = 8, Name = "20301231", EndDate = kEnd, AppId = kAppId };
-            TimeObjectApiConnection apiConnection = new() { SameEnd = [own] };
+            ModellingTimeObject removedOwn = new() { Id = 8, Name = "20301231", EndDate = kEnd, AppId = kAppId };
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [removedOwn] };
             (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
             handler.Create();
             handler.EndDate = kEnd;
-
-            ModellingTimeObject? saved = await handler.Save();
+            ModellingTimeObject? takenOverAgain = await handler.Save();
+            int selectionsAfterFirst = apiConnection.Queries.Count(query => query == ModellingQueries.addSelectedTimeObject);
+            handler.Create();
+            handler.EndDate = kEnd;
+            await handler.Save();
 
             Assert.Multiple(() =>
             {
-                Assert.That(saved, Is.SameAs(own));
-                Assert.That(handler.IsOwn(own), Is.True);
-                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.addSelectedTimeObject));
+                Assert.That(takenOverAgain, Is.SameAs(removedOwn));
+                Assert.That(handler.IsOwn(removedOwn), Is.True);
+                Assert.That(selectionsAfterFirst, Is.EqualTo(1), "an own time object removed from the list gets back into it");
+                Assert.That(apiConnection.Queries.Count(query => query == ModellingQueries.addSelectedTimeObject), Is.EqualTo(1),
+                    "a time object in the list is not put into it again");
+            });
+        }
+
+        [Test]
+        public async Task RequestDelete_OwnTimeObjectUsedOnlyByOtherAppsOnlyLeavesTheList()
+        {
+            TimeObjectApiConnection apiConnection = new() { Usage = [new() { Id = 2, Name = "foreign", AppId = kOtherAppId }] };
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            await handler.Load();
+            await handler.RequestDelete(handler.TimeObjects[0]);
+            bool removeAsked = handler.RemoveMode;
+            bool deleteAsked = handler.DeleteMode;
+            await handler.Remove();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(removeAsked, Is.True);
+                Assert.That(deleteAsked, Is.False);
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Contain(ModellingQueries.removeSelectedTimeObject));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.deleteTimeObject), "the other apps keep it");
+                Assert.That(handler.TimeObjects, Is.Empty);
             });
         }
 

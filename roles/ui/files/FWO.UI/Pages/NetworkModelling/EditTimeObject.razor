@@ -36,8 +36,15 @@
                     <div class="row mt-1">
                         <span class="col-sm-8">@existing.Name (@DisplayPeriod(existing))</span>
                         <div class="col-sm-4">
-                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => TakeOver(existing)">
-                                @(DisplayService.DisplayButton(userConfig, "take_over", Icons.Use))</button>
+                            @if (Handler.TakeOverCandidate?.Id == existing.Id)
+                            {
+                                <span class="form-text">@(userConfig.GetText("time_object_taken_over_on_save"))</span>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-sm btn-primary" @onclick="() => TakeOver(existing)">
+                                    @(DisplayService.DisplayButton(userConfig, "take_over", Icons.Use))</button>
+                            }
                         </div>
                     </div>
                 }

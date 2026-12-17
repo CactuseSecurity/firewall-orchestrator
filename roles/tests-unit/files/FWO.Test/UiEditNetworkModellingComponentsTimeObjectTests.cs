@@ -258,7 +258,11 @@ namespace FWO.Test
                 .Add(editor => editor.Handler, handler));
             int usageRows = used.FindAll("table tbody tr").Count;
 
-            apiConn.TimeObjectsByEndDate = [new() { Id = 7, Name = "20311231", EndDate = new DateOnly(2031, 12, 31) }];
+            apiConn.TimeObjectsByEndDate =
+            [
+                new() { Id = 7, Name = "20311231", EndDate = new DateOnly(2031, 12, 31) },
+                new() { Id = 8, Name = "20311231_2", StartDate = new DateOnly(2031, 7, 1), EndDate = new DateOnly(2031, 12, 31) }
+            ];
             handler.Create();
             handler.EndDate = new DateOnly(2031, 12, 31);
             await handler.RefreshSuggestions();
@@ -271,6 +275,9 @@ namespace FWO.Test
                 Assert.That(usageRows, Is.EqualTo(1));
                 Assert.That(takeOver.Markup, Does.Contain("time_object_taken_over 20311231"));
                 Assert.That(takeOver.Markup, Does.Not.Contain("(preliminary)"));
+                Assert.That(takeOver.Markup, Does.Contain("time_object_taken_over_on_save"), "saving takes over the one with the same period");
+                Assert.That(takeOver.FindAll("button").Count(button => button.InnerHtml.Contains("take_over")), Is.EqualTo(1),
+                    "only the one with another start can be taken over by button");
             });
         }
     }

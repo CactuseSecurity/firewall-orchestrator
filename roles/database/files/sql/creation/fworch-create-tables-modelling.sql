@@ -120,7 +120,7 @@ create table modelling.time_object
 	CONSTRAINT modelling_time_object_period CHECK (start_date IS NULL OR start_date <= end_date)
 );
 
--- time objects of other apps an app took over into its library, also while none of its connections uses them
+-- the library of an app: the time objects it created or took over, also while none of its connections uses them
 create table modelling.selected_time_objects
 (
 	app_id int,

@@ -470,7 +470,7 @@
     private async Task RefreshSpecialZones()
     {
         GlobalConfig? globalConfig = userConfig.GlobalConfig;
-        if (globalConfig?.AutoCalculateInternetZone == true)
+        if (globalConfig is not null)
         {
             await NetworkZoneService.UpdateSpecialZones(SelectedMatrix.Id, apiConnection, globalConfig);
         }

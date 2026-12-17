@@ -160,7 +160,7 @@ namespace FWO.Middleware.Server
                 .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedInternetZoneIdString);
             NetworkZoneData? undefinedInternalZone = importedZoneMatrixData.NetworkZones
                 .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
-            
+
             if (internetZone != null)
             {
                 if (!globalConfig.AutoCalculateInternetZone)

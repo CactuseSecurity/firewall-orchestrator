@@ -713,10 +713,59 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_RejectsAutoCalculatedUndefinedInternalZoneAsCommunicationTarget()
+        public async Task Run_AcceptsAutoCalculatedUndefinedInternalZoneAsCommunicationTargetWhenEnabled()
         {
             ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
+            apiConnection.MatrixZoneResponses.Clear();
+            apiConnection.MatrixZoneResponses.Add(CreateReloadedZoneAWithFlaggedUndefinedInternal());
             ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string result = await import.Run(
+                "auto-undefined-target.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24", commTargets: kAutoUndefinedInternalDestination)),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from auto-undefined-target.json"));
+                Assert.That(result, Does.Contain("Inserted connections: 1"));
+            });
+        }
+
+        [Test]
+        public async Task Run_AcceptsAutoCalculatedUndefinedInternalZoneAsCommunicationTargetWithoutInternetZone()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
+            apiConnection.MatrixZoneResponses.Clear();
+            apiConnection.MatrixZoneResponses.Add(CreateReloadedZoneA());
+            apiConnection.MatrixZoneResponses.Add(CreateReloadedZoneAWithFlaggedUndefinedInternal());
+            ZoneMatrixDataImport import = new(apiConnection, CreateUndefinedInternalOnlyAutoCalcConfig());
+
+            string result = await import.Run(
+                "undefined-only-target.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24", commTargets: kAutoUndefinedInternalDestination)),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from undefined-only-target.json"));
+                Assert.That(result, Does.Contain("Inserted connections: 1"));
+                Assert.That(AddedZones(apiConnection, NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString), Has.Count.EqualTo(1));
+                Assert.That(AddedZones(apiConnection, NetworkZoneService.kAutoCalculatedInternetZoneIdString), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Run_RejectsAutoCalculatedUndefinedInternalZoneAsCommunicationTargetWhenDisabled()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
+            ZoneMatrixDataImport import = new(apiConnection, CreateInternetOnlyAutoCalcConfig());
 
             string result = await import.Run(
                 "auto-undefined-target.json",
@@ -870,25 +919,79 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_RejectsZoneUsingTheReservedUndefinedInternalIdString()
+        public async Task Run_RejectsAutoCalculatedUndefinedInternalZoneWithSubnets()
         {
             ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
             ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
 
             string result = await import.Run(
-                "reserved-undefined-internal.json",
+                "undefined-internal-with-subnets.json",
                 CreateImportJson(
                     "Matrix A",
-                    CreateZone(NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString, "Reserved", "192.0.2.0/24")),
+                    CreateZone(NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString, "Undefined internal", "192.0.2.0/24")),
                 "tester",
                 "cn=tester");
 
             Assert.Multiple(() =>
             {
-                Assert.That(result, Does.Contain($"Use of internally reserved zone {NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString}"));
+                Assert.That(result, Does.Contain($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} must not contain subnets"));
+                Assert.That(result, Does.Not.Contain("is not enabled"));
                 Assert.That(apiConnection.Count(ComplianceQueries.addCriterion), Is.EqualTo(0));
                 Assert.That(apiConnection.Count(NetworkZoneQueries.addNetworkZone), Is.EqualTo(0));
                 Assert.That(apiConnection.Count(NetworkZoneQueries.updateNetworkZone), Is.EqualTo(0));
+            });
+        }
+
+        [Test]
+        public async Task Run_RejectsAutoCalculatedUndefinedInternalZoneWhenAutoCalculationIsDisabled()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
+            ZoneMatrixDataImport import = new(apiConnection, CreateInternetOnlyAutoCalcConfig());
+
+            string result = await import.Run(
+                "undefined-internal-disabled.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24"),
+                    CreateAutoUndefinedInternalZone(kZoneADestination)),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.Contain($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} is not enabled"));
+                Assert.That(result, Does.Not.Contain("must not contain subnets"));
+                Assert.That(apiConnection.Count(ComplianceQueries.addCriterion), Is.EqualTo(0));
+                Assert.That(apiConnection.Count(NetworkZoneQueries.addNetworkZone), Is.EqualTo(0));
+            });
+        }
+
+        [Test]
+        public async Task Run_ImportsAutoCalculatedUndefinedInternalZoneOnlyAsSpecialZoneWithItsCommunications()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateNewMatrixConnection();
+            apiConnection.MatrixZoneResponses.Add(CreateReloadedZoneAWithFlaggedUndefinedInternal());
+            ZoneMatrixDataImport import = new(apiConnection, CreateUndefinedInternalOnlyAutoCalcConfig());
+
+            string result = await import.Run(
+                "undefined-internal-import.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24"),
+                    CreateAutoUndefinedInternalZone(kZoneADestination)),
+                "tester",
+                "cn=tester");
+
+            List<object?> addedUndefinedInternalZones = AddedZones(apiConnection, NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from undefined-internal-import.json"));
+                Assert.That(result, Does.Contain("Total number of network zones: 1"));
+                Assert.That(result, Does.Contain("new: 1"));
+                Assert.That(result, Does.Contain("Inserted connections: 1"));
+                Assert.That(addedUndefinedInternalZones, Has.Count.EqualTo(1));
+                Assert.That(ReadProperty(addedUndefinedInternalZones.Single(), "isAutoCalculatedUndefinedInternalZone"), Is.EqualTo(true));
             });
         }
 
@@ -1496,6 +1599,30 @@ namespace FWO.Test
             return [CreateExistingZone(101, "zone-a", "Zone A"), internetZone];
         }
 
+        /// <summary>
+        /// Zones as reloaded after UpdateSpecialZones created the auto-calculated undefined-internal zone beside zone A.
+        /// </summary>
+        /// <returns>Zone A and the flagged auto-calculated undefined-internal zone.</returns>
+        private static List<NetworkZone> CreateReloadedZoneAWithFlaggedUndefinedInternal()
+        {
+            NetworkZone undefinedInternalZone =
+                CreateExistingZone(103, NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString, "Undefined internal");
+            undefinedInternalZone.IsAutoCalculatedUndefinedInternalZone = true;
+            return [CreateExistingZone(101, "zone-a", "Zone A"), undefinedInternalZone];
+        }
+
+        /// <summary>
+        /// Variables of all addNetworkZone calls for the zone with the given id string.
+        /// </summary>
+        private static List<object?> AddedZones(ZoneMatrixImportApiConnection apiConnection, string idString)
+        {
+            return apiConnection.Calls
+                .Where(call => call.Query == NetworkZoneQueries.addNetworkZone
+                    && ReadProperty(call.Variables, "idString") as string == idString)
+                .Select(call => call.Variables)
+                .ToList();
+        }
+
         private static List<NetworkZone> CreateReloadedZoneA()
         {
             return [CreateExistingZone(101, "zone-a", "Zone A")];
@@ -1577,6 +1704,20 @@ namespace FWO.Test
             };
         }
 
+        private static SimulatedGlobalConfig CreateInternetOnlyAutoCalcConfig()
+        {
+            SimulatedGlobalConfig globalConfig = CreateAutoCalcConfig();
+            globalConfig.AutoCalculateUndefinedInternalZone = false;
+            return globalConfig;
+        }
+
+        private static SimulatedGlobalConfig CreateUndefinedInternalOnlyAutoCalcConfig()
+        {
+            SimulatedGlobalConfig globalConfig = CreateAutoCalcConfig();
+            globalConfig.AutoCalculateInternetZone = false;
+            return globalConfig;
+        }
+
         private static string CreateImportJson(string matrixName, params NetworkZoneData[] zones)
         {
             ImportNwZoneMatrixData importData = new()
@@ -1628,6 +1769,21 @@ namespace FWO.Test
             {
                 IdString = NetworkZoneService.kAutoCalculatedInternetZoneIdString,
                 Name = "Internet",
+                CommData = commTargets.Select(target => new CommunicationData { IdString = target }).ToList()
+            };
+        }
+
+        /// <summary>
+        /// Builds the auto-calculated undefined-internal zone as an import document defines it: no subnets, only communications.
+        /// </summary>
+        /// <param name="commTargets">Zones the undefined-internal zone may communicate to.</param>
+        /// <returns>The imported undefined-internal zone.</returns>
+        private static NetworkZoneData CreateAutoUndefinedInternalZone(string[] commTargets)
+        {
+            return new NetworkZoneData
+            {
+                IdString = NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString,
+                Name = "Undefined internal",
                 CommData = commTargets.Select(target => new CommunicationData { IdString = target }).ToList()
             };
         }

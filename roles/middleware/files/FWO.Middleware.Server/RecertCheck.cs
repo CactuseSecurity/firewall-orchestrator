@@ -40,6 +40,7 @@ namespace FWO.Middleware.Server
         private readonly ApiConnection apiConnectionMiddlewareServer;
         private readonly GlobalConfig globalConfig;
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
+        private readonly TimeProvider timeProvider;
         private RecertCheckParams? globCheckParams;
         private List<FwoOwner> owners = [];
         private const string LogMessageTitle = "Recertification Check";
@@ -47,11 +48,16 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Constructor for Recertification check class
         /// </summary>
-        public RecertCheck(ApiConnection apiConnection, GlobalConfig globalConfig, TokenLifetimeProvider tokenLifetimeProvider)
+        /// <param name="apiConnection">Connection of the middleware server.</param>
+        /// <param name="globalConfig">Global configuration.</param>
+        /// <param name="tokenLifetimeProvider">Provider for internal token lifetime defaults.</param>
+        /// <param name="timeProvider">Clock for the due checks of generic config items; defaults to the system clock.</param>
+        public RecertCheck(ApiConnection apiConnection, GlobalConfig globalConfig, TokenLifetimeProvider tokenLifetimeProvider, TimeProvider? timeProvider = null)
         {
             this.apiConnectionMiddlewareServer = apiConnection;
             this.globalConfig = globalConfig;
             this.tokenLifetimeProvider = tokenLifetimeProvider;
+            this.timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         /// <summary>
@@ -242,10 +248,10 @@ namespace FWO.Middleware.Server
                     overdueRecerts.Add(rule);
                 }
             }
-            DateTime now = DateTime.Now;
+            DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
             RuleRecertNotificationContent content = new(upcomingRecerts, overdueRecerts,
-                [.. dueGenericItems.Where(item => item.NextRecertDate >= now)],
-                [.. dueGenericItems.Where(item => item.NextRecertDate < now)]);
+                [.. dueGenericItems.Where(item => !IsOverdue(item, nowUtc))],
+                [.. dueGenericItems.Where(item => IsOverdue(item, nowUtc))]);
             if (content.IsEmpty)
             {
                 return 0;
@@ -331,9 +337,9 @@ namespace FWO.Middleware.Server
                 }
                 List<GenericConfigItem> items = await service.GetItemsWithRecertState(
                     [.. managements.Select(management => management.Id)], null, globalConfig.InitialRecertificationPeriod, globalConfig.RecertificationPeriod);
-                DateTime now = DateTime.Now;
+                DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
                 return items
-                    .Where(item => item.OwnerId != null && GenericRecertCalculator.IsDueWithin(item, now, globalConfig.RecertificationNoticePeriod))
+                    .Where(item => item.OwnerId != null && GenericRecertCalculator.IsDueWithin(item, nowUtc, globalConfig.RecertificationNoticePeriod))
                     .GroupBy(item => item.OwnerId!.Value)
                     .ToDictionary(group => group.Key, group => group.ToList());
             }
@@ -342,6 +348,15 @@ namespace FWO.Middleware.Server
                 Log.WriteError(LogMessageTitle, "Loading generic config items due for recertification leads to exception.", exception);
                 return [];
             }
+        }
+
+        /// <summary>
+        /// Whether a generic config item is past its due date. The due date is an instant in UTC, as it is computed
+        /// from database timestamps, so it is compared with the current instant in UTC.
+        /// </summary>
+        private static bool IsOverdue(GenericConfigItem item, DateTime nowUtc)
+        {
+            return item.NextRecertDate != null && FwoTime.Utc(item.NextRecertDate.Value) < nowUtc;
         }
 
         /// <summary>

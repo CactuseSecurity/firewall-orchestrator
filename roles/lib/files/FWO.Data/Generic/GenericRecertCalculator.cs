@@ -1,3 +1,5 @@
+using FWO.Basics;
+
 namespace FWO.Data.Generic
 {
     /// <summary>
@@ -63,19 +65,22 @@ namespace FWO.Data.Generic
 
         /// <summary>
         /// Whether an item is due within the given number of days (overdue items included).
+        /// Both instants are compared in UTC, so a local reference time gives the same result as its UTC equivalent.
         /// </summary>
         public static bool IsDueWithin(GenericConfigItem item, DateTime now, int lookAheadDays)
         {
-            return item.NextRecertDate != null && item.NextRecertDate.Value <= now.AddDays(lookAheadDays);
+            return item.NextRecertDate != null && FwoTime.Utc(item.NextRecertDate.Value) <= FwoTime.Utc(now).AddDays(lookAheadDays);
         }
 
         /// <summary>
         /// Whether an item counts as unused: last used before the cut date, or never used and first seen
-        /// before the creation tolerance date.
+        /// before the creation tolerance date. All instants are compared in UTC.
         /// </summary>
         public static bool IsUnused(GenericConfigItem item, DateTime cutDate, DateTime creationToleranceDate)
         {
-            return item.LastUsed != null ? item.LastUsed.Value <= cutDate : item.FirstSeen <= creationToleranceDate;
+            return item.LastUsed != null
+                ? FwoTime.Utc(item.LastUsed.Value) <= FwoTime.Utc(cutDate)
+                : FwoTime.Utc(item.FirstSeen) <= FwoTime.Utc(creationToleranceDate);
         }
 
         private static bool IsLater(GenericRecertification candidate, GenericRecertification current)

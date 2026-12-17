@@ -53,6 +53,21 @@ namespace FWO.Test
             return report;
         }
 
+        [Test]
+        public void ReferenceTime_DefaultsToCurrentUtcTime()
+        {
+            DateTime before = DateTime.UtcNow;
+            ReportGenericItems report = (ReportGenericItems)ReportBase.ConstructReport(
+                new ReportTemplate("", new ReportParams { ReportType = (int)ReportType.GenericRecertification }), new SimulatedUserConfig());
+            DateTime after = DateTime.UtcNow;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(report.ReferenceTime.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(report.ReferenceTime, Is.InRange(before, after));
+            });
+        }
+
         [TestCase(ReportType.GenericItems)]
         [TestCase(ReportType.GenericRecertification)]
         [TestCase(ReportType.GenericUnusedItems)]

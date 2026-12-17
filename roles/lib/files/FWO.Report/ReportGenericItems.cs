@@ -27,9 +27,9 @@ namespace FWO.Report
         private const int kMaxDayOffset = 36500;
 
         /// <summary>
-        /// Reference time of the due and unused checks; fixed per report so all items use the same one.
+        /// Reference time (UTC) of the due and unused checks; fixed per report so all items use the same one.
         /// </summary>
-        public DateTime ReferenceTime { get; set; } = DateTime.Now;
+        public DateTime ReferenceTime { get; set; } = DateTime.UtcNow;
 
         public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
@@ -71,7 +71,7 @@ namespace FWO.Report
         {
             StringBuilder report = new();
             report.AppendLine($"# report type: {userConfig.GetText(ReportType.ToString())}");
-            report.AppendLine($"# report generation date: {DateTime.Now.ToUniversalTime():yyyy-MM-ddTHH:mm:ssK} (UTC)");
+            report.AppendLine($"# report generation date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssK} (UTC)");
             foreach (IGrouping<int, GenericConfigItem> managementItems in GroupByManagement())
             {
                 List<GenericItemColumn> columns = ColumnsFor(managementItems.First());
@@ -131,7 +131,7 @@ namespace FWO.Report
             {
                 report.AppendLine($"<p>{EncodeHtml(userConfig.GetText("generic_no_items"))}</p>");
             }
-            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report);
+            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report);
         }
 
         public override string SetDescription()

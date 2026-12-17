@@ -140,8 +140,8 @@
             GenericItemService service = new(apiConnection);
             List<GenericConfigItem> allItems = await service.GetItemsWithRecertState(
                 [.. managements.Select(management => management.Id)], OwnerScope(), userConfig.InitialRecertificationPeriod, userConfig.RecertificationPeriod, userConfig.ElementsPerFetch);
-            DateTime now = DateTime.Now;
-            items = [.. allItems.Where(item => GenericRecertCalculator.IsDueWithin(item, now, lookAheadDays))];
+            DateTime nowUtc = DateTime.UtcNow;
+            items = [.. allItems.Where(item => GenericRecertCalculator.IsDueWithin(item, nowUtc, lookAheadDays))];
             loaded = true;
         }
         catch (Exception exception)

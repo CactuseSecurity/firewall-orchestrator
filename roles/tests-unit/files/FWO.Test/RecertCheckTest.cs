@@ -12,6 +12,7 @@ using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using FWO.Report;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
@@ -529,6 +530,54 @@ namespace FWO.Test
             Assert.That(dueItems, Is.Empty);
         }
 
+        [Test]
+        public async Task LoadDueGenericItemsByOwner_ComparesDueDatesWithInjectedClockInUtc()
+        {
+            // The clock lies years before the real time, so a check against the real clock would find all items due.
+            DateTime nowUtc = new(2020, 1, 15, 12, 0, 0, DateTimeKind.Utc);
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.RecertificationNoticePeriod = 10;
+            globalConfig.InitialRecertificationPeriod = 30;
+            RecertCheck recertCheck = CreateRecertCheck(new RecertCheckApiConnection(), globalConfig, new FixedTimeProvider(new DateTimeOffset(nowUtc)));
+            GenericItemManagement proxy = new() { Id = 1, Name = "proxy", DevTypId = 1001 };
+            DateTime lastFirstSeenDue = nowUtc.AddDays(globalConfig.RecertificationNoticePeriod - globalConfig.InitialRecertificationPeriod);
+            SimulatedGenericApiConnection genericApi = new()
+            {
+                KeyConfigs = [new GenericKeyConfig { DevTypId = 1001 }],
+                Managements = [proxy],
+                Items =
+                [
+                    new GenericConfigItem { Id = 1, MgmId = 1, ItemUid = "edge", OwnerId = 7, FirstSeen = lastFirstSeenDue, Management = proxy },
+                    new GenericConfigItem { Id = 2, MgmId = 1, ItemUid = "minuteLater", OwnerId = 7, FirstSeen = lastFirstSeenDue.AddMinutes(1), Management = proxy }
+                ]
+            };
+
+            Dictionary<int, List<GenericConfigItem>> dueItems = await InvokePrivateAsync<Dictionary<int, List<GenericConfigItem>>>(
+                recertCheck, "LoadDueGenericItemsByOwner", genericApi);
+
+            Assert.That(dueItems[7].Select(item => item.ItemUid), Is.EquivalentTo(["edge"]));
+        }
+
+        [Test]
+        public void IsOverdue_ComparesDueDateAsUtcInstant()
+        {
+            DateTime nowUtc = new(2020, 1, 15, 12, 0, 0, DateTimeKind.Utc);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivate<bool>(typeof(RecertCheck), "IsOverdue",
+                    new GenericConfigItem { NextRecertDate = nowUtc.AddMinutes(-1) }, nowUtc), Is.True);
+                Assert.That(InvokePrivate<bool>(typeof(RecertCheck), "IsOverdue",
+                    new GenericConfigItem { NextRecertDate = nowUtc }, nowUtc), Is.False);
+                Assert.That(InvokePrivate<bool>(typeof(RecertCheck), "IsOverdue",
+                    new GenericConfigItem { NextRecertDate = nowUtc.AddMinutes(1).ToLocalTime() }, nowUtc), Is.False);
+                Assert.That(InvokePrivate<bool>(typeof(RecertCheck), "IsOverdue",
+                    new GenericConfigItem { NextRecertDate = nowUtc.AddMinutes(-1).ToLocalTime() }, nowUtc), Is.True);
+                Assert.That(InvokePrivate<bool>(typeof(RecertCheck), "IsOverdue",
+                    new GenericConfigItem { NextRecertDate = null }, nowUtc), Is.False);
+            });
+        }
+
         private static RuleRecertNotificationContent RulesOnly(List<Rule> upcomingRules, List<Rule> overdueRules)
         {
             return new RuleRecertNotificationContent(upcomingRules, overdueRules, [], []);
@@ -803,9 +852,9 @@ namespace FWO.Test
             };
         }
 
-        private static RecertCheck CreateRecertCheck(RecertCheckApiConnection apiConnection, GlobalConfig globalConfig)
+        private static RecertCheck CreateRecertCheck(RecertCheckApiConnection apiConnection, GlobalConfig globalConfig, TimeProvider? timeProvider = null)
         {
-            return new RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider());
+            return new RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider(), timeProvider);
         }
 
         private static T InvokePrivate<T>(object instance, string methodName, params object?[] parameters)

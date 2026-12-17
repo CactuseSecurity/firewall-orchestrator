@@ -114,6 +114,36 @@ namespace FWO.Test
         }
 
         [Test]
+        public void IsDueWithin_ComparesLocalAndUtcInstantsAsUtc()
+        {
+            DateTime nowUtc = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+            DateTime nowLocal = nowUtc.ToLocalTime();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GenericRecertCalculator.IsDueWithin(new GenericConfigItem { NextRecertDate = nowUtc.AddMinutes(-1) }, nowLocal, 0), Is.True);
+                Assert.That(GenericRecertCalculator.IsDueWithin(new GenericConfigItem { NextRecertDate = nowUtc.AddMinutes(1) }, nowLocal, 0), Is.False);
+                Assert.That(GenericRecertCalculator.IsDueWithin(new GenericConfigItem { NextRecertDate = nowLocal.AddMinutes(-1) }, nowUtc, 0), Is.True);
+                Assert.That(GenericRecertCalculator.IsDueWithin(new GenericConfigItem { NextRecertDate = nowLocal.AddMinutes(1) }, nowUtc, 0), Is.False);
+            });
+        }
+
+        [Test]
+        public void IsUnused_ComparesLocalAndUtcInstantsAsUtc()
+        {
+            DateTime cutUtc = new(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+            DateTime cutLocal = cutUtc.ToLocalTime();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GenericRecertCalculator.IsUnused(new GenericConfigItem { LastUsed = cutUtc.AddMinutes(-1) }, cutLocal, cutLocal), Is.True);
+                Assert.That(GenericRecertCalculator.IsUnused(new GenericConfigItem { LastUsed = cutUtc.AddMinutes(1) }, cutLocal, cutLocal), Is.False);
+                Assert.That(GenericRecertCalculator.IsUnused(new GenericConfigItem { FirstSeen = cutUtc.AddMinutes(-1) }, cutLocal, cutLocal), Is.True);
+                Assert.That(GenericRecertCalculator.IsUnused(new GenericConfigItem { FirstSeen = cutUtc.AddMinutes(1) }, cutLocal, cutLocal), Is.False);
+            });
+        }
+
+        [Test]
         public void IsUnused_UsesLastUseOrFirstSeen()
         {
             DateTime cut = kNow.AddDays(-30);

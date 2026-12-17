@@ -7,6 +7,12 @@ DECLARE
     importer_zone text := COALESCE(NULLIF(current_setting('fwo.importer_zone', true), ''), installation_zone);
     obj record;
     statement text;
+    k_lock_timeout CONSTANT text := '5s';
+    k_lock_retry_pause CONSTANT double precision := 2;
+    k_max_lock_attempts CONSTANT integer := 30;
+    lock_attempt integer := 0;
+    previous_lock_timeout text := current_setting('lock_timeout');
+    lock_holders text;
 BEGIN
     IF EXISTS (SELECT 1 FROM unnest(ARRAY[installation_zone, database_zone, importer_zone]) z
                WHERE NOT EXISTS (SELECT FROM pg_timezone_names WHERE name = z)) THEN
@@ -105,9 +111,47 @@ BEGIN
          'v_excluded_dst_ips','v_rule_with_src_owner','v_rule_with_dst_owner','v_rule_with_ip_owner',
          'view_rule_with_owner']) WITH ORDINALITY AS names(name, seq)
     JOIN pg_class c ON c.oid = to_regclass('public.' || names.name) AND relkind IN ('v','m');
-    FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq DESC LOOP
-        EXECUTE format('DROP %s %s', obj.kind, obj.target);
+    -- The upgrade runs while the old API, middleware and UI still read these relations. A reader holding one of them
+    -- while it waits for one the rewrite already holds deadlocks with it. So drop the views and lock all tables first,
+    -- all or nothing, before the first rewrite, and try again after a pause while they stay in use.
+    LOOP
+        BEGIN
+            PERFORM set_config('lock_timeout', k_lock_timeout, true);
+            FOR obj IN SELECT * FROM fwo_time_views ORDER BY seq DESC LOOP
+                EXECUTE format('DROP %s %s', obj.kind, obj.target);
+            END LOOP;
+            EXECUTE (SELECT format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE',
+                                   string_agg(DISTINCT target::text, ', ' ORDER BY target::text))
+                     FROM fwo_time_columns);
+            EXIT;
+        EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+            lock_attempt := lock_attempt + 1;
+            IF lock_attempt >= k_max_lock_attempts THEN
+                -- Rollback has released this attempt's locks. Sessions that waited for the migration
+                -- may already have acquired locks of their own.
+                SELECT string_agg(DISTINCT format('pid %s (%s, user %s, application %s, client %s, %s)',
+                           activity.pid, activity.backend_type, COALESCE(activity.usename, '-'),
+                           COALESCE(NULLIF(activity.application_name, ''), '-'),
+                           COALESCE(host(activity.client_addr), 'local'), COALESCE(activity.state, '-')), '; ')
+                INTO lock_holders
+                FROM pg_locks held
+                JOIN pg_stat_activity activity ON activity.pid = held.pid
+                WHERE held.granted AND held.pid <> pg_backend_pid()
+                  AND held.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND held.relation IN (SELECT target::oid FROM fwo_time_columns
+                                        UNION SELECT target::regclass::oid FROM fwo_time_views);
+                RAISE EXCEPTION 'The tables of the time zone migration stay in use, % attempts to lock them failed',
+                    lock_attempt
+                    USING DETAIL = COALESCE('Sessions holding locks after the last attempt (may include sessions '
+                                            'that waited for the migration): ' || lock_holders,
+                                            'No sessions holding locks were found after the last attempt.'),
+                          HINT = 'Retry the upgrade. If contention persists, identify the blocking transactions '
+                                 'before pausing any clients.';
+            END IF;
+            PERFORM pg_sleep(k_lock_retry_pause);
+        END;
     END LOOP;
+    PERFORM set_config('lock_timeout', previous_lock_timeout, true);
 
     FOR obj IN
         SELECT target, string_agg(

@@ -287,6 +287,29 @@ internal sealed class UiSettingsStatesRenderTest
     }
 
     [Test]
+    public async Task AuditorCannotDragTheActionsOfAState()
+    {
+        List<WfStateAction> actions = Actions();
+        StatesApiConnection apiConnection = new(States(actions), actions);
+        await using BunitContext context = CreateContext(apiConnection, Roles.Auditor);
+        IRenderedComponent<SettingsStates> page = RenderPage(context);
+        await Buttons(page, Texts(context), "edit")[0].ClickAsync(new());
+
+        IReadOnlyList<AngleSharp.Dom.IElement> rows = page.FindAll(".modal-body table tbody tr");
+        RowDragSimulation.DragRow(() => page.FindAll(".modal-body table tbody tr"), 0, 1);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows, Has.Count.EqualTo(2));
+            Assert.That(rows.Select(row => row.GetAttribute("draggable")), Is.All.EqualTo("false"));
+            Assert.That(rows.Select(row => row.ClassList.Contains("reorderable-row")), Is.All.False);
+            Assert.That(Member<WfState>(page.Instance, "actState").Actions.Select(action => action.Action.Name),
+                Is.EqualTo(new List<string> { "first action", "second action" }));
+            Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.updateStateActionSortOrder));
+        });
+    }
+
+    [Test]
     public async Task AddDialog_EntersTheIdOfTheNewStateAndReportsARefusedCreation()
     {
         List<WfStateAction> actions = Actions();

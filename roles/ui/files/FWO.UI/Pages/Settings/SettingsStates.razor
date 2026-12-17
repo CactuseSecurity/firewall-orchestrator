@@ -1,5 +1,4 @@
 @using System.Text.Json
-@using FWO.Ui.Data
 
 @page "/settings/statedefinitions"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -104,7 +103,8 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <ReorderableRows TItem="WfStateActionDataHelper" Items="actState.Actions" TableRows="true" OnReordered="ActionsReordered">
+                            <ReorderableRows TItem="WfStateActionDataHelper" Items="actState.Actions" TableRows="true" Disabled="!WriteAllowed"
+                                             OnReordered="ActionsReordered">
                                 <RowTemplate Context="row">
                                     <td>
                                         <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveActionFromState(row.Item)">
@@ -369,6 +369,11 @@ else
         persistedNewState = new WfState();
         persistedNewStateActionIds.Clear();
     }
+
+    /// <summary>
+    /// Only admins may change the actions of a state; auditors see them read-only.
+    /// </summary>
+    private bool WriteAllowed => userConfig.CanUseAnyRole(Roles.Admin);
 
     private bool StateExistsInDatabase()
     {
@@ -650,20 +655,19 @@ else
     }
 
     /// <summary>
-    /// Renumbers the actions after one was dragged to another position and saves the sort order of the actions that moved,
-    /// if the state is already stored.
+    /// Renumbers the actions after one was dragged to another position and saves the sort order of all stored actions,
+    /// if the state is already stored. Saving only the moved rows is not enough: the stored sort orders can have gaps
+    /// (deleting an action removes its rows without renumbering the others), and rows outside the moved range would then
+    /// keep values that no longer match the order shown.
     /// </summary>
-    /// <param name="move">The positions of the dragged action before and after the drop.</param>
-    private async Task ActionsReordered(RowReorderMove move)
+    private async Task ActionsReordered()
     {
         try
         {
             NormalizeActionSortOrder(actState);
             if (StateExistsInDatabase())
             {
-                int changedCount = move.LastChangedIndex - move.FirstChangedIndex + 1;
-                List<WfStateActionDataHelper> changedActions = actState.Actions.GetRange(move.FirstChangedIndex, changedCount);
-                await SaveActionSortOrder(changedActions.Where(ShouldPersistStateAction));
+                await SaveActionSortOrder(actState.Actions.Where(ShouldPersistStateAction));
             }
         }
         catch (Exception exception)

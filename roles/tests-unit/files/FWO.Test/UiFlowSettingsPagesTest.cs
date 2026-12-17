@@ -96,7 +96,49 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowSelectableManagements));
                 AssertButtonsDisabled(component, kGeneralWriteButtonKeys);
+                Assert.That(FindNamingOrderRows(component), Has.Count.EqualTo(2));
+                Assert.That(FindNamingOrderRows(component).Select(row => row.GetAttribute("draggable")), Is.All.EqualTo("false"));
             });
+        }
+
+        [Test]
+        public async Task FlowGeneralPage_ShowsUnsavedChangesAfterDraggingTheNamingOrderUntilItIsSaved()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out _);
+            IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
+            component.WaitForAssertion(() => Assert.That(FindNamingOrderRows(component), Has.Count.EqualTo(2)));
+            List<string> loadedOrder = NamingOrderNames(component);
+            bool badgeBeforeDrag = component.FindAll(".badge.bg-warning").Count > 0;
+
+            RowDragSimulation.DragRow(() => FindNamingOrderRows(component), 0, 1);
+            List<string> draggedOrder = NamingOrderNames(component);
+            List<string> badgesAfterDrag = [.. component.FindAll(".badge.bg-warning").Select(badge => badge.TextContent.Trim())];
+
+            MethodInfo? saveNamingSource = typeof(SettingsFlowGeneral).GetMethod("SaveNamingSource", BindingFlags.Instance | BindingFlags.NonPublic);
+            await component.InvokeAsync(async () => await (Task)saveNamingSource!.Invoke(component.Instance, null)!);
+            component.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(badgeBeforeDrag, Is.False);
+                Assert.That(draggedOrder, Is.EqualTo(Enumerable.Reverse(loadedOrder).ToList()));
+                Assert.That(badgesAfterDrag, Is.EqualTo(new List<string> { context.Services.GetRequiredService<UserConfig>().GetText("unsaved_changes") }));
+                Assert.That(component.FindAll(".badge.bg-warning"), Is.Empty);
+                Assert.That(NamingOrderNames(component), Is.EqualTo(draggedOrder));
+            });
+        }
+
+        [Test]
+        public async Task FlowGeneralPage_HidesUnsavedChangesWhenTheNamingOrderIsDraggedBack()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out _);
+            IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
+            component.WaitForAssertion(() => Assert.That(FindNamingOrderRows(component), Has.Count.EqualTo(2)));
+
+            RowDragSimulation.DragRow(() => FindNamingOrderRows(component), 0, 1);
+            RowDragSimulation.DragRow(() => FindNamingOrderRows(component), 0, 1);
+
+            Assert.That(component.FindAll(".badge.bg-warning"), Is.Empty);
         }
 
         [Test]
@@ -1182,6 +1224,17 @@ namespace FWO.Test
             List<IElement> rowControls = FindZoneGroupRowControls(component);
             Assert.That(rowControls, Has.Count.EqualTo(4));
             Assert.That(rowControls.TrueForAll(control => control.HasAttribute("disabled")), Is.True);
+        }
+
+        /// <summary>Rows of the management order for flow naming, the first table of the page.</summary>
+        private static IReadOnlyList<IElement> FindNamingOrderRows(IRenderedComponent<SettingsFlowGeneral> component)
+        {
+            return component.Find("table").QuerySelectorAll("tbody tr").ToList();
+        }
+
+        private static List<string> NamingOrderNames(IRenderedComponent<SettingsFlowGeneral> component)
+        {
+            return [.. FindNamingOrderRows(component).Select(row => row.QuerySelectorAll("td")[1].TextContent.Trim())];
         }
 
         private static List<IElement> FindZoneGroupRowControls(IRenderedComponent<SettingsFlowGeneral> component)

@@ -22,8 +22,6 @@ internal sealed class RowReorderDragTest
         {
             Assert.That(rows, Is.EqualTo(new List<string> { "b", "c", "a", "d" }));
             Assert.That(move, Is.EqualTo(new RowReorderMove(0, 2)));
-            Assert.That(move!.FirstChangedIndex, Is.EqualTo(0));
-            Assert.That(move.LastChangedIndex, Is.EqualTo(2));
             Assert.That(drag.IsDragging, Is.False);
         });
     }
@@ -42,8 +40,6 @@ internal sealed class RowReorderDragTest
         {
             Assert.That(rows, Is.EqualTo(new List<string> { "a", "d", "b", "c" }));
             Assert.That(move, Is.EqualTo(new RowReorderMove(3, 1)));
-            Assert.That(move!.FirstChangedIndex, Is.EqualTo(1));
-            Assert.That(move.LastChangedIndex, Is.EqualTo(3));
         });
     }
 

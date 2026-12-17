@@ -4,7 +4,7 @@
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.
 - Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
-- UI: ordered lists are rearranged by dragging a row to the desired position instead of moving it one step at a time with arrow buttons; a line shows where the row will land, and releasing it outside the list or pressing Escape keeps the order. Applies to the management order for flow naming (settings > flows > general), the actions of a workflow state, the sort priorities of request tasks and the list view columns (settings > customizing) (#6051)
+- UI: ordered lists are rearranged by dragging a row to the desired position instead of moving it one step at a time with arrow buttons; a line shows where the row will land, and releasing it outside the list or pressing Escape keeps the order. Applies to the management order for flow naming (settings > flows > general), the actions of a workflow state, the sort priorities of request tasks and the list view columns (settings > customizing). The flow naming order shows "Unsaved changes" until the new order is saved (#6051)
 - api: upgrade hasura graphql API to 2.51.10. Hasura no longer takes PostgreSQL `COMMENT`s into the GraphQL schema; descriptions now come from the metadata only (FWO defines none, so the API is unchanged).
 
 ## 10.2.1 - Unreleased

@@ -6,7 +6,6 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
-using FWO.Ui.Data;
 using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -742,8 +741,7 @@ namespace FWO.Test
             }));
 
             addedState.Actions.Reverse();
-            object?[] moveArgs = [new RowReorderMove(0, 1)];
-            Task moveTask = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
+            Task moveTask = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
             await moveTask;
 
             Task secondAttempt = (Task)GetPrivateMethod("SaveState").Invoke(component, null)!;
@@ -1466,34 +1464,34 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ActionsReordered_RenumbersActionsAndPersistsMovedRowsOnly()
+        public async Task ActionsReordered_PersistsTheSortOrderOfAllActionsEvenWithGapsInTheStoredValues()
         {
             SettingsStates component = new();
             SettingsStatesTestApiConn apiConn = new();
+            // stored sort orders with gaps, as left behind when actions 2 and 3 were deleted
             WfStateActionDataHelper first = StateAction(10, 1);
-            WfStateActionDataHelper second = StateAction(20, 2);
-            WfStateActionDataHelper third = StateAction(30, 3);
-            WfStateActionDataHelper fourth = StateAction(40, 4);
-            // the third action was dragged to the top
+            WfStateActionDataHelper second = StateAction(20, 4);
+            WfStateActionDataHelper third = StateAction(30, 5);
+            WfStateActionDataHelper fourth = StateAction(40, 6);
+            // the last action was dragged above the third one; the first two rows did not move
             WfState actState = new()
             {
                 Id = 7,
-                Actions = [third, first, second, fourth]
+                Actions = [first, second, fourth, third]
             };
             SetInjectedApiConnection(component, apiConn);
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
-            object?[] moveArgs = [new RowReorderMove(2, 0)];
-            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
             await task;
 
             Assert.Multiple(() =>
             {
                 Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
-                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 3).ToList()));
-                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 30, 10, 20 }));
-                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
+                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 4).ToList()));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 10, 20, 40, 30 }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
             });
         }
 
@@ -1513,8 +1511,7 @@ namespace FWO.Test
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", true);
 
-            object?[] moveArgs = [new RowReorderMove(1, 0)];
-            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, moveArgs)!;
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
             await task;
 
             Assert.Multiple(() =>

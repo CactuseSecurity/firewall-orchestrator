@@ -31,7 +31,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <ReorderableRows TItem="Management" Items="namingManagementRanking" TableRows="true" Disabled="workInProgress"
+                    <ReorderableRows TItem="Management" Items="namingManagementRanking" TableRows="true" Disabled="workInProgress || !WriteAllowed"
                                      OnReordered="() => StateHasChanged()">
                         <RowTemplate Context="row">
                             <td>@(row.Index + 1)</td>
@@ -56,9 +56,10 @@
                 </button>
                 <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRecalculateConfirm">@(DisplayService.DisplayButton(userConfig, "recalculate_flow_names", Icons.Refresh))</button>
             </div>
-            <div class="text-muted small">
-                @($"{userConfig.GetText("current")}: {SelectedNamingManagement?.Name ?? "-"}")
-            </div>
+            @if (NamingManagementRankingChanged)
+            {
+                <span class="badge rounded-pill bg-warning">@(userConfig.GetText("unsaved_changes"))</span>
+            }
         </div>
     </div>
 </div>
@@ -182,7 +183,11 @@
 
     private static readonly List<FlowZoneNameMatchType> ZoneNameMatchTypes = [.. Enum.GetValues<FlowZoneNameMatchType>()];
 
-    private Management? SelectedNamingManagement => namingManagementRanking.FirstOrDefault();
+    /// <summary>Management order as last loaded from or saved to the configuration.</summary>
+    private List<int> savedNamingManagementRanking = [];
+
+    /// <summary>True if the order shown differs from the stored one, so it is lost unless saved.</summary>
+    private bool NamingManagementRankingChanged => !GetNamingManagementRankingIds().SequenceEqual(savedNamingManagementRanking);
 
     protected override async Task OnInitializedAsync()
     {
@@ -262,6 +267,7 @@
         List<int> preferredManagementRanking = GetNamingManagementRankingIds();
         configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(preferredManagementRanking);
         await globalConfig.WriteToDatabase(configData, apiConnection);
+        savedNamingManagementRanking = preferredManagementRanking;
     }
 
     private void InitializeNamingManagementRanking()
@@ -269,6 +275,7 @@
         if (configData == null)
         {
             namingManagementRanking = [.. selectableManagements];
+            savedNamingManagementRanking = GetNamingManagementRankingIds();
             return;
         }
 
@@ -282,6 +289,7 @@
             .Select(managementId => managementById.GetValueOrDefault(managementId))
             .Where(management => management != null)
             .Select(management => management!)];
+        savedNamingManagementRanking = GetNamingManagementRankingIds();
     }
 
     private List<int> GetNamingManagementRankingIds()

@@ -5,14 +5,7 @@ namespace FWO.Ui.Data
     /// </summary>
     /// <param name="FromIndex">Position of the row before the drag.</param>
     /// <param name="ToIndex">Position of the row after the drop.</param>
-    public sealed record RowReorderMove(int FromIndex, int ToIndex)
-    {
-        /// <summary>First position whose row changed.</summary>
-        public int FirstChangedIndex => Math.Min(FromIndex, ToIndex);
-
-        /// <summary>Last position whose row changed.</summary>
-        public int LastChangedIndex => Math.Max(FromIndex, ToIndex);
-    }
+    public sealed record RowReorderMove(int FromIndex, int ToIndex);
 
     /// <summary>
     /// One row of a reorderable list, as handed to the row template.

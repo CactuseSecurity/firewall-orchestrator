@@ -238,8 +238,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("1.2.3.4", TaskList[3].Elements[1].IpString);
             ClassicAssert.AreEqual("destination", TaskList[3].Elements[1].Field);
             ClassicAssert.AreEqual("create", TaskList[3].Elements[1].RequestAction);
-            // in the fully integrated mode services are named by their values on the firewall
-            ClassicAssert.AreEqual("tcp_1000-2000", TaskList[3].Elements[2].Name);
+            ClassicAssert.AreEqual("Service1", TaskList[3].Elements[2].Name);
             ClassicAssert.AreEqual(null, TaskList[3].Elements[2].GroupName);
             ClassicAssert.AreEqual(6, TaskList[3].Elements[2].ProtoId);
             ClassicAssert.AreEqual(1000, TaskList[3].Elements[2].Port);
@@ -320,7 +319,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual(4, TaskList[3].TaskNumber);
             ClassicAssert.AreEqual("New Servicegroup: SvcGrp1", TaskList[3].Title);
             ClassicAssert.AreEqual(1, TaskList[3].Elements.Count);
-            ClassicAssert.AreEqual("tcp_4000", TaskList[3].Elements[0].Name);
+            ClassicAssert.AreEqual("Service2", TaskList[3].Elements[0].Name);
             ClassicAssert.AreEqual("SvcGrp1", TaskList[3].Elements[0].GroupName);
             ClassicAssert.AreEqual(6, TaskList[3].Elements[0].ProtoId);
             ClassicAssert.AreEqual(4000, TaskList[3].Elements[0].Port);
@@ -1993,11 +1992,6 @@ namespace FWO.Test
                 Queries.Add(query);
 
                 Type responseType = typeof(QueryResponseType);
-
-                if (query == ModellingQueries.getManagementServicesByName)
-                {
-                    return (QueryResponseType)(object)new List<NetworkService>();
-                }
 
                 if (responseType == typeof(List<ManagementReport>) && query == ReportQueries.getRelevantImportIdsAtTime)
                 {

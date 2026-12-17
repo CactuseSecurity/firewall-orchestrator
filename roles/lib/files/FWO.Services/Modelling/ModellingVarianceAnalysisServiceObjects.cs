@@ -8,10 +8,10 @@ using System.Text.Json;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Part of the variance analysis requesting services and service groups as firewall objects. In the fully integrated
-    /// mode every service is named by its values (<see cref="ServiceNaming"/>), in object tasks, rules and service groups
-    /// alike, and a service missing on a management is requested in an object task before the rule tasks; an app requests
-    /// only its own and global services. Managements that write labels or hand tasks to an external ticket system keep the
+    /// Part of the variance analysis requesting services and service groups as firewall objects. With services requested
+    /// as objects (<c>modRequestServicesAsObjects</c>, fully integrated mode only) every service is named by its values
+    /// (<see cref="ServiceNaming"/>), in object tasks, rules and service groups alike, and a service missing on a
+    /// management is requested in an object task before the rule tasks; an app requests only its own and global services. Managements that write labels or hand tasks to an external ticket system keep the
     /// modelled names, as their rules hold the services or the ticket system references some services (e.g. ICMP) by name.
     /// Foreign objects are never reused, and a rule change keeps the names of the services the rule already has with the
     /// same values. Service groups that are not resolved are named by their id string on the firewall and requested like
@@ -22,12 +22,13 @@ namespace FWO.Services.Modelling
         private readonly Dictionary<int, Dictionary<string, NetworkService>> prodServicesByName = [];
 
         /// <summary>
-        /// Whether the services of the management are named by their values and requested as objects of their own: only in
-        /// the fully integrated mode, not on managements that write labels, whose rules hold their services, and not where
-        /// rule or object tasks go to an external ticket system, which references some services (e.g. ICMP) by their name.
+        /// Whether the services of the management are named by their values and requested as objects of their own: only if
+        /// switched on and in the fully integrated mode, not on managements that write labels, whose rules hold their
+        /// services, and not where rule or object tasks go to an external ticket system, which references some services
+        /// (e.g. ICMP) by their name.
         /// </summary>
         private bool RequestsServiceObjectsOn(Management mgt) =>
-            userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated && !WritesLabels(mgt)
+            userConfig.ModRequestServicesAsObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated && !WritesLabels(mgt)
             && !SettingsOf(mgt).UsesExternalTicketSystem(false) && !SettingsOf(mgt).UsesExternalTicketSystem(true);
 
         /// <summary>The name a modelled service is requested by on the management: generated from its values where services are requested as objects, else its modelled name.</summary>

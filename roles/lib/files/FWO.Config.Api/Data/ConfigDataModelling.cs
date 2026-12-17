@@ -191,6 +191,14 @@ namespace FWO.Config.Api.Data
         [JsonProperty("modRequestOnlyOwnObjects"), JsonPropertyName("modRequestOnlyOwnObjects")]
         public bool ModRequestOnlyOwnObjects { get; set; } = false;
 
+        /// <summary>
+        /// Whether services missing on a management are requested in object tasks of their own before the rule tasks, with
+        /// names generated from protocol and ports ("tcp_8080", "icmp_all"); only in the fully integrated mode, and not on
+        /// managements handing tasks to an external ticket system or writing labels. On for new installations.
+        /// </summary>
+        [JsonProperty("modRequestServicesAsObjects"), JsonPropertyName("modRequestServicesAsObjects")]
+        public bool ModRequestServicesAsObjects { get; set; } = false;
+
         /// <summary>Whether connections can be limited in time by time objects, which are requested on Check Point managements.</summary>
         [JsonProperty("modTimeObjects"), JsonPropertyName("modTimeObjects")]
         public bool ModTimeObjects { get; set; } = false;

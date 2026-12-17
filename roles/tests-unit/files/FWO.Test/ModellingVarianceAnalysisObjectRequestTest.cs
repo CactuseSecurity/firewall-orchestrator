@@ -42,11 +42,12 @@ namespace FWO.Test
         private readonly ExtStateHandler extStateHandler = new(new ExtStateTestApiConn());
 
         private static SimulatedUserConfig Config(bool timeObjects = true, bool regardServiceNames = false,
-            ModIntegrationMode integrationMode = ModIntegrationMode.FullyIntegrated) => new()
+            ModIntegrationMode integrationMode = ModIntegrationMode.FullyIntegrated, bool servicesAsObjects = true) => new()
             {
                 ModNamingConvention = "{}",
                 RuleRecognitionOption = regardServiceNames ? kRecognition.Replace("\"svcRegardName\":false", "\"svcRegardName\":true") : kRecognition,
                 ModTimeObjects = timeObjects,
+                ModRequestServicesAsObjects = servicesAsObjects,
                 ModIntegrationMode = integrationMode
             };
 
@@ -152,6 +153,21 @@ namespace FWO.Test
             apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, ExternalTicketSystemKind.TufinSecureChange);
             apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem);
             List<WfReqTask> tasks = await Request(apiConnection, Config(timeObjects: false), Connection());
+            WfReqTask accessTask = tasks.Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(accessTask.TaskType, Is.EqualTo(WfTaskType.access.ToString()));
+                Assert.That(accessTask.Elements.Any(element => element.Field == ElemFieldType.time.ToString()), Is.False);
+                Assert.That(accessTask.Elements.Where(element => element.Field == ElemFieldType.service.ToString()).Select(element => element.Name),
+                    Is.EquivalentTo(kModelledNames));
+            });
+        }
+
+        [Test]
+        public async Task SwitchesOff_KeepModelledNamesAndRequestNoObjects()
+        {
+            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, servicesAsObjects: false), Connection());
             WfReqTask accessTask = tasks.Single();
 
             Assert.Multiple(() =>
@@ -331,6 +347,8 @@ namespace FWO.Test
             {
                 Assert.That(Invoke<bool>(Analysis(Config(regardServiceNames: true)), "ComparesGeneratedServiceNames", CheckPointManagement), Is.True);
                 Assert.That(Invoke<bool>(Analysis(Config()), "ComparesGeneratedServiceNames", CheckPointManagement), Is.False);
+                Assert.That(Invoke<bool>(Analysis(Config(regardServiceNames: true, servicesAsObjects: false)), "ComparesGeneratedServiceNames",
+                    CheckPointManagement), Is.False);
             });
         }
     }

@@ -82,6 +82,10 @@ namespace FWO.Middleware.Server.Jobs
                         action.RefAlertId = lastMgmtAlertId;
                     }
                     action.AlertId = await SetAlert(action);
+                    if (action.AlertId == null)
+                    {
+                        throw new InvalidOperationException($"Could not record autodiscovery action for management '{superManagement.Name}'.");
+                    }
                     changeCounter++;
                 }
                 await AlertHelper.AddLogEntry(apiConnection, 0, globalConfig.GetText("scheduled_autodiscovery"),
@@ -168,6 +172,10 @@ namespace FWO.Middleware.Server.Jobs
                         ? [nameof(ActionCode.DiscoveryQueryFailed), nameof(ActionCode.DiscoveryProcessingFailed), nameof(ActionCode.WaitForTempLoginFailureToPass)]
                         : null
                 });
+            if (lastMgmtAlertId == null)
+            {
+                return null;
+            }
             if (!AutodiscoveryLogMapper.TryMapPromptAction(action, out AutodiscoveryLogMapper.PromptLogData? logData))
             {
                 Log.WriteWarning("Logging", $"Unmapped autodiscovery action type: {action.ActionType}");

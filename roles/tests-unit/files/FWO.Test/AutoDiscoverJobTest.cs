@@ -158,6 +158,22 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Execute_FailedActionInsertThroughAlertHelperReportsFailureAndContinues()
+        {
+            ScriptedDiscoveryApiConnection apiConnection = new() { ManagementCount = 2, FailFirstManagementActionInsert = true };
+            FailedInsertAutoDiscoverJob job = new(apiConnection);
+
+            await job.Execute(null!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(job.DiscoveredManagementIds, Is.EqualTo(new List<int> { 1, 2 }));
+                Assert.That(apiConnection.AlertDescriptions, Does.Contain(nameof(ActionCode.DiscoveryProcessingFailed)));
+                Assert.That(apiConnection.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(2));
+            });
+        }
+
+        [Test]
         public async Task Execute_DeltaFailureIsReportedAsProcessingFailure()
         {
             ScriptedDiscoveryApiConnection apiConnection = new();
@@ -290,6 +306,21 @@ namespace FWO.Test
             }
         }
 
+        private sealed class FailedInsertAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)
+            : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
+        {
+            public List<int> DiscoveredManagementIds { get; } = [];
+
+            protected override AutoDiscoveryBase CreateDiscovery(Management management)
+            {
+                DiscoveredManagementIds.Add(management.Id);
+                List<Management> changes = management.Id == 1
+                    ? [new Management { Name = "new-domain", DeviceType = new DeviceType { Id = 9 }, Devices = [] }]
+                    : [];
+                return new ScriptedDiscovery(management, apiConnection, changes, null, null);
+            }
+        }
+
         private sealed class FailingAlertAutoDiscoverJob(ScriptedDiscoveryApiConnection apiConnection)
             : AutoDiscoverJob(apiConnection, new SimulatedGlobalConfig())
         {
@@ -337,6 +368,7 @@ namespace FWO.Test
         private sealed class ScriptedDiscoveryApiConnection : JobTestApiConnectionBase
         {
             public int ManagementCount { get; init; } = 1;
+            public bool FailFirstManagementActionInsert { get; init; }
             public List<string> AlertDescriptions { get; } = [];
 
             protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
@@ -354,6 +386,10 @@ namespace FWO.Test
                 if (query == MonitorQueries.addAlert)
                 {
                     object? description = variables?.GetType().GetProperty("description")?.GetValue(variables);
+                    if (FailFirstManagementActionInsert && description?.ToString() == nameof(ActionCode.AddManagement))
+                    {
+                        throw new InvalidOperationException("alert insert failed");
+                    }
                     AlertDescriptions.Add(description?.ToString() ?? "");
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
                     {

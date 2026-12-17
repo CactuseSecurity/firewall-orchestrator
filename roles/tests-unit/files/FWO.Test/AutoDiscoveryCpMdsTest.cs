@@ -16,11 +16,12 @@ namespace FWO.Test
         private sealed class DiscoveryApi : SimulatedApiConnection
         {
             public List<string> Queries { get; } = [];
+            public List<Management> ExistingManagements { get; set; } = [];
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
-                object result = query == DeviceQueries.getManagementsDetails ? new List<Management>() : new ReturnId { UpdatedId = 1 };
+                object result = query == DeviceQueries.getManagementsDetails ? ExistingManagements : new ReturnId { UpdatedId = 1 };
                 return Task.FromResult((T)result);
             }
         }
@@ -58,6 +59,66 @@ namespace FWO.Test
             new(management, api, new StubCheckPointClient(management, handler));
 
         private const string kDevices = """{"objects":[{"name":"manager","uid":"manager-uid","type":"checkpoint-host","ipv4-address":"127.0.0.1"},{"name":"gateway","uid":"gateway-uid","type":"simple-gateway"},{"name":"member","uid":"member-uid","type":"cluster-member"}]}""";
+
+        [TestCase("""{"total":0}""")]
+        [TestCase("""{"objects":[{"uid":"domain-uid"}],"total":1}""")]
+        public void Run_MalformedDomainInventoryCannotDeleteStoredDomain(string domainResponse)
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            management.DomainUid = "stored-domain-uid";
+            DiscoveryApi api = new() { ExistingManagements = [new Management { Name = "mds__domain-1", ConfigPath = "domain-1", SuperManagerId = management.Id, Devices = [new Device { Name = "gateway", Uid = "gateway-uid" }] }] };
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, domainResponse));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
+            Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+        }
+
+        [Test]
+        public void Run_MissingGatewayObjectsCannotDeleteStoredGateway()
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            management.DomainUid = "stored-domain-uid";
+            DiscoveryApi api = new() { ExistingManagements = [new Management { Name = "mds__domain-1", ConfigPath = "domain-1", SuperManagerId = management.Id, Devices = [new Device { Name = "gateway", Uid = "gateway-uid" }] }] };
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"}],"total":1}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"total":0}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+
+            Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
+            Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+        }
+
+        [Test]
+        public void Run_CancellationAfterFirstDomainPageLogsOutWithoutRequestingNextPage()
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            management.DomainUid = "stored-domain-uid";
+            DiscoveryApi api = new();
+            using CancellationTokenSource cancellation = new();
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-1"}],"total":2}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.AfterResponse = request => { if (request.Path == "/web_api/show-domains") cancellation.Cancel(); };
+
+            Assert.That(async () => await CreateDiscovery(management, api, handler).Run(cancellation.Token),
+                Throws.InstanceOf<OperationCanceledException>());
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/show-domains"), Is.EqualTo(1));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
+            });
+        }
 
         [Test]
         public async Task Run_MdsDiscoversDomainsAndGatewaysThenLogsOut()

@@ -111,6 +111,65 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task MissingObjectsAndUnnamedDomainsAreRejectedButExplicitEmptyDevicesAreValid()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"total":0}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"uid":"domain-1"}],"total":1}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"total":0}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[],"total":0}"""));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That(await client.GetDomains("session"), Is.Null);
+            Assert.That(await client.GetDomains("session"), Is.Null);
+            Assert.That(await client.GetAllCpDevices("session"), Is.Null);
+            Assert.That(await client.GetAllCpDevices("session"), Is.Empty);
+        }
+
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"one","uid":"1"}],"total":2}""")]
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[]}""")]
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"two","uid":"2"}],"total":3}""")]
+        public async Task Domains_RejectIncompleteOrDuplicatePages(string firstPage, string secondPage)
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, firstPage));
+            handler.Responses.Enqueue((HttpStatusCode.OK, secondPage));
+
+            Assert.That(await CreateClient(handler).GetDomains("session"), Is.Null);
+            Assert.That(handler.Requests, Has.Count.EqualTo(2));
+        }
+
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"one","uid":"1"}],"total":2}""")]
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[]}""")]
+        [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"two","uid":"2"}],"total":3}""")]
+        public async Task Devices_RejectIncompleteOrDuplicatePages(string firstPage, string secondPage)
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, firstPage));
+            handler.Responses.Enqueue((HttpStatusCode.OK, secondPage));
+
+            Assert.That(await CreateClient(handler).GetAllCpDevices("session"), Is.Null);
+            Assert.That(handler.Requests, Has.Count.EqualTo(2));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PagedQueries_StopAfterCancellationOnFirstPage(bool domains)
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one","uid":"1"}],"total":2}"""));
+            using CancellationTokenSource cancellation = new();
+            handler.AfterResponse = _ => cancellation.Cancel();
+            StubCheckPointClient client = CreateClient(handler);
+
+            if (domains)
+                Assert.That(async () => await client.GetDomains("session", cancellation.Token), Throws.InstanceOf<OperationCanceledException>());
+            else
+                Assert.That(async () => await client.GetAllCpDevices("session", cancellation.Token), Throws.InstanceOf<OperationCanceledException>());
+            Assert.That(handler.Requests, Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public async Task Managers_FailedQueryReturnsNull()
         {
             DiscoveryHttpHandler handler = new();

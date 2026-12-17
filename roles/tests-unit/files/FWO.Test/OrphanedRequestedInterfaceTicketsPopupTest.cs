@@ -9,6 +9,7 @@ using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Monitoring;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
@@ -20,6 +21,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -411,36 +413,78 @@ namespace FWO.Test
         [Test]
         public async Task OrphanedPopup_SingleActionsProcessScopedRequestTasks()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket { Id = 501, StateId = 10, Tasks = { CreateTask(1, WfTaskType.new_interface, "missing-if") } },
-                    new WfTicket { Id = 889, StateId = 10, Tasks = { CreateTask(6, WfTaskType.new_interface, "published-if") } }
-                ],
-                ConnectionById =
-                {
-                    [1] = [],
-                    [6] = [new ModellingConnection { Id = 6, TicketId = 889, IsInterface = true, IsPublished = true }]
-                },
-                States = [new WfState { Id = 10, Name = "In Progress" }]
-            };
+            WfReqTask eligibleTask = CreateTask(6, WfTaskType.new_interface, "published-if");
+            eligibleTask.Id = 11;
+            eligibleTask.TicketId = 889;
+            eligibleTask.StateId = 210;
+            eligibleTask.ImplementationTasks.Add(new WfImplTask { Id = 21, ReqTaskId = 11, TicketId = 889, StateId = 210, TaskType = WfTaskType.new_interface.ToString() });
+            WfReqTask otherTask = CreateTask(7, WfTaskType.generic, "other-task");
+            otherTask.Id = 12;
+            otherTask.TicketId = 889;
+            otherTask.StateId = 210;
+            otherTask.ImplementationTasks.Add(new WfImplTask { Id = 22, ReqTaskId = 12, TicketId = 889, StateId = 210, TaskType = WfTaskType.generic.ToString() });
+            WfTicket ticket = new() { Id = 889, StateId = 210, Tasks = [eligibleTask, otherTask] };
+            ScopedPopupApiConnection apiConn = new(ticket);
+            using TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.OK, """{"success":true,"messages":[],"errorMessage":""}"""));
             await using BunitContext context = new();
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> popup = RenderOrphanedPopup(context, apiConn);
+            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> popup = RenderOrphanedPopup(context, apiConn, middlewareClient);
             SetPopupProperty(popup.Instance, "authenticationStateTask", new MonitoringTestAuthStateProvider(Roles.Admin).GetAuthenticationStateAsync());
             List<bool> errorFlags = [];
             SetPopupProperty(popup.Instance, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, _, error) =>
                 errorFlags.Add(error)));
 
-            await (Task)GetPopupPrivateMethod("RejectTicket").Invoke(popup.Instance, [501L])!;
             await (Task)GetPopupPrivateMethod("CloseTicketAsDone").Invoke(popup.Instance, [889L])!;
 
+            List<(long Id, int State)> updatedTasks = apiConn.Queries.Select((query, index) => new { query, index })
+                .Where(entry => entry.query == RequestQueries.updateImplementationTaskState)
+                .Select(entry => (
+                    Convert.ToInt64(apiConn.Variables[entry.index]!.GetType().GetProperty("id")!.GetValue(apiConn.Variables[entry.index])),
+                    Convert.ToInt32(apiConn.Variables[entry.index]!.GetType().GetProperty("state")!.GetValue(apiConn.Variables[entry.index]))))
+                .Distinct()
+                .ToList();
+            List<long> updatedRequestTaskIds = apiConn.Queries.Select((query, index) => new { query, index })
+                .Where(entry => entry.query == RequestQueries.updateRequestTaskState)
+                .Select(entry => Convert.ToInt64(apiConn.Variables[entry.index]!.GetType().GetProperty("id")!.GetValue(apiConn.Variables[entry.index])))
+                .ToList();
             Assert.Multiple(() =>
             {
-                Assert.That(errorFlags, Has.Count.GreaterThanOrEqualTo(2));
+                Assert.That(errorFlags, Is.EqualTo(new List<bool> { false }));
+                Assert.That(updatedTasks.Select(update => update.Id).Distinct(), Is.EqualTo(new List<long> { 21 }));
+                Assert.That(updatedTasks[^1].State, Is.EqualTo(249));
+                Assert.That(updatedRequestTaskIds, Is.EqualTo(new List<long> { 11 }));
+                Assert.That(apiConn.Queries, Does.Contain(RequestQueries.updateImplementationTaskState));
                 Assert.That(GetPopupProperty<bool>(popup.Instance, "WorkInProgress"), Is.False);
-                Assert.That(apiConn.Queries, Does.Contain(RequestQueries.getTicketsByParameters));
             });
+        }
+
+        private sealed class ScopedPopupApiConnection : TicketCreatorTest.TicketCreatorTestApiConn
+        {
+            private readonly WfTicket ticket;
+
+            public ScopedPopupApiConnection(WfTicket ticket)
+            {
+                this.ticket = ticket;
+                TicketById = ticket;
+                ExtStates = [new WfExtState { Name = FWO.Data.ExtStates.Done.ToString(), StateId = 249 }];
+            }
+
+            public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null,
+                FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
+            {
+                if (query == RequestQueries.getTicketsByParameters)
+                {
+                    return Task.FromResult((T)(object)new List<WfTicket> { ticket });
+                }
+                if (query == ModellingQueries.getConnectionById)
+                {
+                    return Task.FromResult((T)(object)new List<ModellingConnection>
+                    {
+                        new() { Id = 6, TicketId = ticket.Id, IsInterface = true, IsPublished = true }
+                    });
+                }
+                return base.SendQueryAsync<T>(query, variables, operationName, chunkingOptions);
+            }
         }
 
         [Test]
@@ -478,12 +522,12 @@ namespace FWO.Test
         }
 
         private static IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> RenderOrphanedPopup(
-            BunitContext context, MonitorRequestedInterfacesTestApiConn apiConn)
+            BunitContext context, ApiConnection apiConn, MiddlewareClient? middlewareClient = null)
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddLocalization();
             context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton(middlewareClient ?? new MiddlewareClient("http://localhost/"));
             context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
             return context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters.Add(p => p.Display, true));
         }

@@ -55,13 +55,13 @@ namespace FWO.DeviceAutoDiscovery
                     (SuperManagement.DeviceType.CanBeSupermanager() && string.IsNullOrEmpty(SuperManagement.DomainUid)))  // pre v9 managements might not have a UID
                 {
                     // update manager Uid in existing management; typically triggered in daily scheduler
-                    await UpdateMgmUids(SuperManagement, restClientCP, @sessionId);
+                    await UpdateMgmUids(SuperManagement, restClientCP, @sessionId, cancellationToken);
                 }
                 List<Domain>? domainList = null;
 
                 if (SuperManagement.DeviceType.Id == kMdsDeviceTypeId)
                 {
-                    domainList = await restClientCP.GetDomains(@sessionId);
+                    domainList = await restClientCP.GetDomains(@sessionId, cancellationToken);
                 }
                 else if (SuperManagement.DeviceType.Id == DeviceTypeIds.kCheckPointR8x)
                 {
@@ -153,11 +153,11 @@ namespace FWO.DeviceAutoDiscovery
                 string sessionIdPerDomain = await LoginCp(currentManagement, restClientCP);
                 try
                 {
-                    currentManagement.Uid = await GetMgmUid(restClientCP, @sessionIdPerDomain, currentManagement.Hostname);
+                    currentManagement.Uid = await GetMgmUid(restClientCP, @sessionIdPerDomain, currentManagement.Hostname, cancellationToken);
 
                     if (sessionIdPerDomain != "")
                     {
-                        Device[]? gateways = await GetGateways(restClientCP, @sessionIdPerDomain);
+                        Device[]? gateways = await GetGateways(restClientCP, @sessionIdPerDomain, cancellationToken);
                         if (gateways == null)
                         {
                             throw new InvalidOperationException($"Could not retrieve gateways for Check Point domain '{currentManagement.Name}'.");
@@ -181,9 +181,10 @@ namespace FWO.DeviceAutoDiscovery
         /// <param name="mgm">Management whose UID may be updated.</param>
         /// <param name="restClientCP">Check Point client used for the lookup.</param>
         /// <param name="sessionId">Current management session identifier.</param>
+        /// <param name="cancellationToken">Stops the gateway lookup.</param>
         /// <returns>A task that completes after the lookup and any resulting update.</returns>
         /// <exception cref="InvalidOperationException">A standalone management's gateway query fails.</exception>
-        private async Task UpdateMgmUids(Management mgm, CheckPointClient restClientCP, string sessionId)
+        private async Task UpdateMgmUids(Management mgm, CheckPointClient restClientCP, string sessionId, CancellationToken cancellationToken)
         {
             string uid;
             if (mgm.DeviceType.Id == kMdsDeviceTypeId)
@@ -192,7 +193,7 @@ namespace FWO.DeviceAutoDiscovery
             }
             else    // single management
             {
-                uid = await GetMgmUid(restClientCP, sessionId, SuperManagement.Hostname);
+                uid = await GetMgmUid(restClientCP, sessionId, SuperManagement.Hostname, cancellationToken);
             }
 
             if (string.IsNullOrEmpty(uid))
@@ -260,10 +261,11 @@ namespace FWO.DeviceAutoDiscovery
         /// <summary>Gets gateway devices for a domain, excluding Check Point management hosts and cluster members.</summary>
         /// <param name="restClientCP">Check Point client used for the gateway query.</param>
         /// <param name="sessionIdPerDomain">Session identifier for the selected domain.</param>
+        /// <param name="cancellationToken">Stops the gateway query.</param>
         /// <returns>Gateway devices, or <see langword="null"/> if the query fails.</returns>
-        private async Task<Device[]?> GetGateways(CheckPointClient restClientCP, string sessionIdPerDomain)
+        private async Task<Device[]?> GetGateways(CheckPointClient restClientCP, string sessionIdPerDomain, CancellationToken cancellationToken)
         {
-            List<CpDevice>? devList = await restClientCP.GetGateways(@sessionIdPerDomain);
+            List<CpDevice>? devList = await restClientCP.GetGateways(@sessionIdPerDomain, cancellationToken);
             if (devList == null)
             {
                 return null;
@@ -292,11 +294,12 @@ namespace FWO.DeviceAutoDiscovery
         /// <param name="restClientCP">Check Point client for the gateway query.</param>
         /// <param name="sessionIdPerDomain">Session identifier for the domain.</param>
         /// <param name="mgmHostname">Hostname used to match the management device.</param>
+        /// <param name="cancellationToken">Stops the gateway query.</param>
         /// <returns>The matching UID, or an empty string when no management host is listed.</returns>
         /// <exception cref="InvalidOperationException">The gateway query fails.</exception>
-        protected async Task<string> GetMgmUid(CheckPointClient restClientCP, string sessionIdPerDomain, string mgmHostname)
+        protected async Task<string> GetMgmUid(CheckPointClient restClientCP, string sessionIdPerDomain, string mgmHostname, CancellationToken cancellationToken = default)
         {
-            List<CpDevice>? devList = await restClientCP.GetGateways(sessionIdPerDomain);
+            List<CpDevice>? devList = await restClientCP.GetGateways(sessionIdPerDomain, cancellationToken);
             if (devList == null)
             {
                 throw new InvalidOperationException($"Could not retrieve gateways for Check Point management '{mgmHostname}'.");

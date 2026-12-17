@@ -13,6 +13,7 @@ namespace FWO.Test.Mocks
 
         public Queue<(HttpStatusCode Status, string Body)> Responses { get; } = [];
         public List<Request> Requests { get; } = [];
+        public Action<Request>? AfterResponse { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -20,6 +21,7 @@ namespace FWO.Test.Mocks
             string? session = request.Headers.TryGetValues("X-chkp-sid", out IEnumerable<string>? values) ? values.Single() : null;
             Requests.Add(new Request(request.RequestUri!.AbsolutePath, body, session));
             (HttpStatusCode status, string content) = Responses.Dequeue();
+            AfterResponse?.Invoke(Requests[^1]);
             return new HttpResponseMessage(status) { Content = new StringContent(content, Encoding.UTF8, "application/json") };
         }
     }

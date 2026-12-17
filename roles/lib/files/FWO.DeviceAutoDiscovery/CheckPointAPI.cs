@@ -61,23 +61,37 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets the domains known to the Check Point management.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
+        /// <param name="cancellationToken">Stops the paged query before another request is sent.</param>
         /// <returns>The returned domains (possibly empty), or <see langword="null"/> when the query fails or its result is incomplete. Neither an empty nor a null MDS result is a complete discovery.</returns>
-        public async Task<List<Domain>?> GetDomains(string session)
+        public async Task<List<Domain>?> GetDomains(string session, CancellationToken cancellationToken = default)
         {
             List<Domain> domainList = [];
+            int? expectedTotal = null;
+            HashSet<string> seenUids = [];
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 RestRequest request = new("show-domains", Method.Post);
                 request.AddHeader(CPSidHeaderKey, session);
                 request.AddHeader(ContentType, ApplicationJson);
                 request.AddJsonBody(new Dictionary<string, object> { ["details-level"] = "full", ["limit"] = kPageSize, ["offset"] = domainList.Count });
-                RestResponse<CpDomainHelper> response = await restClient.ExecuteAsync<CpDomainHelper>(request);
+                RestResponse<CpDomainHelper> response = await restClient.ExecuteAsync<CpDomainHelper>(request, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DomainList == null)
                     return null;
+                if (response.Data.DomainList.Any(domain => domain == null || string.IsNullOrWhiteSpace(domain.Name)))
+                    return null;
+                if (expectedTotal != null && response.Data.Total != expectedTotal)
+                    return null;
+                expectedTotal ??= response.Data.Total;
+                if (response.Data.DomainList.Any(domain => !string.IsNullOrEmpty(domain.Uid) && !seenUids.Add(domain.Uid)))
+                    return null;
                 domainList.AddRange(response.Data.DomainList);
-                if (response.Data.Total == null)
+                if (expectedTotal == null)
                     return response.Data.DomainList.Count < kPageSize ? domainList : null;
-                if (domainList.Count >= response.Data.Total)
+                if (domainList.Count > expectedTotal)
+                    return null;
+                if (domainList.Count == expectedTotal)
                     break;
                 if (response.Data.DomainList.Count == 0)
                     return null;
@@ -89,25 +103,39 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets all gateways and management servers returned by Check Point.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
+        /// <param name="cancellationToken">Stops the paged query before another request is sent.</param>
         /// <returns>The returned devices, or <see langword="null"/> when the query fails or its result is incomplete.</returns>
-        public async Task<List<CpDevice>?> GetAllCpDevices(string session)
+        public async Task<List<CpDevice>?> GetAllCpDevices(string session, CancellationToken cancellationToken = default)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
             List<CpDevice> allDevices = [];
+            int? expectedTotal = null;
+            HashSet<string> seenUids = [];
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 RestRequest request = new("show-gateways-and-servers", Method.Post);
                 request.AddHeader(CPSidHeaderKey, session);
                 request.AddHeader(ContentType, ApplicationJson);
                 request.AddJsonBody(new Dictionary<string, object> { ["details-level"] = "full", ["limit"] = kPageSize, ["offset"] = allDevices.Count });
                 Log.WriteDebug(Autodiscovery, "using CP REST API call 'show-gateways-and-servers'");
-                RestResponse<CpDeviceHelper> response = await restClient.ExecuteAsync<CpDeviceHelper>(request);
+                RestResponse<CpDeviceHelper> response = await restClient.ExecuteAsync<CpDeviceHelper>(request, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (response.StatusCode != HttpStatusCode.OK || !response.IsSuccessful || response.Data?.DeviceList == null)
                     return null;
+                if (response.Data.DeviceList.Any(device => device == null))
+                    return null;
+                if (expectedTotal != null && response.Data.Total != expectedTotal)
+                    return null;
+                expectedTotal ??= response.Data.Total;
+                if (response.Data.DeviceList.Any(device => !string.IsNullOrEmpty(device.Uid) && !seenUids.Add(device.Uid)))
+                    return null;
                 allDevices.AddRange(response.Data.DeviceList);
-                if (response.Data.Total == null)
+                if (expectedTotal == null)
                     return response.Data.DeviceList.Count < kPageSize ? allDevices : null;
-                if (allDevices.Count >= response.Data.Total)
+                if (allDevices.Count > expectedTotal)
+                    return null;
+                if (allDevices.Count == expectedTotal)
                     return allDevices;
                 if (response.Data.DeviceList.Count == 0)
                     return null;
@@ -142,13 +170,14 @@ namespace FWO.DeviceAutoDiscovery
         /// Gets the gateways returned by Check Point for a session.
         /// </summary>
         /// <param name="session">The Check Point session identifier.</param>
+        /// <param name="cancellationToken">Stops the paged query before another request is sent.</param>
         /// <returns>The returned gateways, or <see langword="null"/> when the query fails.</returns>
-        public async Task<List<CpDevice>?> GetGateways(string session)
+        public async Task<List<CpDevice>?> GetGateways(string session, CancellationToken cancellationToken = default)
         // session id pins this session to a specific domain (if domain was given during login) 
         {
             List<string> gwTypes = ["simple-gateway", "simple-cluster", "CpmiVsNetobj", "CpmiVsClusterNetobj", "CpmiGatewayPlain", "CpmiGatewayCluster", "CpmiVsxClusterNetobj", "CpmiVsxNetobj"];
 
-            List<CpDevice>? devices = await GetAllCpDevices(session);
+            List<CpDevice>? devices = await GetAllCpDevices(session, cancellationToken);
             if (devices != null)
             {
                 foreach (CpDevice dev in devices)
@@ -257,7 +286,7 @@ namespace FWO.DeviceAutoDiscovery
     public class CpDomainHelper
     {
         [JsonProperty("objects"), JsonPropertyName("objects")]
-        public List<Domain> DomainList { get; set; } = [];
+        public List<Domain>? DomainList { get; set; }
 
         [JsonProperty("total"), JsonPropertyName("total")]
         public int? Total { get; set; }
@@ -299,7 +328,7 @@ namespace FWO.DeviceAutoDiscovery
     public class CpDeviceHelper
     {
         [JsonProperty("objects"), JsonPropertyName("objects")]
-        public List<CpDevice> DeviceList { get; set; } = [];
+        public List<CpDevice>? DeviceList { get; set; }
 
         [JsonProperty("total"), JsonPropertyName("total")]
         public int? Total { get; set; }

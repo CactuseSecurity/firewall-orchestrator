@@ -14,3 +14,11 @@ CREATE OR REPLACE VIEW v_ai_provider_credential AS
     JOIN config ON config.config_key = 'aiCredentialId'
         AND config.config_user = 0
         AND config.config_value = credential.id::VARCHAR;
+
+-- The harness sees only enabled servers and the encrypted credentials assigned to them.
+CREATE OR REPLACE VIEW v_ai_external_mcp_server AS
+    SELECT server.id, to_jsonb(server) AS configuration, cred.username AS client_id, cred.secret AS client_secret
+    FROM ai_external_mcp_server AS server
+    LEFT JOIN credential AS cred ON server.auth_mode <> 'none' AND cred.id = server.credential_id
+        AND NOT COALESCE(cred.is_key_pair, FALSE)
+    WHERE server.enabled;

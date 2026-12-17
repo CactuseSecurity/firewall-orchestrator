@@ -1,4 +1,5 @@
 using FWO.Data.Workflow;
+using FWO.Data;
 using FWO.Middleware.Server.Services;
 using NUnit.Framework;
 
@@ -303,6 +304,51 @@ internal class CreateRequestTaskSorterTest
             Assert.That(orderedTasks[0].Elements[1].RequestAction, Is.EqualTo(RequestAction.delete.ToString()));
             Assert.That(orderedTasks[1].Title, Is.EqualTo("access"));
             Assert.That(orderedTasks.Select(task => task.TaskNumber), Is.EqualTo([1, 2]));
+        });
+    }
+
+    [Test]
+    public void OrderForSave_DeepClonesImplementationAndOwnerDataWhenSplitting()
+    {
+        WfImplElement implementationElement = new()
+        {
+            Cidr = new Cidr("10.0.0.1/32"),
+            CidrEnd = new Cidr()
+        };
+        WfImplTask implementationTask = new()
+        {
+            Id = 9,
+            ReqTaskId = 10,
+            TicketId = 11,
+            DeviceId = 12,
+            ImplElements = [implementationElement],
+            RemovedElements = [new WfImplElement { Cidr = new Cidr("10.0.0.2/32") }],
+            Comments = [new WfCommentDataHelper(new WfComment { CommentText = "implementation comment" })]
+        };
+        WfReqTask mixedTask = BuildTask("group-modify", WfTaskType.group_modify.ToString(),
+            new WfReqElement { RequestAction = RequestAction.create.ToString() },
+            new WfReqElement { RequestAction = RequestAction.delete.ToString() });
+        mixedTask.ImplementationTasks = [implementationTask];
+        mixedTask.Owners = [new FwoOwnerDataHelper { Owner = new FwoOwner { Id = 20 } }];
+        mixedTask.Comments = [new WfCommentDataHelper(new WfComment { CommentText = "task comment" })];
+        mixedTask.NewOwners = [new FwoOwner { Id = 21 }];
+        mixedTask.RemovedOwners = [new FwoOwner { Id = 22 }];
+
+        List<WfReqTask> splitTasks = CreateRequestTaskSorter.OrderForSave([mixedTask], true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(splitTasks, Has.Count.EqualTo(2));
+            Assert.That(splitTasks[0].ImplementationTasks[0].Id, Is.EqualTo(0));
+            Assert.That(splitTasks[0].ImplementationTasks[0].ReqTaskId, Is.EqualTo(0));
+            Assert.That(splitTasks[0].ImplementationTasks[0].TicketId, Is.EqualTo(0));
+            Assert.That(splitTasks[0].ImplementationTasks[0].ImplElements[0].Cidr, Is.Not.SameAs(implementationElement.Cidr));
+            Assert.That(splitTasks[0].ImplementationTasks[0].Comments[0], Is.Not.SameAs(implementationTask.Comments[0]));
+            Assert.That(splitTasks[0].Owners[0], Is.Not.SameAs(mixedTask.Owners[0]));
+            Assert.That(splitTasks[0].Owners[0].Owner, Is.Not.SameAs(mixedTask.Owners[0].Owner));
+            Assert.That(splitTasks[0].Comments[0], Is.Not.SameAs(mixedTask.Comments[0]));
+            Assert.That(splitTasks[0].NewOwners[0], Is.Not.SameAs(mixedTask.NewOwners[0]));
+            Assert.That(splitTasks[0].RemovedOwners[0], Is.Not.SameAs(mixedTask.RemovedOwners[0]));
         });
     }
 

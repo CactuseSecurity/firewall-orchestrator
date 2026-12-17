@@ -1,9 +1,11 @@
 using FWO.Api.Client;
 using FWO.Config.Api.Data;
+using FWO.Data.Enums;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Services;
 using NSubstitute;
 using NUnit.Framework;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -54,6 +56,40 @@ namespace FWO.Test
             TimeSpan accessLifetime = await provider.GetUserAccessTokenLifetimeAsync(apiConnection);
 
             Assert.That(accessLifetime, Is.EqualTo(TimeSpan.FromMinutes(30)));
+        }
+
+        [Test]
+        public async Task GetRefreshTokenLifetimeAsync_WhenConfiguredInDays_ConvertsDaysToTimeSpan()
+        {
+            ApiConnection apiConnection = Substitute.For<ApiConnection>();
+            apiConnection.SendQueryAsync<List<ConfExpirationTime>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { ExpirationValue = 2 }]);
+            apiConnection.SendQueryAsync<List<ConfigItem>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { Value = "Days" }]);
+
+            TimeSpan refreshLifetime = await new TokenLifetimeProvider().GetRefreshTokenLifetimeAsync(apiConnection);
+
+            Assert.That(refreshLifetime, Is.EqualTo(TimeSpan.FromDays(2)));
+        }
+
+        [Test]
+        public async Task TokenLifetime_ClampsNonPositiveValuesAndUsesHourFallbackForUnknownUnits()
+        {
+            ApiConnection apiConnection = Substitute.For<ApiConnection>();
+            apiConnection.SendQueryAsync<List<ConfExpirationTime>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { ExpirationValue = 0 }]);
+            apiConnection.SendQueryAsync<List<ConfigItem>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { Value = "Minutes" }]);
+
+            TimeSpan lifetime = await new TokenLifetimeProvider().GetRefreshTokenLifetimeAsync(apiConnection);
+            MethodInfo conversion = typeof(TokenLifetimeProvider).GetMethod("ConvertToTimeSpan", BindingFlags.NonPublic | BindingFlags.Static)!;
+            TimeSpan fallback = (TimeSpan)conversion.Invoke(null, [1, (TokenLifetimeUnit)999])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lifetime, Is.EqualTo(TimeSpan.FromMinutes(1)));
+                Assert.That(fallback, Is.EqualTo(TimeSpan.FromHours(1)));
+            });
         }
 
         [TestCase(3, "Days", 72)]

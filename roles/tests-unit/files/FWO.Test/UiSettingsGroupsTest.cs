@@ -803,6 +803,129 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task Render_GroupDialogsAndUserActions_ShowExpectedControls()
+        {
+            SettingsGroupsMiddlewareHandler handler = new()
+            {
+                GroupsJson = """
+                    [
+                      { "GroupDn": "cn=DevTeam_demo,ou=groups,dc=fworch,dc=internal", "OwnerGroup": true,
+                        "Members": ["uid=alice,ou=users,dc=fworch,dc=internal"] },
+                      { "GroupDn": "cn=EmptyGroup,ou=groups,dc=fworch,dc=internal", "OwnerGroup": false, "Members": [] }
+                    ]
+                    """,
+                RolesJson = """
+                    [
+                      { "Role": "cn=AppOwners,ou=roles,dc=fworch,dc=internal", "Attributes": [] },
+                      { "Role": "cn=recertifier,ou=roles,dc=fworch,dc=internal", "Attributes": [] }
+                    ]
+                    """
+            };
+            await using BunitContext context = new();
+            IRenderedComponent<SettingsGroups> rendered = RenderGroupsPage(context, handler);
+            SettingsGroups component = rendered.Instance;
+            rendered.WaitForAssertion(() => Assert.That(GetMember<List<UserGroup>>(component, "groups"), Has.Count.EqualTo(2)));
+
+            Assert.That(rendered.Markup, Does.Contain("DevTeam_demo"));
+            Assert.That(rendered.FindAll("button.btn-danger:not([disabled])"), Is.Not.Empty);
+            InvokePrivateVoid(component, "NewGroup");
+            rendered.Render();
+            Assert.That(GetMember<bool>(component, "AddGroupMode"), Is.True);
+            Assert.That(rendered.FindAll("#cbx_owner_group"), Has.Count.EqualTo(1));
+
+            UserGroup existing = GetMember<List<UserGroup>>(component, "groups")[0];
+            InvokePrivateVoid(component, "EditGroup", existing);
+            SetMember(component, "AddGroupMode", false);
+            rendered.Render();
+            Assert.That(GetMember<string>(component, "newGroupName"), Is.EqualTo(existing.Name));
+            Assert.That(rendered.FindAll("#cbx_owner_group"), Is.Empty);
+
+            InvokePrivateVoid(component, "AddUserToGroup", existing);
+            InvokePrivateVoid(component, "RemoveUserFromGroup", existing);
+            Assert.That(GetMember<bool>(component, "AddUserMode"), Is.True);
+            Assert.That(GetMember<bool>(component, "RemoveUserMode"), Is.True);
+            InvokePrivateVoid(component, "Cancel");
+            Assert.That(GetMember<bool>(component, "EditGroupMode"), Is.False);
+            Assert.That(GetMember<bool>(component, "AddUserMode"), Is.False);
+            Assert.That(GetMember<bool>(component, "RemoveUserMode"), Is.False);
+        }
+
+        [Test]
+        public async Task MiddlewareDependencyFailures_AreReportedForGroupAndMembershipActions()
+        {
+            SettingsGroupsMiddlewareHandler handler = new()
+            {
+                GroupsJson = """
+                    [{ "GroupDn": "cn=DevTeam,ou=groups,dc=fworch,dc=internal", "OwnerGroup": false, "Members": [] }]
+                    """,
+                RolesJson = """
+                    [{ "Role": "cn=AppOwners,ou=roles,dc=fworch,dc=internal", "Attributes": [] }]
+                    """
+            };
+            await using BunitContext context = new();
+            IRenderedComponent<SettingsGroups> rendered = RenderGroupsPage(context, handler);
+            SettingsGroups component = rendered.Instance;
+            rendered.WaitForAssertion(() => Assert.That(GetMember<List<UserGroup>>(component, "groups"), Has.Count.EqualTo(1)));
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            Action<Exception?, string, string, bool> capture = (exception, title, message, isError) =>
+                messages.Add((exception, title, message, isError));
+            SetMember(component, "DisplayMessageInUi", capture);
+            SetMember<object?>(component, "middlewareClient", null);
+
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "GetRolesFromInternalLdap"));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("fetch_roles")));
+
+            SetMember(component, "DisplayMessageInUi", capture);
+            SetMember(component, "newGroupName", " NewGroup ");
+            SetMember(component, "AddGroupMode", true);
+            SetMember(component, "actGroup", new UserGroup());
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "Save"));
+            Assert.That(messages.Select(message => message.Message), Does.Contain(new SimulatedUserConfig().GetText("U0001")));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("save_group")));
+
+            UserGroup group = GetMember<List<UserGroup>>(component, "groups")[0];
+            group.Roles = ["AppOwners"];
+            SetMember(component, "DisplayMessageInUi", capture);
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "AddGroupToRolesInLdap", group));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("assign_user_group_to_role")));
+
+            SetMember(component, "actGroup", group);
+            UiUser user = new() { Name = "Alice", Dn = "uid=alice,ou=users,dc=fworch,dc=internal" };
+            SetMember(component, "DisplayMessageInUi", capture);
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "AddUserFromUiUsers", user));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("assign_user_to_group")));
+            SetMember(component, "DisplayMessageInUi", capture);
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "RemoveUserFromGroup", user));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("remove_user_from_group")));
+
+            SetMember(component, "DisplayMessageInUi", capture);
+            await rendered.InvokeAsync(async () => await InvokePrivateTask(component, "DeleteGroup"));
+            Assert.That(messages[^1].Title, Is.EqualTo(new SimulatedUserConfig().GetText("delete_group")));
+            Assert.That(messages.All(message => message.IsError), Is.True);
+        }
+
+        private static IRenderedComponent<SettingsGroups> RenderGroupsPage(BunitContext context, SettingsGroupsMiddlewareHandler handler)
+        {
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
+            context.Services.AddScoped<DomEventService>();
+            context.Services.AddSingleton(typeof(IStringLocalizer<>), typeof(EmptyStringLocalizer<>));
+            context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
+            TestMiddlewareClient middlewareClient = new("https://middleware.example/");
+            middlewareClient.UseHandler(handler);
+            context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton<UiSessionTracker>();
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles = [Roles.Admin];
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            return context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<SettingsGroups>()).FindComponent<SettingsGroups>();
+        }
+
         private static SettingsGroups CreateComponent(
             SettingsGroupsMiddlewareHandler handler,
             out List<(Exception? Exception, string Title, string Message, bool IsError)> messages)

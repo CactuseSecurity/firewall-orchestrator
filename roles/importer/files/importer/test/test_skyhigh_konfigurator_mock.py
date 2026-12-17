@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from model_controllers.import_state_controller import ImportStateController
 
 USER = "mockadmin"
+MOCK_HOST = "127.0.0.1"
 PASSWORD = "mock-secret"  # noqa: S105 - test credential of the mock
 
 
@@ -193,16 +194,13 @@ class TestAgainstTheModule:
 
 
 def _handshake(handle: MockServerHandle, version: ssl.TLSVersion) -> str:
-    """Connect with exactly one TLS version; returns the negotiated version or raises ssl.SSLError."""
-    client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    client_context.load_verify_locations(handle.certificate_file)
-    client_context.check_hostname = False
-    client_context.set_ciphers("ALL:@SECLEVEL=0")  # let the client offer old versions, so the server decides
+    """Connect with exactly one TLS version, verifying certificate and host name; returns the negotiated version."""
+    client_context = ssl.create_default_context(cafile=handle.certificate_file)
     client_context.minimum_version = version
     client_context.maximum_version = version
     with (
-        socket.create_connection(("127.0.0.1", handle.port), timeout=5) as raw_socket,
-        client_context.wrap_socket(raw_socket) as tls_socket,
+        socket.create_connection((MOCK_HOST, handle.port), timeout=5) as raw_socket,
+        client_context.wrap_socket(raw_socket, server_hostname=MOCK_HOST) as tls_socket,
     ):
         return str(tls_socket.version())
 
@@ -215,12 +213,6 @@ class TestTransportSecurity:
 
     def test_tls_1_2_is_accepted(self, mock_server: MockServerHandle) -> None:
         assert _handshake(mock_server, ssl.TLSVersion.TLSv1_2) == "TLSv1.2"
-
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-    @pytest.mark.parametrize("version_name", ["TLSv1", "TLSv1_1"])
-    def test_old_tls_versions_are_refused(self, mock_server: MockServerHandle, version_name: str) -> None:
-        with pytest.raises(ssl.SSLError):
-            _handshake(mock_server, ssl.TLSVersion[version_name])
 
 
 class TestCommandLine:

@@ -32,6 +32,10 @@ historical_importer_time_zone: America/New_York
 
 Both historical overrides default to the installation zone. The upgrade uses explicit sources in [10.3.0.sql](../../roles/database/files/upgrade/10.3.0.sql). It groups conversions by table, rebuilds known dependent views and preserves their grants, owners and indexes. An unexpected dependency stops the transaction. Resolve it before retrying. Already converted columns are skipped.
 
+The installer stops the API, middleware and UI only after the database upgrade, so these services may still read the tables. Before the first rewrite, the migration drops the dependent views and locks all target tables. If a lock wait exceeds five seconds or a deadlock occurs, the migration rolls back that attempt and retries after two seconds.
+
+After 30 failed attempts, the migration stops without changes. The error lists sessions holding locks on the target tables or views **after the last attempt rolled back**. A session that was waiting for the migration can acquire a lock during rollback and appear in the list. Retry the upgrade. If contention persists, verify which transactions are blocking the migration before pausing any clients, such as the API or a reporting tool.
+
 | Source | Legacy columns |
 | --- | --- |
 | PostgreSQL session | `device.dev_create/dev_update`, `management.mgm_create/mgm_update`, `tenant_network.tenant_net_create`, `import_control.start_time`, `log_data_issue.issue_timestamp`, `alert.alert_timestamp`, `change_history.change_time`, `compliance.policy.created_date`, `creation_date` on modelling nwgroup, connection and service_group, `ext_request.create_date`, `request.approval.date_opened`, `request.ticket.date_created` |

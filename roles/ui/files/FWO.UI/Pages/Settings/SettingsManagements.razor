@@ -609,7 +609,7 @@
         {
             workInProgress = true;
             StateHasChanged();
-            AutoDiscoveryBase actAutodiscovery = new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
+            AutoDiscoveryBase actAutodiscovery = CreateAutoDiscovery(superManagement);
             actActions = actAutodiscovery.ConvertToActions(await actAutodiscovery.Run());
             int ChangeCounter = actActions.Count;
             await AddAutoDiscoverLogEntry(0, userConfig.GetText("manual_autodiscovery"), (ChangeCounter > 0 ? ChangeCounter + userConfig.GetText("changes_found") : userConfig.GetText("found_no_changes")), superManagement.Id);
@@ -631,6 +631,14 @@
             }
             await AddAutoDiscoverLogEntry(1, userConfig.GetText("manual_autodiscovery"), userConfig.GetText("ran_into_exception") + exception.Message, superManagement.Id);
         }
+    }
+
+    /// <summary>Creates the autodiscovery service for the selected supermanager.</summary>
+    /// <param name="superManagement">The supermanager whose domains and gateways should be discovered.</param>
+    /// <returns>The autodiscovery service to execute.</returns>
+    protected virtual AutoDiscoveryBase CreateAutoDiscovery(Management superManagement)
+    {
+        return new AutoDiscoveryBase(superManagement, apiConnection, userConfig.ImportCheckCertificates);
     }
 
     public async Task AddAutoDiscoverLogEntry(int severity, string cause, string description, int? mgmtId = null)

@@ -194,7 +194,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task EditingAddressCoverageShowsAutoCalculatedCommunicationWarning()
+        public async Task EditingAddressCoverageShowsNoAutoCalculatedCommunicationWarning()
         {
             NetworkZone zone = new() { Id = 5, CriterionId = 1, Name = "Internal" };
             NetworkZoneService service = new() { NetworkZones = [zone] };
@@ -209,7 +209,8 @@ namespace FWO.Test
             SetField(page.Instance, "addDel", changes);
             RenderedComponentRenderExtensions.Render(page, _ => { });
 
-            Assert.That(page.FindAll(".popup-outer .alert-warning"), Has.Count.EqualTo(1));
+            // communications of the auto-calculated zones survive the recalculation, so there is nothing to warn about
+            Assert.That(page.FindAll(".popup-outer .alert-warning"), Is.Empty);
         }
 
         [Test]
@@ -515,7 +516,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DeletingZoneDisplaysAutoCalculatedZoneCommunicationWarning()
+        public async Task DeletingZoneDisplaysNoAutoCalculatedZoneCommunicationWarning()
         {
             NetworkZone normalZone = new() { Id = 1, CriterionId = 1, Name = "normal" };
             NetworkZoneService networkZoneService = new()
@@ -531,7 +532,8 @@ namespace FWO.Test
 
             networkZoneService.InvokeOnDeleteZone(normalZone);
 
-            page.WaitForAssertion(() => Assert.That(page.FindAll(".alert-warning"), Has.Count.EqualTo(1)));
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer"), Is.Not.Empty));
+            Assert.That(page.FindAll(".alert-warning"), Is.Empty);
         }
 
         [Test]

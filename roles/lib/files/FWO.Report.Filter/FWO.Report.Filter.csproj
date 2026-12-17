@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="IPAddressRange" Version="6.3.0" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="MimeKit" Version="5.1.1" />
   </ItemGroup>
   <ItemGroup>
       <ProjectReference Include="..\..\..\lib\files\FWO.Data\FWO.Data.csproj" />

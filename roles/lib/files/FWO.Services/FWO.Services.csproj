@@ -10,7 +10,9 @@
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 	<ItemGroup>
-		<PackageReference Include="PuppeteerSharp" Version="26.1.0" />
+		<PackageReference Include="MailKit" Version="5.1.1" />
+		<PackageReference Include="MimeKit" Version="5.1.1" />
+		<PackageReference Include="PuppeteerSharp" Version="26.2.0" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\FWO.Api.Client\FWO.Api.Client.csproj" />

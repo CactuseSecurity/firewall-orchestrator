@@ -53,6 +53,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string deleteRequestTask;
         public static readonly string newRequestElement;
         public static readonly string updateRequestElement;
+        public static readonly string updateRequestElementSnapshots;
         public static readonly string updateRequestElementFlowIds;
         public static readonly string updateRequestElementFlowTimeObjId;
         public static readonly string updateRequestElementObjectTaskId;
@@ -60,6 +61,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string newImplementationTask;
         public static readonly string updateImplementationTask;
         public static readonly string updateImplementationTaskRulePosition;
+        public static readonly string updateImplementationTaskAdditionalInfo;
         public static readonly string updateImplementationTaskState;
         public static readonly string deleteImplementationTask;
         public static readonly string newImplementationElement;
@@ -81,6 +83,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateStateActionSortOrder;
         public static readonly string removeStateAction;
         public static readonly string getActiveStateMatrixConfiguration;
+        public static readonly string getActiveStateMatrixConfigurationAllTaskTypes;
         public static readonly string getStateMatrixConfigurationByName;
         public static readonly string getWorkflowConfigurations;
         public static readonly string setActiveWorkflowConfiguration;
@@ -167,6 +170,7 @@ namespace FWO.Api.Client.Queries
                 deleteRequestTask = GetQueryText("request/deleteRequestTask.graphql");
                 newRequestElement = GetQueryText("request/newRequestElement.graphql");
                 updateRequestElement = GetQueryText("request/updateRequestElement.graphql");
+                updateRequestElementSnapshots = GetQueryText("request/updateRequestElementSnapshots.graphql");
                 updateRequestElementFlowIds = GetQueryText("request/updateRequestElementFlowIds.graphql");
                 updateRequestElementFlowTimeObjId = GetQueryText("request/updateRequestElementFlowTimeObjId.graphql");
                 updateRequestElementObjectTaskId = GetQueryText("request/updateRequestElementObjectTaskId.graphql");
@@ -174,6 +178,7 @@ namespace FWO.Api.Client.Queries
                 newImplementationTask = GetQueryText("request/newImplementationTask.graphql");
                 updateImplementationTask = GetQueryText("request/updateImplementationTask.graphql");
                 updateImplementationTaskRulePosition = GetQueryText("request/updateImplementationTaskRulePosition.graphql");
+                updateImplementationTaskAdditionalInfo = GetQueryText("request/updateImplementationTaskAdditionalInfo.graphql");
                 updateImplementationTaskState = GetQueryText("request/updateImplementationTaskState.graphql");
                 deleteImplementationTask = GetQueryText("request/deleteImplementationTask.graphql");
                 newImplementationElement = GetQueryText("request/newImplementationElement.graphql");
@@ -194,8 +199,12 @@ namespace FWO.Api.Client.Queries
                 addStateAction = GetQueryText("request/addStateAction.graphql");
                 updateStateActionSortOrder = GetQueryText("request/updateStateActionSortOrder.graphql");
                 removeStateAction = GetQueryText("request/removeStateAction.graphql");
-                string stateMatrixConfigurationDetailsFragment = GetQueryText("request/fragments/stateMatrixConfigurationDetails.graphql");
+                string workflowConfigurationPhaseDetailsFragment = GetQueryText("request/fragments/workflowConfigurationPhaseDetails.graphql");
+                string stateMatrixConfigurationDetailsFragment = workflowConfigurationPhaseDetailsFragment
+                    + GetQueryText("request/fragments/stateMatrixConfigurationDetails.graphql");
                 getActiveStateMatrixConfiguration = stateMatrixConfigurationDetailsFragment + GetQueryText("request/getActiveStateMatrixConfiguration.graphql");
+                getActiveStateMatrixConfigurationAllTaskTypes = workflowConfigurationPhaseDetailsFragment
+                    + GetQueryText("request/getActiveStateMatrixConfigurationAllTaskTypes.graphql");
                 getStateMatrixConfigurationByName = stateMatrixConfigurationDetailsFragment + GetQueryText("request/getStateMatrixConfigurationByName.graphql");
                 getWorkflowConfigurations = GetQueryText("request/getWorkflowConfigurations.graphql");
                 setActiveWorkflowConfiguration = GetQueryText("request/setActiveWorkflowConfiguration.graphql");

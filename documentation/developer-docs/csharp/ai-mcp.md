@@ -13,7 +13,8 @@ See [Deployment](#deployment) for how the installer deploys it.
 | Protocol | MCP over streamable HTTP, endpoint `POST /mcp` (`MapMcp` of the MCP C# SDK), stateless |
 | Authentication | JWTs of the middleware server, validated with the JWT public key of the installation |
 | Authorization | Default policy: an FWO role that is neither technical nor anonymous; `[Authorize]` per tool or prompt class, `[Authorize(Roles = ...)]` per tool (`AddAuthorizationFilters`) |
-| Tools | `UserTools` (`get_current_user`) |
+| Tools | `UserTools` (`get_current_user`), `HelpTools` (`list_help_pages`, `get_help_page`) |
+| FWO data | Read from the FWO API with the JWT of the caller (`CallerApiConnectionFactory`) |
 | Prompts | `AgentPrompts` (`fwo_agent_instructions`), `RequestApplicationPrompts` (`check_access_request_reason`, `check_connection_reason`) |
 | Limits | Request budget and concurrent requests per user (`McpRateLimiting`), request body size |
 | Reverse proxy | Forwarded headers trusted from the local Apache only |
@@ -46,12 +47,39 @@ Authorization: Bearer <access token>
 
 ### Tools
 
-| Tool | Roles | Result |
-|---|---|---|
-| `get_current_user` | every FWO user role | Name and FWO roles taken from the validated access token |
+| Tool | Roles | Arguments | Result |
+|---|---|---|---|
+| `get_current_user` | every FWO user role | none | Name and FWO roles taken from the validated access token |
+| `list_help_pages` | every FWO user role | `language` | Path and title of every page of the online help |
+| `get_help_page` | every FWO user role | `path` (required), `language` | A page of the online help as Markdown |
 
-The tool is marked read-only (`[McpServerTool(ReadOnly = true)]`). The AI harness asks the user to confirm every
+The tools are marked read-only (`[McpServerTool(ReadOnly = true)]`). The AI harness asks the user to confirm every
 tool that is not marked read-only before it runs, so mark a tool read-only only if it changes nothing.
+
+#### Help tools
+
+`list_help_pages` and `get_help_page` (`HelpTools`) let an agent answer questions on how to use FWO from the online
+help of the UI (`/help/...`, `roles/ui/files/FWO.UI/Pages/Help`):
+
+- The Razor sources of the help pages are embedded into the server when it is built (`FWO.Ai.Mcp.csproj`, see
+  [Deployment](#deployment)). `HelpPageCatalog` reads each page with a `@page "/help/..."` directive: its path (the route
+  without `/help`, e.g. `reporting/filter`), the key of its first heading as title, and its content without directives,
+  code blocks, the sidebar section and comments. The start page, the layout and the sidebars are left out, as they only
+  link to the other pages; `list_help_pages` replaces them.
+- The texts of a page (`userConfig.GetText` keys) are read from the API with the JWT of the caller (`HelpTextSource`,
+  `AiQueries.getHelpTexts` and `getHelpCustomTexts`), like the UI does: a customized text (`customtxt`) wins over the
+  text of the language (`txt`), which wins over the English text; a key without text is left out. At most 500 keys are
+  read at once.
+- `HelpPageRenderer` replaces the Razor code of the page with the texts (`Html.Raw` texts as HTML, other texts as
+  text), the language in links and the address of the middleware server, and leaves out the icons.
+  `HtmlMarkdownConverter` (HtmlAgilityPack) converts the HTML to Markdown: headings, paragraphs, lists, links, bold and
+  italic text, code, code blocks, tables and rules. Links to other help pages keep their path without query
+  (`/help/<path>`), which `get_help_page` also accepts. `HelpPageRenderer.FindUnknownCode` names Razor code the renderer
+  does not know; a unit test fails if a help page uses such code, so extend the renderer when a help page needs it.
+- `language` is a language name as FWO names it (`English`, `German`), English if not given, checked like the
+  `language` of the [prompts](#prompts). `path` may have at most 128 ASCII letters, digits and `/-_.`, and must be the
+  path of a page; otherwise the tool returns an MCP error naming `list_help_pages`, without calling the API. The pages
+  and the result sizes are fixed by the help pages of the build, so the results need no paging.
 
 To add a tool:
 
@@ -61,8 +89,12 @@ To add a tool:
    subset (see `Roles` in `FWO.Basics`). The endpoint requires an FWO user role in any case.
 3. Register the class in `McpServerSetup.AddFwoMcpServer` (`WithTools<T>()`).
 4. A tool that reads FWO data must call the API with the JWT of the caller, so that the Hasura permissions (tenant,
-   visible managements, editable owners) still apply. A tool must never use a technical identity of its own.
-5. Take a `CancellationToken` parameter and pass it on to the API calls. When the user stops an answer, the AI harness
+   visible managements, editable owners) still apply. A tool must never use a technical identity of its own. Take
+   `CallerApiConnectionFactory` from the services: `Connect()` returns a connection to the API (`api_uri` of the FWO
+   config file) with the bearer token of the current MCP request; dispose it after use. Put the GraphQL operations into
+   `.graphql` files loaded by a `*Queries` class, like `AiQueries.getHelpTexts`.
+5. Take a `CancellationToken` parameter and pass it on to the API calls; `ApiConnection` takes none, so stop waiting
+   for its tasks with `WaitAsync(cancellationToken)`. When the user stops an answer, the AI harness
    cancels a tool call still running after a short grace period, which cancels this token (see
    [Stopping a run](ai-harness.md#stopping-a-run)). A tool that changes data should check the token before it starts
    to change anything, not between two changes that belong together.
@@ -72,10 +104,13 @@ To add a tool:
 
 ### Prompts
 
-`fwo_agent_instructions` (`AgentPrompts`, no arguments) returns the instructions (system prompt) of an AI agent that
-supports FWO users with the tools of this server. The AI harness gets it with the user's JWT for each run and sends it
-as instructions to its AI provider; keep `AgentPrompts.kAgentInstructionsPromptName` in step with
-`FwoUserAgent.kInstructionsPromptName` of the harness.
+`fwo_agent_instructions` (`AgentPrompts`) returns the instructions (system prompt) of an AI agent that supports FWO
+users with the tools of this server, and points it to the help tools for questions on how to use FWO. Its optional
+argument `language` names the language the user has chosen in FWO, checked like the `language` of the prompts below;
+the instructions then tell the agent to answer in it unless the user writes in another language, and to read the online
+help in it. The AI harness gets the prompt with the user's JWT and the language of the UI for each run and sends it as
+instructions to its AI provider; keep `AgentPrompts.kAgentInstructionsPromptName` and `kLanguageArgumentName` in step
+with `FwoUserAgent.kInstructionsPromptName` and `kInstructionsLanguageArgument` of the harness.
 
 The other prompts (`RequestApplicationPrompts`) check whether the justification of a requested firewall change is a
 genuine one. They return the instructions for the model, with the arguments embedded as data. The FWO UI runs
@@ -132,6 +167,8 @@ show it as it is:
 The MCP server has no settings file of its own. It reads from the FWO config file (`ConfigFile`):
 
 - the JWT public key of the installation (`ConfigFile.JwtPublicKey`),
+- the API the tools read FWO data from (`api_uri`, with the TLS client certificate of the installation like every API
+  client) and the address of the middleware server some help pages name (`middleware_uri`), see `McpToolSettings`,
 - `rate_limit_requests_per_minute` and `rate_limit_concurrent_expensive_requests` from `/etc/fworch/fworch.json`, the
   keys the middleware REST API reads its limits from, see [API request limits](../../auth/README.md#api-request-limits).
   They are read at startup; missing or non-positive values fall back to the defaults. Both servers count separately.
@@ -151,6 +188,10 @@ address (`EndpointGuard.RequireHttpsOrLoopbackListener` in `FWO.Basics`): it log
 - The unit hides the JWT signing key of the middleware (`InaccessiblePaths`): the server runs as the same user as the
   middleware, but only needs the public key.
 - Prompt arguments are untrusted data, see [Prompts](#prompts).
+- Tools read FWO data only with the JWT of the caller (`CallerApiConnectionFactory`), never with an identity of their
+  own. The help tools only read texts, which every FWO user role may read.
+- The help tools serve the help pages embedded at build time; the requested path only selects one of them, so it
+  cannot reach any other file or address.
 
 ## Deployment
 
@@ -159,6 +200,10 @@ The installer deploys the MCP server with `install_ai_server` (default `true`, s
 runs it as the service `fworch-ai-mcp` (`roles/ai/templates/fworch-ai-mcp.service.j2`,
 `roles/ai/tasks/install_and_run_ai_mcp_service.yml`).
 
+- The help tools embed the help pages of the UI, whose sources are only on the frontend host. `roles/ai` therefore copies
+  the `*.cshtml` files of `roles/ui/files/FWO.UI/Pages/Help` to `HelpPages` next to the project
+  (`{{ ai_dir }}/HelpPages`); a change of the help pages also republishes the server. `FWO.Ai.Mcp.csproj` takes them
+  from there (`FwoHelpPagesDir`), and in the repository from the UI sources; without them the build fails.
 - It listens on `ai_mcp_native_uri` (loopback, port `ai_mcp_internal_port`, default 8890) and the Apache vhost of the
   middleware publishes the MCP endpoint under the same path (`ai_mcp_path`, `/mcp`), passing every event on at once:
   `https://<middleware host>:8888/mcp`. Keep `ai_mcp_path` in step with `McpServerSetup.kMcpPath`.
@@ -176,14 +221,22 @@ server with a key pair of its own, and creates tokens like the middleware does:
 - `McpServerAuthenticationTest`: accepted and refused tokens, and the tools by role.
 - `McpRateLimitingTest`: the request budget, the concurrent requests, the partition per user and the body size limit.
 - `McpReverseProxyTest`: the path Apache publishes and the forwarded headers.
-- `McpUserToolsTest`: `get_current_user` without an authenticated request, and the read-only annotation.
+- `McpUserToolsTest`: `get_current_user` without an authenticated request, and the read-only annotation of all tools.
+- `McpHelpToolsTest`: the help tools through the MCP endpoint with an API answering the texts (`HelpTextApiConnection`):
+  the page in the requested language read with the JWT of the caller, the titles, refused paths and languages, and the
+  roles. `McpHelpPageCatalogTest` checks the embedded help pages (including that they hold no unknown Razor code),
+  `McpHelpPageRendererTest` the Razor code, `McpHtmlMarkdownConverterTest` the Markdown, and `McpHelpTextSourceTest`
+  the order of the texts, the JWT of the caller and the cancellation.
 - `McpRequestApplicationPromptsTest`: the justification prompts, directly and through the MCP endpoint, including
   escaping, length limits, the answer format, and the language of the answer with the refusal of invalid languages.
 - `ClientConformanceTest`: that the prompt name, arguments, kinds, limits and language pattern of the AI client are
   the ones of the MCP server.
-- `McpAgentPromptsTest`: the agent instructions prompt, directly and through the MCP endpoint, and that the harness asks
-  for it by its name.
+- `McpAgentPromptsTest`: the agent instructions prompt, directly and through the MCP endpoint, with and without the
+  language of the user, and that the harness asks for it by its name and argument.
 
 The integration test `roles/tests-integration/tasks/test-ai-mcp.yml` checks the installed service: its loopback
 listener, the hidden JWT signing key, that it refuses requests without a token (401, directly and through Apache) and
-of a user without an FWO role (403), and that the admin gets all tools, directly and through Apache.
+of a user without an FWO role (403), that the admin gets all tools, directly and through Apache, and that
+`get_help_page` returns a help page with its texts read from the API for a user whose only role is `reporter`. The test
+gives a test user that role for this check only and takes it back afterwards, because the admin role bypasses the
+Hasura permissions the help tools depend on.

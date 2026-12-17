@@ -45,16 +45,59 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string kRuleUndeletePath = kRulesPath + "/undelete";
 
         /// <summary>
+        /// Path that reverts a segmentation rule to its published version by POST with the rule id appended. It undoes the
+        /// replacement of a published rule: Centra v52.8 rejects some rule edits that would restore the rule, such as any
+        /// edit with ICMP matches (it does not accept the ICMP version it lists) or one that brings back the assets of a side.
+        /// </summary>
+        public const string kRuleRevertPath = kRulesPath + "/revert";
+
+        /// <summary>
         /// Query parameters naming the first object of a page of the label and rule lists: start_at as documented for API
-        /// v4.0, offset for older releases. The label groups list would only read offset, but the client does not list them.
+        /// v4.0, offset for older releases. The label groups list only reads offset, see <see cref="kLabelGroupPageStartParameter"/>.
         /// </summary>
         public static readonly ImmutableArray<string> PageStartParameters = ["start_at", "offset"];
 
         /// <summary>Query parameters naming the page size of the label and rule lists: max_results as documented, limit for older releases.</summary>
         public static readonly ImmutableArray<string> PageSizeParameters = ["max_results", "limit"];
 
+        /// <summary>
+        /// Status of a deleted asset: Centra keeps deleted assets in the asset list, without labels. The status filter of
+        /// the list takes one value only, so the client reads all assets and leaves out the deleted ones.
+        /// </summary>
+        public const string kAssetStatusDeleted = "deleted";
+
+        /// <summary>
+        /// Query parameter of the label list that caps the criteria returned per label. Without it, Centra returns at most
+        /// 128 criteria per label, while its criteria counters name the real number.
+        /// </summary>
+        public const string kCriteriaLimitParameter = "criteria_limit";
+
+        /// <summary>Criteria limit far above any real label, so that the label list returns all criteria of a label.</summary>
+        public const int kCriteriaLimit = 100000;
+
+        /// <summary>
+        /// Path of the label groups list (paged), read before a revision that publishes all unpublished changes, to find
+        /// unpublished label group changes of others.
+        /// </summary>
+        public const string kLabelGroupsPath = "/api/v4.0/label-groups";
+
+        /// <summary>Query parameter naming the first object of a page of the label groups list.</summary>
+        public const string kLabelGroupPageStartParameter = "offset";
+
+        /// <summary>Query parameter naming the page size of the label groups list.</summary>
+        public const string kLabelGroupPageSizeParameter = "limit";
+
         /// <summary>Path of the policy revisions; a new revision publishes the changed rules.</summary>
         public const string kRevisionsPath = "/api/v4.0/visibility/policy/revisions";
+
+        /// <summary>
+        /// Field of the publish body that restricts a revision to the named rulesets. Centra v52.8 knows it, v51.15 rejects
+        /// it as an unknown field (400 {"message":{"json":{"rulesets":["Unknown field."]}}}).
+        /// </summary>
+        public const string kRulesetsField = "rulesets";
+
+        /// <summary>Field of the publish answer that holds the number of the new revision.</summary>
+        public const string kRevisionField = "revision";
 
         /// <summary>Section of the policy FWO writes its rules to.</summary>
         public const string kAllowSection = "ALLOW";

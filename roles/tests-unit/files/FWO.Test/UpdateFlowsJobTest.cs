@@ -4,8 +4,11 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Middleware.Server.Jobs;
+using FWO.Data.Flow;
 using FWO.Services;
+using NSubstitute;
 using NUnit.Framework;
+using Quartz;
 
 namespace FWO.Test
 {
@@ -21,8 +24,55 @@ namespace FWO.Test
 
             await job.Execute(null!);
 
-            Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
+            Assert.That(apiConnection.QueryCount, Is.EqualTo(2));
             Assert.That(apiConnection.LastQuery, Is.EqualTo(FlowQueries.getPendingFlowSyncImports));
+        }
+
+        [Test]
+        public async Task Execute_WithRequestTriggerOnlyChecksTheRequests()
+        {
+            RecordingApiConnection apiConnection = new();
+            GlobalConfig globalConfig = new SimulatedGlobalConfig();
+            UpdateFlowsJob job = new(apiConnection, globalConfig, new FlowSync(apiConnection, globalConfig));
+
+            await job.Execute(CreateContext(UpdateFlowsJob.RequestTriggerKeyName));
+
+            Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
+            Assert.That(apiConnection.LastQuery, Is.EqualTo(FlowQueries.getFlowSyncRequests));
+        }
+
+        [Test]
+        public async Task Execute_WithRequestTriggerLogsFailuresWithoutAlert()
+        {
+            ThrowingApiConnection apiConnection = new();
+            GlobalConfig globalConfig = new SimulatedGlobalConfig();
+            UpdateFlowsJob job = new(apiConnection, globalConfig, new FlowSync(apiConnection, globalConfig));
+
+            await job.Execute(CreateContext(UpdateFlowsJob.RequestTriggerKeyName));
+
+            Assert.That(apiConnection.AlertCount, Is.Zero);
+        }
+
+        [TestCase(UpdateFlowsJob.RequestTriggerKeyName, FlowSyncRunMode.RequestsOnly)]
+        [TestCase("UpdateFlowsTrigger", FlowSyncRunMode.ImportsAndRequests)]
+        public void GetRunMode_DependsOnTheTrigger(string triggerKeyName, FlowSyncRunMode expectedMode)
+        {
+            Assert.That(UpdateFlowsJob.GetRunMode(CreateContext(triggerKeyName)), Is.EqualTo(expectedMode));
+        }
+
+        [Test]
+        public void GetRunMode_WithoutContextSynchronizesImportsAndRequests()
+        {
+            Assert.That(UpdateFlowsJob.GetRunMode(null), Is.EqualTo(FlowSyncRunMode.ImportsAndRequests));
+        }
+
+        private static IJobExecutionContext CreateContext(string triggerKeyName)
+        {
+            IJobExecutionContext context = Substitute.For<IJobExecutionContext>();
+            ITrigger trigger = Substitute.For<ITrigger>();
+            trigger.Key.Returns(new TriggerKey(triggerKeyName));
+            context.Trigger.Returns(trigger);
+            return context;
         }
 
         [Test]
@@ -65,6 +115,10 @@ namespace FWO.Test
                 if (query == FlowQueries.getPendingFlowSyncImports && typeof(QueryResponseType) == typeof(List<ImportControl>))
                 {
                     return Task.FromResult((QueryResponseType)(object)new List<ImportControl>());
+                }
+                if (query == FlowQueries.getFlowSyncRequests && typeof(QueryResponseType) == typeof(List<FlowSyncRequest>))
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<FlowSyncRequest>());
                 }
 
                 throw new InvalidOperationException($"Unexpected query: {query}");

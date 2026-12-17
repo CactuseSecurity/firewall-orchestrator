@@ -48,7 +48,7 @@ namespace FWO.Middleware.Server.Services
         protected override int SleepTime => globalConfig.WhileSetActionSleepTime;
 
         /// <inheritdoc/>
-        protected override DateTime StartAt => kIntervalAnchor;
+        protected override DateTime? StartAt => kIntervalAnchor;
 
         /// <inheritdoc/>
         protected override TimeSpan Interval => TimeSpan.FromMinutes(globalConfig.WhileSetActionSleepTime);

@@ -215,7 +215,7 @@ namespace FWO.Test
 
             public override void DisposeSubscriptions<T>() => throw new NotSupportedException();
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
             }
         }

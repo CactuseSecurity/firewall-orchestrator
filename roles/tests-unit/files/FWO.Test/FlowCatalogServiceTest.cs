@@ -1167,7 +1167,7 @@ internal class FlowCatalogServiceTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 

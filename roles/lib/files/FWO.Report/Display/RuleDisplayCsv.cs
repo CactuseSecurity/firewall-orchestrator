@@ -137,9 +137,13 @@ namespace FWO.Ui.Display
             return OutputCsv(DisplayComment(rule));
         }
 
+        /// <summary>
+        /// Day of the rule's last change as ISO date, taken in the user's display zone.
+        /// </summary>
         public string DisplayLastModifiedCsv(Rule rule)
         {
-            return OutputCsv(DisplayLastModified(rule));
+            DateOnly? day = LastModifiedDay(rule, userConfig);
+            return OutputCsv(day?.ToString(kIsoDateFormat, CultureInfo.InvariantCulture) ?? "");
         }
 
 
@@ -234,12 +238,18 @@ namespace FWO.Ui.Display
                 ?? Enumerable.Empty<string>());
         }
 
+        /// <summary>
+        /// Lists the zone names as one comma separated value. The names are not quoted one by one,
+        /// because the whole csv cell is quoted and escaped by <see cref="OutputCsv"/>.
+        /// </summary>
+        /// <param name="firewallZones">The zones of one rule side.</param>
+        /// <returns>The zone names, separated by commas.</returns>
         protected static string ListFirewallZones(FirewallZone[] firewallZones)
         {
             List<string> displayedZones = [];
             foreach (FirewallZone networkZone in firewallZones)
             {
-                displayedZones.Add(Quote(networkZone.Name));
+                displayedZones.Add(networkZone.Name);
             }
             return string.Join(",", displayedZones);
         }

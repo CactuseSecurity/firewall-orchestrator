@@ -143,7 +143,6 @@ The installed mode is intended to run on the target host after installation or u
 ### Core runtime
     pydantic>=2.0,<3.0
     jsonpickle>=3.0
-    python-dateutil>=2.8
     netaddr>=1.0
 
 ### Crypto (AES-CBC + HMAC-SHA256 via cryptography.hazmat)

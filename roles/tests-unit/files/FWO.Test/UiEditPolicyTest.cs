@@ -1,6 +1,7 @@
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Ui.Pages.Compliance;
@@ -172,6 +173,79 @@ namespace FWO.Test
 
             Assert.That(selectable, Is.Empty);
         }
+
+        [Test]
+        public async Task CriteriaLoadFailureLeavesEditorAvailable()
+        {
+            EditPolicyTestApiConn api = new() { ThrowOnGetCriteria = true };
+            await using BunitContext context = CreateEditorContext(api);
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, new CompliancePolicy { Name = "Draft" }, addMode: true);
+
+            Assert.That(api.GetCriteriaCalls, Is.EqualTo(1));
+            Assert.That(rendered.FindAll("input[name='txtbPolicyName']"), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AddingCriterionResetsSelectionAndPendingListsOnReopen()
+        {
+            ComplianceCriterion criterion = new() { Id = 5, Name = "Criterion" };
+            EditPolicyTestApiConn api = new() { Criteria = [criterion] };
+            await using BunitContext context = CreateEditorContext(api);
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, new CompliancePolicy { Name = "Draft" }, addMode: true);
+            EditPolicy editor = rendered.Instance;
+
+            SetPrivateField(editor, "SelectedCrit", criterion);
+            GetPrivateMethod("AddCrit").Invoke(editor, null);
+            List<ComplianceCriterion> pending = GetPrivateField<List<ComplianceCriterion>>(editor, "CriteriaToAdd");
+            Assert.That(pending, Is.EqualTo(new[] { criterion }));
+            GetPrivateMethod("AddCrit").Invoke(editor, null);
+            Assert.That(pending, Has.Count.EqualTo(1));
+
+            RenderedComponentRenderExtensions.Render(rendered, _ => { });
+            Assert.That(GetPrivateField<List<ComplianceCriterion>>(editor, "CriteriaToAdd"), Is.Empty);
+            Assert.That(GetPrivateField<ComplianceCriterion>(editor, "SelectedCrit").Id, Is.Zero);
+        }
+
+        [Test]
+        public async Task SaveFailureKeepsEditorOpen()
+        {
+            EditPolicyTestApiConn api = new() { ThrowOnAddPolicy = true };
+            await using BunitContext context = CreateEditorContext(api);
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, new CompliancePolicy { Name = "Draft" }, addMode: true);
+
+            await rendered.InvokeAsync(async () => await (Task)GetPrivateMethod("Save").Invoke(rendered.Instance, null)!);
+
+            Assert.That(api.AddPolicyCalls, Is.EqualTo(1));
+            Assert.That(rendered.Instance.Display, Is.True);
+        }
+
+        private static T GetPrivateField<T>(EditPolicy component, string name) =>
+            (T)typeof(EditPolicy).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
+
+        private static BunitContext CreateEditorContext(EditPolicyTestApiConn api)
+        {
+            BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<ApiConnection>(api);
+            context.Services.AddSingleton<DomEventService>();
+            SimulatedUserConfig config = new();
+            config.User.Roles = [Roles.Admin];
+            context.Services.AddSingleton<UserConfig>(config);
+            return context;
+        }
+
+        private static IRenderedComponent<EditPolicy> RenderEditor(BunitContext context, CompliancePolicy policy, bool addMode)
+        {
+            IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<EditPolicy>(child => child
+                    .Add(p => p.Display, true)
+                    .Add(p => p.AddMode, addMode)
+                    .Add(p => p.Policy, policy)));
+            return wrapper.FindComponent<EditPolicy>();
+        }
     }
 
     internal sealed class EditPolicyTestApiConn : SimulatedApiConnection
@@ -179,13 +253,22 @@ namespace FWO.Test
         public int AddPolicyCalls { get; private set; }
         public int AddCritToPolicyCalls { get; private set; }
         public int RemoveCritFromPolicyCalls { get; private set; }
+        public int GetCriteriaCalls { get; private set; }
+        public List<ComplianceCriterion> Criteria { get; set; } = [];
+        public bool ThrowOnGetCriteria { get; set; }
+        public bool ThrowOnAddPolicy { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(List<ComplianceCriterion>) && query == ComplianceQueries.getCriteria)
             {
-                return Task.FromResult((QueryResponseType)(object)new List<ComplianceCriterion>());
+                GetCriteriaCalls++;
+                if (ThrowOnGetCriteria)
+                {
+                    throw new InvalidOperationException("Criteria unavailable");
+                }
+                return Task.FromResult((QueryResponseType)(object)Criteria);
             }
 
             if (responseType == typeof(ReturnIdWrapper))
@@ -193,6 +276,10 @@ namespace FWO.Test
                 if (query == ComplianceQueries.addPolicy)
                 {
                     AddPolicyCalls++;
+                    if (ThrowOnAddPolicy)
+                    {
+                        throw new InvalidOperationException("Policy creation failed");
+                    }
                     ReturnIdWrapper wrapper = new() { ReturnIds = [new ReturnId { InsertedId = 12 }] };
                     return Task.FromResult((QueryResponseType)(object)wrapper);
                 }

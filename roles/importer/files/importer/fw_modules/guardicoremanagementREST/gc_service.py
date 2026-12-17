@@ -109,13 +109,15 @@ def build_rule_services(rule: GcRule) -> list[ServiceObject]:
     """
     Build the services of a rule: every protocol combined with the rule's ports (TCP, UDP) or ICMP matches.
 
-    A rule without protocols matches any service. A protocol unknown to the importer is kept as a service of that
-    name without protocol number, so that the rule is not lost. If all ports are excluded, the list is empty.
+    A rule without the protocols field has TCP and UDP (the documented default), a rule with an empty protocol list
+    matches any service. A protocol unknown to the importer is kept as a service of that name without protocol number,
+    so that the rule is not lost. If all ports are excluded, the list is empty.
     """
-    if len(rule.ip_protocols) == 0:
+    protocols = rule.get_ip_protocols()
+    if len(protocols) == 0:
         return [build_any_service()]
     services: list[ServiceObject] = []
-    for protocol in rule.ip_protocols:
+    for protocol in protocols:
         proto_number = get_protocol_number(protocol)
         proto_name = protocol.lower()
         if proto_number is None:

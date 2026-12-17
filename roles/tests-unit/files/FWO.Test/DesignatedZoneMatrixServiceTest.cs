@@ -473,7 +473,7 @@ internal class DesignatedZoneMatrixServiceTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 

@@ -7,6 +7,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
@@ -124,6 +125,259 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_PrefillsDialogAndRequestsFlowSyncAfterSaving()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            apiConnection.SkipCauses =
+            [
+                new FlowSyncSkipCauseEntry
+                {
+                    Id = 1,
+                    ManagementId = 10,
+                    ReasonName = nameof(FlowSyncSkipReason.ServiceWithoutPorts),
+                    BlockedRuleCount = 3,
+                    SoleBlockerRuleCount = 2,
+                    Management = new Management { Id = 10, Name = "Management" },
+                    Service = new NetworkService { Id = 11, Name = "Service A", Uid = "svc-a", ProtoId = 6 }
+                }
+            ];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(component.FindAll("input.form-control.form-control-sm")[0].GetAttribute("value"), Is.EqualTo("Service A")));
+            component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long, long, bool)> { (11, 900, true) }));
+                Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSync }));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_ShowsSelectedServiceFirstAndOnlyItsProtocol()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            // more services than fit on the first page of the table come before the service of the skip cause
+            apiConnection.AddServicesBeforeFirstManagementServices(Enumerable.Range(1, 6).Select(index => new NetworkService
+            {
+                Id = 40 + index,
+                Name = $"Other {index}",
+                Uid = $"svc-other-{index}",
+                ProtoId = 6,
+                Type = new NetworkServiceType { Name = ServiceType.SimpleService }
+            }));
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+                // the UDP service of the second management cannot be mapped together with a TCP service
+                Assert.That(component.Markup, Does.Not.Contain("svc-b"));
+                Assert.That(component.Markup, Does.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CreateForSkipCause_KeepsTheSourceServiceSelected()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            IElement sourceButton = component.FindAll("tr.table-warning button")[0];
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("svc-a"));
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_UpdateFlowDataNow_RequestsSyncWithoutWaiting()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kUpdateNowButtonKeys), Is.Not.Empty));
+            FindButtons(component, kUpdateNowButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSyncNow })));
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_AssignSkipCause_MapsToExistingCustomObjectAndRequestsFlowSync()
+        {
+            FlowSvcObject customTcp = new() { Id = 700, Name = "Custom TCP", ProtoId = 6, Hash = FlowHashGenerator.GenerateRandomHash(), State = FlowState.Implemented };
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection, customTcp);
+            apiConnection.SkipCauses = [CreateServiceSkipCause()];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kAssignButtonKeys), Is.Not.Empty));
+            FindButtons(component, kAssignButtonKeys)[0].Click();
+
+            // the only matching custom object is preselected, the confirm button is the last "assign" button
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("Custom TCP (#700)")));
+            FindButtons(component, kAssignConfirmButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long, long, bool)> { (11, 700, true) }));
+                Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSync }));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(FlowQueries.insertFlowSvcObjects));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CustomObjectList_MakeLeadingSetsMappingActive()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection, CreateCustomFlowSvcObject123());
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("Management: Mapped Service")));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[0].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long, long, bool)> { (13, 123, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowSvcObjectLeading));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CustomObjectList_RemoveMappingAfterConfirmationRequestsFlowSyncOfAllAffectedManagements()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection, CreateCustomFlowSvcObject123());
+            apiConnection.DependentManagementIds = [30, 10];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("Management: Mapped Service")));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-danger"), Is.Not.Empty));
+            component.FindAll("button.btn-danger")[0].Click();
+            Assert.That(apiConnection.RemovedMappingServiceIds, Is.Empty);
+            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-danger"), Has.Count.GreaterThan(1)));
+            component.FindAll("button.btn-danger")[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.RemovedMappingServiceIds, Is.EqualTo(new List<long> { 13 }));
+                Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSync }));
+                Assert.That(apiConnection.RequestedSyncManagementIds, Is.EquivalentTo([10, 30]));
+            });
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_ShowsRunningUpdateAndLastUpdate()
+        {
+            await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
+            DateTime now = DateTime.UtcNow;
+            apiConnection.Requests = [new FlowSyncRequest { ManagementId = 10, FirstRequestedAt = now.AddMinutes(-3), LastRequestedAt = now.AddMinutes(-3) }];
+            apiConnection.Statuses =
+            [
+                new FlowSyncStatus { ManagementId = 10, LastStartedAt = now.AddMinutes(-1), LastFinishedAt = now.AddHours(-1), LastSucceeded = true },
+                new FlowSyncStatus { ManagementId = 20, LastStartedAt = now.AddHours(-2), LastFinishedAt = now.AddHours(-2), LastSucceeded = false }
+            ];
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+
+            SimulatedUserConfig userConfig = new();
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("flow_sync_update_running")}: Management ("));
+                Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("flow_sync_update_failed")}: Management 2"));
+                Assert.That(component.Markup, Does.Not.Contain(userConfig.GetText("flow_sync_last_update")));
+            });
+        }
+
+        private static readonly List<string> kAssignConfirmButtonKeys = ["assign"];
+        private static readonly List<string> kMappingsButtonKeys = ["mappings"];
+
+        private static FlowSyncSkipCauseEntry CreateServiceSkipCause()
+        {
+            return new FlowSyncSkipCauseEntry
+            {
+                Id = 1,
+                ManagementId = 10,
+                ReasonName = nameof(FlowSyncSkipReason.ServiceWithoutPorts),
+                BlockedRuleCount = 3,
+                SoleBlockerRuleCount = 2,
+                Management = new Management { Id = 10, Name = "Management" },
+                Service = new NetworkService { Id = 11, Name = "Service A", Uid = "svc-a", ProtoId = 6 }
+            };
+        }
+
+        /// <summary>
+        /// Custom flow service object 123, to which "Mapped Service" (13) of management 10 is mapped without being leading.
+        /// </summary>
+        private static FlowSvcObject CreateCustomFlowSvcObject123()
+        {
+            return new FlowSvcObject { Id = 123, Name = "Custom Mapped", ProtoId = 6, Hash = FlowHashGenerator.GenerateRandomHash(), State = FlowState.Implemented };
+        }
+
+        [Test]
+        public async Task FlowTimeObjectsPage_CreateForSkipCause_CreatesCustomTimeObjectAndRequestsFlowSync()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            apiConnection.SkipCauses =
+            [
+                new FlowSyncSkipCauseEntry
+                {
+                    Id = 1,
+                    ManagementId = 10,
+                    ReasonName = nameof(FlowSyncSkipReason.TimeObjectWithoutTimes),
+                    BlockedRuleCount = 4,
+                    Management = new Management { Id = 10, Name = "Management" },
+                    TimeObject = new TimeObject { Id = 33, Name = "Recurring", Uid = "time-recurring" }
+                }
+            ];
+
+            IRenderedComponent<SettingsFlowTimeObjects> component = RenderPage<SettingsFlowTimeObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("time-recurring")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Does.Contain("Source object"));
+                Assert.That(component.FindAll("tr.table-warning button")[0].HasAttribute("disabled"), Is.True);
+            });
+            // the time object the dialog was opened for stays selected
+            component.FindAll("tr.table-warning button")[0].Click();
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("time-recurring"));
+            component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.InsertedTimeObjectNames, Is.EqualTo(new List<string> { "Recurring" }));
+                Assert.That(apiConnection.TimeObjectMappingCalls, Is.EqualTo(new List<(long, long, bool)> { (33, 500, true) }));
+                Assert.That(apiConnection.FlowSyncRequestMutations, Is.EqualTo(new List<string> { FlowMutations.requestFlowSync }));
+            });
+        }
+
+        private static readonly List<string> kCreateNewButtonKeys = ["create_new"];
+        private static readonly List<string> kAssignButtonKeys = ["assign_to_existing"];
+        private static readonly List<string> kMakeLeadingButtonKeys = ["make_leading"];
+        private static readonly List<string> kCreateServiceButtonKeys = ["create_custom_service_object"];
+        private static readonly List<string> kCreateNetworkButtonKeys = ["create_custom_network_object"];
+        private static readonly List<string> kUpdateNowButtonKeys = ["update_flow_data_now"];
+
         private static readonly List<string> kBulkVisibilityButtonKeys = ["show_in_request_module", "disable"];
         private static readonly List<string> kGeneralWriteButtonKeys = ["save", "recalculate_flow_names", "reset_flow_db"];
 
@@ -182,9 +436,9 @@ namespace FWO.Test
             await using BunitContext context = CreateCustomServiceCreateContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("input.form-control.form-control-sm")[0].Change("Custom Service");
@@ -216,9 +470,9 @@ namespace FWO.Test
             await using BunitContext context = CreateCustomServiceReuseContext(out FlowServiceObjectsCustomCreateApiConn apiConnection);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("input.form-control.form-control-sm")[0].Change("Custom Service");
@@ -270,9 +524,9 @@ namespace FWO.Test
                 anyService);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
             component.FindAll("input.form-control.form-control-sm")[0].Change("Different Any Name");
             component.FindAll("button.btn-outline-primary")[0].Click();
@@ -296,9 +550,9 @@ namespace FWO.Test
             await using BunitContext context = CreateCustomServiceCreateContext(out _);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -313,9 +567,9 @@ namespace FWO.Test
             await using BunitContext context = CreateCustomServiceCreateContext(out _);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -331,9 +585,9 @@ namespace FWO.Test
             await using BunitContext context = CreateCustomServiceCreateContext(out _);
 
             IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
 
             component.FindAll("button.btn-outline-primary")[0].Click();
@@ -355,9 +609,9 @@ namespace FWO.Test
             {
                 errorMessage = exception?.Message ?? message;
             }));
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("input.form-control.form-control-sm")[0].Change("Custom Service");
@@ -386,9 +640,9 @@ namespace FWO.Test
             {
                 errorMessage = exception?.Message ?? message;
             }));
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-primary")[^1].Click();
@@ -412,9 +666,9 @@ namespace FWO.Test
             {
                 errorMessage = exception?.Message ?? message;
             }));
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("input.form-control.form-control-sm")[0].Change("Custom Service");
@@ -439,9 +693,9 @@ namespace FWO.Test
             {
                 errorMessage = exception?.Message ?? message;
             }));
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateServiceButtonKeys), Is.Not.Empty));
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
 
             component.FindAll("input.form-control.form-control-sm")[0].Change("Protocol Only");
@@ -475,9 +729,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -492,6 +745,56 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowServiceObjectsPage_CatalogMappings_MakeLeadingWithoutRemove()
+        {
+            await using BunitContext context = CreateDuplicateResolverContext(out FlowServiceObjectsDuplicateResolverApiConn apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+            component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control[type='text']"), Is.Not.Empty));
+            component.FindAll("input.form-control[type='text']")[0].Input("Flow Service");
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Has.Count.EqualTo(2)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("U5035")));
+                Assert.That(FindButtons(component, kRemoveButtonKeys), Is.Empty);
+            });
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+                Assert.That(apiConnection.MappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcobjId, bool ActiveOnMgm)> { (12, 100, true) })));
+        }
+
+        private static readonly List<string> kRemoveButtonKeys = ["remove"];
+
+        [Test]
+        public async Task FlowServiceObjectsPage_CatalogListsAllFlowObjectsWithTheirManagements()
+        {
+            await using BunitContext context = CreateDuplicateResolverContext(out _);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceObjects> component = RenderPage<SettingsFlowServiceObjects>(context);
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("mapped_in_managements")));
+                Assert.That(component.Markup, Does.Contain("1 / 1"));
+                Assert.That(component.Find("h3").TextContent, Is.EqualTo(userConfig.GetText("flow_service_objects")));
+                List<string> expectedHeaders =
+                [
+                    userConfig.GetText("service_objects_without_flow"), userConfig.GetText("duplicate_service_objects"),
+                    userConfig.GetText("custom_service_objects"), userConfig.GetText("all_flow_service_objects")
+                ];
+                Assert.That(component.FindAll("h4").Select(header => header.TextContent.Trim()), Is.SupersetOf(expectedHeaders));
+                Assert.That(component.Markup, Does.Contain($"{userConfig.GetText("only_coverage_gaps")} (0)"));
+                Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty);
+            });
+        }
+
+        [Test]
         public async Task FlowServiceObjectsPage_ResolveDuplicateMapping_BackfillsMissingFlowName()
         {
             await using BunitContext context = CreateUnnamedDuplicateResolverContext(out FlowServiceObjectsUnnamedDuplicateResolverApiConn apiConnection);
@@ -500,9 +803,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -525,9 +827,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -539,7 +840,7 @@ namespace FWO.Test
                 }));
             });
 
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            FindButtons(component, kCreateServiceButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control.form-control-sm"), Is.Not.Empty));
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Empty));
         }
@@ -606,9 +907,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -630,9 +930,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -646,6 +945,59 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowServiceGroupsPage_CatalogMappings_MakeLeadingSendsGroupMapping()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            SimulatedUserConfig userConfig = new();
+
+            IRenderedComponent<SettingsFlowServiceGroups> component = RenderPage<SettingsFlowServiceGroups>(context);
+            OpenCatalogMappings(component, "200");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain(userConfig.GetText("U5036")));
+                Assert.That(FindButtons(component, kRemoveButtonKeys), Is.Empty);
+            });
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.ServiceGroupMappingCalls, Is.EqualTo(new List<(long ServiceId, long FlowSvcgrpId, bool ActiveOnMgm)> { (12, 200, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowSvcGroupLeading));
+            });
+        }
+
+        [Test]
+        public async Task FlowNetworkGroupsPage_CatalogMappings_MakeLeadingSendsGroupMapping()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+
+            IRenderedComponent<SettingsFlowNetworkGroups> component = RenderPage<SettingsFlowNetworkGroups>(context);
+            OpenCatalogMappings(component, "300");
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                Assert.That(apiConnection.NetworkGroupMappingCalls, Is.EqualTo(new List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> { (22, 300, true) }));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.setFlowNwGroupLeading));
+            });
+        }
+
+        /// <summary>
+        /// Searches the catalog for the flow group and opens its mappings: two groups of the same management, none of
+        /// them leading.
+        /// </summary>
+        private static void OpenCatalogMappings<TComponent>(IRenderedComponent<TComponent> component, string flowGroupId)
+            where TComponent : Microsoft.AspNetCore.Components.IComponent
+        {
+            component.WaitForAssertion(() => Assert.That(component.FindAll("input.form-control[type='text']"), Is.Not.Empty));
+            component.FindAll("input.form-control[type='text']")[0].Input(flowGroupId);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMappingsButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMappingsButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Has.Count.EqualTo(2)));
+        }
+
+        [Test]
         public async Task FlowTimeObjectsPage_ResolveDuplicateMapping_SendsExpectedMutations()
         {
             await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
@@ -654,9 +1006,8 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-warning"), Is.Not.Empty));
 
             component.FindAll("button.btn.btn-sm.btn-warning")[0].Click();
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
-            component.FindAll("button.btn-outline-primary")[^1].Click();
-            component.FindAll("button.btn.btn-sm.btn-warning")[^1].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Is.Not.Empty));
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
 
             component.WaitForAssertion(() =>
             {
@@ -951,21 +1302,21 @@ namespace FWO.Test
             System.Collections.IEnumerable selections = (System.Collections.IEnumerable)selectionsField!.GetValue(component.Instance)!;
             object selection = selections.Cast<object>().Single();
             PropertyInfo searchTextProperty = selection.GetType().GetProperty("SearchText")!;
-            PropertyInfo filteredCandidatesProperty = selection.GetType().GetProperty("FilteredCandidates")!;
+            MethodInfo filteredCandidatesMethod = selection.GetType().GetMethod("GetFilteredCandidates")!;
 
             searchTextProperty.SetValue(selection, "host");
-            List<NetworkObject> candidatesByType = GetFilteredCandidates(selection, filteredCandidatesProperty);
+            List<NetworkObject> candidatesByType = GetFilteredCandidates(selection, filteredCandidatesMethod);
             Assert.That(candidatesByType.Select(candidate => candidate.Id), Is.EqualTo(kUnmappedNetworkCandidateIds));
             Assert.That(candidatesByType.Select(candidate => candidate.Type.Name), Is.EqualTo(kUnmappedNetworkCandidateTypes));
 
             searchTextProperty.SetValue(selection, "Object C");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
 
             searchTextProperty.SetValue(selection, "13");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
 
             searchTextProperty.SetValue(selection, "obj-c");
-            Assert.That(GetFilteredCandidates(selection, filteredCandidatesProperty).Single().Id, Is.EqualTo(13));
+            Assert.That(GetFilteredCandidates(selection, filteredCandidatesMethod).Single().Id, Is.EqualTo(13));
         }
 
         [Test]
@@ -974,8 +1325,8 @@ namespace FWO.Test
             await using BunitContext context = CreateNetworkObjectsContext(out _);
 
             IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
-            component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn.btn-sm.btn-primary"), Is.Not.Empty));
-            component.FindAll("button.btn.btn-sm.btn-primary")[0].Click();
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNetworkButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNetworkButtonKeys)[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("button.btn-outline-primary"), Is.Not.Empty));
             component.FindAll("button.btn-outline-primary")[0].Click();
             component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
@@ -983,6 +1334,48 @@ namespace FWO.Test
             successButtons[successButtons.Count - 1].Click();
 
             component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Is.Empty));
+        }
+
+        [Test]
+        public async Task FlowNetworkObjectsPage_CreateForSkipCause_ShowsSourceObjectFirstAndKeepsItSelected()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
+            apiConnection.OfferGlobalManagementForCustomObjects = true;
+            apiConnection.SkipCauses =
+            [
+                new FlowSyncSkipCauseEntry
+                {
+                    Id = 1,
+                    ManagementId = 10,
+                    ReasonName = nameof(FlowSyncSkipReason.NetworkObjectWithoutIp),
+                    BlockedRuleCount = 2,
+                    Management = new Management { Id = 10, Name = "A Management" },
+                    NetworkObject = new NetworkObject { Id = 3, Name = "Second Local Object", Uid = "local-2", Type = new NetworkObjectType { Id = 1, Name = "host" } }
+                }
+            ];
+
+            IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
+            component.WaitForAssertion(() => Assert.That(FindButtons(component, kCreateNewButtonKeys), Is.Not.Empty));
+            FindButtons(component, kCreateNewButtonKeys)[0].Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("tr.table-warning"), Has.Count.EqualTo(1)));
+
+            // the source object comes first although it is the second candidate of its management
+            IElement sourceRow = component.FindAll("tr.table-warning")[0];
+            Assert.Multiple(() =>
+            {
+                Assert.That(sourceRow.TextContent, Does.Contain("local-2"));
+                Assert.That(sourceRow.ParentElement!.Children[0], Is.SameAs(sourceRow));
+                Assert.That(component.Markup, Does.Contain("Source object:"));
+                Assert.That(component.Markup, Does.Not.Contain("Protocol filter:"));
+                Assert.That(component.FindAll("span.badge").Select(badge => badge.TextContent), Is.EqualTo(new List<string> { "Source object" }));
+                Assert.That(component.Markup, Does.Contain("Global Management"));
+            });
+
+            IElement sourceButton = sourceRow.QuerySelector("button")!;
+            Assert.That(sourceButton.HasAttribute("disabled"), Is.True);
+            sourceButton.Click();
+
+            Assert.That(component.FindAll("tr.table-warning").Select(row => row.TextContent), Has.One.Contains("local-2"));
         }
 
         private static BunitContext CreateContext()
@@ -1008,9 +1401,9 @@ namespace FWO.Test
             return context;
         }
 
-        private static List<NetworkObject> GetFilteredCandidates(object selection, PropertyInfo filteredCandidatesProperty)
+        private static List<NetworkObject> GetFilteredCandidates(object selection, MethodInfo filteredCandidatesMethod)
         {
-            return ((System.Collections.IEnumerable)filteredCandidatesProperty.GetValue(selection)!)
+            return ((System.Collections.IEnumerable)filteredCandidatesMethod.Invoke(selection, null)!)
                 .Cast<NetworkObject>()
                 .ToList();
         }
@@ -1219,6 +1612,11 @@ namespace FWO.Test
         public List<string> Queries { get; } = [];
         public List<string> UpdatedFlowObjectNames { get; } = [];
         public int CustomObjectCandidateQueryCount { get; private set; }
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
+        /// <summary>
+        /// Also offers the global management in the custom object dialog (it has no unmapped object without IP).
+        /// </summary>
+        public bool OfferGlobalManagementForCustomObjects { get; set; }
 
         private readonly FlowNwObject flowNwObject = new()
         {
@@ -1289,6 +1687,10 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [localManagement, globalManagement]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
             if (query == FlowQueries.getFlowSelectableManagements)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<Management>
@@ -1320,7 +1722,14 @@ namespace FWO.Test
             if (query == FlowQueries.getFlowCustomObjectCandidates)
             {
                 CustomObjectCandidateQueryCount++;
-                return Task.FromResult((QueryResponseType)(object)new List<Management> { localManagement });
+                List<Management> candidateManagements = OfferGlobalManagementForCustomObjects
+                    ? [localManagement, globalManagement]
+                    : [localManagement];
+                return Task.FromResult((QueryResponseType)(object)candidateManagements);
+            }
+            if (query == FlowQueries.getFlowSyncSkipCauses)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
             }
             if (query == FlowQueries.getFlowCustomObjectNamingCandidates)
             {
@@ -1469,6 +1878,11 @@ namespace FWO.Test
         public List<(long ServiceId, long FlowSvcgrpId, bool ActiveOnMgm)> ServiceGroupMappingCalls { get; } = [];
         public List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> NetworkGroupMappingCalls { get; } = [];
         public List<(long TimeObjectId, long FlowTimeobjId, bool ActiveOnMgm)> TimeObjectMappingCalls { get; } = [];
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
+        public List<FlowSyncRequest> Requests { get; set; } = [];
+        public List<FlowSyncStatus> Statuses { get; set; } = [];
+        public List<string> FlowSyncRequestMutations { get; } = [];
+        public List<string> InsertedTimeObjectNames { get; } = [];
 
         private static readonly List<IpProtocol> kIpProtocols =
         [
@@ -1560,6 +1974,14 @@ namespace FWO.Test
                     EndTime = new DateTime(2026, 5, 1, 19, 0, 0, DateTimeKind.Utc),
                     FlowTimeObjectId = 400,
                     FlowActive = false
+                },
+                new()
+                {
+                    Id = 33,
+                    Name = "Recurring",
+                    Uid = "time-recurring",
+                    FlowTimeObjectId = null,
+                    FlowActive = false
                 }
             ]
         };
@@ -1567,13 +1989,38 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [kServiceManagement, kNetworkManagement, kTimeManagement]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                if (query == FlowMutations.setFlowSvcGroupLeading)
+                {
+                    ServiceGroupMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                else if (query == FlowMutations.setFlowNwGroupLeading)
+                {
+                    NetworkGroupMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                else
+                {
+                    TimeObjectMappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                }
+                return Task.FromResult((QueryResponseType)new object());
+            }
 
-            if (query == FlowMutations.upsertFlowSvcGroupMapping && typeof(QueryResponseType) == typeof(NetworkService))
+            if (query == FlowMutations.upsertFlowSvcGroupMapping)
             {
                 long serviceId = GetAnonymousProperty<long>(variables, "svcId");
                 long flowSvcgrpId = GetAnonymousProperty<long>(variables, "flowSvcgrpId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 ServiceGroupMappingCalls.Add((serviceId, flowSvcgrpId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkService))
+                {
+                    // the catalog mappings do not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkService
                 {
                     Id = serviceId,
@@ -1589,12 +2036,17 @@ namespace FWO.Test
                 });
             }
 
-            if (query == FlowMutations.upsertFlowNwGroupMapping && typeof(QueryResponseType) == typeof(NetworkObject))
+            if (query == FlowMutations.upsertFlowNwGroupMapping)
             {
                 long objectId = GetAnonymousProperty<long>(variables, "objId");
                 long flowNwgrpId = GetAnonymousProperty<long>(variables, "flowNwgrpId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 NetworkGroupMappingCalls.Add((objectId, flowNwgrpId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkObject))
+                {
+                    // the catalog mappings do not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkObject
                 {
                     Id = objectId,
@@ -1630,6 +2082,30 @@ namespace FWO.Test
                     FlowTimeObjectId = flowTimeobjId,
                     FlowActive = activeOnMgm
                 });
+            }
+
+            if (query == FlowQueries.getFlowSyncSkipCauses)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
+            }
+            if (query == FlowQueries.getFlowSyncRequests)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncRequest>(Requests));
+            }
+            if (query == FlowQueries.getFlowSyncStatus)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncStatus>(Statuses));
+            }
+            if (query == FlowMutations.requestFlowSync || query == FlowMutations.requestFlowSyncNow)
+            {
+                FlowSyncRequestMutations.Add(query);
+                return Task.FromResult((QueryResponseType)(object)new MutationResult { AffectedRows = 1 });
+            }
+            if (query == FlowQueries.insertFlowTimeObjects)
+            {
+                object insertedObject = ((System.Collections.IEnumerable)GetAnonymousProperty<object>(variables, "objects")).Cast<object>().Single();
+                InsertedTimeObjectNames.Add(GetAnonymousProperty<string>(insertedObject, "name"));
+                return Task.FromResult((QueryResponseType)(object)new FlowTimeObjectInsertResult { Returning = [new FlowTimeObject { Id = 500 }] });
             }
 
             object result = query switch
@@ -1673,6 +2149,13 @@ namespace FWO.Test
         public List<string> Queries { get; } = [];
         public FlowSvcObjectInsert? InsertedServiceObject { get; private set; }
         public List<(long ServiceId, long FlowSvcobjId, bool ActiveOnMgm)> MappingCalls { get; } = [];
+        public List<long> RemovedMappingServiceIds { get; } = [];
+        public List<int> DependentManagementIds { get; set; } = [];
+        public List<int> RequestedSyncManagementIds { get; } = [];
+        public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
+        public List<FlowSyncRequest> Requests { get; set; } = [];
+        public List<FlowSyncStatus> Statuses { get; set; } = [];
+        public List<string> FlowSyncRequestMutations { get; } = [];
 
         private readonly FlowSvcObject flowSvcObject;
 
@@ -1772,9 +2255,26 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Puts further services in front of the services of the first management.
+        /// </summary>
+        public void AddServicesBeforeFirstManagementServices(IEnumerable<NetworkService> services)
+        {
+            managementOne.Services = [.. services, .. managementOne.Services];
+        }
+
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [managementOne, managementTwo]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -1794,6 +2294,29 @@ namespace FWO.Test
             if (query == FlowQueries.getFlowCustomServiceCandidates || query == FlowQueries.getFlowCustomServiceNamingCandidates)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<Management> { managementOne, managementTwo });
+            }
+            if (query == FlowQueries.getFlowSyncSkipCauses)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncSkipCauseEntry>(SkipCauses));
+            }
+            if (query == FlowQueries.getFlowSyncRequests)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncRequest>(Requests));
+            }
+            if (query == FlowQueries.getFlowSyncStatus)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<FlowSyncStatus>(Statuses));
+            }
+            if (query == FlowMutations.requestFlowSync || query == FlowMutations.requestFlowSyncNow)
+            {
+                FlowSyncRequestMutations.Add(query);
+                IEnumerable<object> requests = (IEnumerable<object>)GetAnonymousProperty<object>(variables, "requests");
+                RequestedSyncManagementIds.AddRange(requests.Select(request => GetAnonymousProperty<int>(request, "mgm_id")));
+                return Task.FromResult((QueryResponseType)(object)new MutationResult { AffectedRows = 1 });
+            }
+            if (query == FlowQueries.getFlowSvcObjectMappingDependents)
+            {
+                return Task.FromResult((QueryResponseType)(object)DependentManagementIds.Select(id => new Management { Id = id }).ToList());
             }
             if (query == FlowQueries.insertFlowSvcObjects && typeof(QueryResponseType) == typeof(FlowSvcObjectInsertResult))
             {
@@ -1828,7 +2351,12 @@ namespace FWO.Test
                     ]
                 });
             }
-            if (query == FlowMutations.upsertFlowSvcObjectMapping && typeof(QueryResponseType) == typeof(NetworkService))
+            if (query == FlowMutations.removeFlowSvcObjectMapping)
+            {
+                RemovedMappingServiceIds.Add(GetAnonymousProperty<long>(variables, "svcId"));
+                return Task.FromResult((QueryResponseType)(object)new NetworkService());
+            }
+            if (query == FlowMutations.upsertFlowSvcObjectMapping && (typeof(QueryResponseType) == typeof(NetworkService) || typeof(QueryResponseType) == typeof(object)))
             {
                 long serviceId = GetAnonymousProperty<long>(variables, "svcId");
                 long flowSvcobjId = GetAnonymousProperty<long>(variables, "flowSvcobjId");
@@ -1930,6 +2458,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2094,6 +2631,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2143,12 +2689,17 @@ namespace FWO.Test
                     ]
                 });
             }
-            if (query == FlowMutations.upsertFlowSvcObjectMapping && typeof(QueryResponseType) == typeof(NetworkService))
+            if (query == FlowMutations.upsertFlowSvcObjectMapping)
             {
                 long serviceId = GetAnonymousProperty<long>(variables, "svcId");
                 long flowSvcobjId = GetAnonymousProperty<long>(variables, "flowSvcobjId");
                 bool activeOnMgm = GetAnonymousProperty<bool>(variables, "activeOnMgm");
                 MappingCalls.Add((serviceId, flowSvcobjId, activeOnMgm));
+                if (typeof(QueryResponseType) != typeof(NetworkService))
+                {
+                    // the mapping service of the custom objects and the catalog does not read the result
+                    return Task.FromResult((QueryResponseType)new object());
+                }
                 return Task.FromResult((QueryResponseType)(object)new NetworkService
                 {
                     Id = serviceId,
@@ -2259,6 +2810,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowServiceObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowSvcObject> { flowSvcObject });
@@ -2438,6 +2998,15 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [customObjectManagement, management]) is List<Management> currentMappings)
+            {
+                return Task.FromResult((QueryResponseType)(object)currentMappings);
+            }
+            if (SimulatedFlowMappings.GetLeadingCall(query, variables) is (long leadingObjectId, long leadingFlowObjectId))
+            {
+                MappingCalls.Add((leadingObjectId, leadingFlowObjectId, true));
+                return Task.FromResult((QueryResponseType)new object());
+            }
             if (query == FlowQueries.getFlowSelectableManagements)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<Management> { new() { Id = 10, Name = "Management" } });

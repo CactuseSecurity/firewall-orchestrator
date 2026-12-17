@@ -25,7 +25,7 @@ namespace FWO.Data.Report
         }
 
         [JsonProperty("report_schedule_start_time"), JsonPropertyName("report_schedule_start_time")]
-        public DateTime StartTime { get; set; } = DateTime.Now.AddSeconds(-DateTime.Now.Second);
+        public DateTime StartTime { get; set => field = DateTime.SpecifyKind(value, DateTimeKind.Unspecified); }
 
         [JsonProperty("report_schedule_repeat"), JsonPropertyName("report_schedule_repeat")]
         public int RepeatOffset { get; set; } = 1;

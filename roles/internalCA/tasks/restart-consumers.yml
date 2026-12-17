@@ -13,6 +13,12 @@
 # deliberate: it costs one extra reload or restart in the rare run that actually renews an
 # identity, and it keeps the condition here independent of which tags were selected.
 #
+# The ai mcp server and the ai harness are .NET services that query the api through
+# GraphQlApiConnection as well, but no other play restarts them for a renewal: roles/ai
+# restarts them only when their own files changed. This file is the only place that does,
+# on a full run too. Without it, both kept presenting a client identity of the retired CA
+# after a CA rotation, which Apache refuses ("tlsv1 alert unknown ca").
+#
 # The importer is absent on purpose. It reads the certificate paths from fworch.json
 # and hands them to requests, which re-reads the files on every handshake, so a
 # renewed identity applies there without a restart.
@@ -22,8 +28,8 @@
   become: true
 
 # The same services also cache the internal CA anchors: Apache its client CA file until it
-# is reloaded, the .NET middleware and UI the operating-system trust store they loaded at
-# start. A changed anchor - and, during pass 1 of a CA rotation, a host that has not yet
+# is reloaded, the .NET middleware, UI and ai services the operating-system trust store
+# they loaded at start. A changed anchor - and, during pass 1 of a CA rotation, a host that has not yet
 # confirmed it trusts the staged CA - therefore reloads and restarts them as well. The
 # second condition is what makes an interrupted pass 1 safe to repeat: the files already
 # hold the staged CA, so nothing reports a change, but the restart may never have happened.
@@ -95,3 +101,26 @@
     - internalca_client_identity_changed | default(false) | bool or internalca_trust_consumers_restart | bool
     - ui_service_name is defined
     - (ui_service_name ~ '.service') in fworch_installed_services
+
+# ai_server_on_host as well, because a restart also starts a stopped unit: with the ai server
+# switched off, its units stay installed but the installer no longer manages them, so an
+# operator who stopped them must not find them running again after a certificate renewal.
+- name: Restart the ai mcp server after its client identity or trust anchors changed
+  systemd:
+    name: "{{ ai_mcp_service_name }}"
+    state: restarted
+  become: true
+  when:
+    - internalca_client_identity_changed | default(false) | bool or internalca_trust_consumers_restart | bool
+    - ai_server_on_host | bool
+    - (ai_mcp_service_name ~ '.service') in fworch_installed_services
+
+- name: Restart the ai harness after its client identity or trust anchors changed
+  systemd:
+    name: "{{ ai_harness_service_name }}"
+    state: restarted
+  become: true
+  when:
+    - internalca_client_identity_changed | default(false) | bool or internalca_trust_consumers_restart | bool
+    - ai_server_on_host | bool
+    - (ai_harness_service_name ~ '.service') in fworch_installed_services

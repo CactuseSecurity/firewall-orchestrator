@@ -13,7 +13,6 @@
 {
     <FlowObjectTable TItem="NetworkService"
                      FilteredItems="foundServices"
-                     FilteredCount="foundServices.Count"
                      TotalCount="foundServices.Count"
                      PageSize="kPageSize"
                      SearchLabel="@SearchLabel"
@@ -43,7 +42,6 @@ else if (Kind == ObjectTaskKind.Time)
 {
     <FlowObjectTable TItem="TimeObject"
                      FilteredItems="foundTimeObjects"
-                     FilteredCount="foundTimeObjects.Count"
                      TotalCount="foundTimeObjects.Count"
                      PageSize="kPageSize"
                      SearchLabel="@SearchLabel"
@@ -54,7 +52,7 @@ else if (Kind == ObjectTaskKind.Time)
             <Column TableItem="TimeObject" Title="@(userConfig.GetText("name"))" Field="@(timeObject => timeObject.Name)" Sortable="true" />
             <Column TableItem="TimeObject" Title="@(userConfig.GetText("time_object"))" Field="@(timeObject => timeObject.StartTime)" Sortable="true" Context="timeObject">
                 <Template>
-                    @WfObjectTaskHelper.FormatTimeRange(timeObject.StartTime, timeObject.EndTime)
+                    @WfObjectTaskHelper.FormatTimeRange(timeObject.StartTime, timeObject.EndTime, instant => userConfig.FormatTime(instant))
                 </Template>
             </Column>
             <Column TableItem="TimeObject" Title="@(userConfig.GetText("actions"))" Field="@(timeObject => timeObject.Id)" Sortable="false" Context="timeObject">
@@ -73,7 +71,6 @@ else
 {
     <FlowObjectTable TItem="NetworkObject"
                      FilteredItems="foundNetworkObjects"
-                     FilteredCount="foundNetworkObjects.Count"
                      TotalCount="foundNetworkObjects.Count"
                      PageSize="kPageSize"
                      SearchLabel="@SearchLabel"

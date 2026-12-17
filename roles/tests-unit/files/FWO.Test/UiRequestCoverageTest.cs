@@ -1,4 +1,5 @@
 using Bunit;
+using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -233,6 +234,46 @@ namespace FWO.Test
             GetPrivateMethod(typeof(DisplayPathAnalysis), "Close").Invoke(component, []);
             Assert.That(GetMember<bool>(component, nameof(DisplayPathAnalysis.Display)), Is.False);
             Assert.That(apiConnection.Queries, Does.Contain(PathAnalysisQueries.pathAnalysis));
+        }
+
+        [Test]
+        public async Task DisplayPathAnalysis_LeavesOutAndNamesGatewaysIgnoredInWorkflows()
+        {
+            PathAnalysisApiConnection apiConnection = new()
+            {
+                PathDevices =
+                [
+                    new Device { Id = 11, Name = "gw-11" },
+                    new Device { Id = 12, Name = "gw-12" }
+                ]
+            };
+            RequestCoverageUserConfig userConfig = new();
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<ApiConnection>(apiConnection);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.AddAuthorization().SetAuthorized("current").SetRoles(Roles.Requester);
+            WfReqTask reqTask = new()
+            {
+                Title = "task",
+                Elements =
+                [
+                    new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") },
+                    new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") }
+                ]
+            };
+
+            IRenderedComponent<DisplayPathAnalysis> component = context.Render<DisplayPathAnalysis>(parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.ReqTask, reqTask)
+                .Add(p => p.IgnoredInWorkflows, new WorkflowIgnoreList([], [12])));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("gw-11"));
+                Assert.That(component.Find("p.m-2").TextContent, Is.EqualTo(userConfig.GetText("gws_ignored_in_workflows") + ": gw-12"));
+            });
         }
 
         [Test]

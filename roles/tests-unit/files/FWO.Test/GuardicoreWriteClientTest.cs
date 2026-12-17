@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
@@ -5,6 +6,7 @@ using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 namespace FWO.Test
@@ -19,6 +21,7 @@ namespace FWO.Test
         private const string kAuthenticatePath = "/api/v3.0/authenticate";
         private const string kLabelsPath = "/api/v4.0/labels";
         private const string kBulkPath = "/api/v4.0/labels/bulk";
+        private const string kAssetsPath = "/api/v4.0/assets";
         private const string kNoLabels = """{"objects":[]}""";
         private const string kAppRoleName = "AR4711-001";
         private const string kFormattedValue = "Billing (AR4711-001)";
@@ -62,7 +65,7 @@ namespace FWO.Test
         private static List<string> CriteriaFields(RecordedFirewallRequest update) =>
             [.. JsonNode.Parse(update.Body!)![0]!["criteria"]!.AsArray().Select(criterion => criterion!["field"]!.GetValue<string>())];
 
-        private static FirewallSimulation Simulation(string labels, string bulkAnswer = """{"succeeded":["lab-1"],"failed":[]}""")
+        private static FirewallSimulation Simulation(string labels, string bulkAnswer = """{"succeeded":["lab-1"],"failed":[]}""", string assets = kNoLabels)
         {
             FirewallSimulation simulation = new();
             simulation.Handler = request => request.Resource switch
@@ -70,9 +73,19 @@ namespace FWO.Test
                 kAuthenticatePath => FirewallWriteTestSupport.Ok("""{"access_token":"tok"}"""),
                 kLabelsPath => FirewallWriteTestSupport.Ok(labels),
                 kBulkPath => FirewallWriteTestSupport.Ok(bulkAnswer),
+                kAssetsPath => FirewallWriteTestSupport.Ok(assets),
                 _ => FirewallWriteTestSupport.Ok("{}")
             };
             return simulation;
+        }
+
+        /// <summary>The asset list of one asset with the given addresses.</summary>
+        private static string AssetList(string name, params string[] addresses)
+        {
+            JsonArray ips = [.. addresses.Select(address => (JsonNode?)JsonValue.Create(address))];
+            JsonArray nics = [new JsonObject { ["ip_addresses"] = ips }];
+            JsonArray objects = [new JsonObject { ["id"] = $"id-{name}", ["name"] = name, ["status"] = "on", ["nics"] = nics }];
+            return new JsonObject { ["objects"] = objects, ["total_count"] = 1 }.ToJsonString();
         }
 
         /// <summary>The context of a task whose request task names its group an app role, as the variance analysis does.</summary>
@@ -110,9 +123,69 @@ namespace FWO.Test
                 Assert.That(JsonNode.Parse(simulation.Requests[0].Body!)!["username"]!.GetValue<string>(), Is.EqualTo("writer"));
                 Assert.That(lookup.QueryParameters["key"], Is.EqualTo("AppRole"));
                 Assert.That(lookup.QueryParameters["value"], Is.EqualTo(kAppRoleName));
+                Assert.That(lookup.QueryParameters["criteria_limit"], Is.EqualTo("100000"), "the label list returns all criteria, not only the first 128");
                 Assert.That(lookup.Headers["Authorization"], Is.EqualTo("Bearer tok"));
                 Assert.That(create.Method, Is.EqualTo(Method.Post));
                 Assert.That(JsonNode.DeepEquals(JsonNode.Parse(create.Body!), JsonNode.Parse(kIssueExampleBody)), Is.True, create.Body);
+            });
+        }
+
+        [Test]
+        public async Task Login_SendsPlainApplicationJsonWithoutCharset()
+        {
+            // some Centra releases do not read a body sent as "application/json; charset=utf-8" and answer 401 "Bad Request"
+            CapturingHandler handler = new();
+            WireCapturingGuardicoreClient client = new(FirewallWriteTestSupport.Management(FirewallVendors.kGuardicoreManagement), handler);
+
+            await client.Login();
+
+            JsonNode body = JsonNode.Parse(handler.Body)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ContentType?.MediaType, Is.EqualTo("application/json"));
+                Assert.That(handler.ContentType?.CharSet, Is.Null, handler.ContentType?.ToString());
+                Assert.That(body["username"]!.GetValue<string>(), Is.EqualTo("writer"));
+                Assert.That(body["password"]!.GetValue<string>(), Is.EqualTo("secret"));
+            });
+        }
+
+        [Test]
+        public async Task Login_SendsNonAsciiCredentialsAsUtf8()
+        {
+            CapturingHandler handler = new();
+            Management management = FirewallWriteTestSupport.Management(FirewallVendors.kGuardicoreManagement);
+            management.ExportCredential.ImportUser = "w\u00e4hler";
+            management.ExportCredential.Secret = "%#~@$\u00df\"";
+            WireCapturingGuardicoreClient client = new(management, handler);
+
+            await client.Login();
+
+            JsonNode body = JsonNode.Parse(handler.Body)!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(body["username"]!.GetValue<string>(), Is.EqualTo("w\u00e4hler"));
+                Assert.That(body["password"]!.GetValue<string>(), Is.EqualTo("%#~@$\u00df\""));
+            });
+        }
+
+        [Test]
+        public async Task Write_SendsEveryJsonBodyAsBytesSoThatNoCharsetIsAdded()
+        {
+            FirewallSimulation create = Simulation(kNoLabels);
+            FirewallSimulation modify = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"));
+
+            ModifyFirewallResult created = await Write(create, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("1.2.3.4")));
+            ModifyFirewallResult modified = await Write(modify, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.3")));
+
+            List<RecordedFirewallRequest> withBody = [.. create.Requests.Concat(modify.Requests).Where(request => request.Body != null)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(created.Success, Is.True, created.Message);
+                Assert.That(modified.Success, Is.True, modified.Message);
+                Assert.That(withBody.Count(request => request.Resource == kAuthenticatePath), Is.EqualTo(2));
+                Assert.That(withBody.Count(request => request.Resource == kBulkPath), Is.EqualTo(2), "rendered create and own bulk update");
+                Assert.That(withBody.Where(request => !request.BodyAsBytes).Select(request => request.Resource), Is.Empty);
             });
         }
 
@@ -217,7 +290,7 @@ namespace FWO.Test
         [Test]
         public async Task AddressesNoIpCriterionHolds_FailTheTaskWithoutWriting()
         {
-            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"));
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"), assets: AssetList("server", "10.0.0.1", "10.0.1.5"));
             ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
                 Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.1.5", action: RequestAction.delete)));
 
@@ -226,7 +299,7 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
                 Assert.That(result.IsRetryable, Is.False);
-                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32"));
+                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32").And.Contain("the assets server"));
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
         }
@@ -234,7 +307,7 @@ namespace FWO.Test
         [Test]
         public async Task AddressesNoIpCriterionHolds_FailTheTaskAfterTheOtherChangesAreWritten()
         {
-            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"));
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"), assets: AssetList("server", "10.0.0.1", "10.0.1.5"));
             ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
                 Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.2", action: RequestAction.delete),
                 Member("10.0.1.5", action: RequestAction.delete)));
@@ -246,6 +319,48 @@ namespace FWO.Test
                 Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32").And.Not.Contain("10.0.0.2"));
                 Assert.That(JsonNode.Parse(update.Body!)![0]!["criteria"]!.AsArray().Select(criterion => criterion!["argument"]!.GetValue<string>()),
                     Is.EqualTo(kOneHost));
+            });
+        }
+
+        /// <summary>
+        /// An address no IP criterion holds belongs to an asset carrying the label; if the asset no longer matches the label
+        /// after the write (it carried it through the removed address only), the address leaves with it and the task succeeds.
+        /// </summary>
+        [Test]
+        public async Task AddressesNoIpCriterionHolds_LeaveWithAnAssetThatNoLongerMatches()
+        {
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32", "10.0.0.2/32"), assets: AssetList("docker-host", "10.0.0.2", "10.0.1.5"));
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.2", action: RequestAction.delete),
+                Member("10.0.1.5", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(result.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message,
+                    Does.Contain("10.0.1.5/32").And.Contain("docker-host"));
+                Assert.That(simulation.Requests.Count(request => request.Resource == kBulkPath), Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>If the assets cannot be read, the addresses no IP criterion holds fail the task as before.</summary>
+        [Test]
+        public async Task AddressesNoIpCriterionHolds_FailTheTaskIfTheAssetsCannotBeRead()
+        {
+            FirewallSimulation simulation = Simulation(ExistingLabel("10.0.0.1/32"));
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kAssetsPath
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.Forbidden, """{"error":"forbidden"}""")
+                : answer(request);
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.1.5", action: RequestAction.delete)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.Steps.Single().Message, Does.Contain("10.0.1.5/32"));
             });
         }
 
@@ -432,6 +547,7 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(rename.Resource, Is.EqualTo("/api/v4.0/labels/lab-1"));
                 Assert.That(rename.QueryParameters["append"], Is.EqualTo("true"));
+                Assert.That(rename.BodyAsBytes, Is.True, "sent without a charset parameter");
                 Assert.That(body["key"]!.GetValue<string>(), Is.EqualTo("AppRole"));
                 Assert.That(body["value"]!.GetValue<string>(), Is.EqualTo(kFormattedValue));
                 Assert.That(body["criteria"], Is.Null, "the criteria are kept");
@@ -489,6 +605,148 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.False);
                 Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
             });
+        }
+
+        /// <summary>A label list whose label holds the given IP criteria while its counter names more.</summary>
+        private static string CutOffLabel(string value, int counted, params string[] subnets)
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel(subnets))!["objects"]![0]!.AsObject();
+            label["value"] = value;
+            label["dynamic_criteria_counter"] = counted;
+            label["static_criteria"] = new JsonArray();
+            label["static_criteria_counter"] = 0;
+            JsonArray objects = [label.DeepClone()];
+            return new JsonObject { ["objects"] = objects }.ToJsonString();
+        }
+
+        /// <summary>
+        /// A label with more criteria than the label list returns by default (128) keeps all of them: the lookup asks for
+        /// all criteria, and the bulk update writes them back.
+        /// </summary>
+        [Test]
+        public async Task GroupModify_OfALabelWithMoreThan128Criteria_KeepsAllOfThem()
+        {
+            SimulatedGuardicore guardicore = new();
+            string[] subnets = [.. Enumerable.Range(0, 200).Select(index => $"10.1.{index}.0/24")];
+            string labelId = guardicore.AddLabel("AppRole", kAppRoleName, subnets);
+
+            ModifyFirewallResult result = await Write(guardicore.Simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1")));
+
+            List<string> arguments = [.. guardicore.Labels[labelId]["dynamic_criteria"]!.AsArray().Select(criterion => criterion!["argument"]!.GetValue<string>())];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(arguments, Has.Count.EqualTo(201));
+                Assert.That(arguments, Is.SupersetOf(subnets));
+                Assert.That(arguments, Does.Contain("10.0.0.1/32"));
+            });
+        }
+
+        /// <summary>A label read with fewer criteria than Guardicore counts is not written, as the override would delete the others.</summary>
+        [Test]
+        public async Task GroupModify_OfALabelReadWithoutAllItsCriteria_FailsWithoutWriting()
+        {
+            FirewallSimulation simulation = Simulation(CutOffLabel(kAppRoleName, 1500, "10.0.0.1/32", "10.0.0.2/32"));
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.3")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(result.IsRetryable, Is.False, "a later attempt reads the same criteria");
+                Assert.That(result.Message, Does.Contain("2 of 1500 dynamic_criteria"));
+                Assert.That(simulation.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A label with compound criteria cannot be written (the API v4 rejects them, leaving them out would delete them):
+        /// a change fails and names the label, while a label that already is as requested needs no write.
+        /// </summary>
+        [Test]
+        public async Task GroupModify_OfALabelWithCompoundCriteria_FailsWithoutWriting()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string labels = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation changing = Simulation(labels);
+            FirewallSimulation unchanged = Simulation(labels);
+
+            ModifyFirewallResult changed = await Write(changing, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.3")));
+            ModifyFirewallResult kept = await Write(unchanged, FirewallWriteTestSupport.Task(WfTaskType.group_modify, Member("10.0.0.1", action: RequestAction.unchanged)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changed.Success, Is.False);
+                Assert.That(changed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(changed.Steps.Single(step => step.Operation == FirewallWriteOperation.LabelWrite).Message,
+                    Does.Contain($"'AppRole: {kAppRoleName}' has compound criteria"));
+                Assert.That(changing.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+                Assert.That(kept.Success, Is.True, kept.Message);
+            });
+        }
+
+        [Test]
+        public async Task RenamedLabel_ReadWithoutAllItsCriteria_IsNotRenamed()
+        {
+            FirewallSimulation simulation = SimulationWithFormerLabel("10.0.0.1/32");
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == kAppRoleName
+                ? FirewallWriteTestSupport.Ok(CutOffLabel(kAppRoleName, 300, "10.0.0.1/32"))
+                : answer(request);
+
+            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged)), RenameContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Message, Does.Contain("'AppRole: AR4711-001'"));
+                Assert.That(simulation.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A label of the former value with compound criteria that would need a write after the rename fails the step before
+        /// the rename, as the write could not follow; one that only needs the rename is renamed.
+        /// </summary>
+        [Test]
+        public async Task RenamedLabel_WithCompoundCriteria_IsOnlyRenamedIfNoWriteFollows()
+        {
+            JsonObject label = JsonNode.Parse(ExistingLabel("10.0.0.1/32"))!["objects"]![0]!.AsObject();
+            label["dynamic_criteria"]!.AsArray().Add(new JsonObject { ["id"] = "c9", ["compound_criteria"] = new JsonArray(new JsonObject { ["field"] = "name", ["op"] = "STARTSWITH", ["argument"] = "web" }) });
+            JsonArray objects = [label.DeepClone()];
+            string compoundLabel = new JsonObject { ["objects"] = objects }.ToJsonString();
+            FirewallSimulation needingWrite = SimulationWithCompoundFormerLabel(compoundLabel);
+            FirewallSimulation renameOnly = SimulationWithCompoundFormerLabel(compoundLabel);
+
+            ModifyFirewallResult failed = await Write(needingWrite, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged), Member("10.0.0.3")), RenameContext());
+            ModifyFirewallResult renamed = await Write(renameOnly, FirewallWriteTestSupport.Task(WfTaskType.group_modify,
+                Member("10.0.0.1", action: RequestAction.unchanged)), RenameContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failed.Success, Is.False);
+                Assert.That(failed.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(needingWrite.Requests.Exists(request => request.Method != Method.Get && request.Resource != kAuthenticatePath), Is.False,
+                    "neither renamed nor written");
+                Assert.That(renamed.Success, Is.True, renamed.Message);
+                Assert.That(renameOnly.Requests.Count(request => request.Method == Method.Put), Is.EqualTo(1), "renamed");
+                Assert.That(renameOnly.Requests.Exists(request => request.Resource == kBulkPath), Is.False);
+            });
+        }
+
+        private static FirewallSimulation SimulationWithCompoundFormerLabel(string compoundLabel)
+        {
+            FirewallSimulation simulation = SimulationWithFormerLabel("10.0.0.1/32");
+            Func<RecordedFirewallRequest, RestResponse> answer = simulation.Handler;
+            simulation.Handler = request => request.Resource == kLabelsPath && request.QueryParameters["value"] == kAppRoleName
+                ? FirewallWriteTestSupport.Ok(compoundLabel)
+                : answer(request);
+            return simulation;
         }
 
         [Test]
@@ -682,6 +940,30 @@ namespace FWO.Test
                     "an access task with services is no group task");
                 Assert.That(LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_modify, https), Context(groupType: null)), Is.Empty);
             });
+        }
+
+        /// <summary>Guardicore client that sends through RestSharp to a handler, which sees the HTTP request as it goes out.</summary>
+        private sealed class WireCapturingGuardicoreClient : GuardicoreWriteClient
+        {
+            public WireCapturingGuardicoreClient(Management management, CapturingHandler handler) : base(management, true)
+            {
+                restClient = new RestClient(new HttpClient(handler), new RestClientOptions("https://centra.example"), disposeHttpClient: true);
+            }
+        }
+
+        /// <summary>Captures the content type and body of the request and answers with a token.</summary>
+        private sealed class CapturingHandler : HttpMessageHandler
+        {
+            public MediaTypeHeaderValue? ContentType { get; private set; }
+
+            public string Body { get; private set; } = "";
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                ContentType = request.Content?.Headers.ContentType;
+                Body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"access_token":"tok"}""") };
+            }
         }
     }
 }

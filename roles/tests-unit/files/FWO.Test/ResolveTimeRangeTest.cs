@@ -103,12 +103,13 @@ namespace FWO.Test
         public void WithoutReferenceTime_ResolvesAgainstCurrentTime()
         {
             TimeFilter timeFilter = new() { TimeRangeType = TimeRangeType.Shortcut, TimeRangeShortcut = "today" };
-            DateTime before = DateTime.Now;
+            DateTime before = DateTime.UtcNow;
 
             (string start, _) = DynGraphqlQuery.ResolveTimeRange(timeFilter);
 
-            DateTime after = DateTime.Now;
-            Assert.That(start, Is.EqualTo(before.ToString(DynGraphqlQuery.dateFormat)).Or.EqualTo(after.ToString(DynGraphqlQuery.dateFormat)));
+            DateTime after = DateTime.UtcNow;
+            Assert.That(start, Is.EqualTo(before.ToString(DynGraphqlQuery.dateFormat, CultureInfo.InvariantCulture))
+                .Or.EqualTo(after.ToString(DynGraphqlQuery.dateFormat, CultureInfo.InvariantCulture)));
         }
 
         private static DateTime ParseLocal(string dateTime)

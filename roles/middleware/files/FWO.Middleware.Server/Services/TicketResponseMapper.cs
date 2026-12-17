@@ -10,8 +10,7 @@ namespace FWO.Middleware.Server.Services;
 /// </summary>
 /// <remarks>
 /// Nullable text columns are mapped to the empty string of the contract, so no null reaches a property
-/// declared as non-nullable. Stored timestamps are emitted without a kind, as they come from
-/// timezone-naive columns.
+/// declared as non-nullable. Instants are returned in UTC and calendar deadlines as dates.
 /// </remarks>
 public static class TicketResponseMapper
 {
@@ -32,9 +31,9 @@ public static class TicketResponseMapper
             StateId = ticket.StateId,
             State = states.GetName(ticket.StateId),
             Status = status,
-            CreationDate = WallClockTimestamp.NormalizeStored(ticket.CreationDate),
-            CompletionDate = WallClockTimestamp.NormalizeStored(ticket.CompletionDate),
-            Deadline = WallClockTimestamp.NormalizeStored(ticket.Deadline),
+            CreationDate = FWO.Basics.FwoTime.Utc(ticket.CreationDate),
+            CompletionDate = FWO.Basics.FwoTime.Utc(ticket.CompletionDate),
+            Deadline = ticket.DeadlineDate,
             Priority = ticket.Priority,
             RequesterName = ticket.RequesterDisplayName,
             RequesterDn = ticket.RequesterDn ?? string.Empty,
@@ -94,11 +93,11 @@ public static class TicketResponseMapper
 
     private static bool MatchesDates(TicketTaskResponse task, TicketTaskFilter filter)
     {
-        return WallClockTimestamp.Matches(task.Start, filter.Start)
-            && WallClockTimestamp.Matches(task.Stop, filter.Stop)
-            && WallClockTimestamp.Matches(task.TargetBeginDate, filter.TargetBeginDate)
-            && WallClockTimestamp.Matches(task.TargetEndDate, filter.TargetEndDate)
-            && WallClockTimestamp.Matches(task.LastRecertDate, filter.LastRecertDate);
+        return FWO.Basics.FwoTime.Matches(task.Start, filter.Start)
+            && FWO.Basics.FwoTime.Matches(task.Stop, filter.Stop)
+            && FWO.Basics.FwoTime.Matches(task.TargetBeginDate, filter.TargetBeginDate)
+            && FWO.Basics.FwoTime.Matches(task.TargetEndDate, filter.TargetEndDate)
+            && FWO.Basics.FwoTime.Matches(task.LastRecertDate, filter.LastRecertDate);
     }
 
     private static bool MatchesValue<T>(T? value, T? expected) where T : struct
@@ -122,7 +121,7 @@ public static class TicketResponseMapper
         response.RequestAction = task.RequestAction ?? string.Empty;
         response.Reason = task.Reason ?? string.Empty;
         response.AdditionalInfo = task.AdditionalInfo ?? string.Empty;
-        response.LastRecertDate = WallClockTimestamp.NormalizeStored(task.LastRecertDate);
+        response.LastRecertDate = FWO.Basics.FwoTime.Utc(task.LastRecertDate);
         response.ManagementId = task.ManagementId;
         response.ManagementName = task.OnManagement?.Name ?? string.Empty;
         response.DeviceIds = [.. task.GetDeviceList()];
@@ -162,10 +161,10 @@ public static class TicketResponseMapper
             RuleActionId = task.RuleAction,
             TrackingId = task.Tracking,
             FreeText = task.FreeText ?? string.Empty,
-            Start = WallClockTimestamp.NormalizeStored(task.Start),
-            Stop = WallClockTimestamp.NormalizeStored(task.Stop),
-            TargetBeginDate = WallClockTimestamp.NormalizeStored(task.TargetBeginDate),
-            TargetEndDate = WallClockTimestamp.NormalizeStored(task.TargetEndDate),
+            Start = FWO.Basics.FwoTime.Utc(task.Start),
+            Stop = FWO.Basics.FwoTime.Utc(task.Stop),
+            TargetBeginDate = FWO.Basics.FwoTime.Utc(task.TargetBeginDate),
+            TargetEndDate = FWO.Basics.FwoTime.Utc(task.TargetEndDate),
             AssignedGroup = task.AssignedGroup ?? string.Empty,
             CurrentHandlerName = task.CurrentHandler?.Name ?? string.Empty,
             Comments = MapComments(comments)
@@ -179,9 +178,9 @@ public static class TicketResponseMapper
             Id = approval.Id,
             StateId = approval.StateId,
             State = states.GetName(approval.StateId),
-            DateOpened = WallClockTimestamp.NormalizeStored(approval.DateOpened),
-            ApprovalDate = WallClockTimestamp.NormalizeStored(approval.ApprovalDate),
-            Deadline = WallClockTimestamp.NormalizeStored(approval.Deadline),
+            DateOpened = FWO.Basics.FwoTime.Utc(approval.DateOpened),
+            ApprovalDate = FWO.Basics.FwoTime.Utc(approval.ApprovalDate),
+            Deadline = approval.DeadlineDate,
             ApproverGroup = approval.ApproverGroup ?? string.Empty,
             ApproverDn = approval.ApproverDn ?? string.Empty,
             AssignedGroup = approval.AssignedGroup ?? string.Empty,
@@ -264,7 +263,7 @@ public static class TicketResponseMapper
             .Select(comment => new TicketCommentResponse
             {
                 Id = comment.Id,
-                CreationDate = WallClockTimestamp.NormalizeStored(comment.CreationDate),
+                CreationDate = FWO.Basics.FwoTime.Utc(comment.CreationDate),
                 CreatorName = comment.Creator?.Name ?? string.Empty,
                 Text = comment.CommentText ?? string.Empty
             })

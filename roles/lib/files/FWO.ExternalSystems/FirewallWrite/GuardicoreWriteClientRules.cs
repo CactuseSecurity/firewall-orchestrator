@@ -15,12 +15,23 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>a rule step replaces the existing rule of the connection with the same protocol (PUT on its path) unless it
     /// already is as requested, and creates the rule otherwise; the labels the sides name by "key: value" are replaced by
     /// their ids, and a label that does not exist fails the step and is named,</item>
+    /// <item>while new rules are provisioned disabled (<see cref="KeepsRuleEnabledState"/>), a rule step never changes the
+    /// enabled state: a replaced rule keeps its state, and a rule created for a connection that already has rules takes
+    /// their state (enabled if one of them is); only the first rules of a connection are created disabled. Otherwise the
+    /// body, i.e. the template, sets the state,</item>
     /// <item>the delete step deletes the rules of the connection the rule steps did not write (all of them for rule_delete),</item>
-    /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing.</item>
+    /// <item>publish creates a policy revision only if a rule was changed, so label changes and repeated requests publish nothing;
+    /// the revision only holds the rulesets the task changed, with all their unpublished changes (also those others made in
+    /// the Centra UI), so that unpublished changes in other rulesets stay unpublished, and the step names the number of the
+    /// revision. A Centra that cannot publish single rulesets publishes all changes only if there are no others, see
+    /// <see cref="PublishIfChanged"/>.</item>
     /// </list>
+    /// A rule of the connection that is deleted but not yet published (state DELETED) counts as absent, so a rule step
+    /// creates the rule again instead of finding it unchanged while the next revision deletes it.
     /// Every rule change is recorded with the call that undoes it. If the task fails, <see cref="Discard"/> undoes the changes
-    /// made so far in reverse order (created rules are deleted, replaced ones restored, deleted ones undeleted), so no
-    /// half-written connection waits unpublished for the next revision.
+    /// made so far in reverse order (created rules are deleted, deleted ones undeleted, replaced ones reverted to their
+    /// published version, or, if they were unpublished changes already, restored as read by the rule edit, see
+    /// <see cref="GuardicoreRules.EditBody"/>), so no half-written connection waits unpublished for the next revision.
     /// </summary>
     public partial class GuardicoreWriteClient
     {
@@ -28,12 +39,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         private readonly HashSet<string> writtenRuleIds = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string?> labelIdsByName = new(StringComparer.Ordinal);
         private readonly List<RuleUndo> undoSteps = [];
+        private readonly SortedSet<string> changedRulesets = new(StringComparer.OrdinalIgnoreCase);
         private bool policyChanged;
+        private bool changedRuleWithoutRuleset;
+        private const string kRulesDescription = "the segmentation rules";
 
         /// <summary>A call that undoes one rule change of the task.</summary>
         private sealed record RuleUndo(Method Method, string Path, string? Body, string Description);
 
-        /// <summary>Undoes the rule changes of a failed task in reverse order; failures are logged, as the task has failed anyway.</summary>
+        /// <summary>
+        /// Undoes the rule changes of a failed task in reverse order; failures are logged, as the task has failed anyway.
+        /// Label changes are not undone: labels have no draft, so they applied at once and stay in effect.
+        /// </summary>
         public override async Task Discard()
         {
             for (int index = undoSteps.Count - 1; index >= 0; index--)
@@ -44,7 +61,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     RestRequest request = new(undo.Path, undo.Method);
                     if (undo.Body != null)
                     {
-                        request.AddStringBody(undo.Body, ContentType.Json);
+                        AddJsonContent(request, undo.Body);
                     }
                     RestResponse response = await SendAuthenticated(request);
                     if (!response.IsSuccessful)
@@ -65,14 +82,6 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>The path of a rule below a rules path, e.g. <see cref="GuardicoreWriteDefaults.kRuleDeletePath"/>.</summary>
         private static string RuleActionPath(string rulesPath, string ruleId) => $"{rulesPath}/{Uri.EscapeDataString(ruleId)}";
 
-        /// <summary>A rule as it can be created again: without its id.</summary>
-        private static string WithoutId(JsonObject rule)
-        {
-            JsonObject copy = rule.DeepClone().AsObject();
-            copy.Remove("id");
-            return copy.ToJsonString();
-        }
-
         private async Task<FirewallStepResult> WriteRule(RenderedFirewallRequest request)
         {
             string marker = StepText(request, FirewallWritePlaceholders.RuleComment);
@@ -84,15 +93,19 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return MissingLabelsFailure(request, missingLabels);
             }
-            request.Body = body.ToJsonString();
             List<JsonObject> rules = await ConnectionRules(request, marker);
             JsonObject? existing = rules.FirstOrDefault(rule => !writtenRuleIds.Contains(GuardicoreRules.Id(rule)) && GuardicoreRules.HasOnlyProtocol(rule, protocol));
+            if (KeepsRuleEnabledState)
+            {
+                KeepEnabledState(body, existing, rules);
+            }
+            request.Body = body.ToJsonString();
             if (existing == null)
             {
                 FirewallStepResult created = await base.Execute(request);
                 if (created.Success)
                 {
-                    policyChanged = true;
+                    RecordPolicyChange(body);
                     RecordCreatedRule(request, created);
                 }
                 return created;
@@ -101,20 +114,50 @@ namespace FWO.ExternalSystems.FirewallWrite
             writtenRuleIds.Add(ruleId);
             if (GuardicoreRules.Matches(existing, body))
             {
-                return Succeeded(request, $"{kAlreadyPresentNote} The rule {ruleId} is unchanged.");
+                return Succeeded(request, $"{kAlreadyPresentNote} The rule {ruleId} is unchanged.", [ruleId]);
             }
             RestRequest replaceRequest = new(RulePath(ruleId), Method.Put);
-            replaceRequest.AddStringBody(request.Body, ContentType.Json);
+            AddJsonContent(replaceRequest, request.Body);
             Log.WriteDebug(kLogCategory, $"{request.Operation}: replacing rule {ruleId} of '{request.Step.TargetName}'");
             RestResponse response = await SendAuthenticated(replaceRequest);
             FirewallStepResult replaced = ToResult(request, response, IsSuccess(response));
             if (replaced.Success)
             {
-                policyChanged = true;
-                undoSteps.Add(new RuleUndo(Method.Put, RulePath(ruleId), WithoutId(existing), $"restore the rule {ruleId}"));
+                RecordPolicyChange(existing);
+                RecordPolicyChange(body);
+                undoSteps.Add(ReplaceUndo(existing, ruleId));
+                return replaced with { RuleUids = [ruleId] };
             }
             return replaced;
         }
+
+        /// <summary>
+        /// Keeps the enabled state of the connection while new rules are provisioned disabled: a replaced rule keeps its own
+        /// state, a rule created for a connection
+        /// that already has rules takes theirs (enabled if one of them is). The first rules of a connection keep the state
+        /// of the body.
+        /// </summary>
+        private static void KeepEnabledState(JsonObject body, JsonObject? existing, List<JsonObject> connectionRules)
+        {
+            if (existing != null)
+            {
+                body[GuardicoreRules.kEnabled] = GuardicoreRules.IsEnabled(existing);
+            }
+            else if (connectionRules.Count > 0)
+            {
+                body[GuardicoreRules.kEnabled] = connectionRules.Any(GuardicoreRules.IsEnabled);
+            }
+        }
+
+        /// <summary>
+        /// The call that undoes the replacement of a rule: a published rule (state UNCHANGED) is reverted to its published
+        /// version, which Centra restores completely. A rule with unpublished changes (or without a state) has no other
+        /// copy of the content read, so it is written back by the rule edit, which Centra rejects for some rules, see
+        /// <see cref="GuardicoreWriteDefaults.kRuleRevertPath"/>.
+        /// </summary>
+        private static RuleUndo ReplaceUndo(JsonObject existing, string ruleId) => GuardicoreRules.IsUnchanged(existing)
+            ? new RuleUndo(Method.Post, RuleActionPath(GuardicoreWriteDefaults.kRuleRevertPath, ruleId), null, $"revert the rule {ruleId}")
+            : new RuleUndo(Method.Put, RulePath(ruleId), GuardicoreRules.EditBody(existing).ToJsonString(), $"restore the rule {ruleId}");
 
         /// <summary>Records how to delete a created rule again, by the id its creation answered.</summary>
         private void RecordCreatedRule(RenderedFirewallRequest request, FirewallStepResult created)
@@ -151,21 +194,30 @@ namespace FWO.ExternalSystems.FirewallWrite
                 {
                     return result;
                 }
-                policyChanged = true;
+                RecordPolicyChange(rule);
                 undoSteps.Add(new RuleUndo(Method.Post, RuleActionPath(GuardicoreWriteDefaults.kRuleUndeletePath, ruleId), null, $"undelete the rule {ruleId}"));
             }
-            return Succeeded(request, $"Deleted the rules {string.Join(", ", ruleIds)}.");
+            return Succeeded(request, $"Deleted the rules {string.Join(", ", ruleIds)}.", ruleIds);
         }
 
-        /// <summary>Publishes a revision if a rule was changed; otherwise there is nothing to publish.</summary>
-        private async Task<FirewallStepResult> PublishIfChanged(RenderedFirewallRequest request)
+        /// <summary>Records that a rule of the given ruleset (as written or as read) was changed, so the next publish includes the ruleset.</summary>
+        private void RecordPolicyChange(JsonObject rule)
         {
-            return policyChanged ? await base.Execute(request) : Succeeded(request, "Nothing to publish: no rule was changed.");
+            policyChanged = true;
+            string ruleset = GuardicoreLabelCriteria.Text(rule["ruleset_name"]).Trim();
+            if (ruleset.Length > 0)
+            {
+                changedRulesets.Add(ruleset);
+            }
+            else
+            {
+                changedRuleWithoutRuleset = true;
+            }
         }
 
         /// <summary>
-        /// The rules of the Allow section that name the marker of the connection, read once per client; the rule list is
-        /// paged until the total it names is reached.
+        /// The rules of the Allow section that name the marker of the connection, read once per client, without the rules
+        /// deleted but not yet published; the rule list is paged until the total it names is reached.
         /// </summary>
         private async Task<List<JsonObject>> ConnectionRules(RenderedFirewallRequest request, string marker)
         {
@@ -173,28 +225,43 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return cached;
             }
-            List<JsonObject> rules = [];
+            List<JsonObject> allRules = await ListAll(request, GuardicoreWriteDefaults.kRulesPath, AddPaging, kRulesDescription);
+            List<JsonObject> rules = [.. allRules.Where(rule => GuardicoreRules.BelongsTo(rule, GuardicoreWriteDefaults.kAllowSection, marker)
+                && !GuardicoreRules.IsDeleted(rule))];
+            connectionRules[marker] = rules;
+            return rules;
+        }
+
+        /// <summary>
+        /// Reads all objects of a paged list, until the total the response names is reached (without a total until a short page).
+        /// </summary>
+        /// <param name="request">The step the objects are read for, named if the read fails.</param>
+        /// <param name="path">The path of the list.</param>
+        /// <param name="addPaging">Adds the paging parameters of the list for the objects read so far.</param>
+        /// <param name="description">What the list holds, e.g. "the segmentation rules", for the error messages.</param>
+        private async Task<List<JsonObject>> ListAll(RenderedFirewallRequest request, string path, Action<RestRequest, int> addPaging, string description)
+        {
+            List<JsonObject> objectsRead = [];
             int readCount = 0;
             for (int page = 0; page < kMaxPages; page++)
             {
-                RestRequest listRequest = new(GuardicoreWriteDefaults.kRulesPath, Method.Get);
-                AddPaging(listRequest, readCount);
+                RestRequest listRequest = new(path, Method.Get);
+                addPaging(listRequest, readCount);
                 RestResponse response = await SendAuthenticated(listRequest);
                 if (!response.IsSuccessful)
                 {
-                    throw ReadFailure(response, request, "the segmentation rules");
+                    throw ReadFailure(response, request, description);
                 }
                 JsonNode? content = ParseJson(response.Content);
                 JsonArray objects = content?["objects"] as JsonArray ?? [];
                 readCount += objects.Count;
-                rules.AddRange(objects.OfType<JsonObject>().Where(rule => GuardicoreRules.BelongsTo(rule, GuardicoreWriteDefaults.kAllowSection, marker)));
+                objectsRead.AddRange(objects.OfType<JsonObject>());
                 if (IsLastPage(objects.Count, readCount, TotalOf(content)))
                 {
-                    connectionRules[marker] = rules;
-                    return rules;
+                    return objectsRead;
                 }
             }
-            throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError, $"Reading the segmentation rules did not end after {kMaxPages} pages.");
+            throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError, $"Reading {description} did not end after {kMaxPages} pages.");
         }
 
         /// <summary>

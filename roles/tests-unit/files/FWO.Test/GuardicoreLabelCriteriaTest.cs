@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data.Labelling;
 using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 using System.Text.Json.Nodes;
@@ -46,12 +47,10 @@ namespace FWO.Test
             {"id":"lab-1","dynamic_criteria":[
               {"id":"c1","field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32","source":"User"},
               {"id":"c2","field":"os_info","op":"EQUALS","argument":"Linux"},
-              {"id":"c3","compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]},
               {"id":"c4","field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16","read_only":true,"source":"Worksite"}]}
             """;
         private const string kUpdateJson =
             """[{"key":"AppRole","value":"AR1","criteria":[{"field":"os_info","op":"EQUALS","argument":"Linux"},""" +
-            """{"compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]},""" +
             """{"field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16"},""" +
             """{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.9.9.9/32"}]}]""";
 
@@ -120,6 +119,99 @@ namespace FWO.Test
             GuardicoreLabelUpdate update = GuardicoreLabelCriteria.PlanUpdate(JsonNode.Parse(kLabelWithoutAssetJson)!,
                 GuardicoreLabelCriteria.ParseEntries(kCriterionBlock), kNone, true, true);
             Assert.That(update.WritesNothing && update.NotRemovable.Count == 0, Is.True);
+        }
+
+        private const string kLabelWithReadOnlyCriterionJson = """
+            {"id":"lab-4","dynamic_criteria":[
+              {"id":"c1","field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32","source":"User"},
+              {"id":"c2","field":"numeric_ip_addresses","op":"SUBNET","argument":"172.16.0.0/16","read_only":true,"source":"Worksite"}]}
+            """;
+        private static readonly List<string> kSecondOfBlock = ["10.0.0.2/32"];
+        private static readonly List<string> kLastOfBlock = ["10.0.0.3/32"];
+        private static readonly List<string> kForeignHost = ["10.5.0.1/32"];
+        private static readonly List<string> kKeepingServer = ["server"];
+        private static readonly List<string> kLeavingDockerHost = ["docker-host"];
+        private static readonly List<string> kAssignedAsset = ["assigned"];
+        private static readonly List<string> kForeignAsset = ["foreign"];
+
+        private static GuardicoreLabelUpdate PlanRemoval(string labelJson, string keep, string remove, bool ownsAssignments = true) =>
+            GuardicoreLabelCriteria.PlanUpdate(JsonNode.Parse(labelJson)!, Entries(keep), Entries(remove), false, ownsAssignments);
+
+        /// <summary>
+        /// Of the addresses no IP criterion holds, those of an asset that still matches an IP criterion of the label are
+        /// kept, those of an asset that no longer matches any leave the label with it.
+        /// </summary>
+        [Test]
+        public void SplitNotRemovable_LetsAddressesLeaveWithAssetsThatNoLongerMatch()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithoutAssetJson, "10.0.0.0/31", "10.0.0.0/30");
+            List<LabelAsset> assets =
+            [
+                new("a-1", "server", Entries("10.0.0.1", "10.0.0.2")),
+                new("a-2", "docker-host", Entries("10.0.0.3", "172.17.0.1")),
+                new("a-3", "elsewhere", Entries("192.0.2.1"))
+            ];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithoutAssetJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kSecondOfBlock));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kKeepingServer));
+                Assert.That(split.Leaving.Select(IpAddressSet.Format), Is.EqualTo(kLastOfBlock));
+                Assert.That(split.LeavingAssets, Is.EqualTo(kLeavingDockerHost));
+            });
+        }
+
+        /// <summary>A static assignment that is kept keeps the asset in the label; an address no asset holds leaves it.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAssetsOfKeptStaticAssignments()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithAssetJson, "10.0.0.0/31", "10.0.0.0/30", ownsAssignments: false);
+            List<LabelAsset> assets = [new("asset-1", "assigned", Entries("10.0.0.2", "192.0.2.1"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithAssetJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kSecondOfBlock));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kAssignedAsset));
+                Assert.That(split.Leaving.Select(IpAddressSet.Format), Is.EqualTo(kLastOfBlock));
+                Assert.That(split.LeavingAssets, Is.Empty);
+            });
+        }
+
+        /// <summary>A label with a criterion other than an IP address may hold any asset, so all assets keep their addresses.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAllAssetsOfALabelWithOtherCriteria()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelJson, "10.0.0.1", "10.5.0.1");
+            List<LabelAsset> assets = [new("a-1", "foreign", Entries("10.5.0.1"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kForeignHost));
+                Assert.That(split.KeepingAssets, Is.EqualTo(kForeignAsset));
+                Assert.That(split.Leaving, Is.Empty);
+            });
+        }
+
+        /// <summary>A read-only IP criterion of Guardicore, which the write keeps, keeps the assets it holds in the label.</summary>
+        [Test]
+        public void SplitNotRemovable_KeepsAssetsOfReadOnlyIpCriteria()
+        {
+            GuardicoreLabelUpdate update = PlanRemoval(kLabelWithReadOnlyCriterionJson, "10.0.0.1", "10.5.0.1");
+            List<LabelAsset> assets = [new("a-1", "foreign", Entries("10.5.0.1", "172.16.0.9"))];
+
+            GuardicoreNotRemovableSplit split = GuardicoreLabelCriteria.SplitNotRemovable(JsonNode.Parse(kLabelWithReadOnlyCriterionJson)!, update, assets);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(split.Kept.Select(IpAddressSet.Format), Is.EqualTo(kForeignHost));
+                Assert.That(split.Leaving, Is.Empty);
+            });
         }
 
         [Test]
@@ -195,6 +287,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public void CompoundCriteria_AreDetectedAndNeverWritten()
+        {
+            JsonNode compound = JsonNode.Parse("""{"dynamic_criteria":[{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32"},""" +
+                """{"id":"c3","compound_criteria":[{"field":"name","op":"STARTSWITH","argument":"web"}]}]}""")!;
+            JsonNode emptyCompound = JsonNode.Parse("""{"dynamic_criteria":[{"field":"name","op":"EQUALS","argument":"web","compound_criteria":[]}]}""")!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(compound), Is.True);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(emptyCompound), Is.False);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(JsonNode.Parse(kLabelJson)), Is.False);
+                Assert.That(GuardicoreLabelCriteria.HasCompoundCriteria(null), Is.False);
+                Assert.That(() => GuardicoreLabelCriteria.UpdateJson("AppRole", "AR1", compound, []),
+                    Throws.TypeOf<FirewallWriteException>().With.Property(nameof(FirewallWriteException.Error)).With.Property(nameof(FirewallWriteError.Kind)).EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(() => GuardicoreLabelCriteria.AssetAssignmentJson("App", "APP-1", compound, ["a-1"]), Throws.TypeOf<FirewallWriteException>());
+                Assert.That(GuardicoreLabelCriteria.UpdateJson("Stage", "Prod", emptyCompound, []), Does.Not.Contain("compound_criteria"));
+            });
+        }
+
+        [Test]
         public void ReadCriteria_ReadsReadOnlyFlags()
         {
             JsonNode label = JsonNode.Parse("""{"dynamic_criteria":[{"id":12,"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.0/8","read_only":true}]}""")!;
@@ -235,6 +346,29 @@ namespace FWO.Test
         {
             Assert.That(GuardicoreLabelCriteria.AssetAssignmentJson("App", "APP-1", null, kAssetsA1A2), Is.EqualTo(
                 """[{"key":"App","value":"APP-1","criteria":[{"field":"id","op":"EQUALS","argument":"a-1"},{"field":"id","op":"EQUALS","argument":"a-2"}]}]"""));
+        }
+
+        [Test]
+        public void IncompleteCriteria_NamesTheListsWithFewerCriteriaThanTheirCounter()
+        {
+            const string kTwoCriteria = """[{"field":"numeric_ip_addresses","op":"SUBNET","argument":"10.0.0.1/32"},{"field":"name","op":"CONTAINS","argument":"srv"}]""";
+            const string kOneAssignment = """[{"field":"id","op":"EQUALS","argument":"a-1"}]""";
+            JsonNode cutOff = JsonNode.Parse($$"""{"dynamic_criteria":{{kTwoCriteria}},"dynamic_criteria_counter":1500,"static_criteria":{{kOneAssignment}},"static_criteria_counter":3,"implicit_criteria":[],"implicit_criteria_counter":9}""")!;
+            JsonNode complete = JsonNode.Parse($$"""{"dynamic_criteria":{{kTwoCriteria}},"dynamic_criteria_counter":2,"static_criteria":{{kOneAssignment}},"static_criteria_counter":1}""")!;
+
+            List<GuardicoreCriteriaCount> incomplete = GuardicoreLabelCriteria.IncompleteCriteria(cutOff);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(incomplete, Is.EqualTo((List<GuardicoreCriteriaCount>)[new("dynamic_criteria", 2, 1500), new("static_criteria", 1, 3)]),
+                    "the implicit criteria are not written back, so their counter does not matter");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(complete), Is.Empty);
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(AssetLabel(kTwoCriteria, kOneAssignment)), Is.Empty, "a label without counters");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(JsonNode.Parse("""{"dynamic_criteria_counter":"many"}""")), Is.Empty, "a counter that is no number");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(JsonNode.Parse("""{"dynamic_criteria_counter":4}""")),
+                    Is.EqualTo((List<GuardicoreCriteriaCount>)[new("dynamic_criteria", 0, 4)]), "a label without its criteria list");
+                Assert.That(GuardicoreLabelCriteria.IncompleteCriteria(null), Is.Empty);
+            });
         }
     }
 }

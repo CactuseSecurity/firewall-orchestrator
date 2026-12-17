@@ -111,7 +111,7 @@ namespace FWO.Test
             }
 
             public override void DisposeSubscriptions<T>() { }
-            protected override void Dispose(bool disposing) { }
+            protected override void DisposeResources(bool disposing) { }
 
             public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
             {
@@ -225,7 +225,7 @@ namespace FWO.Test
             ClassicAssert.AreEqual("pdf-content", reportFile.Pdf);
             Assert.That(report.PdfInputs, Has.Count.EqualTo(1));
             ClassicAssert.AreEqual("html-content", report.PdfInputs[0]);
-            Assert.That(reportFile.GenerationDateEnd, Is.EqualTo(generationEnd));
+            Assert.That(reportFile.GenerationDateEnd, Is.EqualTo(generationEnd.ToUniversalTime()));
         }
 
         [Test]
@@ -1063,7 +1063,7 @@ namespace FWO.Test
                 throw new NotImplementedException();
             }
             public override void DisposeSubscriptions<T>() { }
-            protected override void Dispose(bool disposing) { }
+            protected override void DisposeResources(bool disposing) { }
             public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
             {
                 throw new NotImplementedException();

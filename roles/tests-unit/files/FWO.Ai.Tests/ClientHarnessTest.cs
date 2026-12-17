@@ -49,6 +49,9 @@ internal class ClientHarnessTest
     private const int kStopWaitTimeoutSeconds = 30;
     private const int kFirstRequest = 0;
     private const string kPartialAnswer = "You are a rep";
+    private const string kUiPage = "networkmodelling/12";
+    private const string kPageNoteStart = "\n\n<ui_page>The user sent this message from the page \"/";
+    private const string kPageNoteEnd = "\" of the Firewall Orchestrator user interface. It may or may not be related to the message.</ui_page>";
 
     private static readonly Uri kTestServerUri = new("http://localhost/");
     private static readonly TimeSpan kShortKeepAliveInterval = TimeSpan.FromMilliseconds(kShortKeepAliveIntervalMilliseconds);
@@ -155,6 +158,31 @@ internal class ClientHarnessTest
         Assert.That(second.ThreadId, Is.EqualTo(first.ThreadId));
         Assert.That(HarnessTestSetup.GetTexts(chatClient.ReceivedMessages[^1]), Is.EqualTo(kFirstAndSecondTurn));
         Assert.That(HarnessTestSetup.GetTexts(second.Conversation!), Is.EqualTo(kBothTurns));
+    }
+
+    /// <summary>
+    /// Verifies that the page of the UI the client sends with a run (forwardedProps.page) reaches the model as note on
+    /// the user message and comes back in the conversation, so that client and harness agree on the property and the
+    /// note survives the AG-UI snapshot.
+    /// </summary>
+    [Test]
+    public async Task Run_WithPageOfTheUi_SendsThePageAsNoteOnTheUserMessage()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        ScriptedChatClient chatClient = new ScriptedChatClient { Strict = true }.RespondWithText(kAnswer);
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+        ChatOptions options = AgentConversation.CreateRunOptions(kThreadId, AgentConversation.CreateRunId(), kUiPage);
+
+        ClientRun run = await ClientRun.RunAsync(client, kQuestionMessages, options);
+
+        string expectedUserText = kQuestion + kPageNoteStart + kUiPage + kPageNoteEnd;
+        Assert.That(run.Text, Is.EqualTo(kAnswer));
+        Assert.That(chatClient.ReceivedMessages.Single().Single().Text, Is.EqualTo(expectedUserText));
+        Assert.That(chatClient.ReceivedOptions.Single()?.Instructions, Is.EqualTo(HarnessTestSetup.kInstructions));
+        Assert.That(run.Conversation?.First().Text, Is.EqualTo(expectedUserText));
     }
 
     /// <summary>

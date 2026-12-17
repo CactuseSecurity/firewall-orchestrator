@@ -201,6 +201,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayTicketTable_ShowsTheLoadingIndicatorInsteadOfTheTableWhileTicketsLoad()
+        {
+            await using BunitContext context = new();
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), new WfTicket { Id = 1 });
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTable(context, handler, WorkflowPhases.request, new WfStateDict());
+            bool tableShownBefore = component.FindAll("table").Count > 0;
+
+            component.Render(parameters => parameters.Add(p => p.TicketsLoading, true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tableShownBefore, Is.True);
+                Assert.That(component.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+                Assert.That(component.FindAll("table"), Is.Empty);
+                // a new ticket can already be added
+                Assert.That(component.FindAll("button.btn-success"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public async Task DisplayTicketTable_HidesTicketColumnsDisabledInTicketVisibility()
         {
             await using BunitContext context = new();
@@ -227,6 +247,30 @@ namespace FWO.Test
                 Assert.That(headerTexts, Does.Not.Contain("deadline"));
                 Assert.That(headerTexts, Does.Not.Contain("current_handlers"));
             });
+        }
+
+        [TestCase("dmy", "24.12.2026")]
+        [TestCase("mdy", "12/24/2026")]
+        [TestCase("iso", "2026-12-24")]
+        public async Task DisplayTicketTable_ShowsTheDeadlineAsCalendarDateInTheFormatOfTheUser(string dateTimeFormat, string expectedDeadline)
+        {
+            await using BunitContext context = new();
+            WfTicket ticket = new() { Id = 1, DeadlineDate = new DateOnly(2026, 12, 24) };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), ticket);
+            UserConfig config = new RequestWorkflowUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "Pacific/Honolulu",
+                DateTimeFormat = dateTimeFormat
+            };
+
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTableWithUserConfig(
+                context, handler, WorkflowPhases.request, new WfStateDict(), config);
+
+            List<string> cellTexts = component.FindAll("tbody td")
+                .Select(cell => cell.TextContent.Trim())
+                .ToList();
+            Assert.That(cellTexts, Does.Contain(expectedDeadline));
         }
 
         [Test]

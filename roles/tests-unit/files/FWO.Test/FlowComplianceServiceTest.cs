@@ -901,7 +901,7 @@ internal class FlowComplianceServiceTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 

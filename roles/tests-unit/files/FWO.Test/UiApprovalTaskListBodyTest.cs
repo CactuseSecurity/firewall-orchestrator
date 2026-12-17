@@ -107,7 +107,7 @@ internal class UiApprovalTaskListBodyTest : UiSharedEditorTestBase
         {
             Assert.That(value.Children, Has.Length.EqualTo(2));
             Assert.That(value.Children[0].TextContent, Does.StartWith("removed-member"));
-            Assert.That(value.Children[1].ClassList, Does.Contain("task-list-badge").And.Contain("text-bg-danger"));
+            Assert.That(value.Children[1].ClassList, Does.Contain("task-list-badge").And.Contain("bg-danger"));
             Assert.That(value.Children[1].TextContent, Is.EqualTo("remove_member"));
         });
     }

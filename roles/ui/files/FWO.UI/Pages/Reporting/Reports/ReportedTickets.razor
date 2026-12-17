@@ -33,8 +33,14 @@
                 @(ResolveStateName(ticket.StateId))
             </Template>
         </Column>
-        <Column TableItem="WfTicket" Title="@($"{userConfig.GetText("ticket")} {userConfig.GetText("created")}")" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true" />
-        <Column TableItem="WfTicket" Title="@($"{userConfig.GetText("ticket")} {userConfig.GetText("closed")}")" Field="@(x => x.CompletionDate)" Sortable="true" Filterable="true" />
+        <Column TableItem="WfTicket" Title="@($"{userConfig.GetText("ticket")} {userConfig.GetText("created")}")" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true">
+            <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
+            <Template>@userConfig.FormatTime(context.CreationDate)</Template>
+        </Column>
+        <Column TableItem="WfTicket" Title="@($"{userConfig.GetText("ticket")} {userConfig.GetText("closed")}")" Field="@(x => x.CompletionDate)" Sortable="true" Filterable="true">
+            <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
+            <Template>@userConfig.FormatTime(context.CompletionDate)</Template>
+        </Column>
         @if (HasReferenceDateColumn())
         {
             <Column TableItem="WfTicket" Title="@userConfig.GetText(ReferenceDate.ToString())" Field="@(x => x.Id)" Sortable="false" Filterable="false">
@@ -134,8 +140,12 @@
                                                         @(ResolveStateName(approval.StateId))
                                                     </Template>
                                                 </Column>
-                                                <Column TableItem="WfApproval" Title="@(userConfig.GetText("opened"))" Field="@(x => x.DateOpened)" Sortable="false" Filterable="false" />
-                                                <Column TableItem="WfApproval" Title="@(userConfig.GetText("approved"))" Field="@(x => x.ApprovalDate)" Sortable="false" Filterable="false" />
+                                                <Column TableItem="WfApproval" Title="@(userConfig.GetText("opened"))" Field="@(x => x.DateOpened)" Sortable="false" Filterable="false">
+                                                    <Template>@userConfig.FormatTime(context.DateOpened)</Template>
+                                                </Column>
+                                                <Column TableItem="WfApproval" Title="@(userConfig.GetText("approved"))" Field="@(x => x.ApprovalDate)" Sortable="false" Filterable="false">
+                                                    <Template>@userConfig.FormatTime(context.ApprovalDate)</Template>
+                                                </Column>
                                             </Table>
                                         </div>
                                     }

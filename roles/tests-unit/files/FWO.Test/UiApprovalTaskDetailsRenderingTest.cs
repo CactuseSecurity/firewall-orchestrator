@@ -464,6 +464,7 @@ internal class UiApprovalTaskDetailsRenderingTest : UiSharedEditorTestBase
     public async Task DisplayObjectTaskElement_ReadOnlyShowsTimeNameAndValidityTogether()
     {
         await using BunitContext context = CreateContext();
+        ((SimulatedUserConfig)context.Services.GetRequiredService<UserConfig>()).DateTimeFormat = "dmy";
         WfReqTask task = new()
         {
             Id = 33,

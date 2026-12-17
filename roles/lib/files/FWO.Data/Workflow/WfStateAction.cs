@@ -25,7 +25,8 @@ namespace FWO.Data.Workflow
         CreateFlow = 31,
         BundleTasks = 32,
         CreateImplTasks = 33,
-        CreateExtRequests = 34
+        CreateExtRequests = 34,
+        RefreshRequestSnapshots = 35
     }
 
     public enum StateActionEvents

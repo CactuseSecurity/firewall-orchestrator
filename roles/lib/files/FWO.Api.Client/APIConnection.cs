@@ -4,7 +4,8 @@ namespace FWO.Api.Client
 {
     public abstract class ApiConnection : IDisposable
     {
-        private bool disposed = false;
+        // 0 until the first call of Dispose, then 1; an int so that Interlocked can set it atomically
+        private int disposed;
 
         public event EventHandler<string>? OnAuthHeaderChanged;
         public event EventHandler<string>? OnExecutionModeChanged;
@@ -121,20 +122,36 @@ namespace FWO.Api.Client
         public abstract GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler,
             GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null);
 
-        protected abstract void Dispose(bool disposing);
+        /// <summary>
+        /// Releases the resources of the connection on the first call and does nothing on later calls, also when
+        /// called concurrently. Derived connections release their resources in <see cref="DisposeResources"/>, not in an override of this method.
+        /// </summary>
+        /// <param name="disposing">True when called from <see cref="Dispose()"/>, false when called from the finalizer.</param>
+        protected virtual void Dispose(bool disposing)
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            DisposeResources(disposing);
+        }
+
+        /// <summary>
+        /// Releases the resources of the derived connection. Called at most once per instance.
+        /// </summary>
+        /// <param name="disposing">True when called from <see cref="Dispose()"/>, false when called from the finalizer.</param>
+        protected abstract void DisposeResources(bool disposing);
+
         public abstract void DisposeSubscriptions<T>();
 
         ~ApiConnection()
         {
-            if (disposed) return;
             Dispose(false);
         }
 
+        /// <summary>
+        /// Releases the resources of the connection. Later calls do nothing.
+        /// </summary>
         public void Dispose()
         {
-            if (disposed) return;
             Dispose(true);
-            disposed = true;
             GC.SuppressFinalize(this);
         }
     }

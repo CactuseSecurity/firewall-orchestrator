@@ -1,0 +1,7 @@
+query getHelpTexts($keys: [String!]!, $languages: [String!]!) {
+  txt(where: { id: { _in: $keys }, language: { _in: $languages } }) {
+    id
+    language
+    txt
+  }
+}

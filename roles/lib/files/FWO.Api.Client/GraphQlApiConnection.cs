@@ -56,7 +56,22 @@ namespace FWO.Api.Client
         internal static IGraphQLWebsocketJsonSerializer CreateJsonSerializer() =>
             ApiConstants.UseSystemTextJsonSerializer
                 ? new SystemTextJsonSerializer()
-                : new NewtonsoftJsonSerializer(settings => settings.DateParseHandling = DateParseHandling.None);
+                : new NewtonsoftJsonSerializer(ConfigureJson);
+
+        /// <summary>Keep arbitrary JSON strings intact and normalize typed instants to UTC.</summary>
+        private static void ConfigureJson(JsonSerializerSettings settings)
+        {
+            settings.DateParseHandling = DateParseHandling.None;
+            settings.DateTimeZoneHandling = DateTimeZoneHandling.Utc;
+        }
+
+        /// <summary>Apply the same rules when a response token becomes a typed model.</summary>
+        internal static Newtonsoft.Json.JsonSerializer CreateModelSerializer()
+        {
+            JsonSerializerSettings settings = new();
+            ConfigureJson(settings);
+            return Newtonsoft.Json.JsonSerializer.Create(settings);
+        }
 
         /// <summary>
         /// Creates the replacement client used when subscriptions reconnect.
@@ -134,7 +149,7 @@ namespace FWO.Api.Client
                 JObject data = (JObject)response.Data;
                 JProperty prop = (JProperty)(data.First ?? throw new InvalidOperationException($"Could not retrieve unique result attribute from Json.\nJson: {response.Data}"));
                 JToken result = prop.Value;
-                QueryResponseType returnValue = result.ToObject<QueryResponseType>() ??
+                QueryResponseType returnValue = result.ToObject<QueryResponseType>(CreateModelSerializer()) ??
                     throw new InvalidOperationException($"Could not convert result from Json to {typeof(QueryResponseType)}.\nJson: {response.Data}");
                 return returnValue;
             }
@@ -178,7 +193,7 @@ namespace FWO.Api.Client
                 JObject data = (JObject)response.Data;
                 JProperty prop = (JProperty)(data.First ?? throw new InvalidOperationException($"Could not retrieve unique result attribute from Json.\nJson: {response.Data}"));
                 JToken result = prop.Value;
-                QueryResponseType returnValue = result.ToObject<QueryResponseType>() ??
+                QueryResponseType returnValue = result.ToObject<QueryResponseType>(CreateModelSerializer()) ??
                     throw new InvalidOperationException($"Could not convert result from Json to {typeof(QueryResponseType)}.\nJson: {response.Data}");
                 return new ApiResponse<QueryResponseType>(returnValue);
             }
@@ -506,7 +521,7 @@ namespace FWO.Api.Client
             JProperty prop = GetSingleTopLevelProperty(mergedResponse, "merged response");
             JToken result = prop.Value;
 
-            QueryResponseType returnValue = result.ToObject<QueryResponseType>() ??
+            QueryResponseType returnValue = result.ToObject<QueryResponseType>(CreateModelSerializer()) ??
                 throw new InvalidOperationException($"Could not convert merged chunk response to {typeof(QueryResponseType)}.\nJson: {mergedResponse}");
 
             return returnValue;
@@ -531,7 +546,8 @@ namespace FWO.Api.Client
             }
         }
 
-        protected override void Dispose(bool disposing)
+        /// <inheritdoc />
+        protected override void DisposeResources(bool disposing)
         {
             if (disposing)
             {

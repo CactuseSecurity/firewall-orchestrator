@@ -184,5 +184,34 @@ namespace FWO.Test
 
             Assert.That(requesterComponent.FindComponents<OtherEmailAddressesEditor>(), Is.Empty);
         }
+
+        [Test]
+        public async Task WorkflowEmailRecipientEditor_SelectionAndAddressChangesNotifyTheParent()
+        {
+            Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            Services.AddSingleton(new DomEventService());
+            JSInterop.Mode = JSRuntimeMode.Loose;
+            List<EmailRecipientOption> selected = [];
+            List<string> addresses = [];
+            IRenderedComponent<WorkflowEmailRecipientEditor> component = Render<WorkflowEmailRecipientEditor>(parameters => parameters
+                .Add(p => p.LabelText, "Recipient")
+                .Add(p => p.Recipient, EmailRecipientOption.None)
+                .Add(p => p.RecipientChanged, value => selected.Add(value))
+                .Add(p => p.AddressValueChanged, value => addresses.Add(value)));
+
+            IRenderedComponent<Dropdown<EmailRecipientOption>> dropdown = component.FindComponent<Dropdown<EmailRecipientOption>>();
+            dropdown.Find("input").Focus();
+            Assert.That(dropdown.FindAll(".dropdown-menu button"), Is.Not.Empty);
+
+            await component.InvokeAsync(() => dropdown.Instance.SelectedElementChanged.InvokeAsync(EmailRecipientOption.OtherAddresses));
+            await component.InvokeAsync(() => dropdown.Instance.SelectedElementChanged.InvokeAsync(EmailRecipientOption.OtherAddresses));
+            Assert.That(selected, Has.Count.EqualTo(1));
+            Assert.That(selected[0], Is.EqualTo(EmailRecipientOption.OtherAddresses));
+
+            IRenderedComponent<OtherEmailAddressesEditor> addressEditor = component.FindComponent<OtherEmailAddressesEditor>();
+            addressEditor.Find("input").Change("other@example.org");
+            Assert.That(addresses, Has.Count.EqualTo(1));
+            Assert.That(addresses[0], Is.EqualTo("other@example.org"));
+        }
     }
 }

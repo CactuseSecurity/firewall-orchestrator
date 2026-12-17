@@ -1,0 +1,54 @@
+# Opt-in post-quantum crypto policy (tls_crypto_policy_pq, #5896): on Red Hat / Rocky releases with the
+# policy module PQ, the module must be active, and a TLS client that keeps the host's defaults - as the
+# FWO clients do - must negotiate the hybrid key exchange with the FWO Apache endpoint of this host.
+- name: Check for the post-quantum crypto policy module
+  stat:
+    path: /usr/share/crypto-policies/policies/modules/PQ.pmod
+  register: test_crypto_policy_pq_module
+
+- name: Read the system wide crypto policy
+  command: update-crypto-policies --show
+  register: test_crypto_policy_current
+  changed_when: false
+
+- name: Assert the post-quantum module is part of the crypto policy
+  assert:
+    that:
+      - "'PQ' in (test_crypto_policy_current.stdout | trim | split(':'))[1:]"
+    fail_msg: >-
+      tls_crypto_policy_pq is set, but the crypto policy of {{ inventory_hostname }} is
+      {{ test_crypto_policy_current.stdout | trim }}.
+  when:
+    - test_crypto_policy_pq_module.stat.exists
+    - not (test_crypto_policy_current.stdout | trim).startswith('FIPS')
+
+- name: Connect to the FWO endpoint of this host with the default groups of the host
+  command:
+    argv: [openssl, s_client, -connect, "{{ test_crypto_policy_endpoint }}"]
+    stdin: ""
+  vars:
+    test_crypto_policy_endpoint: >-
+      {{
+        ui_hostname ~ ':' ~ ui_web_port if 'frontends' in group_names
+        else middleware_hostname ~ ':' ~ middleware_web_listener_port
+      }}
+  register: test_crypto_policy_handshake
+  changed_when: false
+  failed_when: false
+  timeout: 60
+  when:
+    - test_crypto_policy_pq_module.stat.exists
+    - "['frontends', 'middlewareserver'] | intersect(group_names) | length > 0"
+
+- name: Assert a client with the host defaults negotiates the hybrid key exchange
+  assert:
+    that:
+      - test_crypto_policy_handshake.rc == 0
+      # folded: the ": " in the pattern would make a plain scalar a mapping
+      - >-
+        test_crypto_policy_handshake.stdout is search('(?m)^(Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key): X25519MLKEM768')
+    fail_msg: >-
+      With crypto policy {{ test_crypto_policy_current.stdout | trim }} a client with the default groups
+      of {{ inventory_hostname }} did not negotiate X25519MLKEM768:
+      {{ test_crypto_policy_handshake.stdout | regex_findall('(?m)^(?:Negotiated TLS1.3 group|Peer Temp Key|Server Temp Key|New, ).*$') }}
+  when: test_crypto_policy_handshake.rc is defined

@@ -26,20 +26,20 @@ namespace FWO.Test
         private const long kExternalManagementNodeId = 4;
         private const long kManualManagementNodeId = 5;
         private const int kDeviceTypeId = 9;
-        private const int kAutomaticManagementId = 20;
+        internal const int kAutomaticManagementId = 20;
         private const int kExternalManagementId = 30;
-        private const int kManualManagementId = 40;
-        private const long kTicketId = 5;
+        internal const int kManualManagementId = 40;
+        internal const long kTicketId = 5;
         private const int kApprovedState = 99;
-        private const int kOpenState = 210;
+        internal const int kOpenState = 210;
         private const int kHiddenState = 211;
-        private const int kImplementedState = 249;
+        internal const int kImplementedState = 249;
         private const int kVisibleGroupId = 1;
         private const int kHiddenGroupId = 2;
         private const string kAssignedGroupDn = "cn=implementers,ou=groups,dc=fworch,dc=internal";
         private static readonly string kTaskType = WfTaskType.group_create.ToString();
 
-        private static InMemoryDeviceSpecificSettingsApiConnection CreateApi()
+        internal static InMemoryDeviceSpecificSettingsApiConnection CreateApi()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = new();
             DeviceType deviceType = new() { Id = kDeviceTypeId, Name = "Check Point", Version = "R8x" };
@@ -88,10 +88,10 @@ namespace FWO.Test
             return matrix;
         }
 
-        private sealed record HandlerOptions(WorkflowPhases Phase = WorkflowPhases.implementation, bool VisibilityBased = false,
+        internal sealed record HandlerOptions(WorkflowPhases Phase = WorkflowPhases.implementation, bool VisibilityBased = false,
             bool SystemContext = false, bool ActsForCaller = false);
 
-        private static WfHandler CreateHandler(InMemoryDeviceSpecificSettingsApiConnection api, List<string> messages, HandlerOptions options)
+        internal static WfHandler CreateHandler(InMemoryDeviceSpecificSettingsApiConnection api, List<string> messages, HandlerOptions options)
         {
             SimulatedUserConfig userConfig = new() { ReqVisibilityBased = options.VisibilityBased };
             userConfig.User.WorkflowVisibilityGroupIds = [kVisibleGroupId];
@@ -108,7 +108,7 @@ namespace FWO.Test
         }
 
         /// <summary>A request task with one implementation task per given management, all in the given state.</summary>
-        private static WfReqTask ReqTask(long id, int stateId, params int[] implTaskManagementIds)
+        internal static WfReqTask ReqTask(long id, int stateId, params int[] implTaskManagementIds)
         {
             WfReqTask reqTask = new() { Id = id, TicketId = kTicketId, TaskNumber = (int)id, TaskType = kTaskType, StateId = stateId };
             if (implTaskManagementIds.Length == 1)
@@ -131,7 +131,7 @@ namespace FWO.Test
             return reqTask;
         }
 
-        private static WfTicket Ticket(WfHandler handler, params WfReqTask[] reqTasks)
+        internal static WfTicket Ticket(WfHandler handler, params WfReqTask[] reqTasks)
         {
             WfTicket ticket = new() { Id = kTicketId, StateId = kOpenState, Tasks = [.. reqTasks] };
             // loaded objects start without state change, as after reading them from the database
@@ -145,12 +145,12 @@ namespace FWO.Test
             return ticket;
         }
 
-        private static int ImplTaskState(WfTicket ticket, long implTaskId)
+        internal static int ImplTaskState(WfTicket ticket, long implTaskId)
         {
             return ticket.Tasks.SelectMany(reqTask => reqTask.ImplementationTasks).Single(implTask => implTask.Id == implTaskId).StateId;
         }
 
-        private static int ReqTaskState(WfTicket ticket, long reqTaskId)
+        internal static int ReqTaskState(WfTicket ticket, long reqTaskId)
         {
             return ticket.Tasks.Single(reqTask => reqTask.Id == reqTaskId).StateId;
         }

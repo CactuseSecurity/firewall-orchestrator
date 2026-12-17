@@ -188,9 +188,21 @@ namespace FWO.Data.Workflow
 
         /// <summary>
         /// Whether the provisioning writes this task to the firewall itself, as stored in the additional info, see
-        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>.
+        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>. Additional info that is no JSON object of strings,
+        /// e.g. written by an integration over the API, holds no mark: the task is shown like any other, so that a
+        /// malformed task cannot break the ticket filter it is read in.
         /// </summary>
-        public bool IsImplementedAutomatically() => GetAddInfoBoolValue(AdditionalInfoKeys.ImplementedAutomatically) == true;
+        public bool IsImplementedAutomatically()
+        {
+            try
+            {
+                return GetAddInfoBoolValue(AdditionalInfoKeys.ImplementedAutomatically) == true;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return false;
+            }
+        }
 
         /// <summary>
         /// Stores in the additional info whether the provisioning writes this task to the firewall itself; false removes

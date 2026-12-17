@@ -211,7 +211,7 @@ namespace FWO.Middleware.Server
         /// Removes the marks of the open tasks of a ticket whose request stopped, see <see cref="HandBackMarkedTasks"/>; a
         /// failure is only logged.
         /// </summary>
-        private async Task HandBackTasksOfStoppedProvisioning(ExternalRequest stoppedRequest)
+        internal async Task HandBackTasksOfStoppedProvisioning(ExternalRequest stoppedRequest)
         {
             try
             {

@@ -75,9 +75,10 @@ namespace FWO.Services.Workflow
         /// Persists the state of an implementation task. A task the provisioning wrote, or that reached the end state of
         /// the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be
         /// corrected, it is implemented by a person. The mark is looked up in the stored task as well, as the given one
-        /// may have been loaded before the provisioning marked it, e.g. in the monitoring. Only the middleware may write
-        /// the additional info: a task a person finishes in the UI loses its mark when the middleware runs the actions of
-        /// its new state, see <see cref="HandBackFinishedImplTask"/>.
+        /// may have been loaded before the provisioning marked it, e.g. in the monitoring. Only the middleware and admins
+        /// may write the additional info: an admin removes the mark in the UI as well, e.g. in the monitoring with the
+        /// state actions suppressed; a task another person finishes in the UI loses its mark when the middleware runs the
+        /// actions of its new state, see <see cref="HandBackFinishedImplTask"/>.
         /// </summary>
         private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
             NotificationPlaceholderData? placeholderData = null)
@@ -86,7 +87,8 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            if (!usedInMwServer)
+            bool writesAsAdmin = !usedInMwServer && apiConnection != null && userConfig.CanUseAnyRole(Roles.Admin);
+            if (!usedInMwServer && !writesAsAdmin)
             {
                 await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
                 return;
@@ -95,10 +97,17 @@ namespace FWO.Services.Workflow
             storedTicket ??= await dbAcc.LoadPreviousTicket(implTask.TicketId);
             await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
             bool marked = implTask.IsImplementedAutomatically() || StoredImplTask(storedTicket, implTask.Id)?.IsImplementedAutomatically() == true;
-            if (marked && IsImplTaskFinished(implTask))
+            if (!marked || !IsImplTaskFinished(implTask))
             {
-                await WriteMarks(implTask.TicketId, [(implTask, false)]);
+                return;
             }
+            if (writesAsAdmin)
+            {
+                // the role the page runs with may be another one of the admin, which may not write the additional info
+                await apiConnection!.RunWithRole(Roles.Admin, () => WriteMarks(implTask.TicketId, [(implTask, false)]));
+                return;
+            }
+            await WriteMarks(implTask.TicketId, [(implTask, false)]);
         }
 
         /// <summary>

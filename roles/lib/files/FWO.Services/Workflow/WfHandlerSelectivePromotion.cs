@@ -149,13 +149,24 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Promotes the tasks of a request task a person implements, and those of the request tasks bundled with it, so
-        /// that the bundle stays together; the request tasks and the ticket follow.
+        /// that the bundle stays together; the request tasks and the ticket follow. A failure, e.g. as the device specific
+        /// settings cannot be read, is reported like in the ticket scope and promotes nothing, so that the other actions of
+        /// the state still run.
         /// </summary>
         private async Task<bool> PromoteManualTasksOfRequestTask(WfReqTask reqTask, int targetStateId)
         {
             SetReqTaskEnv(reqTask);
             WfReqTask ticketTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id) ?? reqTask;
-            int promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId);
+            int promotedCount;
+            try
+            {
+                promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId);
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("promote_task"), "", true);
+                return false;
+            }
             if (promotedCount == 0)
             {
                 ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id);
@@ -499,12 +510,14 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Tells the acting user that nothing was promoted; promotions without a calling user only log it.
+        /// Tells the acting user that nothing was promoted, if the user promoted directly or by a button; promotions without
+        /// a calling user and the actions of a state event, e.g. an auto-forward after an approval, only log it, as the
+        /// state change the user made did happen.
         /// </summary>
         private void ReportNothingToPromote(WfObjectScopes scope, long objectId)
         {
             Log.WriteInfo(kSelectivePromotionLogTitle, $"No task of {scope} {objectId} could be promoted.");
-            if (!SystemContext || ActsForCaller)
+            if (ActsDirectlyForPerson)
             {
                 DisplayMessage(null, userConfig.GetText("promote_ticket"), userConfig.GetText(kNoTasksToPromoteTextKey), false);
             }

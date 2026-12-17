@@ -60,11 +60,11 @@ namespace FWO.Test
             return handler;
         }
 
-        /// <summary>A handler of the UI for an implementer, with database access through the given connection.</summary>
-        private static WfHandler CreateUiHandlerWithDatabase(ApiConnection api, List<string> messages)
+        /// <summary>A handler of the UI for an implementer (or the given role), with database access through the given connection.</summary>
+        private static WfHandler CreateUiHandlerWithDatabase(ApiConnection api, List<string> messages, string role = Roles.Implementer)
         {
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = [Roles.Implementer];
+            userConfig.User.Roles = [role];
             WfHandler handler = new((_, _, message, _) => messages.Add(message), userConfig, new ClaimsPrincipal(), api, null!, WorkflowPhases.implementation);
             SetMatrix(handler);
             ActionHandler actionHandler = new(api, handler);
@@ -144,6 +144,28 @@ namespace FWO.Test
             WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), ImplTask(11, true)));
 
             Assert.That(TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket), Is.False);
+        }
+
+        /// <summary>
+        /// Additional info that is no string dictionary, e.g. written by an integration over the API, holds no mark: the
+        /// filter shows the task and the other tasks instead of failing.
+        /// </summary>
+        [TestCase("{\"x\":1}")]
+        [TestCase("not json")]
+        public void TicketFilter_MalformedAdditionalInfo_ShowsTheTask(string additionalInfo)
+        {
+            WfImplTask malformed = ImplTask(11, false);
+            malformed.AdditionalInfo = additionalInfo;
+            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), malformed));
+
+            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(malformed.IsImplementedAutomatically(), Is.False);
+                Assert.That(shown, Is.True);
+                Assert.That(ImplTaskIds(ticket), Is.EqualTo(new List<long> { 11 }));
+            }
         }
 
         [TestCase(Roles.Admin)]
@@ -474,6 +496,32 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// An admin may write the additional info in the UI, e.g. in the monitoring with the state actions suppressed:
+        /// the mark of a task the admin finishes is removed there, with the admin role; an open task keeps it.
+        /// </summary>
+        [TestCase(kImplementedState, true)]
+        [TestCase(kOpenState, false)]
+        public async Task PersistImplTaskState_AdminInTheUi_RemovesTheMarkOfAFinishedTask(int stateId, bool removed)
+        {
+            WfImplTask implTask = ImplTask(10, false, stateId);
+            implTask.TicketId = kTicketId;
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            List<string> messages = [];
+
+            await InvokePersistImplTaskState(CreateUiHandlerWithDatabase(api, messages, Roles.Admin), implTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.EqualTo(1));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(removed ? new List<long> { 10 } : []));
+                Assert.That(api.WriteRoles, Is.EqualTo(removed ? new List<string?> { Roles.Admin } : []));
+                Assert.That(api.ActiveRole, Is.Null, "the role is switched back");
+                Assert.That(api.WrittenAdditionalInfos.All(info => !info.Contains(AdditionalInfoKeys.ImplementedAutomatically)), Is.True);
+                Assert.That(messages, Is.Empty);
+            }
+        }
+
         /// <summary>Only a marked task that reached the end state of the implementation phase is handed back.</summary>
         [TestCase(true, kImplementedState, true)]
         [TestCase(true, kOpenState, false)]
@@ -665,6 +713,22 @@ namespace FWO.Test
             /// <summary>Whether reading the stored mark of a single implementation task fails.</summary>
             public bool FailsImplTaskRead { get; init; }
 
+            /// <summary>The role set explicitly, null if none.</summary>
+            public string? ActiveRole { get; private set; }
+
+            /// <summary>The role set explicitly at each additional info write.</summary>
+            public List<string?> WriteRoles { get; } = [];
+
+            public override void SetRole(string role)
+            {
+                ActiveRole = role;
+            }
+
+            public override void SwitchBack()
+            {
+                ActiveRole = null;
+            }
+
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 ++QueryCount;
@@ -692,6 +756,7 @@ namespace FWO.Test
                 {
                     long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
                     UpdatedImplTaskIds.Add(id);
+                    WriteRoles.Add(ActiveRole);
                     WrittenAdditionalInfos.Add(variables?.GetType().GetProperty("additionalInfo")?.GetValue(variables)?.ToString() ?? "");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = RefusesUpdates ? -1 : id });
                 }

@@ -291,6 +291,36 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A request the sender discards as no supported ticket system is given, e.g. of the former Check Point path,
+        /// stopped the provisioning: nothing follows it, so the tasks marked while it blocked the ticket are handed back.
+        /// </summary>
+        [Test]
+        public async Task SenderRun_UnsupportedRequestDiscarded_HandsTheMarkedTasksBack()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            ExternalRequest request = Request(ExtStates.ExtReqRequested.ToString());
+            request.ImplTaskId = null;
+            request.ExtTicketSystem = "not json";
+            request.Locked = true;
+            apiConnection.OpenRequests.Add(request);
+            using ExternalRequestSender sender = new(apiConnection, new SimulatedGlobalConfig())
+            {
+                HandlerFactory = () => CreateHandler(apiConnection)
+            };
+
+            List<string> failedRequests = await sender.Run();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(failedRequests, Is.Empty);
+                Assert.That(request.ExtRequestState, Is.EqualTo(ExtStates.ExtReqDiscarded.ToString()));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>
         /// An admin closing a request while another request of the ticket carries the provisioning on, e.g. a request
         /// that had already finished, hands back only the task of the closed request; a single task written by its button
         /// carries nothing on, so all tasks are handed back beside it.

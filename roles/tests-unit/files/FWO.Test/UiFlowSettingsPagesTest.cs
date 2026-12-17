@@ -1227,7 +1227,7 @@ namespace FWO.Test
         }
 
         /// <summary>Rows of the management order for flow naming, the first table of the page.</summary>
-        private static IReadOnlyList<IElement> FindNamingOrderRows(IRenderedComponent<SettingsFlowGeneral> component)
+        private static List<IElement> FindNamingOrderRows(IRenderedComponent<SettingsFlowGeneral> component)
         {
             return component.Find("table").QuerySelectorAll("tbody tr").ToList();
         }

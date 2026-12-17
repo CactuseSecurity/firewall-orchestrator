@@ -391,6 +391,92 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_RemovesCommunicationsOfAutoCalculatedZoneWithEmptyCommunicationTo()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateReimportConnection(CreateMatrixZonesWithInternetCommunication());
+            ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string result = await import.Run(
+                "internet-without-communications.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24"),
+                    CreateAutoInternetZone([])),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from internet-without-communications.json"));
+                Assert.That(result, Does.Contain("removed connections: 1"));
+                Assert.That(CommunicationDeletions(apiConnection, kInternetZoneId), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Run_RemovesCommunicationsOfAutoCalculatedZoneOmittedFromDocument()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateReimportConnection(CreateMatrixZonesWithInternetCommunication());
+            ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string result = await import.Run(
+                "internet-omitted.json",
+                CreateImportJson("Matrix A", CreateZone("zone-a", "Zone A", "192.0.2.0/24")),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from internet-omitted.json"));
+                Assert.That(result, Does.Contain("removed connections: 1"));
+                Assert.That(result, Does.Contain("Deleted: 0"));
+                Assert.That(CommunicationDeletions(apiConnection, kInternetZoneId), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Run_KeepsCommunicationsOfAutoCalculatedZoneListedInDocument()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateReimportConnection(CreateMatrixZonesWithInternetCommunication());
+            ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string result = await import.Run(
+                "internet-unchanged.json",
+                CreateImportJson(
+                    "Matrix A",
+                    CreateZone("zone-a", "Zone A", "192.0.2.0/24"),
+                    CreateAutoInternetZone(kZoneADestination)),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.Contain("Inserted connections: 0"));
+                Assert.That(result, Does.Contain("removed connections: 0"));
+                Assert.That(CommunicationDeletions(apiConnection, kInternetZoneId), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Run_OmittedAutoCalculatedZoneWithoutCommunications_RemovesNothing()
+        {
+            ZoneMatrixImportApiConnection apiConnection = CreateReimportConnection(CreateMatrixZonesWithAutoCalculatedZones());
+            ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string result = await import.Run(
+                "special-zones-omitted.json",
+                CreateImportJson("Matrix A", CreateZone("zone-a", "Zone A", "192.0.2.0/24")),
+                "tester",
+                "cn=tester");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Does.StartWith("Ok: Imported from special-zones-omitted.json"));
+                Assert.That(result, Does.Contain("removed connections: 0"));
+            });
+        }
+
+        [Test]
         public async Task Run_StillDeactivatesStaleZonesBesideAutoCalculatedOnes()
         {
             ZoneMatrixImportApiConnection apiConnection = new()
@@ -1576,6 +1662,44 @@ namespace FWO.Test
                 CreateExistingZone(103, NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString, "Undefined internal");
             undefinedInternalZone.IsAutoCalculatedUndefinedInternalZone = true;
             return [CreateExistingZone(101, "zone-a", "Zone A"), internetZone, undefinedInternalZone];
+        }
+
+        private const int kInternetZoneId = 102;
+
+        /// <summary>
+        /// Connection for a reimport into the existing imported matrix 55, answering every zone query with the given zones.
+        /// </summary>
+        private static ZoneMatrixImportApiConnection CreateReimportConnection(List<NetworkZone> matrixZones)
+        {
+            ZoneMatrixImportApiConnection apiConnection = new()
+            {
+                MatrixByNameResponse = [new ComplianceCriterion { Id = 55, Name = "Matrix A", ImportSource = "seed.json" }],
+                Managements = CreateDeviceInventory()
+            };
+            apiConnection.MatrixZoneResponses.Add(matrixZones);
+            return apiConnection;
+        }
+
+        /// <summary>
+        /// Matrix zones whose auto-calculated internet zone already allows communication to zone A.
+        /// </summary>
+        private static List<NetworkZone> CreateMatrixZonesWithInternetCommunication()
+        {
+            List<NetworkZone> zones = CreateMatrixZonesWithAutoCalculatedZones();
+            NetworkZone zoneA = zones.Single(zone => zone.IdString == "zone-a");
+            zones.Single(zone => zone.IsAutoCalculatedInternetZone).AllowedCommunicationDestinations = [zoneA];
+            return zones;
+        }
+
+        /// <summary>
+        /// Communication deletions the import sent for the zone with the given id.
+        /// </summary>
+        private static List<object> CommunicationDeletions(ZoneMatrixImportApiConnection apiConnection, int zoneId)
+        {
+            return [.. apiConnection.Calls
+                .Where(call => call.Query == NetworkZoneQueries.updateNetworkZone
+                    && ReadProperty(call.Variables, "networkZoneId") is int id && id == zoneId)
+                .SelectMany(call => ((System.Collections.IEnumerable)ReadProperty(call.Variables, "deleteZoneCommunicationExp")!).Cast<object>())];
         }
 
         private static List<NetworkZone> CreateReloadedZonesWithAutoInternet()

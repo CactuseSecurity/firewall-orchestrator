@@ -427,7 +427,7 @@ namespace FWO.Middleware.Server
             {
                 ZoneIds.Add(zone.IdString, zone.Id);
             }
-            foreach (var incomingZone in importedMatrix.NetworkZones)
+            foreach (NetworkZoneData incomingZone in ZonesWithCommunicationsToSync(importedMatrix))
             {
                 (int inserts, int removes) = await SaveZoneConnections(incomingZone);
                 counters.InsertConnection += inserts;
@@ -440,6 +440,21 @@ namespace FWO.Middleware.Server
             Log.WriteInfo(LogMessageTitle, messageText);
             await AddLogEntry(GlobalConst.kImportZoneMatrixData, 0, LevelFile, messageText);
             return messageText;
+        }
+
+        /// <summary>
+        /// Returns the zones of the import file plus every auto-calculated zone of the matrix the file omits.
+        /// An omitted special zone is synchronized with no communications, so it loses its outgoing communications
+        /// like any zone whose communication_to is empty.
+        /// </summary>
+        private List<NetworkZoneData> ZonesWithCommunicationsToSync(ImportNwZoneMatrixData importedMatrix)
+        {
+            HashSet<string> importedIdStrings = [.. importedMatrix.NetworkZones.Select(zone => zone.IdString)];
+            List<NetworkZoneData> omittedSpecialZones = [.. ExistingZones
+                .Where(zone => (zone.IsAutoCalculatedInternetZone || zone.IsAutoCalculatedUndefinedInternalZone)
+                    && !importedIdStrings.Contains(zone.IdString))
+                .Select(zone => new NetworkZoneData { IdString = zone.IdString, Name = zone.Name })];
+            return [.. importedMatrix.NetworkZones, .. omittedSpecialZones];
         }
 
         /// <summary>

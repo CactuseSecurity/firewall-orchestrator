@@ -59,7 +59,8 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Creates the new member services that the task brings along with their protocol, before they are used in the
-        /// group. Members naming an existing firewall service are expected to exist.
+        /// group. Members naming an existing firewall service, and members to add after their creation by an object task
+        /// of their own (addAfterCreation), are expected to exist.
         /// </summary>
         private static List<FirewallWriteStep> MemberServiceSteps(WfImplTask implTask, List<WfImplElement> members, FirewallVendorProfile profile)
         {

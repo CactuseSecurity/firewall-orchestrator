@@ -115,7 +115,8 @@ namespace FWO.Services.Modelling
         /// <summary>
         /// Requests the services a rule task references that are missing on the management as objects of their own, before
         /// the rule tasks; an app requests only its own and global services. Members of resolved service groups are services
-        /// of the rule; members of service groups written as groups are created by the group task itself.
+        /// of the rule; members of service groups written as groups are requested with their group, see
+        /// <see cref="NewServiceGroupMember"/>.
         /// </summary>
         /// <param name="conn">The connection of the rule task.</param>
         /// <param name="mgt">The management.</param>
@@ -130,27 +131,77 @@ namespace FWO.Services.Modelling
             IEnumerable<ModellingService> ruleServices = ResolvesServiceGroups(mgt)
                 ? ModellingServiceWrapper.Resolve(conn.Services).Concat(ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups).SelectMany(group => ModellingServiceWrapper.Resolve(group.Services)))
                 : ModellingServiceWrapper.Resolve(conn.Services);
-            foreach (ModellingService service in ruleServices.Where(service => service.IsGlobal || service.AppId == owner.Id))
+            foreach (ModellingService service in ruleServices.Where(IsOwnOrGlobal))
             {
                 ownServices.TryAdd(ServiceNaming.GeneratedName(service), service);
             }
             foreach (WfReqElement element in taskElements.Where(element => element.Field == ElemFieldType.service.ToString() && element.GroupName == null))
             {
-                string name = element.Name ?? "";
-                string title = userConfig.GetText("new_service") + name;
-                if (ownServices.TryGetValue(name, out ModellingService? service) && ProdService(mgt, name) == null && !IsRequested(TaskList, title, mgt))
+                if (ownServices.TryGetValue(element.Name ?? "", out ModellingService? service))
                 {
-                    TaskList.Add(new()
-                    {
-                        Title = title,
-                        TaskType = WfTaskType.object_create.ToString(),
-                        RequestAction = RequestAction.create.ToString(),
-                        ManagementId = mgt.Id,
-                        OnManagement = mgt,
-                        Elements = [ServiceElement(service, RequestAction.create, null, mgt)]
-                    });
+                    RequestServiceObject(service, mgt);
                 }
             }
+        }
+
+        private bool IsOwnOrGlobal(ModellingService service) => service.IsGlobal || service.AppId == owner.Id;
+
+        /// <summary>
+        /// Requests a service that is missing on the management under its generated name in an object task of its own,
+        /// once per management; only own and global services, as an app requests no services of other apps.
+        /// </summary>
+        /// <returns>Whether the service is present on the management or requested as object of its own.</returns>
+        private bool RequestServiceObject(ModellingService service, Management mgt)
+        {
+            string name = ServiceNaming.GeneratedName(service);
+            if (ProdService(mgt, name) != null)
+            {
+                return true;
+            }
+            if (!IsOwnOrGlobal(service))
+            {
+                return false;
+            }
+            string title = userConfig.GetText("new_service") + name;
+            if (!IsRequested(TaskList, title, mgt))
+            {
+                TaskList.Add(new()
+                {
+                    Title = title,
+                    TaskType = WfTaskType.object_create.ToString(),
+                    RequestAction = RequestAction.create.ToString(),
+                    ManagementId = mgt.Id,
+                    OnManagement = mgt,
+                    Elements = [ServiceElement(service, RequestAction.create, null, mgt)]
+                });
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The new members of a service group written as a group, each with its values only once. Object tasks for missing
+        /// members are added before the group task, which the caller adds afterwards.
+        /// </summary>
+        private List<WfReqElement> NewServiceGroupMembers(IEnumerable<ModellingService> members, string groupName, Management mgt)
+        {
+            List<WfReqElement> elements = [];
+            foreach (ModellingService member in members)
+            {
+                elements.Add(NewServiceGroupMember(member, groupName, mgt));
+            }
+            return [.. elements.DistinctBy(ServiceKey)];
+        }
+
+        /// <summary>
+        /// A new member of a service group written as a group. Where services are requested as objects, a member that is
+        /// present on the management or requested in an object task of its own is only added to the group
+        /// (addAfterCreation). Else the group task brings the member with its values along and creates it, also a missing
+        /// service of another app.
+        /// </summary>
+        private WfReqElement NewServiceGroupMember(ModellingService member, string groupName, Management mgt)
+        {
+            bool createdSeparately = RequestsServiceObjectsOn(mgt) && RequestServiceObject(member, mgt);
+            return ServiceElement(member, createdSeparately ? RequestAction.addAfterCreation : RequestAction.create, groupName, mgt);
         }
 
         /// <summary>
@@ -201,8 +252,7 @@ namespace FWO.Services.Modelling
             HashSet<string> modelledMembers = new(members.Select(member => ServiceRequestName(member, mgt)), StringComparer.OrdinalIgnoreCase);
             List<WfReqElement> changes =
             [
-                .. members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))).Select(member => ServiceElement(member, RequestAction.create, groupName, mgt))
-                    .DistinctBy(ServiceKey),
+                .. NewServiceGroupMembers(members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))), groupName, mgt),
                 .. prodMembers.Where(name => !modelledMembers.Contains(name)).Select(name => new WfReqElement
                 {
                     RequestAction = RequestAction.delete.ToString(),

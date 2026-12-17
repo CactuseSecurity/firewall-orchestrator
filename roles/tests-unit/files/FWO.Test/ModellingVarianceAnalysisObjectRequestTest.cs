@@ -36,7 +36,10 @@ namespace FWO.Test
         private static readonly List<string?> kOneGeneratedName = ["tcp_8080"];
         private static readonly List<string?> kTwoModelledNames = ["Web8080", "Proxy8080"];
         private static readonly List<string> kOnlyAccess = [WfTaskType.access.ToString()];
-        private static readonly List<(string?, string)> kGroupChanges = [("tcp_8080", "create"), ("tcp_22", "delete")];
+        private static readonly ModellingService Foreign = new() { Id = 10, Name = "Foreign9000", Port = 9000, ProtoId = 6, AppId = 2, Protocol = new() { Id = 6, Name = "TCP" } };
+        private static readonly List<(string?, string)> kGroupChanges = [("tcp_8080", "addAfterCreation"), ("tcp_22", "delete")];
+        private static readonly List<(string?, string)> kMembersCreatedSeparately = [("tcp_8080", "addAfterCreation"), ("esp_all", "addAfterCreation"), ("tcp_9000", "create")];
+        private static readonly List<(string?, string)> kMembersCreatedByTheGroup = [("Web8080", "create"), ("IPsec", "create"), ("Foreign9000", "create")];
         private static readonly List<(string?, string)> kOwnRemovedForeignKept = [("20291231", "delete"), ("Weekend", "unchanged")];
         private static readonly List<(string?, string)> kForeignRemoved = [("Weekend", "delete")];
         private static readonly List<string?> kKeptServiceNames = ["http-alt", "tcp_443", null];
@@ -386,6 +389,38 @@ namespace FWO.Test
                 Assert.That(ServiceNames(withoutSwitch.Single()), Is.EquivalentTo(kTwoModelledNames), "different names are different objects on the firewall");
                 Assert.That(groupTasks.Single(task => task.TaskType == WfTaskType.group_create.ToString()).Elements.Select(element => element.Name),
                     Is.EqualTo(kOneGeneratedName));
+            });
+        }
+
+        [Test]
+        public async Task MissingGroupMembers_AreRequestedAsObjectsAndOnlyAddedToTheGroup()
+        {
+            SimulatedUserConfig userConfig = Config(false);
+            ModellingServiceGroup group = new()
+            {
+                Id = 4, Name = "Web", IdString = "SG001", AppId = 1,
+                Services = [new() { Content = Web }, new() { Content = Esp }, new() { Content = Foreign }]
+            };
+            ModellingConnection connection = Connection(false);
+            connection.Services = [new() { Content = Web }];
+            connection.ServiceGroups = [new() { Content = group }];
+            ModellingVarianceAnalysisTestApiConn apiConnection = CheckPoint();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
+            apiConnection.ManagementServices = [new() { Id = 2, Name = "esp_all" }];
+
+            List<WfReqTask> tasks = await Request(apiConnection, userConfig, connection);
+            List<WfReqTask> withoutSwitch = await Request(apiConnection, Config(false, servicesAsObjects: false), connection);
+
+            WfReqTask objectTask = tasks.Single(task => task.TaskType == WfTaskType.object_create.ToString());
+            WfReqTask groupTask = tasks.Single(task => task.TaskType == WfTaskType.group_create.ToString());
+            Assert.Multiple(() =>
+            {
+                Assert.That(objectTask.Title, Is.EqualTo(userConfig.GetText("new_service") + "tcp_8080"), "the own service once, also used directly; the global one is present, the foreign one not requested");
+                Assert.That(tasks.IndexOf(objectTask), Is.LessThan(tasks.IndexOf(groupTask)));
+                Assert.That(groupTask.Elements.Select(element => (element.Name, element.RequestAction)), Is.EquivalentTo(kMembersCreatedSeparately));
+                Assert.That(withoutSwitch.Any(task => task.TaskType == WfTaskType.object_create.ToString()), Is.False);
+                Assert.That(withoutSwitch.Single(task => task.TaskType == WfTaskType.group_create.ToString()).Elements.Select(element => (element.Name, element.RequestAction)),
+                    Is.EquivalentTo(kMembersCreatedByTheGroup));
             });
         }
 

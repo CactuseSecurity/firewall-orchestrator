@@ -707,8 +707,7 @@ namespace FWO.Services.Modelling
 
         private void RequestNewServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
-            List<WfReqElement> groupMembers = [.. ModellingServiceWrapper.Resolve(svcGrp.Services)
-                .Select(svc => ServiceElement(svc, RequestAction.create, svcGrp.FirewallName(), mgt)).DistinctBy(ServiceKey)];
+            List<WfReqElement> groupMembers = NewServiceGroupMembers(ModellingServiceWrapper.Resolve(svcGrp.Services), svcGrp.FirewallName(), mgt);
             Dictionary<string, string> addInfo = ServiceGroupAddInfo(svcGrp);
             TaskList.Add(new()
             {

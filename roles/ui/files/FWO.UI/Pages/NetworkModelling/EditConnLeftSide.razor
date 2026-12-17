@@ -151,7 +151,7 @@
                 </div>
             }
             <EditConnTimeObjects ConnHandler="ConnHandler" ConnHandlerChanged="ConnHandlerChanged" Handler="timeObjectHandler"
-                HandlerChanged="StateHasChanged" OverviewMode="OverviewMode"/>
+                HandlerChanged="StateHasChanged" Container="Container" OverviewMode="OverviewMode"/>
             @if(!ConnHandler.ActConn.IsInterface && !ConnHandler.ActConn.IsCommonService && ConnHandler.ActConn.UsedInterfaceId == null)
             {
                 <br><br>
@@ -234,6 +234,8 @@
         <EditTimeObject @bind-Display="timeObjectHandler.EditMode" Handler="timeObjectHandler" OnSaved="AfterTimeObjectSaved"/>
         <ConfirmDelete @bind-Display="timeObjectHandler.DeleteMode" PerformAction="timeObjectHandler.Delete" AllowedRoles="@Roles.Modeller"
             Title="@userConfig.GetText("delete_time_object")" DeleteMessage="@(userConfig.GetText("U9049") + timeObjectHandler.ActTimeObject.Name + "?")"/>
+        <ConfirmDelete @bind-Display="timeObjectHandler.RemoveMode" PerformAction="timeObjectHandler.Remove" AllowedRoles="@Roles.Modeller" Remove="true"
+            Title="@userConfig.GetText("remove_time_object_from_list")" DeleteMessage="@(userConfig.GetText("U9050") + timeObjectHandler.ActTimeObject.Name + "?")"/>
     }
 }
 
@@ -311,10 +313,22 @@
         }
     }
 
-    /// <summary>A changed time object is shown with its new period on the connection that uses it.</summary>
+    /// <summary>
+    /// A changed time object is shown with its new period on the connection that uses it. One taken over while editing a
+    /// connection is given to it, as it was looked for to be used there.
+    /// </summary>
     private async Task AfterTimeObjectSaved(ModellingTimeObject timeObject)
     {
-        if (ConnHandler != null && ConnHandler.ActConn.TimeObjectId == timeObject.Id)
+        if (ConnHandler == null)
+        {
+            return;
+        }
+        bool takenOverForConnection = !OverviewMode && !ConnHandler.ReadOnly && timeObjectHandler?.LastSaveTookOver == true;
+        if (takenOverForConnection)
+        {
+            ConnHandler.ActConn.TimeObjectId = timeObject.Id;
+        }
+        if (ConnHandler.ActConn.TimeObjectId == timeObject.Id)
         {
             ConnHandler.ActConn.TimeObject = new(timeObject);
             await ConnHandlerChanged.InvokeAsync(ConnHandler);

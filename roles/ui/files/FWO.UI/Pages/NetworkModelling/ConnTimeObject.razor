@@ -6,7 +6,11 @@
 {
     <div class="form-group row mt-2 me-auto">
         <label class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9090"))">@(userConfig.GetText("time_object")):</label>
-        <label class="col-sm-7 col-form-label col-form-label-sm">@DisplayTimeObject()</label>
+        <div class="col-sm-7">
+            <div class="@SlotClass()" @ondragover:preventDefault="true" @ondrop="HandleDrop">
+                <span class="col-form-label col-form-label-sm d-block">@DisplayTimeObject()</span>
+            </div>
+        </div>
         @if (!ConnHandler.ReadOnly && ConnHandler.ActConn.TimeObjectId != null)
         {
             <div class="col-sm-2">
@@ -25,6 +29,30 @@
     [Parameter]
     public EventCallback<ModellingConnectionHandler> ConnHandlerChanged { get; set; }
 
+    /// <summary>Carries a time object dragged from the library; dropping it here replaces the time object of the connection.</summary>
+    [Parameter]
+    public ModellingDnDContainer Container { get; set; } = new();
+
+    /// <summary>The field is a drop target while the connection can be changed.</summary>
+    private string SlotClass() => ConnHandler == null || ConnHandler.ReadOnly ? "" : "bg-secondary dropzone rounded px-2";
+
+    /// <summary>
+    /// Gives the connection the dropped time object, replacing the one it has, as a connection has at most one; it is
+    /// written when the connection is saved. Other dropped objects are ignored.
+    /// </summary>
+    private async Task HandleDrop()
+    {
+        ModellingTimeObject? dropped = Container.TimeObjectElement;
+        Container.Clear();
+        if (ConnHandler == null || ConnHandler.ReadOnly || dropped == null)
+        {
+            return;
+        }
+        ConnHandler.ActConn.TimeObjectId = dropped.Id;
+        ConnHandler.ActConn.TimeObject = new(dropped);
+        await ConnHandlerChanged.InvokeAsync(ConnHandler);
+    }
+
     /// <summary>The time object of the connection with its period, or a text saying that the connection is valid at all times.</summary>
     private string DisplayTimeObject()
     {
@@ -33,7 +61,7 @@
         {
             return userConfig.GetText("no_time_object");
         }
-        string start = timeObject.StartDate == null ? userConfig.GetText("at_once") : userConfig.FormatDate(timeObject.StartDate.Value);
+        string start = timeObject.StartDate == null ? userConfig.GetText("immediately") : userConfig.FormatDate(timeObject.StartDate.Value);
         return $"{timeObject.Name} ({start} - {userConfig.FormatDate(timeObject.EndDate)})";
     }
 

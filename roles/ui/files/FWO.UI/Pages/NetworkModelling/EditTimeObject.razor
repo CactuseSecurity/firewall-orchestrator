@@ -13,12 +13,14 @@
             <div class="form-group row mt-2">
                 <label for="timeObjectStart" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9088"))">@(userConfig.GetText("start_date")):</label>
                 <div class="col-sm-5">
-                    <input id="timeObjectStart" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.StartDate" />
+                    <input id="timeObjectStart" type="date" class="form-control form-control-sm" disabled="@(ReadOnly || Handler.StartImmediately)" @bind="Handler.StartDate" @bind:after="Handler.RefreshTakeOver" />
                 </div>
-                @if (Handler.StartDate == null || Handler.StartDate <= userConfig.Today())
-                {
-                    <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("at_once"))</label>
-                }
+                <div class="col-sm-3 d-flex align-items-center">
+                    <div class="form-check">
+                        <input id="timeObjectStartImmediately" type="checkbox" class="form-check-input" disabled="@ReadOnly" @bind="Handler.StartImmediately" @bind:after="Handler.RefreshTakeOver" />
+                        <label for="timeObjectStartImmediately" class="form-check-label">@(userConfig.GetText("immediately"))</label>
+                    </div>
+                </div>
             </div>
             <div class="form-group row mt-2">
                 <label for="timeObjectEnd" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9089"))">@(userConfig.GetText("end_date"))*:</label>
@@ -51,18 +53,22 @@
                 {
                     <span>@(userConfig.GetText("not_used_anywhere"))</span>
                 }
-                @foreach (ModellingConnection connection in Handler.Usage)
+                else
                 {
-                    <div class="row">
-                        <span class="col-sm-7">@connection.Name</span>
-                        <span class="col-sm-5">
-                            @(connection.App.Name)
-                            @if (Handler.IsOtherApp(connection))
-                            {
-                                <span class="badge bg-warning ms-1">@(userConfig.GetText("other_app"))</span>
-                            }
-                        </span>
-                    </div>
+                    <Table TableClass="table table-bordered table-sm th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="ModellingConnection"
+                            Items="Handler.Usage" PageSize="0">
+                        <Column TableItem="ModellingConnection" Title="@(userConfig.GetText("id"))" Field="@(connection => connection.Id)" Sortable="true" />
+                        <Column TableItem="ModellingConnection" Title="@(userConfig.GetText("connection"))" Field="@(connection => connection.Name)" Sortable="true" />
+                        <Column TableItem="ModellingConnection" Title="@(userConfig.GetText("owner"))" Field="@(connection => connection.App.Name)" Sortable="true">
+                            <Template>
+                                @(context.App.Name)
+                                @if (Handler.IsOtherApp(context))
+                                {
+                                    <span class="badge bg-warning ms-1">@(userConfig.GetText("other_app"))</span>
+                                }
+                            </Template>
+                        </Column>
+                    </Table>
                 }
             }
         </Body>
@@ -107,14 +113,19 @@
     private bool ReadOnly => Handler != null && !Handler.AddMode && Handler.UsedByOtherApps;
 
     /// <summary>
-    /// The name of the time object: the preview of the generated name once an end date is entered, marked as preliminary,
-    /// as the final name is chosen when saving; the name of an existing time object whose end date is unchanged.
+    /// The name of the time object: the existing time object with the same period that saving takes over, else the
+    /// preview of the generated name once an end date is entered, marked as preliminary, as the final name is chosen when
+    /// saving; the name of an existing time object whose end date is unchanged.
     /// </summary>
     private string NameDisplay()
     {
         if (Handler == null)
         {
             return "";
+        }
+        if (Handler.TakeOverCandidate != null)
+        {
+            return $"{userConfig.GetText("time_object_taken_over")} {Handler.TakeOverCandidate.Name}";
         }
         if (Handler.PreviewName == null)
         {
@@ -129,7 +140,7 @@
 
     private string DisplayPeriod(ModellingTimeObject timeObject)
     {
-        string start = timeObject.StartDate == null ? userConfig.GetText("at_once") : userConfig.FormatDate(timeObject.StartDate.Value);
+        string start = timeObject.StartDate == null ? userConfig.GetText("immediately") : userConfig.FormatDate(timeObject.StartDate.Value);
         return $"{start} - {userConfig.FormatDate(timeObject.EndDate)}";
     }
 
@@ -137,6 +148,7 @@
     {
         if (Handler != null)
         {
+            Handler.StartImmediately = existing.StartDate == null;
             Handler.StartDate = existing.StartDate;
             Handler.EndDate = existing.EndDate;
             await Save();

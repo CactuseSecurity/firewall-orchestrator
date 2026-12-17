@@ -419,6 +419,8 @@ ALTER TABLE modelling.service_connection ADD CONSTRAINT modelling_service_connec
 ALTER TABLE modelling.service_connection ADD CONSTRAINT modelling_service_connection_connection_foreign_key FOREIGN KEY (connection_id) REFERENCES modelling.connection(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE modelling.connection ADD CONSTRAINT modelling_connection_time_object_foreign_key FOREIGN KEY (time_object_id) REFERENCES modelling.time_object(id) ON UPDATE RESTRICT ON DELETE RESTRICT;
 ALTER TABLE modelling.time_object ADD CONSTRAINT modelling_time_object_owner_foreign_key FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
+ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_time_objects_owner_foreign_key FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_time_objects_time_object_foreign_key FOREIGN KEY (time_object_id) REFERENCES modelling.time_object(id) ON UPDATE RESTRICT ON DELETE CASCADE;
 ALTER TABLE change_history ADD CONSTRAINT change_history_owner_foreign_key FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 ALTER TABLE change_history ADD CONSTRAINT change_history_ticket_foreign_key FOREIGN KEY (ticket_id) REFERENCES request.ticket(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 ALTER TABLE modelling.selected_objects ADD CONSTRAINT modelling_selected_objects_owner_foreign_key FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE CASCADE;

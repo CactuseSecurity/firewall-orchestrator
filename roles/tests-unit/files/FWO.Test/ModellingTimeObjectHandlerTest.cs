@@ -45,6 +45,8 @@ namespace FWO.Test
                     _ when query == ModellingQueries.newTimeObject => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 42 }] },
                     _ when query == ModellingQueries.updateTimeObject => new ReturnId(),
                     _ when query == ModellingQueries.deleteTimeObject => new object(),
+                    _ when query == ModellingQueries.addSelectedTimeObject => new object(),
+                    _ when query == ModellingQueries.removeSelectedTimeObject => new object(),
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };
                 return Task.FromResult((QueryResponseType)result);
@@ -70,6 +72,8 @@ namespace FWO.Test
                 ["add_time_object"] = "add",
                 ["edit_time_object"] = "edit",
                 ["delete_time_object"] = "delete",
+                ["remove_time_object_from_list"] = "remove",
+                ["E9052"] = "E9052",
                 ["fetch_data"] = "fetch"
             };
             return userConfig;
@@ -89,6 +93,7 @@ namespace FWO.Test
             TimeObjectApiConnection apiConnection = new();
             (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
             handler.Create();
+            handler.StartImmediately = false;
             handler.StartDate = new DateOnly(2000, 1, 1);
             handler.EndDate = kEnd;
 
@@ -121,7 +126,10 @@ namespace FWO.Test
             {
                 Assert.That(saved, Is.SameAs(existing));
                 Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.newTimeObject));
+                Assert.That(apiConnection.Queries, Does.Contain(ModellingQueries.addSelectedTimeObject), "a time object of another app stays in the library");
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.LastVariables, "timeObjectId"), Is.EqualTo(7));
                 Assert.That(handler.TimeObjects, Has.Member(existing));
+                Assert.That(handler.LastSaveTookOver, Is.True);
             });
         }
 
@@ -168,10 +176,11 @@ namespace FWO.Test
             (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection, "{\"timeObjectUserChars\":3,\"timeObjectDateFormat\":\"yyMMdd\"}");
             handler.Create();
             ModellingTimeObject? withoutEnd = await handler.Save();
+            handler.StartImmediately = false;
             handler.StartDate = new DateOnly(2031, 1, 1);
             handler.EndDate = kEnd;
             ModellingTimeObject? startAfterEnd = await handler.Save();
-            handler.StartDate = null;
+            handler.StartImmediately = true;
             apiConnection.FirewallNames = [.. Enumerable.Range(2, 98).Select(counter => new FirewallTimeObjectName { Name = $"ima301231_{counter}" })
                 .Append(new FirewallTimeObjectName { Name = "ima301231" })];
             ModellingTimeObject? withCounter = await handler.Save();
@@ -214,6 +223,7 @@ namespace FWO.Test
             (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
             await handler.Load();
             await handler.Edit(handler.TimeObjects[0]);
+            handler.StartImmediately = false;
             handler.StartDate = new DateOnly(2030, 7, 1);
             ModellingTimeObject? startChanged = await handler.Save();
             await handler.Edit(handler.TimeObjects[0]);
@@ -236,7 +246,7 @@ namespace FWO.Test
             TimeObjectApiConnection apiConnection = new() { SameEnd = [new() { Id = 9, Name = "20301231_2", EndDate = kEnd }] };
             (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
             await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20301231", StartDate = new DateOnly(2030, 7, 1), EndDate = kEnd });
-            handler.StartDate = null;
+            handler.StartImmediately = true;
 
             ModellingTimeObject? saved = await handler.Save();
 
@@ -313,6 +323,106 @@ namespace FWO.Test
                 Assert.That(unchangedEnd, Is.Empty, "a time object keeps its name while its end stays");
                 Assert.That(changedEnd, Is.EqualTo("20310131"));
                 Assert.That(handler.SameEndDate, Is.Empty, "suggestions are only made for new time objects");
+            });
+        }
+
+        [Test]
+        public async Task StartImmediately_ClearsTheStartAndOtherwiseNeedsAStartDate()
+        {
+            TimeObjectApiConnection apiConnection = new();
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            handler.Create();
+            bool newStartsImmediately = handler.StartImmediately;
+            handler.StartImmediately = false;
+            handler.EndDate = kEnd;
+            ModellingTimeObject? withoutStart = await handler.Save();
+            handler.StartDate = new DateOnly(2030, 7, 1);
+            handler.StartImmediately = true;
+            DateOnly? startAfterChecking = handler.StartDate;
+            ModellingTimeObject? immediately = await handler.Save();
+            await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20301231", StartDate = new DateOnly(2030, 7, 1), EndDate = kEnd });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(newStartsImmediately, Is.True);
+                Assert.That(withoutStart, Is.Null);
+                Assert.That(messages, Is.EqualTo(new List<string> { "E5102" }), "without the box a start date is mandatory");
+                Assert.That(startAfterChecking, Is.Null);
+                Assert.That(immediately?.StartDate, Is.Null);
+                Assert.That(handler.StartImmediately, Is.False, "a time object with start date is opened without the box");
+            });
+        }
+
+        [Test]
+        public async Task TakeOver_KeepsOwnTimeObjectsWithoutSelectingThem()
+        {
+            ModellingTimeObject own = new() { Id = 8, Name = "20301231", EndDate = kEnd, AppId = kAppId };
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [own] };
+            (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = kEnd;
+
+            ModellingTimeObject? saved = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved, Is.SameAs(own));
+                Assert.That(handler.IsOwn(own), Is.True);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.addSelectedTimeObject));
+            });
+        }
+
+        [Test]
+        public async Task TakeOverCandidate_FollowsTheEnteredPeriod()
+        {
+            ModellingTimeObject immediately = new() { Id = 7, Name = "20301231", EndDate = kEnd };
+            ModellingTimeObject fromJuly = new() { Id = 9, Name = "20301231_2", StartDate = new DateOnly(2030, 7, 1), EndDate = kEnd };
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [immediately, fromJuly] };
+            (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = kEnd;
+            await handler.RefreshSuggestions();
+            ModellingTimeObject? withImmediateStart = handler.TakeOverCandidate;
+            handler.StartImmediately = false;
+            handler.StartDate = new DateOnly(2030, 7, 1);
+            handler.RefreshTakeOver();
+            ModellingTimeObject? withStartInJuly = handler.TakeOverCandidate;
+            handler.StartDate = new DateOnly(2030, 8, 1);
+            handler.RefreshTakeOver();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withImmediateStart, Is.SameAs(immediately));
+                Assert.That(withStartInJuly, Is.SameAs(fromJuly));
+                Assert.That(handler.TakeOverCandidate, Is.Null, "another period creates a new time object");
+            });
+        }
+
+        [Test]
+        public async Task RemoveFromList_OnlyWhileNoConnectionOfTheAppUsesIt()
+        {
+            ModellingTimeObject foreign = new() { Id = 7, Name = "20301231", EndDate = kEnd, AppId = kOtherAppId };
+            TimeObjectApiConnection apiConnection = new() { Usage = [new() { Id = 1, Name = "own", AppId = kAppId }] };
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            await handler.Load();
+            handler.TimeObjects.Add(foreign);
+            await handler.RequestRemove(foreign);
+            bool removeAskedWhileUsed = handler.RemoveMode;
+            apiConnection.Usage = [new() { Id = 2, Name = "foreign", AppId = kOtherAppId }];
+            await handler.RequestRemove(foreign);
+            bool removeAskedWhenUnused = handler.RemoveMode;
+            await handler.Remove();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.IsOwn(foreign), Is.False);
+                Assert.That(removeAskedWhileUsed, Is.False);
+                Assert.That(messages, Is.EqualTo(new List<string> { "E9052" }));
+                Assert.That(removeAskedWhenUnused, Is.True, "usage by other apps does not keep it in this list");
+                Assert.That(apiConnection.Queries, Does.Contain(ModellingQueries.removeSelectedTimeObject));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.deleteTimeObject), "the time object itself is kept");
+                Assert.That(handler.TimeObjects, Does.Not.Contain(foreign));
+                Assert.That(handler.RemoveMode, Is.False);
             });
         }
 

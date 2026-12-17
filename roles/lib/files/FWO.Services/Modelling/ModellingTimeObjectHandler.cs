@@ -8,9 +8,9 @@ using FWO.Data.Modelling;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Manages the time objects of the network modelling: the time objects an app uses or created, the dialog to create
-    /// or change one and its deletion. Time objects belong to no app. One with the same period is taken over instead of
-    /// being created twice; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>) and gets a
+    /// Manages the time objects of the network modelling: the time objects an app created, took over or uses, the dialog
+    /// to create or change one, its deletion and the removal of a taken over one from the library. Time objects belong to
+    /// no app. One with the same period is taken over instead of being created twice and stays in the library; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>) and gets a
     /// counter if another time object in FWO or a foreign object on a firewall has it. A time object can only be changed
     /// while connections of other apps do not use it, and only be deleted while no connection uses it.
     /// </summary>
@@ -25,8 +25,24 @@ namespace FWO.Services.Modelling
         /// <summary>The time object of the dialog.</summary>
         public ModellingTimeObject ActTimeObject { get; private set; } = new();
 
-        /// <summary>Entered first day of validity; empty or not in the future means "at once".</summary>
+        /// <summary>Entered first day of validity, used without <see cref="StartImmediately"/>; a day not in the future means "immediately" as well.</summary>
         public DateOnly? StartDate { get; set; }
+
+        /// <summary>Whether the time object is valid immediately, without start date; setting it clears the entered start date.</summary>
+        public bool StartImmediately
+        {
+            get => startImmediately;
+            set
+            {
+                startImmediately = value;
+                if (value)
+                {
+                    StartDate = null;
+                }
+            }
+        }
+
+        private bool startImmediately = true;
 
         /// <summary>Entered last day of validity (mandatory).</summary>
         public DateOnly? EndDate { get; set; }
@@ -34,6 +50,13 @@ namespace FWO.Services.Modelling
         public bool AddMode { get; private set; }
         public bool EditMode { get; set; }
         public bool DeleteMode { get; set; }
+        public bool RemoveMode { get; set; }
+
+        /// <summary>Whether the last save took over an existing time object instead of creating or changing one.</summary>
+        public bool LastSaveTookOver { get; private set; }
+
+        /// <summary>The existing time object with the entered period, which saving a new time object takes over.</summary>
+        public ModellingTimeObject? TakeOverCandidate { get; private set; }
 
         /// <summary>The connections using the time object of the dialog.</summary>
         public List<ModellingConnection> Usage { get; private set; } = [];
@@ -53,7 +76,10 @@ namespace FWO.Services.Modelling
         /// <summary>Whether a connection belongs to an app the user may not change.</summary>
         public bool IsOtherApp(ModellingConnection connection) => !IsEditableApp(connection.AppId);
 
-        /// <summary>Loads the time objects the app uses or created.</summary>
+        /// <summary>Whether the app created the time object; others are only taken over into its library.</summary>
+        public bool IsOwn(ModellingTimeObject timeObject) => timeObject.AppId == application.Id;
+
+        /// <summary>Loads the time objects the app created, took over or uses.</summary>
         public async Task Load()
         {
             try
@@ -71,11 +97,13 @@ namespace FWO.Services.Modelling
         {
             AddMode = true;
             ActTimeObject = new() { AppId = application.Id };
-            StartDate = null;
+            StartImmediately = true;
             EndDate = null;
             Usage = [];
             SameEndDate = [];
             PreviewName = "";
+            TakeOverCandidate = null;
+            LastSaveTookOver = false;
             EditMode = true;
         }
 
@@ -84,10 +112,13 @@ namespace FWO.Services.Modelling
         {
             AddMode = false;
             ActTimeObject = new(timeObject);
+            StartImmediately = timeObject.StartDate == null;
             StartDate = timeObject.StartDate;
             EndDate = timeObject.EndDate;
             SameEndDate = [];
             PreviewName = "";
+            TakeOverCandidate = null;
+            LastSaveTookOver = false;
             Usage = await LoadUsage(timeObject.Id);
             EditMode = true;
         }
@@ -115,11 +146,23 @@ namespace FWO.Services.Modelling
                     SameEndDate = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
                         new { endDate = ModellingTimeObject.DbDate(EndDate) });
                 }
+                RefreshTakeOver();
             }
             catch (Exception exception)
             {
                 displayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
             }
+        }
+
+        /// <summary>
+        /// Finds the existing time object with the entered period, which saving a new time object takes over; to be called
+        /// when the start changes, the end refreshes it with the suggestions.
+        /// </summary>
+        public void RefreshTakeOver()
+        {
+            TakeOverCandidate = AddMode && EndDate != null
+                ? SameEndDate.FirstOrDefault(other => other.HasPeriod(EnteredStart(), EndDate.Value))
+                : null;
         }
 
         /// <summary>
@@ -130,7 +173,7 @@ namespace FWO.Services.Modelling
         {
             try
             {
-                DateOnly? startDate = ModellingTimeObject.NormalizedStart(StartDate, userConfig.Today());
+                DateOnly? startDate = EnteredStart();
                 if (!CheckInput(startDate))
                 {
                     return null;
@@ -141,7 +184,7 @@ namespace FWO.Services.Modelling
                 ModellingTimeObject? samePeriod = sameEnd.FirstOrDefault(other => other.Id != ActTimeObject.Id && other.HasPeriod(startDate, endDate));
                 if (samePeriod != null)
                 {
-                    return TakeOver(samePeriod);
+                    return await TakeOver(samePeriod);
                 }
                 return await Write(startDate, endDate);
             }
@@ -163,6 +206,37 @@ namespace FWO.Services.Modelling
                 return;
             }
             DeleteMode = true;
+        }
+
+        /// <summary>
+        /// Asks to remove a time object of another app from the library of the app; it stays there while connections of
+        /// the app use it.
+        /// </summary>
+        public async Task RequestRemove(ModellingTimeObject timeObject)
+        {
+            ActTimeObject = new(timeObject);
+            Usage = await LoadUsage(timeObject.Id);
+            if (Usage.Any(connection => connection.AppId == application.Id))
+            {
+                displayMessageInUi(null, userConfig.GetText("remove_time_object_from_list"), userConfig.GetText("E9052"), true);
+                return;
+            }
+            RemoveMode = true;
+        }
+
+        /// <summary>Removes the time object asked for from the library of the app; the time object itself stays.</summary>
+        public async Task Remove()
+        {
+            try
+            {
+                await apiConnection.SendQueryAsync<object>(ModellingQueries.removeSelectedTimeObject, new { appId = application.Id, timeObjectId = ActTimeObject.Id });
+                TimeObjects.RemoveAll(timeObject => timeObject.Id == ActTimeObject.Id);
+                RemoveMode = false;
+            }
+            catch (Exception exception)
+            {
+                displayMessageInUi(exception, userConfig.GetText("remove_time_object_from_list"), "", true);
+            }
         }
 
         /// <summary>Deletes the time object asked for.</summary>
@@ -202,7 +276,7 @@ namespace FWO.Services.Modelling
         private bool CheckInput(DateOnly? startDate)
         {
             string title = userConfig.GetText(AddMode ? "add_time_object" : "edit_time_object");
-            if (EndDate == null)
+            if (EndDate == null || (!StartImmediately && StartDate == null))
             {
                 displayMessageInUi(null, title, userConfig.GetText("E5102"), true);
                 return false;
@@ -221,10 +295,11 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Takes over the existing time object with the same period: a new one is not created; a changed one would
-        /// duplicate it, so the change is refused with the name of the existing one.
+        /// Takes over the existing time object with the same period: a new one is not created, and one of another app is
+        /// kept in the library of the app, also while none of its connections uses it. A changed one would duplicate it,
+        /// so the change is refused with the name of the existing one.
         /// </summary>
-        private ModellingTimeObject? TakeOver(ModellingTimeObject samePeriod)
+        private async Task<ModellingTimeObject?> TakeOver(ModellingTimeObject samePeriod)
         {
             if (!AddMode)
             {
@@ -233,11 +308,19 @@ namespace FWO.Services.Modelling
             }
             if (TimeObjects.All(timeObject => timeObject.Id != samePeriod.Id))
             {
+                if (!IsOwn(samePeriod))
+                {
+                    await apiConnection.SendQueryAsync<object>(ModellingQueries.addSelectedTimeObject, new { appId = application.Id, timeObjectId = samePeriod.Id });
+                }
                 TimeObjects.Add(samePeriod);
             }
+            LastSaveTookOver = true;
             EditMode = false;
             return samePeriod;
         }
+
+        /// <summary>The entered start: none for "immediately", and none for a day not in the future either.</summary>
+        private DateOnly? EnteredStart() => StartImmediately ? null : ModellingTimeObject.NormalizedStart(StartDate, userConfig.Today());
 
         /// <summary>
         /// Creates or changes the time object. The name is generated for a new time object and when the end date changes;
@@ -254,6 +337,7 @@ namespace FWO.Services.Modelling
             ActTimeObject.Name = name;
             ActTimeObject.StartDate = startDate;
             ActTimeObject.EndDate = endDate;
+            LastSaveTookOver = false;
             if (AddMode)
             {
                 ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newTimeObject, new

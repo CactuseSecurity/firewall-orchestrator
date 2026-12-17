@@ -25,6 +25,20 @@ ALTER TABLE modelling.time_object DROP CONSTRAINT IF EXISTS modelling_time_objec
 ALTER TABLE modelling.time_object ADD CONSTRAINT modelling_time_object_owner_foreign_key
 	FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE SET NULL;
 
+-- time objects of other apps an app took over into its library, also while none of its connections uses them
+CREATE TABLE IF NOT EXISTS modelling.selected_time_objects
+(
+	app_id int,
+	time_object_id int,
+	primary key (app_id, time_object_id)
+);
+ALTER TABLE modelling.selected_time_objects DROP CONSTRAINT IF EXISTS modelling_selected_time_objects_owner_foreign_key;
+ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_time_objects_owner_foreign_key
+	FOREIGN KEY (app_id) REFERENCES owner(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+ALTER TABLE modelling.selected_time_objects DROP CONSTRAINT IF EXISTS modelling_selected_time_objects_time_object_foreign_key;
+ALTER TABLE modelling.selected_time_objects ADD CONSTRAINT modelling_selected_time_objects_time_object_foreign_key
+	FOREIGN KEY (time_object_id) REFERENCES modelling.time_object(id) ON UPDATE RESTRICT ON DELETE CASCADE;
+
 CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
 
 -- Existing service groups get an id string of the default pattern "SG" and their id as free part, padded to the free

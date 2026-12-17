@@ -44,7 +44,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task EditTimeObject_NewTimeObjectHasEditableDatesAndAGeneratedName()
+        public async Task EditTimeObject_NewTimeObjectStartsImmediatelyUntilTheBoxIsUnchecked()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
             ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
@@ -53,15 +53,21 @@ namespace FWO.Test
             IRenderedComponent<EditTimeObject> component = context.Render<EditTimeObject>(parameters => parameters
                 .Add(editor => editor.Display, true)
                 .Add(editor => editor.Handler, handler));
+            bool startLockedWhileImmediately = component.Find("#timeObjectStart").HasAttribute("disabled");
+            bool boxChecked = component.Find("#timeObjectStartImmediately").HasAttribute("checked");
+            await component.InvokeAsync(() => component.Find("#timeObjectStartImmediately").Change(false));
 
             Assert.Multiple(() =>
             {
                 Assert.That(component.Markup, Does.Contain("generated_on_save"));
-                Assert.That(component.Markup, Does.Contain("at_once"));
-                Assert.That(component.FindAll("input[type=date]").Any(input => input.HasAttribute("disabled")), Is.False);
+                Assert.That(component.Markup, Does.Contain("immediately"));
+                Assert.That(boxChecked, Is.True);
+                Assert.That(startLockedWhileImmediately, Is.True);
+                Assert.That(handler.StartImmediately, Is.False);
+                Assert.That(component.Find("#timeObjectStart").HasAttribute("disabled"), Is.False);
+                Assert.That(component.Find("#timeObjectEnd").HasAttribute("disabled"), Is.False);
                 Assert.That(component.FindAll("button.btn-primary"), Has.Count.EqualTo(1));
             });
-            await Task.CompletedTask;
         }
 
         [Test]
@@ -82,7 +88,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(markupWithTimeObject, Does.Contain("&lt;b&gt;x&lt;/b&gt;"));
-                Assert.That(markupWithTimeObject, Does.Contain("at_once"));
+                Assert.That(markupWithTimeObject, Does.Contain("immediately"));
                 Assert.That(connHandler.ActConn.TimeObjectId, Is.Null);
                 Assert.That(connHandler.ActConn.TimeObject, Is.Null);
                 Assert.That(changedCalls, Is.EqualTo(1));
@@ -108,7 +114,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task EditConnTimeObjects_ListsTheTimeObjectsAndAssignsOneToTheConnection()
+        public async Task EditConnTimeObjects_ShowsButtonsForTheSelectedTimeObjectAndAssignsItToTheConnection()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
             userConfig.ModTimeObjects = true;
@@ -120,11 +126,18 @@ namespace FWO.Test
             IRenderedComponent<EditConnTimeObjects> component = context.Render<EditConnTimeObjects>(parameters => parameters
                 .Add(library => library.ConnHandler, connHandler)
                 .Add(library => library.Handler, handler));
-            await component.InvokeAsync(() => component.FindAll("button.btn-primary")[0].Click());
+            int buttonsWithoutSelection = component.FindAll("button").Count;
+            await component.InvokeAsync(() => component.Find(".draggable-item").Click());
+            string markupWithSelection = component.Markup;
+            await component.InvokeAsync(() => component.Find("button.btn-primary").Click());
 
             Assert.Multiple(() =>
             {
                 Assert.That(component.Markup, Does.Contain("20301231"));
+                Assert.That(buttonsWithoutSelection, Is.EqualTo(1), "only adding needs no selection");
+                Assert.That(markupWithSelection, Does.Contain("edit_time_object"));
+                Assert.That(markupWithSelection, Does.Contain("remove_time_object_from_list"), "a time object of another app is only removed from the list");
+                Assert.That(markupWithSelection, Does.Not.Contain("delete_time_object"));
                 Assert.That(connHandler.ActConn.TimeObjectId, Is.EqualTo(4));
                 Assert.That(connHandler.ActConn.TimeObject?.Name, Is.EqualTo("20301231"));
             });
@@ -145,6 +158,7 @@ namespace FWO.Test
                 .Add(library => library.Handler, handler)
                 .Add(library => library.OverviewMode, true)
                 .Add(library => library.HandlerChanged, () => handlerChangedCalls++));
+            await component.InvokeAsync(() => component.Find(".draggable-item").Click());
             await component.InvokeAsync(() => component.Find("button.btn-warning").Click());
             bool editOpened = handler.EditMode;
             handler.EditMode = false;
@@ -183,6 +197,80 @@ namespace FWO.Test
                 Assert.That(unusedMarkup, Does.Contain("start_date"));
                 Assert.That(unusedMarkup, Does.Contain("end_date"));
                 Assert.That(preview.Markup, Does.Contain("20310131 (preliminary)"));
+            });
+        }
+
+        [Test]
+        public async Task ConnTimeObject_DroppedTimeObjectReplacesTheOneOfTheConnection()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            userConfig.ModTimeObjects = true;
+            ModellingConnection connection = new() { Id = 3, Name = "conn", TimeObjectId = 4, TimeObject = SampleTimeObject() };
+            ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, connection);
+            ModellingDnDContainer container = new() { TimeObjectElement = new ModellingTimeObject { Id = 5, Name = "20310131", EndDate = new DateOnly(2031, 1, 31) } };
+            int changedCalls = 0;
+
+            IRenderedComponent<ConnTimeObject> component = context.Render<ConnTimeObject>(parameters => parameters
+                .Add(slot => slot.ConnHandler, connHandler)
+                .Add(slot => slot.Container, container)
+                .Add(slot => slot.ConnHandlerChanged, _ => changedCalls++));
+            await component.InvokeAsync(() => component.Find(".dropzone").Drop());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(connHandler.ActConn.TimeObjectId, Is.EqualTo(5));
+                Assert.That(connHandler.ActConn.TimeObject?.Name, Is.EqualTo("20310131"));
+                Assert.That(container.TimeObjectElement, Is.Null);
+                Assert.That(changedCalls, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task ConnTimeObject_IgnoresDropsWithoutTimeObject()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            userConfig.ModTimeObjects = true;
+            ModellingConnection connection = new() { Id = 3, Name = "conn", TimeObjectId = 4, TimeObject = SampleTimeObject() };
+            ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, connection);
+            ModellingDnDContainer container = new() { SvcElements = [new ModellingService { Id = 1, Name = "ssh" }] };
+
+            IRenderedComponent<ConnTimeObject> component = context.Render<ConnTimeObject>(parameters => parameters
+                .Add(slot => slot.ConnHandler, connHandler)
+                .Add(slot => slot.Container, container));
+            await component.InvokeAsync(() => component.Find(".dropzone").Drop());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(connHandler.ActConn.TimeObjectId, Is.EqualTo(4));
+                Assert.That(container.SvcElements, Is.Empty, "the dragged objects are dropped");
+            });
+        }
+
+        [Test]
+        public async Task EditTimeObject_NamesTheTimeObjectThatIsTakenOverAndListsTheUsageInATable()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            apiConn.TimeObjectUsage = [new() { Id = 1, Name = "conn", AppId = 19, App = new FwoOwner { Id = 19, Name = "own app" } }];
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            await handler.Edit(SampleTimeObject());
+            IRenderedComponent<EditTimeObject> used = context.Render<EditTimeObject>(parameters => parameters
+                .Add(editor => editor.Display, true)
+                .Add(editor => editor.Handler, handler));
+            int usageRows = used.FindAll("table tbody tr").Count;
+
+            apiConn.TimeObjectsByEndDate = [new() { Id = 7, Name = "20311231", EndDate = new DateOnly(2031, 12, 31) }];
+            handler.Create();
+            handler.EndDate = new DateOnly(2031, 12, 31);
+            await handler.RefreshSuggestions();
+            IRenderedComponent<EditTimeObject> takeOver = context.Render<EditTimeObject>(parameters => parameters
+                .Add(editor => editor.Display, true)
+                .Add(editor => editor.Handler, handler));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(usageRows, Is.EqualTo(1));
+                Assert.That(takeOver.Markup, Does.Contain("time_object_taken_over 20311231"));
+                Assert.That(takeOver.Markup, Does.Not.Contain("(preliminary)"));
             });
         }
     }

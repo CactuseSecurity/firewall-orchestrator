@@ -49,6 +49,6 @@ namespace FWO.Middleware.Server.Services
         protected override TimeSpan Interval => TimeSpan.FromMinutes(globalConfig.ComplianceCheckSleepTime);
 
         /// <inheritdoc/>
-        protected override string IntervalLogSuffix => " m";
+        protected override string IntervalLogSuffix => "m";
     }
 }

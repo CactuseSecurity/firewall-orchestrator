@@ -85,6 +85,23 @@ create table credential
 );
 
 
+CREATE TABLE IF NOT EXISTS ai_external_mcp_server
+(
+    id UUID PRIMARY KEY,
+    revision UUID NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    endpoint VARCHAR(2048) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    auth_mode VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (auth_mode IN ('none', 'oauth_discovery', 'oauth_manual')),
+    credential_id INTEGER REFERENCES credential (id) ON DELETE SET NULL,
+    oauth_issuer VARCHAR(2048),
+    token_endpoint VARCHAR(2048),
+    oauth_scope VARCHAR(512),
+    oauth_resource VARCHAR(2048),
+    oauth_use_basic BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+
 -- uiuser - change metadata -------------------------------------
 
 Create table "uiuser"

@@ -60,7 +60,6 @@ internal class HarnessServerTest
     private static readonly List<string> kBothTurns = [kQuestion, kAnswer, kNextQuestion, kNextAnswer];
     private static readonly List<string> kQuestionOnly = [kQuestion];
     private static readonly List<string> kQuestionAndAnswer = [kQuestion, kAnswer];
-    private static readonly List<string> kOtherValues = [kOtherValue];
     private static readonly List<string> kCallIds = [kCallId];
     private static readonly List<string> kToolTurnRoles = ["user", "assistant", "tool", "assistant"];
     private static readonly List<string> kEventsAfterApprovedResult =
@@ -269,11 +268,10 @@ internal class HarnessServerTest
     }
 
     /// <summary>
-    /// Verifies that the harness trusts the tool approval of the client, as it keeps no state of the interrupted run:
-    /// an approved resume entry runs the call it names with the arguments it names, with the tools and the JWT of the user.
+    /// Verifies that a resume entry for an approval the harness did not issue cannot run a tool.
     /// </summary>
     [Test]
-    public async Task Run_WithApprovalOfClient_RunsCallTheResumeEntryNames()
+    public async Task Run_WithUnissuedApproval_RejectsTheCall()
     {
         McpTestToolCalls toolCalls = new();
         await using WebApplication mcpApp = await McpTestServer.StartWith(mcpServer => McpTestWriteTools.Register(mcpServer, toolCalls));
@@ -285,8 +283,43 @@ internal class HarnessServerTest
             resumeRun.ToJsonString());
 
         Assert.That(HarnessTestServer.GetText(await HarnessTestServer.ReadEventsAsync(response)), Is.EqualTo(kAnswer));
-        Assert.That(toolCalls.StoredValues, Is.EqualTo(kOtherValues));
+        Assert.That(toolCalls.StoredValues, Is.Empty);
         Assert.That(chatClient.Rejections, Is.Empty);
+    }
+
+    /// <summary>Verifies that internal approvals require the issuing user and thread and accept only one answer.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Run_InternalApprovalIsBoundToUserAndThreadAndCanOnlyBeAnsweredOnce(bool approved)
+    {
+        McpTestToolCalls toolCalls = new();
+        await using WebApplication mcpApp = await McpTestServer.StartWith(mcpServer => McpTestWriteTools.Register(mcpServer, toolCalls));
+        ScriptedChatClient chatClient = new ScriptedChatClient
+        {
+            Strict = true,
+            Fallback = (_, _, _) => Task.FromResult(ScriptedChatClient.CreateTextResponse(kAnswer))
+        }.RespondWithFunctionCall(kCallId, McpTestWriteTools.kStoreValueTool, CreateArguments(kValue));
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient client = app.GetTestClient();
+        string token = McpTestServer.CreateMiddlewareToken(Roles.Reporter);
+        string otherUser = McpTestServer.CreateUserToken(kOtherUserName, Roles.Reporter);
+        string interrupt = GetInterruptId(await HarnessTestServer.RunAsync(client, token, kThreadId, kQuestion));
+
+        await AnswerApprovalAsync(client, otherUser, CreateResumeRun(interrupt, true, kValue));
+        await AnswerApprovalAsync(client, token, CreateResumeRun(interrupt, true, kValue, kOtherThreadId));
+        Assert.That(toolCalls.StoredValues, Is.Empty);
+
+        await AnswerApprovalAsync(client, token, CreateResumeRun(interrupt, approved, kValue));
+        await AnswerApprovalAsync(client, token, CreateResumeRun(interrupt, true, kValue));
+        Assert.That(toolCalls.StoredValues, Is.EqualTo(approved ? kApprovedValues : kNoValues));
+        Assert.That(chatClient.Rejections, Is.Empty);
+    }
+
+    /// <summary>Sends an approval answer and checks that the conversation continues.</summary>
+    private static async Task AnswerApprovalAsync(HttpClient client, string token, JsonObject resume)
+    {
+        using HttpResponseMessage response = await HarnessTestServer.PostRun(client, token, resume.ToJsonString());
+        Assert.That(HarnessTestServer.GetText(await HarnessTestServer.ReadEventsAsync(response)), Is.EqualTo(kAnswer));
     }
 
     /// <summary>
@@ -584,9 +617,9 @@ internal class HarnessServerTest
     /// Creates a run on the test thread sending the question again, with a resume entry answering the given interrupt
     /// for a call storing the given value.
     /// </summary>
-    private static JsonObject CreateResumeRun(string interruptId, bool approved, string value)
+    private static JsonObject CreateResumeRun(string interruptId, bool approved, string value, string threadId = kThreadId)
     {
-        JsonObject run = HarnessTestServer.CreateRunInput(kThreadId, kQuestion);
+        JsonObject run = HarnessTestServer.CreateRunInput(threadId, kQuestion);
         run["resume"] = new JsonArray(CreateResumeEntry(interruptId, approved, value));
         return run;
     }

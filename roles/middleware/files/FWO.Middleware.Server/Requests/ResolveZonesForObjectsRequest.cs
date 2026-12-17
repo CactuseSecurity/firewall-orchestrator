@@ -9,13 +9,13 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class ResolveZonesForObjectsRequest : IRequestWithRootAdditionalData
 {
     /// <summary>
-    /// Gets the root objects to evaluate.
+    /// Root objects whose zones are resolved, each a leaf or a group.
     /// </summary>
     [JsonPropertyName("objects")]
     public List<ObjectRequest> Objects { get; set; } = [];
 
     /// <summary>
-    /// Gets the additional data payload.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -27,13 +27,13 @@ public sealed class ResolveZonesForObjectsRequest : IRequestWithRootAdditionalDa
     public abstract class ObjectRequest : IRequestWithAdditionalData
     {
         /// <summary>
-        /// Gets the display name of the object.
+        /// Display name of the object.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the additional data payload.
+        /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
         /// </summary>
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -45,25 +45,25 @@ public sealed class ResolveZonesForObjectsRequest : IRequestWithRootAdditionalDa
     public sealed class LeafObjectRequest : ObjectRequest, IAddressInput
     {
         /// <summary>
-        /// Gets the object type.
+        /// Required object type of a leaf: <c>host</c>, <c>network</c> or <c>ip_range</c>.
         /// </summary>
         [JsonPropertyName("type")]
         public string Type { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets one maskless IPv4 or IPv6 address.
+        /// One maskless IPv4 or IPv6 address.
         /// </summary>
         [JsonPropertyName("ipHost")]
         public string IpHost { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets one IPv4 or IPv6 CIDR network. Host bits are normalized.
+        /// One IPv4 or IPv6 CIDR network. Host bits are normalized.
         /// </summary>
         [JsonPropertyName("ipNetwork")]
         public string IpNetwork { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets an inclusive range containing exactly two maskless addresses.
+        /// An inclusive range containing exactly two maskless addresses.
         /// </summary>
         [JsonPropertyName("ipRange")]
         public List<string>? IpRange { get; set; }
@@ -75,7 +75,7 @@ public sealed class ResolveZonesForObjectsRequest : IRequestWithRootAdditionalDa
     public sealed class GroupObjectRequest : ObjectRequest
     {
         /// <summary>
-        /// Gets the child members.
+        /// Member objects of the group, each a leaf or a nested group.
         /// </summary>
         [JsonPropertyName("members")]
         public List<ObjectRequest> Members { get; set; } = [];

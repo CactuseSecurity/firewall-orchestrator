@@ -20,7 +20,8 @@ namespace FWO.Services.Workflow
     /// those set to ignore, ignore nowhere. A task without management is resolved like a task on every
     /// super-management and every management without sub-managements. The result is empty when every candidate is
     /// set to ignore, which the device specific settings allow for time objects only: no implementation task is to be
-    /// created, and the request dialog rejects such a task beforehand. The implementation
+    /// created, and the request dialog rejects such a task beforehand. Managements ignored in workflows (device specific
+    /// setting ignoreInWorkflows) are no target, and a task ordered on such a management has none. The implementation
     /// mode of the targets is not regarded here; the creation of the implementation tasks and the consistency check of
     /// the settings page filter it with <see cref="IsImplementedAutomatically"/>. Needs read access to all managements
     /// and the device specific settings, so it runs with the middleware-server role only; the ui resolves the targets
@@ -34,7 +35,8 @@ namespace FWO.Services.Workflow
         /// <param name="managementId">Management the request task belongs to.</param>
         /// <param name="kind">Kind of the created objects, which selects the device specific setting.</param>
         /// <returns>The target managements (id and name) without duplicates; empty when every candidate is set to
-        /// ignore; the request management itself if it is unknown.</returns>
+        /// ignore or ignored in workflows, or the request management is ignored in workflows; the request management
+        /// itself if it is unknown.</returns>
         public async Task<List<Management>> ResolveObjectTargets(int managementId, ObjectTaskKind kind)
         {
             List<Management> managements = await LoadManagements();
@@ -47,11 +49,15 @@ namespace FWO.Services.Workflow
             Management superManagement = FindSuperManagement(requestManagement, managements);
             if (superManagement.Id != requestManagement.Id)
             {
-                List<Management> requestManagementOnly = [requestManagement];
-                Dictionary<int, GlobalDeviceSpecificSettings> subSettings = await LoadSettings(requestManagementOnly);
+                List<Management> subAndSuperManagement = [requestManagement, superManagement];
+                Dictionary<int, GlobalDeviceSpecificSettings> subSettings = await LoadSettings(subAndSuperManagement);
                 return ResolveSubManagementTarget(requestManagement, superManagement, subSettings, kind);
             }
             Dictionary<int, GlobalDeviceSpecificSettings> settings = await LoadSettings(HierarchyMembers(superManagement, managements));
+            if (IsIgnoredInWorkflows(superManagement, settings))
+            {
+                return [];
+            }
             return ResolveTargets(superManagement, managements, settings, kind);
         }
 
@@ -65,17 +71,22 @@ namespace FWO.Services.Workflow
         /// compiled defaults.</param>
         /// <param name="kind">Kind of the created objects, which selects the device specific setting.</param>
         /// <returns>The sub-management when set to Submanager, the super-management when set to Supermanager, nothing
-        /// when set to ignore.</returns>
+        /// when set to ignore, when the sub-management is ignored in workflows or the target is.</returns>
         public static List<Management> ResolveSubManagementTarget(Management subManagement, Management superManagement,
             IReadOnlyDictionary<int, GlobalDeviceSpecificSettings> settingsByManagement, ObjectTaskKind kind)
         {
+            if (IsIgnoredInWorkflows(subManagement, settingsByManagement))
+            {
+                return [];
+            }
             ProvisioningObjectCreationMode mode = GetCreationMode(subManagement, SettingsOf(subManagement, settingsByManagement), kind);
-            return mode switch
+            List<Management> targets = mode switch
             {
                 ProvisioningObjectCreationMode.Ignore => [],
                 ProvisioningObjectCreationMode.Submanager => [ToTarget(subManagement)],
                 _ => [ToTarget(superManagement)]
             };
+            return WithoutIgnoredInWorkflows(targets, settingsByManagement);
         }
 
         /// <summary>
@@ -112,7 +123,8 @@ namespace FWO.Services.Workflow
         /// <param name="settingsByManagement">Effective settings by management id; a missing management gets the
         /// compiled defaults.</param>
         /// <param name="kind">Kind of the created objects, which selects the device specific setting.</param>
-        /// <returns>The target managements (id and name) without duplicates.</returns>
+        /// <returns>The target managements (id and name) without duplicates and without managements ignored in
+        /// workflows.</returns>
         public static List<Management> ResolveTargets(Management superManagement, IReadOnlyCollection<Management> managements,
             IReadOnlyDictionary<int, GlobalDeviceSpecificSettings> settingsByManagement, ObjectTaskKind kind)
         {
@@ -124,11 +136,30 @@ namespace FWO.Services.Workflow
             List<Management> subManagements = SubManagements(superManagement, managements);
             if (subManagements.Count == 0 || superMode != ProvisioningObjectCreationMode.Submanager)
             {
-                return [ToTarget(superManagement)];
+                List<Management> superTarget = [ToTarget(superManagement)];
+                return WithoutIgnoredInWorkflows(superTarget, settingsByManagement);
             }
-            return [.. subManagements
+            List<Management> subTargets = [.. subManagements
                 .Where(subManagement => GetCreationMode(subManagement, SettingsOf(subManagement, settingsByManagement), kind) != ProvisioningObjectCreationMode.Ignore)
                 .Select(ToTarget)];
+            return WithoutIgnoredInWorkflows(subTargets, settingsByManagement);
+        }
+
+        /// <summary>
+        /// Returns whether a management is left out of all workflows by the device specific setting ignoreInWorkflows.
+        /// </summary>
+        /// <param name="management">The management.</param>
+        /// <param name="settingsByManagement">Effective settings by management id; a missing management gets the
+        /// compiled defaults, so it is not ignored.</param>
+        public static bool IsIgnoredInWorkflows(Management management, IReadOnlyDictionary<int, GlobalDeviceSpecificSettings> settingsByManagement)
+        {
+            return WorkflowIgnoreList.IsIgnored(SettingsOf(management, settingsByManagement));
+        }
+
+        private static List<Management> WithoutIgnoredInWorkflows(List<Management> targets,
+            IReadOnlyDictionary<int, GlobalDeviceSpecificSettings> settingsByManagement)
+        {
+            return [.. targets.Where(target => !IsIgnoredInWorkflows(target, settingsByManagement))];
         }
 
         /// <summary>

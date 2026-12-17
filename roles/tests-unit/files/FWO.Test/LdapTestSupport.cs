@@ -91,13 +91,22 @@ namespace FWO.Test
         public Dictionary<string, LdapEntry?> ReadResultsByDn { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool ThrowOnAdd { get; set; }
         public bool ThrowOnDelete { get; set; }
+        public bool ThrowOnModify { get; set; }
+        public bool ThrowOnRename { get; set; }
+        public bool BindSucceeds { get; set; } = true;
         public Exception? ReadException { get; set; }
+        public Exception? BindException { get; set; }
+        public Exception? SearchException { get; set; }
 
         public Task BindAsync(string user, string password)
         {
+            if (BindException != null)
+            {
+                throw BindException;
+            }
             BindCalls.Add((user, password));
             BoundUsers.Add(user);
-            Bound = true;
+            Bound = BindSucceeds;
             return Task.CompletedTask;
         }
 
@@ -129,6 +138,10 @@ namespace FWO.Test
         public Task<ILdapSearchResults?> SearchAsync(string? baseDn, int scope, string filter, string[]? attributes, bool typesOnly)
         {
             SearchCalls.Add((baseDn, scope, filter, attributes, typesOnly));
+            if (SearchException != null)
+            {
+                throw SearchException;
+            }
             if (SearchResponder != null)
             {
                 return Task.FromResult(SearchResponder(baseDn, scope, filter, attributes, typesOnly));
@@ -158,12 +171,20 @@ namespace FWO.Test
 
         public Task ModifyAsync(string distinguishedName, LdapModification[] mods)
         {
+            if (ThrowOnModify)
+            {
+                throw new InvalidOperationException("modify failed");
+            }
             ModifyCalls.Add((distinguishedName, mods));
             return Task.CompletedTask;
         }
 
         public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)
         {
+            if (ThrowOnRename)
+            {
+                throw new InvalidOperationException("rename failed");
+            }
             RenameCalls.Add((distinguishedName, newRdn, deleteOldRdn));
             return Task.CompletedTask;
         }

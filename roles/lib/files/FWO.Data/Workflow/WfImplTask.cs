@@ -34,15 +34,36 @@ namespace FWO.Data.Workflow
         [JsonProperty("rule_position"), JsonPropertyName("rule_position")]
         public RulePosition? RulePosition { get; set; }
 
+        /// <summary>Status of the last rule positioning attempt, see <see cref="RulePositioningTaskStatus"/>; null if none was made.</summary>
+        [JsonProperty("rule_positioning_status"), JsonPropertyName("rule_positioning_status")]
+        public string? RulePositioningStatus { get; set; }
+
+        /// <summary>Failure category of the last failed rule positioning attempt.</summary>
+        [JsonProperty("rule_positioning_failure"), JsonPropertyName("rule_positioning_failure")]
+        public string? RulePositioningFailure { get; set; }
+
+        /// <summary>Number of rule positioning attempts started for this task.</summary>
+        [JsonProperty("rule_positioning_attempts"), JsonPropertyName("rule_positioning_attempts")]
+        public int RulePositioningAttempts { get; set; }
+
+        /// <summary>Instant of the start or end of the last rule positioning attempt.</summary>
+        [JsonProperty("rule_positioning_time"), JsonPropertyName("rule_positioning_time")]
+        public DateTime? RulePositioningTime { get; set; }
+
 
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
 
+        /// <summary>Separates the uids stored under <see cref="AdditionalInfoKeys.ImplementedRuleUids"/>.</summary>
+        public const char kRuleUidSeparator = ',';
+
         /// <summary>
-        /// Uids of the firewall rules found in the imported data as implementation of this task, shown in the review phase.
-        /// Not filled yet: the identification of the implemented rules is still to be defined.
+        /// Uids of the firewall rules the firewall write created, changed or deleted for this task, as the firewall
+        /// answered them, shown in the review phase. Read from the additional info, see <see cref="SetImplementedRuleUids"/>.
         /// </summary>
-        public List<string> ImplementedRuleUids { get; set; } = [];
+        public List<string> GetImplementedRuleUids() =>
+            [.. GetAddInfoValue(AdditionalInfoKeys.ImplementedRuleUids)
+                .Split(kRuleUidSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
 
 
         public WfImplTask()
@@ -58,9 +79,12 @@ namespace FWO.Data.Workflow
             ImplElements = implTask.ImplElements;
             Comments = implTask.Comments;
             RulePosition = implTask.RulePosition?.DeepCopy();
+            RulePositioningStatus = implTask.RulePositioningStatus;
+            RulePositioningFailure = implTask.RulePositioningFailure;
+            RulePositioningAttempts = implTask.RulePositioningAttempts;
+            RulePositioningTime = implTask.RulePositioningTime;
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
-            ImplementedRuleUids = implTask.ImplementedRuleUids;
         }
 
 
@@ -164,6 +188,22 @@ namespace FWO.Data.Workflow
                 }
             }
             return elements;
+        }
+
+        /// <summary>
+        /// Stores the uids of the firewall rules written for this task in the additional info, replacing those of an
+        /// earlier write; blank and repeated uids are left out, and no uid removes the entry.
+        /// </summary>
+        /// <param name="ruleUids">Uids of the written rules.</param>
+        public void SetImplementedRuleUids(IEnumerable<string> ruleUids)
+        {
+            List<string> uids = [.. ruleUids.Where(uid => !string.IsNullOrWhiteSpace(uid)).Select(uid => uid.Trim()).Distinct()];
+            if (uids.Count == 0)
+            {
+                RemoveAddInfo(AdditionalInfoKeys.ImplementedRuleUids);
+                return;
+            }
+            SetAddInfo(AdditionalInfoKeys.ImplementedRuleUids, string.Join(kRuleUidSeparator, uids));
         }
 
         /// <summary>The distinct, non-empty uids of the existing rules the task names, in the order of its elements.</summary>

@@ -10,6 +10,7 @@ using FWO.Test.Mocks;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Monitoring;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,6 +67,19 @@ namespace FWO.Test
 
         private static MonitorExternalRequestTickets RenderComponent(MonitorExternalRequestTicketsApiConn apiConn)
         {
+            return RenderPage(apiConn).Instance;
+        }
+
+        private static IRenderedComponent<MonitorExternalRequestTickets> RenderPage(MonitorExternalRequestTicketsApiConn apiConn, string executionMode)
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles.Add(executionMode);
+            userConfig.SetExecutionMode(executionMode);
+            return RenderPage(apiConn, userConfig);
+        }
+
+        private static IRenderedComponent<MonitorExternalRequestTickets> RenderPage(MonitorExternalRequestTicketsApiConn apiConn, UserConfig? userConfig = null)
+        {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
@@ -74,12 +88,12 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
             context.Services.AddScoped<DomEventService>();
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorExternalRequestTickets>());
-            return component.FindComponent<MonitorExternalRequestTickets>().Instance;
+            return component.FindComponent<MonitorExternalRequestTickets>();
         }
 
         [Test]
@@ -176,6 +190,27 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task InitData_WhenRequestLookupFails_ReportsFetchDataError()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            MonitorExternalRequestTickets component = RenderComponent(apiConn);
+            List<Exception?> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            apiConn.ThrowOnOpenRequestQuery = true;
+
+            await (Task)GetPrivateMethod("InitData", typeof(FwoOwner)).Invoke(component,
+                [new FwoOwner { Id = 77, Name = "Owner 77" }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.OwnerTicketQueryCount, Is.EqualTo(2));
+                Assert.That(apiConn.OpenRequestQueryCount, Is.EqualTo(2));
+                Assert.That(errors, Has.Count.EqualTo(1));
+                Assert.That(errors[0], Is.TypeOf<InvalidOperationException>());
+            });
+        }
+
+        [Test]
         public async Task SendReinitRequest_WhenMiddlewareReturnsError_ReportsReinitError()
         {
             MonitorExternalRequestTicketsApiConn apiConn = new();
@@ -201,6 +236,45 @@ namespace FWO.Test
                 Assert.That(messages[0].Message, Is.EqualTo(new SimulatedUserConfig().GetText("E9101")));
                 Assert.That(messages[0].ErrorFlag, Is.True);
             });
+        }
+
+        [Test]
+        public async Task SendReinitRequest_WhenMiddlewareSucceeds_AcceptsRequest()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            MonitorExternalRequestTickets component = RenderComponent(apiConn);
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.OK, "true"));
+            SetPrivateProperty(component, "middlewareClient", middlewareClient);
+            GetPrivateMethod("RequestReInit", typeof(OwnerTicket)).Invoke(component, [CreateOwnerTicket(90, 49)]);
+            List<string> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, title, _, error) =>
+            {
+                if (error)
+                {
+                    errors.Add(title);
+                }
+            }));
+
+            await (Task)GetPrivateMethod("SendReinitRequest").Invoke(component, null)!;
+
+            Assert.That(errors, Is.Empty);
+        }
+
+        [Test]
+        public async Task SendReinitRequest_WhenSelectedTicketIsMissing_ReportsException()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            MonitorExternalRequestTickets component = RenderComponent(apiConn);
+            List<Exception?> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            typeof(MonitorExternalRequestTickets).GetField("actOwnerTicket", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(component, null);
+
+            await (Task)GetPrivateMethod("SendReinitRequest").Invoke(component, null)!;
+
+            Assert.That(errors, Has.Count.EqualTo(1));
+            Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
         }
 
         [Test]
@@ -235,6 +309,85 @@ namespace FWO.Test
                     messages.Find(message => message.Title == userConfig.GetText("reject_ticket"));
                 Assert.That(rejectMessage.Message, Is.EqualTo(userConfig.GetText("E9103")));
                 Assert.That(rejectMessage.ErrorFlag, Is.True);
+            });
+        }
+
+        [Test]
+        public async Task SendCloseTicket_WhenAuthenticationIsMissing_ReportsException()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            MonitorExternalRequestTickets component = RenderComponent(apiConn);
+            List<Exception?> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            SetPrivateProperty(component, "authenticationStateTask", null);
+
+            await (Task)GetPrivateMethod("SendCloseTicket").Invoke(component, null)!;
+
+            Assert.That(errors, Has.Count.EqualTo(1));
+            Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
+        }
+
+        [Test]
+        public async Task ReInitTicket_ClosesConfirmationAndReloadsOwnerTickets()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequestTickets> page = RenderPage(apiConn);
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(new AlwaysFailMiddlewareHandler());
+            SetPrivateProperty(page.Instance, "middlewareClient", middlewareClient);
+            GetPrivateMethod("RequestReInit", typeof(OwnerTicket)).Invoke(page.Instance, [CreateOwnerTicket(88, 49)]);
+
+            await page.InvokeAsync(() => (Task)GetPrivateMethod("ReInitTicket").Invoke(page.Instance, Array.Empty<object>())!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.OwnerTicketQueryCount, Is.EqualTo(2));
+                Assert.That(apiConn.OpenRequestQueryCount, Is.EqualTo(2));
+                Assert.That(GetPrivateField<bool>(page.Instance, "ReInitMode"), Is.False);
+                Assert.That(GetPrivateField<bool>(page.Instance, "workInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task CloseTicket_ClosesConfirmationAndReloadsOwnerTickets()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequestTickets> page = RenderPage(apiConn);
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.OK, "true"));
+            SetPrivateProperty(page.Instance, "middlewareClient", middlewareClient);
+            GetPrivateMethod("RequestClose", typeof(OwnerTicket)).Invoke(page.Instance, [CreateOwnerTicket(89, 49)]);
+            apiConn.TicketById = new WfTicket { Id = 89, StateId = 49 };
+
+            await page.InvokeAsync(() => (Task)GetPrivateMethod("CloseTicket").Invoke(page.Instance, Array.Empty<object>())!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.OwnerTicketQueryCount, Is.EqualTo(2));
+                Assert.That(apiConn.OpenRequestQueryCount, Is.EqualTo(2));
+                Assert.That(GetPrivateField<bool>(page.Instance, "CloseTicketMode"), Is.False);
+                Assert.That(GetPrivateField<bool>(page.Instance, "workInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task TicketRows_AndDetailsDialog_RenderActionsAndTasks()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            OwnerTicket ticket = CreateOwnerTicket(40, 20);
+            ticket.Ticket.Tasks.Add(new WfReqTask { Id = 4, TaskNumber = 1, Title = "Task title", StateId = 20 });
+            apiConn.OwnerTickets.Add(ticket);
+            apiConn.OwnerTickets.Add(CreateOwnerTicket(41, 50));
+            IRenderedComponent<MonitorExternalRequestTickets> page = RenderPage(apiConn, Roles.Admin);
+
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(OwnerTicket)).Invoke(page.Instance, [ticket]));
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindComponents<PageSizeComponent>(), Has.Count.EqualTo(1));
+                Assert.That(page.Markup, Does.Contain("Task title"));
+                Assert.That(page.Markup, Does.Contain("Owner 2"));
             });
         }
 
@@ -320,6 +473,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Details_ShowsTheCreationDateInTheZoneAndFormatOfTheUser()
+        {
+            MonitorExternalRequestTicketsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequestTickets> page = RenderPage(apiConn, new SimulatedUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            });
+            OwnerTicket ownerTicket = CreateOwnerTicket(18, 49);
+            ownerTicket.Ticket.CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc);
+
+            object[] arguments = [ownerTicket];
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(OwnerTicket)).Invoke(page.Instance, arguments));
+            page.Render();
+
+            Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
+        }
+
+        [Test]
         public void Details_OpensTicketDialogAndCloseClosesIt()
         {
             MonitorExternalRequestTicketsApiConn apiConn = new();
@@ -383,6 +556,7 @@ namespace FWO.Test
         public int OpenRequestQueryCount { get; private set; }
         public int WorkflowConfigurationQueryCount { get; private set; }
         public bool ThrowOnOwnerTicketQuery { get; set; }
+        public bool ThrowOnOpenRequestQuery { get; set; }
 
         public List<WfState> States { get; } = [];
         public List<FwoOwner> Owners { get; } = [];
@@ -414,6 +588,10 @@ namespace FWO.Test
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FWO.Api.Client.Queries.RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+            {
+                return StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<QueryResponseType>(this);
+            }
             if (typeof(QueryResponseType) == typeof(List<WfState>) && query == RequestQueries.getStates)
             {
                 StateQueryCount++;
@@ -439,6 +617,10 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(List<ExternalRequest>) && query == ExtRequestQueries.getOpenRequests)
             {
                 OpenRequestQueryCount++;
+                if (ThrowOnOpenRequestQuery)
+                {
+                    throw new InvalidOperationException("Open request lookup failed");
+                }
                 return Task.FromResult((QueryResponseType)(object)RelevantRequests);
             }
 

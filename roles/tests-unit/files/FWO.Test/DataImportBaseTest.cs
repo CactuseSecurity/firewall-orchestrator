@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Logging;
 using FWO.Middleware.Server;
+using FWO.Data;
 using NUnit.Framework;
 using System.Reflection;
 using FWO.Test.Helpers;
@@ -312,6 +314,101 @@ namespace FWO.Test
             );
 
             Assert.That(arguments, Is.EqualTo(kExpectedSingleQuotesAndEscapesArguments));
+        }
+
+        [Test]
+        public void ParseCommandLineArgumentsHandlesEmptyInputAndTrailingEscape()
+        {
+            Assert.That(TestDataImportBase.GetArguments("  "), Is.Empty);
+            Assert.That(TestDataImportBase.GetArguments("value\\"), Is.EqualTo((string[])["value\\"]));
+        }
+
+        [Test]
+        public void RunImportScriptOnWindows_HandlesSuccessFailureAndTimeout()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("Windows process invocation test.");
+            }
+
+            string shell = Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
+            TestDataImportBase importer = CreateImporter(TimeSpan.FromSeconds(5));
+            TestDataImportBase timeoutImporter = CreateImporter(TimeSpan.FromMilliseconds(100));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(importer.ExecuteScript(shell, "/c echo ready", validateImportFile: false), Is.True);
+                Assert.That(importer.ExecuteScript(shell, "/c exit /b 7", validateImportFile: false), Is.False);
+                Assert.That(timeoutImporter.ExecuteScript(shell, "/c ping -n 10 127.0.0.1", validateImportFile: false), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task ScriptOutputLogging_UsesReportedSeverityAndHandlesReaderFailure()
+        {
+            MethodInfo logOutput = typeof(DataImportBase).GetMethod("LogScriptOutput", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo readRemaining = typeof(DataImportBase).GetMethod("ReadRemainingOutput", BindingFlags.NonPublic | BindingFlags.Static)!;
+            string captured = await ConsoleOutput.CaptureAsync(() =>
+            {
+                logOutput.Invoke(null, ["import.py", "[ERROR] failed", 0]);
+                logOutput.Invoke(null, ["import.py", "[WARNI] warning", 0]);
+                logOutput.Invoke(null, ["import.py", "[INFO ] finished", 0]);
+                logOutput.Invoke(null, ["import.py", "", 0]);
+                logOutput.Invoke(null, ["import.py", "failed", 7]);
+                return Task.CompletedTask;
+            });
+
+            Assert.That(captured, Does.Contain("[ERROR] failed"));
+            Assert.That(captured, Does.Contain("[WARNI] warning"));
+            Assert.That(captured, Does.Contain("[INFO ] finished"));
+            Assert.That(readRemaining.Invoke(null, [Task.FromException<string>(new IOException("broken pipe")), "import.py"]), Is.EqualTo(""));
+        }
+
+        [Test]
+        public void RunImportScript_ReturnsFalseForNonExecutableFile()
+        {
+            string scriptPath = Path.Combine(Path.GetTempPath(), $"fwo-invalid-script-{Guid.NewGuid():N}.py");
+            try
+            {
+                File.WriteAllText(scriptPath, "not an executable");
+
+                Assert.That(CreateImporter(TimeSpan.FromSeconds(1)).ExecuteScript(scriptPath, null, validateImportFile: false), Is.False);
+            }
+            finally
+            {
+                File.Delete(scriptPath);
+            }
+        }
+
+        [Test]
+        public async Task AddLogEntry_HandlesMissingReturnIdsAndQueryFailure()
+        {
+            ImportLogApiConnection apiConnection = new();
+            TestDataImportBase importer = new(apiConnection, new SimulatedGlobalConfig());
+
+            await importer.AddLogEntry("import", 1, "file", "missing ids");
+            apiConnection.ThrowOnLog = true;
+            await importer.AddLogEntry("import", 1, "file", "query failed");
+
+            Assert.That(apiConnection.LogCalls, Is.EqualTo(2));
+        }
+
+        private sealed class ImportLogApiConnection : JobTestApiConnectionBase
+        {
+            public bool ThrowOnLog { get; set; }
+            public int LogCalls { get; private set; }
+
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, QueryChunkingOptions? chunkingOptions)
+            {
+                Assert.That(query, Is.EqualTo(MonitorQueries.addDataImportLogEntry));
+                LogCalls++;
+                if (ThrowOnLog)
+                {
+                    throw new InvalidOperationException("query failed");
+                }
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
+            }
         }
 
         [Test]

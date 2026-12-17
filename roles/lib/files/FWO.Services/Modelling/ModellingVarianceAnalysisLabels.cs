@@ -211,15 +211,18 @@ namespace FWO.Services.Modelling
         /// Compares the modelled members of a group with the members of its label by their addresses and fills the lists of
         /// new, deleted and unchanged members: label members inside the modelled addresses stay (unchanged), the others are
         /// deleted, and modelled members not covered by the staying ones are new. Label members without valid address are
-        /// ignored, as they cannot be an IP criterion.
+        /// ignored, as they cannot be an IP criterion. So are the further addresses of the assets that carry the label
+        /// through a modelled address (see <see cref="AddressesOfModelledAssets"/>), e.g. a second network interface or a
+        /// container bridge of an app server: the label holds them as long as it holds the asset, so they cannot be removed.
         /// </summary>
         /// <returns>True if members are to be added or deleted.</returns>
-        private bool LabelMembersChanged(List<ModellingAppServerWrapper> modelledMembers, ModellingAppRole prodGroup)
+        private bool LabelMembersChanged(List<ModellingAppServerWrapper> modelledMembers, ModellingAppRole prodGroup, Management mgt)
         {
             newAppServers = [];
             deletedAppServers = [];
             unchangedAppServers = [];
             IpAddressSet modelledAddresses = AddressesOf(modelledMembers);
+            IpAddressSet ofModelledAssets = AddressesOfModelledAssets(modelledAddresses, prodGroup, mgt);
             foreach (ModellingAppServerWrapper prodMember in prodGroup.AppServers)
             {
                 if (!TryGetInterval(prodMember.Content, out IpInterval interval))
@@ -232,12 +235,63 @@ namespace FWO.Services.Modelling
                 }
                 else
                 {
-                    deletedAppServers.Add(prodMember);
+                    deletedAppServers.AddRange(MemberOutside(prodMember, interval, ofModelledAssets));
                 }
             }
             IpAddressSet staying = AddressesOf(unchangedAppServers);
             newAppServers = [.. modelledMembers.Where(member => !TryGetInterval(member.Content, out IpInterval interval) || !staying.Contains(interval))];
             return newAppServers.Count > 0 || deletedAppServers.Count > 0;
+        }
+
+        /// <summary>
+        /// The addresses of a label that only assets carrying it through a modelled address hold, as the import of the
+        /// management shows them. The import shows a label with all addresses of the assets carrying it, so an asset whose
+        /// addresses all lie in the label counts as carrying it. An address that another asset carrying the label also
+        /// holds is not among them: that asset carries the label through an address that is not modelled (e.g. an IP
+        /// criterion of a shared container bridge address), which is to be removed.
+        /// </summary>
+        /// <param name="modelledAddresses">The modelled addresses of the label.</param>
+        /// <param name="prodGroup">The label as the import shows it.</param>
+        /// <param name="mgt">The management.</param>
+        private IpAddressSet AddressesOfModelledAssets(IpAddressSet modelledAddresses, ModellingAppRole prodGroup, Management mgt)
+        {
+            IpAddressSet ofModelledAssets = new();
+            if (modelledAddresses.IsEmpty || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
+            {
+                return ofModelledAssets;
+            }
+            IpAddressSet labelAddresses = AddressesOf(prodGroup.AppServers);
+            IpAddressSet ofOtherAssets = new();
+            foreach (LabelAsset asset in assets.Where(asset => asset.Addresses.Count > 0 && asset.Addresses.TrueForAll(labelAddresses.Contains)))
+            {
+                IpAddressSet target = asset.Addresses.Exists(modelledAddresses.Contains) ? ofModelledAssets : ofOtherAssets;
+                target.Add(IpAddressSet.Of(asset.Addresses));
+            }
+            ofModelledAssets.Remove(ofOtherAssets);
+            return ofModelledAssets;
+        }
+
+        /// <summary>
+        /// The parts of a label member to delete: the whole member, or without the addresses of assets carrying the label
+        /// through a modelled address, one member per remaining range named like the label member.
+        /// </summary>
+        private static List<ModellingAppServerWrapper> MemberOutside(ModellingAppServerWrapper prodMember, IpInterval interval, IpAddressSet ofModelledAssets)
+        {
+            if (!ofModelledAssets.Overlaps(interval))
+            {
+                return [prodMember];
+            }
+            IpAddressSet rest = IpAddressSet.Of([interval]);
+            rest.Remove(ofModelledAssets);
+            return [.. rest.Intervals.Select(part => AddressMember(prodMember.Content.Name, part))];
+        }
+
+        /// <summary>An address range as member, with start and end as host addresses (e.g. 10.0.0.1/32).</summary>
+        private static ModellingAppServerWrapper AddressMember(string name, IpInterval address)
+        {
+            string ip = IpAddressSet.Format(address with { End = address.Start });
+            string ipEnd = IpAddressSet.Format(address with { Start = address.End });
+            return new ModellingAppServerWrapper { Content = new() { Name = name, Ip = ip, IpEnd = ipEnd } };
         }
 
         private static IpAddressSet AddressesOf(IEnumerable<ModellingAppServerWrapper> members)
@@ -271,7 +325,7 @@ namespace FWO.Services.Modelling
             {
                 RequestNewAppRole(appZone, mgt);
             }
-            else if (LabelMembersChanged(appZone.AppServers, prodAppZone))
+            else if (LabelMembersChanged(appZone.AppServers, prodAppZone, mgt))
             {
                 RequestUpdateAppRole(appZone, mgt);
             }
@@ -315,7 +369,7 @@ namespace FWO.Services.Modelling
                 unchangedAppServers = [];
                 TaskList.Add(NetworkAreaLabelTask(area, mgt, WfTaskType.group_create, "new_nw_area_label", null));
             }
-            else if (LabelMembersChanged(areaMembers, prodGroup))
+            else if (LabelMembersChanged(areaMembers, prodGroup, mgt))
             {
                 TaskList.Add(NetworkAreaLabelTask(area, mgt, WfTaskType.group_modify, "update_nw_area_label", prodGroup));
             }

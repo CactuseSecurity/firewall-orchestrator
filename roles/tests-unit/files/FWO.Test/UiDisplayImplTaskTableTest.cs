@@ -338,7 +338,7 @@ namespace FWO.Test
         {
             await using BunitContext context = CreateReadOnlyContext(out RequestCoverageUserConfig userConfig);
             WfHandler handler = CreateReadOnlyHandler(userConfig, phase, out List<WfImplTask> implTasks);
-            implTasks[0].ImplementedRuleUids = ["uid-1", "uid-2"];
+            implTasks[0].SetImplementedRuleUids(["uid-1", "uid-2"]);
 
             IRenderedComponent<DisplayImplTaskTable> rendered = RenderImplTaskTable(context, handler, phase, implTasks);
 

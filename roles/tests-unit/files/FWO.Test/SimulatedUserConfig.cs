@@ -40,6 +40,7 @@ namespace FWO.Test
 
         public static Dictionary<string, string> DummyTranslate = new()
         {
+            {"autodiscovery_query_failed", "Autodiscovery failed for {0}: {1}"},
             {"Rules","Rules Report"},
             {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},
@@ -68,6 +69,10 @@ namespace FWO.Test
             {"change_type","Change Type"},
             {"number","No."},
             {"name","Name"},
+            {"source_object","Source object"},
+            {"protocol_filter","Protocol filter"},
+            {"U5038","stays selected for its management"},
+            {"U5039","only services with this protocol can be mapped together"},
             {"modIntegrationStates","Integration States"},
             {"modIntegrationStateMarker","State Marker"},
             {"monitor_status","Monitor status"},
@@ -903,7 +908,9 @@ namespace FWO.Test
             {"add_owner_lc_state","Add Owner Lifecycle State"},
             {"edit_owner_lc_state","Edit Owner Lifecycle State"},
             {"delete_owner_lc_state","Delete Owner Lifecycle State"},
-            {"U5219","Are you sure you want to delete Owner Lifecycle State: "}
+            {"U5219","Are you sure you want to delete Owner Lifecycle State: "},
+            {"U8007","These gateways get no implementation task, as they are ignored in workflows: {0}"},
+            {"U8008","Please create the new rule disabled on: {0}"}
         };
 
         public override string GetText(string key)

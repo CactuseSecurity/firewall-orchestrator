@@ -27,7 +27,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("last_hit"))" Field="@(r => r.Metadata.LastHit)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayLastHit(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayLastHitDate(rule.Metadata, userConfig))
                 </Template>
             </Column>
         }
@@ -35,7 +35,7 @@
         {
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("next_recert_date"))" Field="@(r => r.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayNextRecert(rule.Metadata, userConfig))
                 </Template>
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("owner"))" Field="@(r => r.Metadata.RuleRecertification)" Sortable="false" Filterable="false">
@@ -50,7 +50,7 @@
             </Column>
             <Column TableItem="Rule" Context="rule" Title="@(userConfig.GetText("last_hit"))" Field="@(r => r.Metadata.LastHit)" Sortable="false" Filterable="false">
                 <Template>
-                    @((MarkupString)RuleDisplayHtml.DisplayLastHit(rule.Metadata))
+                    @((MarkupString)RuleDisplayHtml.DisplayLastHitDate(rule.Metadata, userConfig))
                 </Template>
             </Column>
             @if(Recertification && RecertificationHistory)

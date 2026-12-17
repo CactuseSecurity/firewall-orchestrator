@@ -22,12 +22,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kFwoRuleCollectionGroup = "FWO";
 
         private const string kCheckPointPolicyTargets = "Policy Targets";
+        private const string kEnabledField = "enabled";
 
         private static readonly FirewallVendorProfile CheckPoint = new("Any", "Accept", "Drop", "Log", "None", true, false)
         {
             WritesRules = true,
             AllTargetsInstallOn = kCheckPointPolicyTargets,
-            AddressesRulesInImportedLayer = true
+            AddressesRulesInImportedLayer = true,
+            RuleEnabledField = kEnabledField
         };
         private static readonly FirewallVendorProfile FortiOs = new("ALL", "accept", "deny", "all", "disable", false, false)
         {
@@ -52,7 +54,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             WritesLabelRules = true,
             AssignsAppLabels = true,
             WritesRules = true,
-            NewRulesNeedPosition = false
+            NewRulesNeedPosition = false,
+            RuleEnabledField = kEnabledField
         };
         // rules (#5933) and App labels on workloads (#5935) follow
         private static readonly FirewallVendorProfile Illumio = new("All Services", "allow", "deny", "", "", false, true)
@@ -97,6 +100,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// to a person.
         /// </summary>
         public bool WritesRules { get; init; }
+
+        /// <summary>
+        /// Top-level boolean field of a rule create body that tells whether the rule is enabled, set to false when new rules
+        /// are provisioned disabled (see <see cref="FWO.Data.DeviceSpecificSettings.GlobalDeviceSpecificSettings.ProvisionNewRulesDisabled"/>);
+        /// null for vendors whose new rules cannot be created disabled by the firewall write library, e.g. Azure, whose
+        /// firewall rules have no such flag.
+        /// </summary>
+        public string? RuleEnabledField { get; init; }
 
         /// <summary>
         /// Whether a new rule is only written with a calculated position. Not for Guardicore: the order of the rules within

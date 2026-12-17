@@ -483,7 +483,7 @@ namespace FWO.Test
             filters.SetDisplayedTimeSelection();
 
             StringAssert.StartsWith("from ", filters.DisplayedTimeSelection);
-            StringAssert.Contains(filters.TimeFilter.StartTime.ToString(), filters.DisplayedTimeSelection);
+            StringAssert.Contains(userConfig.FormatTime(filters.TimeFilter.StartTime), filters.DisplayedTimeSelection);
         }
 
         [Test]
@@ -537,7 +537,7 @@ namespace FWO.Test
 
             filters.SetDisplayedTimeSelection();
 
-            Assert.That(filters.DisplayedTimeSelection, Is.EqualTo(filters.TimeFilter.ReportTime.ToString()));
+            Assert.That(filters.DisplayedTimeSelection, Is.EqualTo(userConfig.FormatTime(filters.TimeFilter.ReportTime)));
         }
 
         [Test]

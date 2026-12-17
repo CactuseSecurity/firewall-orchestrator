@@ -8,12 +8,15 @@ using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Monitoring;
+using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Reflection;
 using System.Threading.Tasks;
 
@@ -64,7 +67,15 @@ namespace FWO.Test
             return RenderPage(apiConn).FindComponent<MonitorExternalRequests>().Instance;
         }
 
-        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn)
+        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn, string executionMode)
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles.Add(executionMode);
+            userConfig.SetExecutionMode(executionMode);
+            return RenderPage(apiConn, userConfig);
+        }
+
+        private static IRenderedComponent<CascadingAuthenticationState> RenderPage(MonitorExternalRequestsApiConn apiConn, UserConfig? userConfig = null)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -74,7 +85,8 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(userConfig ?? new SimulatedUserConfig());
+            context.Services.AddScoped<DomEventService>();
 
             return context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorExternalRequests>());
@@ -220,6 +232,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Details_ShowsTheCreationDateInTheZoneAndFormatOfTheUser()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            IRenderedComponent<MonitorExternalRequests> page = RenderPage(apiConn, new SimulatedUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            }).FindComponent<MonitorExternalRequests>();
+            ExternalRequest request = CreateRequest(9, ExtStates.ExtReqFailed, false);
+            request.CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc);
+
+            object[] arguments = [request];
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(ExternalRequest)).Invoke(page.Instance, arguments));
+            page.Render();
+
+            Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
+        }
+
+        [Test]
         public async Task Details_RedactsAuthorizationOfTicketSystem()
         {
             const string encryptedAuthorization = "c2VjcmV0LWNpcGhlcnRleHQ=";
@@ -260,6 +292,27 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Unlock_WhenApiFails_ReportsErrorWithoutRefreshing()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            MonitorExternalRequests component = RenderComponent(apiConn);
+            List<Exception?> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            apiConn.ThrowOnUnlockQuery = true;
+
+            await (Task)GetPrivateMethod("Unlock", typeof(ExternalRequest)).Invoke(component,
+                [CreateRequest(44, ExtStates.ExtReqInProgress, true)])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.UnlockQueryCount, Is.EqualTo(1));
+                Assert.That(apiConn.OpenRequestQueryCount, Is.EqualTo(1));
+                Assert.That(errors, Has.Count.EqualTo(1));
+                Assert.That(errors[0], Is.TypeOf<InvalidOperationException>());
+            });
+        }
+
+        [Test]
         public async Task PatchState_WhenMiddlewareReturnsError_ReportsChangeStateError()
         {
             MonitorExternalRequestsApiConn apiConn = new();
@@ -285,6 +338,88 @@ namespace FWO.Test
                 Assert.That(messages[0].Message, Is.EqualTo(new SimulatedUserConfig().GetText("E9102")));
                 Assert.That(messages[0].ErrorFlag, Is.True);
             });
+        }
+
+        [Test]
+        public async Task PatchState_WhenMiddlewareSucceeds_UpdatesStateAndRefreshes()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            MonitorExternalRequests component = RenderComponent(apiConn);
+            TestMiddlewareClient middlewareClient = new();
+            middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.OK, "true"));
+            SetPrivateProperty(component, "middlewareClient", middlewareClient);
+            ExternalRequest request = CreateRequest(56, ExtStates.ExtReqRequested, false);
+            GetPrivateMethod("RequestChangeState", typeof(ExternalRequest)).Invoke(component, [request]);
+
+            await (Task)GetPrivateMethod("PatchState").Invoke(component, Array.Empty<object>())!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(request.ExtRequestState, Is.EqualTo(ExtStates.ExtReqRejected.ToString()));
+                Assert.That(apiConn.OpenRequestQueryCount, Is.EqualTo(2));
+                Assert.That(GetPrivateField<bool>(component, "ChangeStateMode"), Is.False);
+                Assert.That(GetPrivateField<bool>(component, "workInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task PatchState_WhenActiveRequestIsMissing_ReportsExceptionAndClosesDialog()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            MonitorExternalRequests component = RenderComponent(apiConn);
+            List<Exception?> errors = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            GetPrivateMethod("RequestChangeState", typeof(ExternalRequest)).Invoke(component,
+                [CreateRequest(57, ExtStates.ExtReqRequested, false)]);
+            typeof(MonitorExternalRequests).GetField("actRequest", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(component, null);
+
+            await (Task)GetPrivateMethod("PatchState").Invoke(component, Array.Empty<object>())!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors, Has.Count.EqualTo(1));
+                Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
+                Assert.That(GetPrivateField<bool>(component, "ChangeStateMode"), Is.False);
+                Assert.That(GetPrivateField<bool>(component, "workInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RequestRows_RenderActionsForActiveAndTerminalStates()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            apiConn.OpenRequests.Add(CreateRequest(11, ExtStates.ExtReqRequested, true));
+            apiConn.OpenRequests.Add(CreateRequest(12, ExtStates.ExtReqDiscarded, false));
+            apiConn.OpenRequests.Add(CreateRequest(13, ExtStates.ExtReqAcknowledged, false));
+            apiConn.OpenRequests.Add(CreateRequest(14, ExtStates.ExtReqAckRejected, false));
+
+            IRenderedComponent<MonitorExternalRequests> page = RenderPage(apiConn, Roles.Admin).FindComponent<MonitorExternalRequests>();
+            await page.InvokeAsync(() => GetPrivateMethod("Details", typeof(ExternalRequest)).Invoke(page.Instance, [apiConn.OpenRequests[0]]));
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindComponents<PageSizeComponent>(), Has.Count.EqualTo(1));
+                Assert.That(page.Markup, Does.Contain("EXT-11"));
+                Assert.That(page.Markup, Does.Contain("EXT-14"));
+                Assert.That(page.Markup, Does.Contain("created"));
+            });
+        }
+
+        [Test]
+        public async Task ChangeStateDialog_RendersChoicesAndCancels()
+        {
+            MonitorExternalRequestsApiConn apiConn = new();
+            apiConn.OpenRequests.Add(CreateRequest(21, ExtStates.ExtReqRequested, false));
+            IRenderedComponent<MonitorExternalRequests> page = RenderPage(apiConn, Roles.Admin).FindComponent<MonitorExternalRequests>();
+
+            await page.InvokeAsync(() => GetPrivateMethod("RequestChangeState", typeof(ExternalRequest)).Invoke(page.Instance, [apiConn.OpenRequests[0]]));
+            page.Render();
+            Assert.That(page.Markup, Does.Contain("ExtReqRejected"));
+
+            page.Find("button.btn-sm.btn-secondary").Click();
+            Assert.That(GetPrivateField<bool>(page.Instance, "ChangeStateMode"), Is.False);
         }
 
         [Test]
@@ -368,6 +503,7 @@ namespace FWO.Test
         public long LastUnlockedId { get; private set; }
         public bool LastUnlockedLocked { get; private set; }
         public bool ThrowOnOpenRequestQuery { get; set; }
+        public bool ThrowOnUnlockQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -385,6 +521,10 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(ReturnId) && query == ExtRequestQueries.updateExternalRequestLock)
             {
                 UnlockQueryCount++;
+                if (ThrowOnUnlockQuery)
+                {
+                    throw new InvalidOperationException("Unlock failed");
+                }
                 LastUnlockedId = GetValue<long>(variables, "id");
                 LastUnlockedLocked = GetValue<bool>(variables, "locked");
                 return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedIdLong = LastUnlockedId });

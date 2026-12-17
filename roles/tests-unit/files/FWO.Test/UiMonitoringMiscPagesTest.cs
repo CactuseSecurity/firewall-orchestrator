@@ -7,6 +7,7 @@ using FWO.Data;
 using FWO.Middleware.Client;
 using FWO.Ui.Pages.Monitoring;
 using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -68,7 +69,8 @@ namespace FWO.Test
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<TComponent>());
-            return new MiscTestSetup<TComponent>(context, component.FindComponent<TComponent>().Instance, apiConn, userConfig);
+            IRenderedComponent<TComponent> renderedComponent = component.FindComponent<TComponent>();
+            return new MiscTestSetup<TComponent>(context, renderedComponent.Instance, apiConn, userConfig, renderedComponent);
         }
 
         [Test]
@@ -90,10 +92,38 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task MonitorDailyChecks_UpdatesPageSizeThroughComponentCallback()
+        {
+            using MiscTestSetup<MonitorDailyChecks> setup = RenderComponent<MonitorDailyChecks>(new MonitorPagesTestApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            PropertyInfo pageSize = setup.Component.GetType().GetProperty("PageSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.That(pageSize.GetValue(setup.Component), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorDailyChecks_ShowsLoadingWhenQueryFails()
+        {
+            MonitorPagesTestApiConn apiConn = new();
+            apiConn.FailQuery = MonitorQueries.getDailyCheckLogEntrys;
+
+            using MiscTestSetup<MonitorDailyChecks> setup = RenderComponent<MonitorDailyChecks>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastQuery, Is.EqualTo(MonitorQueries.getDailyCheckLogEntrys));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public void MonitorAutodiscoveryLog_LoadsEntriesUsersAndManagements()
         {
             MonitorPagesTestApiConn apiConn = new();
             apiConn.AutodiscoveryLogs.Add(CreateLogEntry(3, 21, "autodiscovery", 31));
+            apiConn.AutodiscoveryLogs.Add(CreateLogEntry(4, 999, "autodiscovery", 999));
             apiConn.Users.Add(CreateUiUser(21, "user-21"));
             apiConn.Managements.Add(CreateManagement(31, "mgm-31"));
 
@@ -105,10 +135,41 @@ namespace FWO.Test
                 Assert.That(apiConn.UserQueryCount, Is.EqualTo(1));
                 Assert.That(apiConn.ManagementQueryCount, Is.EqualTo(1));
                 Assert.That(apiConn.LastQuery, Is.EqualTo(DeviceQueries.getManagementNames));
-                Assert.That(GetPrivateField<List<LogEntry>>(setup.Component, "logEntrys"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<LogEntry>>(setup.Component, "logEntrys"), Has.Count.EqualTo(2));
                 Assert.That(GetPrivateField<List<UiUser>>(setup.Component, "uiUsers"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<List<Management>>(setup.Component, "managements"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+                Assert.That(setup.Rendered.Markup, Does.Contain("user-21"));
+                Assert.That(setup.Rendered.Markup, Does.Contain("mgm-31"));
+            });
+        }
+
+        [Test]
+        public async Task MonitorAutodiscoveryLog_UpdatesPageSizeThroughComponentCallback()
+        {
+            using MiscTestSetup<MonitorAutodiscoveryLog> setup = RenderComponent<MonitorAutodiscoveryLog>(new MonitorPagesTestApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            PropertyInfo pageSize = setup.Component.GetType().GetProperty("PageSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.That(pageSize.GetValue(setup.Component), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorAutodiscoveryLog_ShowsLoadingWhenManagementQueryFails()
+        {
+            MonitorPagesTestApiConn apiConn = new();
+            apiConn.FailQuery = DeviceQueries.getManagementNames;
+
+            using MiscTestSetup<MonitorAutodiscoveryLog> setup = RenderComponent<MonitorAutodiscoveryLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.AutodiscoveryQueryCount, Is.EqualTo(1));
+                Assert.That(apiConn.UserQueryCount, Is.EqualTo(1));
+                Assert.That(apiConn.LastQuery, Is.EqualTo(DeviceQueries.getManagementNames));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
             });
         }
 
@@ -241,6 +302,45 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public void MonitorUiLog_InitialQueryFailureKeepsLoadingVisible()
+        {
+            MonitorPagesTestApiConn apiConn = new() { FailQuery = MonitorQueries.getUiLogEntrys };
+
+            using MiscTestSetup<MonitorUiLog> setup = RenderComponent<MonitorUiLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task MonitorUiLog_RefreshFailureAndPageSizeCallbackAreHandled()
+        {
+            MonitorPagesTestApiConn apiConn = new();
+            apiConn.Users.Add(CreateUiUser(13, "bob"));
+            using MiscTestSetup<MonitorUiLog> setup = RenderComponent<MonitorUiLog>(apiConn, userConfig =>
+            {
+                userConfig.User.DbId = 13;
+                userConfig.User.Name = "bob";
+                userConfig.User.Roles.Add(Roles.Admin);
+            });
+
+            apiConn.FailQuery = MonitorQueries.getAllUiLogEntrys;
+            UiUser allUsers = GetPrivateField<List<UiUser>>(setup.Component, "uiUsers")[0];
+            await InvokePrivateTask(setup.Component, "SelectUser", [typeof(UiUser)], allUsers);
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+                Assert.That(GetPrivateField<UiUser>(setup.Component, "selectedUser"), Is.SameAs(allUsers));
+                Assert.That(setup.Component.GetType().GetProperty("PageSize", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(setup.Component), Is.EqualTo(35));
+            });
+        }
+
         private static LogEntry CreateLogEntry(long id, int userId, string source, int? managementId = null)
         {
             return new LogEntry
@@ -365,7 +465,7 @@ namespace FWO.Test
         }
     }
 
-    internal sealed record MiscTestSetup<TComponent>(BunitContext Context, TComponent Component, MonitorPagesTestApiConn ApiConn, SimulatedUserConfig UserConfig) : IDisposable
+    internal sealed record MiscTestSetup<TComponent>(BunitContext Context, TComponent Component, MonitorPagesTestApiConn ApiConn, SimulatedUserConfig UserConfig, IRenderedComponent<TComponent> Rendered) : IDisposable
         where TComponent : class, IComponent
     {
         public void Dispose()
@@ -394,10 +494,16 @@ namespace FWO.Test
         public string? LastQuery { get; private set; }
         public int LastUiLogUserId { get; private set; }
         public List<int> UiLogUserIds { get; } = [];
+        public string? FailQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             LastQuery = query;
+
+            if (query == FailQuery)
+            {
+                throw new InvalidOperationException("monitor query failed");
+            }
 
             if (typeof(QueryResponseType) == typeof(List<LogEntry>) && query == MonitorQueries.getDailyCheckLogEntrys)
             {

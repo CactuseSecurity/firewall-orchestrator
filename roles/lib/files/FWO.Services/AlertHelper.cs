@@ -20,6 +20,7 @@ namespace FWO.Services
             public long? RefAlertId { get; set; }
             public int UserId { get; set; }
             public bool CompareDesc { get; set; }
+            public string[]? RelatedDescriptions { get; set; }
             public bool CompareTitle { get; set; }
         }
 
@@ -95,12 +96,14 @@ namespace FWO.Services
                 {
                     // Acknowledge older alert for same problem
                     alertId = returnIds[0].NewIdLong;
-                    Alert? existingAlert = openAlerts.FirstOrDefault(x => x.AlertCode == alertCode
+                    IEnumerable<Alert> existingAlerts = openAlerts.Where(x => x.AlertCode == alertCode
                         && (x.ManagementId == additionalAlertData.MgmtId || (x.ManagementId == null && additionalAlertData.MgmtId == null))
                         && (additionalAlertData.UserId == 0 || x.UserId == additionalAlertData.UserId)
-                        && (!additionalAlertData.CompareDesc || x.Description == description)
+                        && (!additionalAlertData.CompareDesc || x.Description == description
+                            || additionalAlertData.RelatedDescriptions?.Contains(x.Description ?? "") == true)
                         && (!additionalAlertData.CompareTitle || x.Title == title));
-                    if (existingAlert != null)
+                    // Failure alerts may have several related descriptions; other alerts retain the original one-match behavior.
+                    foreach (Alert existingAlert in additionalAlertData.RelatedDescriptions == null ? existingAlerts.Take(1) : existingAlerts)
                     {
                         await AcknowledgeAlert(apiConnection, existingAlert.Id, additionalAlertData.UserId);
                     }
@@ -127,7 +130,7 @@ namespace FWO.Services
                 {
                     id = alertId,
                     ackUser,
-                    ackTime = DateTime.Now
+                    ackTime = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.acknowledgeAlert, Variables);
             }
@@ -144,7 +147,7 @@ namespace FWO.Services
                 var Variables = new
                 {
                     ackUser,
-                    ackTime = DateTime.Now
+                    ackTime = DateTime.UtcNow
                 };
                 return (await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.acknowledgeAllOpenAlerts, Variables)).AffectedRows;
             }

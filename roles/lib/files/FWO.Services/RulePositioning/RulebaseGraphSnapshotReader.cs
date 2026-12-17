@@ -20,6 +20,8 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
     private const string kImportOperation = "getLatestSuccessfulRuleImport";
     private const string kLinksOperation = "getGatewayRulebaseLinksAtImport";
     private const string kRulebasesOperation = "getRulebasesAtImport";
+    private const string kGraphWorkKind = "rulebase graph";
+    private const string kRulebasesWorkKind = "rulebases";
 
     private readonly ApiConnection apiConnection;
 
@@ -40,10 +42,10 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         int gatewayId,
         CancellationToken cancellationToken)
     {
-        return await RulePositioningGraphCacheScope.ReadAsync(
-            managementId,
-            gatewayId,
-            () => ReadUncachedAsync(managementId, gatewayId, cancellationToken),
+        using IDisposable step = RulePositioningStepTracker.Step("graph read");
+        return await RulePositioningOperationScope.ShareAsync(
+            (kGraphWorkKind, managementId, gatewayId),
+            sharedToken => ReadUncachedAsync(managementId, gatewayId, sharedToken),
             cancellationToken);
     }
 
@@ -87,17 +89,21 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
             return Failure(RulebaseGraphReadFailureCategory.InvalidGraphData);
         }
 
-        QueryResult<List<RulebaseWire>> rulebaseResult = await QueryAsync<List<RulebaseWire>>(
-            RulePositioningQueries.getRulebasesAtImport,
-            new
-            {
-                managementId,
-                rulebaseIds,
-                importId,
-                rulebaseLimit = kMaximumRulebases + 1,
-                ruleLimit = kMaximumRulesPerRulebase + 1
-            },
-            kRulebasesOperation,
+        // gateways sharing a policy read the same rulebases, so the rules are read once per rulebase set
+        QueryResult<List<RulebaseWire>> rulebaseResult = await RulePositioningOperationScope.ShareAsync(
+            (kRulebasesWorkKind, managementId, importId, string.Join(',', rulebaseIds)),
+            sharedToken => QueryAsync<List<RulebaseWire>>(
+                RulePositioningQueries.getRulebasesAtImport,
+                new
+                {
+                    managementId,
+                    rulebaseIds,
+                    importId,
+                    rulebaseLimit = kMaximumRulebases + 1,
+                    ruleLimit = kMaximumRulesPerRulebase + 1
+                },
+                kRulebasesOperation,
+                sharedToken),
             cancellationToken);
         if (!TryCreateReadValue(
                 rulebaseResult,
@@ -487,7 +493,7 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         {
             if (wireRule.Id is not > 0 || !returnedRuleIds.Add(wireRule.Id.Value) ||
                 wireRule.ManagementId != managementId || wireRule.RulebaseId != owner.Id ||
-                !wireRule.NativeOrder.HasValue ||
+                !wireRule.NativeOrder.HasValue || !wireRule.Disabled.HasValue ||
                 !IsHistoricallyValid(wireRule.Created, wireRule.Removed, importId))
             {
                 return false;
@@ -499,7 +505,9 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
                 Uid = wireRule.Uid,
                 MgmtId = managementId,
                 RulebaseId = wireRule.RulebaseId!.Value,
-                RuleNumNumeric = wireRule.NativeOrder.Value
+                RuleNumNumeric = wireRule.NativeOrder.Value,
+                Action = wireRule.Action ?? "",
+                Disabled = wireRule.Disabled.Value
             });
         }
         return true;
@@ -690,6 +698,14 @@ public sealed class RulebaseGraphSnapshotReader : IRulebaseGraphSnapshotReader
         [JsonProperty("rule_num_numeric")]
         /// <summary>Gets or sets the native rule order.</summary>
         public double? NativeOrder { get; set; }
+
+        [JsonProperty("rule_action")]
+        /// <summary>Gets or sets the normalized rule action.</summary>
+        public string? Action { get; set; }
+
+        [JsonProperty("rule_disabled")]
+        /// <summary>Gets or sets whether the rule is disabled.</summary>
+        public bool? Disabled { get; set; }
 
         [JsonProperty("rule_create")]
         /// <summary>Gets or sets the first import containing this rule.</summary>

@@ -1,0 +1,61 @@
+# Opt-in (tls_crypto_policy_pq): adds the module PQ to the system wide crypto policy of Red Hat / Rocky,
+# whose DEFAULT policy does not offer the ML-KEM groups even with OpenSSL 3.5 (#5896). Every TLS client
+# and server on the host that follows the policy - the FWO importer, middleware, UI, AI servers and
+# slapd - then offers and accepts the hybrid groups. The module is only ever added: the current policy
+# and its other modules are kept, and switching the option off later leaves the policy alone, because an
+# administrator may have set it independently of FWO. The services pick the policy up when they start;
+# every FWO service is restarted by an upgrade, slapd through crypto_policy_pq_changed.
+- name: Report that the post-quantum crypto policy exists on Red Hat and Rocky only
+  debug:
+    msg: >-
+      tls_crypto_policy_pq has no effect on {{ ansible_facts['distribution'] }}, which has no system
+      wide crypto policy; its OpenSSL default decides on the hybrid key exchange of TLS clients.
+  when: ansible_facts['os_family'] != 'RedHat'
+
+- name: Add the post-quantum module to the system wide crypto policy
+  when: ansible_facts['os_family'] == 'RedHat'
+  become: true
+  block:
+    - name: Check for the post-quantum crypto policy module
+      stat:
+        path: /usr/share/crypto-policies/policies/modules/PQ.pmod
+      register: crypto_policy_pq_module
+
+    - name: Read the system wide crypto policy
+      command: update-crypto-policies --show
+      register: crypto_policy_current
+      changed_when: false
+      check_mode: false
+
+    # e.g. "DEFAULT" or "DEFAULT:AD-SUPPORT"; the first part is the policy, the rest are its modules
+    - name: Decide on the crypto policy with the post-quantum module
+      set_fact:
+        crypto_policy_parts: "{{ crypto_policy_current.stdout | trim | split(':') }}"
+
+    - name: Set the crypto policy with the post-quantum module
+      command:
+        argv:
+          - update-crypto-policies
+          - --set
+          - "{{ (crypto_policy_parts + ['PQ']) | join(':') }}"
+      register: crypto_policy_pq_set
+      when:
+        - crypto_policy_pq_module.stat.exists
+        - "'PQ' not in crypto_policy_parts[1:]"
+        - crypto_policy_parts[0] != 'FIPS'
+
+    - name: Remember that the crypto policy changed
+      set_fact:
+        crypto_policy_pq_changed: "{{ crypto_policy_pq_set is changed }}"
+
+    - name: Report a crypto policy left unchanged
+      debug:
+        msg: >-
+          tls_crypto_policy_pq is set, but the crypto policy {{ crypto_policy_current.stdout | trim }} of
+          {{ inventory_hostname }} was left as it is:
+          {{ 'this release has no crypto policy module PQ'
+             if not crypto_policy_pq_module.stat.exists
+             else 'a FIPS policy is only changed by its administrator' }}.
+      when:
+        - "'PQ' not in crypto_policy_parts[1:]"
+        - not crypto_policy_pq_module.stat.exists or crypto_policy_parts[0] == 'FIPS'

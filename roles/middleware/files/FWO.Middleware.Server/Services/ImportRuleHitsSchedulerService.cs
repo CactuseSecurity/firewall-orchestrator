@@ -40,7 +40,7 @@ namespace FWO.Middleware.Server.Services
         protected override int SleepTime => globalConfig.ImportRuleHitsSleepTime;
 
         /// <inheritdoc/>
-        protected override DateTime StartAt => globalConfig.ImportRuleHitsStartAt;
+        protected override DateTime? StartAt => globalConfig.ImportRuleHitsStartAt;
 
         /// <inheritdoc/>
         protected override TimeSpan Interval => RuleHitImportSchedule.GetInterval(

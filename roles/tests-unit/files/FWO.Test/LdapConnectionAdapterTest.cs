@@ -68,12 +68,35 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CancellationOverloads_InvokesWrappedConnection()
+        {
+            NovellLdapConnectionAdapter adapter = new(new LdapConnection());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(async () => await adapter.BindAsync("cn=bind", "secret", CancellationToken.None), Throws.Exception);
+                Assert.That(async () => await adapter.ReadAsync(kUserDn, CancellationToken.None), Throws.Exception);
+                Assert.That(async () => await adapter.ReadAsync(kUserDn, kNoAttributes, CancellationToken.None), Throws.Exception);
+            });
+        }
+
+        [Test]
         public async Task SearchAsync_InvokesWrappedConnection()
         {
             NovellLdapConnectionAdapter adapter = new(new LdapConnection());
 
             Assert.That(
                 async () => await adapter.SearchAsync("ou=users,dc=example,dc=com", LdapConnection.ScopeSub, "(uid=user)", kNoAttributes, false),
+                Throws.Exception);
+        }
+
+        [Test]
+        public async Task SearchAsync_CancellationOverloadInvokesWrappedConnection()
+        {
+            NovellLdapConnectionAdapter adapter = new(new LdapConnection());
+
+            Assert.That(
+                async () => await adapter.SearchAsync("ou=users,dc=example,dc=com", LdapConnection.ScopeSub, "(uid=user)", kNoAttributes, false, CancellationToken.None),
                 Throws.Exception);
         }
 

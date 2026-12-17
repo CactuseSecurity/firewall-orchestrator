@@ -44,6 +44,36 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ImportTimesAreShownInTheZoneAndFormatOfTheUser()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            });
+            context.Services.AddSingleton<ApiConnection>(new SimulatedApiConnection());
+            DateTime start = new(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc);
+            DateTime stop = new(2026, 12, 14, 16, 18, 30, DateTimeKind.Utc);
+            ImportStatus status = CreateStatus(0);
+            status.FirstImport = [new ImportControl { ControlId = 101, StartTime = start, StopTime = stop }];
+            status.LastSuccessfulImport = [new ImportControl { ControlId = 202, StartTime = start, StopTime = stop }];
+            status.LastImport = [new ImportControl { ControlId = 303, StartTime = start, StopTime = stop }];
+
+            IRenderedComponent<ImportDetails> component = context.Render<ImportDetails>(parameters => parameters
+                .Add(p => p.ImportStatus, status)
+                .Add(p => p.DetailsMode, true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
+                Assert.That(component.Markup, Does.Contain("12/14/2026 11:18:30 AM -05:00"));
+                Assert.That(component.Markup, Does.Not.Contain("4:17:04 PM"));
+            });
+        }
+
+        [Test]
         public async Task CloseButtonReportsVisibleModeAndHidesDialog()
         {
             await using BunitContext context = CreateContext();

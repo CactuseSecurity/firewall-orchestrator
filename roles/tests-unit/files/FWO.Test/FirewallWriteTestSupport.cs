@@ -12,7 +12,7 @@ namespace FWO.Test
 {
     /// <summary>A request captured by a simulated firewall write client.</summary>
     internal sealed record RecordedFirewallRequest(Method Method, string Resource, string? Body, Dictionary<string, string> Headers,
-        Dictionary<string, string> FormParameters, Dictionary<string, string> QueryParameters);
+        Dictionary<string, string> FormParameters, Dictionary<string, string> QueryParameters, bool BodyAsBytes = false);
 
     /// <summary>Simulates the firewall: records every request and answers with the configured handler.</summary>
     internal sealed class FirewallSimulation
@@ -23,19 +23,29 @@ namespace FWO.Test
 
         public RestResponse Answer(RestRequest request)
         {
+            BodyParameter? body = request.Parameters.OfType<BodyParameter>().FirstOrDefault();
             RecordedFirewallRequest recorded = new(
                 request.Method,
                 request.Resource,
-                request.Parameters.OfType<BodyParameter>().FirstOrDefault()?.Value as string,
+                BodyText(body),
                 request.Parameters.Where(parameter => parameter.Type == ParameterType.HttpHeader)
                     .ToDictionary(parameter => parameter.Name!, parameter => parameter.Value?.ToString() ?? ""),
                 request.Parameters.Where(parameter => parameter.Type == ParameterType.GetOrPost)
                     .ToDictionary(parameter => parameter.Name!, parameter => parameter.Value?.ToString() ?? ""),
                 request.Parameters.Where(parameter => parameter.Type == ParameterType.QueryString)
-                    .ToDictionary(parameter => parameter.Name!, parameter => parameter.Value?.ToString() ?? ""));
+                    .ToDictionary(parameter => parameter.Name!, parameter => parameter.Value?.ToString() ?? ""),
+                body?.Value is byte[]);
             Requests.Add(recorded);
             return Handler(recorded);
         }
+
+        /// <summary>The body as text: clients add it as a string or as UTF-8 bytes.</summary>
+        private static string? BodyText(BodyParameter? body) => body?.Value switch
+        {
+            string text => text,
+            byte[] bytes => System.Text.Encoding.UTF8.GetString(bytes),
+            _ => null
+        };
     }
 
     internal sealed class SimulatedCheckPointWriteClient(Management management, FirewallSimulation simulation, int? responseTimeout = null)
@@ -121,7 +131,10 @@ namespace FWO.Test
                 FirewallVendor.FortiOs => new SimulatedFortiOsWriteClient(context.Management, simulation),
                 FirewallVendor.OpnSense => new SimulatedOpnSenseWriteClient(context.Management, simulation),
                 FirewallVendor.Azure => new SimulatedAzureWriteClient(context.Management, simulation),
-                FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation),
+                FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation)
+                {
+                    KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
+                },
                 FirewallVendor.Illumio => new SimulatedIllumioWriteClient(context.Management, simulation),
                 _ => throw new NotSupportedException()
             };

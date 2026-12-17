@@ -57,8 +57,7 @@ namespace FWO.Middleware.Server
                         NotificationClient.RuleRecertification,
                         globalConfig,
                         apiConnectionMiddlewareServer);
-                    JwtWriter jwtWriter = new(ConfigFile.JwtPrivateKey);
-                    ApiConnection apiConnectionReporter = new GraphQlApiConnection(ConfigFile.ApiServerUri ?? throw new ArgumentException("Missing api server url on startup."), jwtWriter.CreateJWTReporterViewall(tokenLifetimeProvider.GetInternalServiceTokenLifetime()));
+                    using ApiConnection apiConnectionReporter = CreateReporterConnection();
                     await ForEachOwnerUpdatingLastSent(owners, notificationService, async owner =>
                     {
                         int ownerEmailsSent = await CheckRuleByRule(owner, apiConnectionReporter, notificationService);
@@ -131,6 +130,16 @@ namespace FWO.Middleware.Server
             owners = await apiConnectionMiddlewareServer.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwners);
         }
 
+        /// <summary>
+        /// Creates the reporter connection used to generate rule recertification reports.
+        /// </summary>
+        protected virtual ApiConnection CreateReporterConnection()
+        {
+            JwtWriter jwtWriter = new(ConfigFile.JwtPrivateKey);
+            return new GraphQlApiConnection(ConfigFile.ApiServerUri ?? throw new ArgumentException("Missing api server url on startup."),
+                jwtWriter.CreateJWTReporterViewall(tokenLifetimeProvider.GetInternalServiceTokenLifetime()));
+        }
+
         private bool IsRecertCheckTime(FwoOwner owner)
         {
             if (!owner.RecertActive)
@@ -140,7 +149,7 @@ namespace FWO.Middleware.Server
             RecertCheckParams checkParams = (owner.RecertCheckParamString != null && owner.RecertCheckParamString != "" ?
                 System.Text.Json.JsonSerializer.Deserialize<RecertCheckParams>(owner.RecertCheckParamString) :
                 globCheckParams) ?? throw new ArgumentException("Config Parameters not set.");
-            DateTime lastCheck = owner.LastRecertCheck ?? DateTime.MinValue;
+            DateTime lastCheck = owner.LastRecertCheck is DateTime last ? FwoTime.Local(last, globalConfig.InstallationZone()).Date : DateTime.MinValue;
             DateTime nextCheck = checkParams.RecertCheckInterval switch
             {
                 SchedulerInterval.Days => lastCheck.AddDays(checkParams.RecertCheckOffset),
@@ -148,7 +157,7 @@ namespace FWO.Middleware.Server
                 SchedulerInterval.Months => CalcForMonths(lastCheck, checkParams),
                 _ => throw new NotSupportedException("Time interval is not supported.")
             };
-            if (nextCheck <= DateTime.Today)
+            if (DateOnly.FromDateTime(nextCheck) <= globalConfig.Today())
             {
                 return true;
             }
@@ -208,7 +217,7 @@ namespace FWO.Middleware.Server
             List<Rule> overdueRecerts = [];
             foreach (Rule rule in openRecerts)
             {
-                if (rule.Metadata.RuleRecertification.Count > 0 && rule.Metadata.RuleRecertification[0].NextRecertDate >= DateTime.Now)
+                if (rule.Metadata.RuleRecertification.Count > 0 && rule.Metadata.RuleRecertification[0].NextRecertDay >= globalConfig.Today())
                 {
                     upcomingRecerts.Add(rule);
                 }
@@ -231,7 +240,10 @@ namespace FWO.Middleware.Server
             return emailsSent;
         }
 
-        private async Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection apiConnection, FwoOwner owner)
+        /// <summary>
+        /// Generates the open rule recertifications for an owner.
+        /// </summary>
+        protected virtual async Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection apiConnection, FwoOwner owner)
         {
             List<Rule> rules = [];
             try
@@ -253,7 +265,7 @@ namespace FWO.Middleware.Server
                     }
                 };
 
-                ReportData reportData = (await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", reportParams), apiConnection, userConfig, DefaultInit.DoNothing))?.ReportData ?? new();
+                ReportData reportData = (await GenerateRuleReport(new ReportTemplate("", reportParams), apiConnection, userConfig))?.ReportData ?? new();
 
                 foreach (ManagementReport management in reportData.ManagementData)
                 {
@@ -272,6 +284,12 @@ namespace FWO.Middleware.Server
             }
             return rules;
         }
+
+        /// <summary>
+        /// Generates the report containing the owner's rule recertifications.
+        /// </summary>
+        protected virtual Task<ReportBase?> GenerateRuleReport(ReportTemplate template, ApiConnection apiConnection, UserConfig userConfig) =>
+            ReportGenerator.GenerateFromTemplate(template, apiConnection, userConfig, DefaultInit.DoNothing);
 
         /// <summary>
         /// Sends the owner recertification notifications that are due, each with a body built for its layout.
@@ -348,7 +366,7 @@ namespace FWO.Middleware.Server
 
         private string PrepareOwnerBody(FwoOwner owner, bool isHtmlBody)
         {
-            string msgText = owner.NextRecertDate >= DateTime.Today ? globalConfig.RecCheckEmailUpcomingText : globalConfig.RecCheckEmailOverdueText;
+            string msgText = owner.NextRecertDay >= globalConfig.Today() ? globalConfig.RecCheckEmailUpcomingText : globalConfig.RecCheckEmailOverdueText;
             return msgText.Replace(Placeholder.APPNAME, ForBody(owner.Name, isHtmlBody));
         }
 
@@ -372,7 +390,7 @@ namespace FWO.Middleware.Server
             var Variables = new
             {
                 id = owner.Id,
-                lastRecertCheck = DateTime.Now
+                lastRecertCheck = DateTime.UtcNow
             };
             await apiConnectionMiddlewareServer.SendQueryAsync<object>(OwnerQueries.setOwnerLastCheck, Variables);
         }

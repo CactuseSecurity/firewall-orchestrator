@@ -73,7 +73,7 @@ namespace FWO.Services.Modelling
                 unchangedAppServers = [];
                 TaskList.Add(AppLabelTask(label, null, mgt, extAppId));
             }
-            else if (LabelMembersChanged(assetMembers, prodLabel) || IsRenamed(prodLabel, label))
+            else if (LabelMembersChanged(assetMembers, prodLabel, mgt) || IsRenamed(prodLabel, label))
             {
                 TaskList.Add(AppLabelTask(label, prodLabel, mgt, extAppId));
             }
@@ -126,13 +126,8 @@ namespace FWO.Services.Modelling
             return [.. assets.SelectMany(asset => asset.Addresses.Select(address => AssetMember(asset, address)))];
         }
 
-        /// <summary>An address of an asset as member, with start and end as host addresses (e.g. 10.0.0.1/32).</summary>
-        private static ModellingAppServerWrapper AssetMember(LabelAsset asset, IpInterval address)
-        {
-            string ip = IpAddressSet.Format(address with { End = address.Start });
-            string ipEnd = IpAddressSet.Format(address with { Start = address.End });
-            return new ModellingAppServerWrapper { Content = new() { Name = asset.Name, Ip = ip, IpEnd = ipEnd } };
-        }
+        /// <summary>An address of an asset as member, named by the asset, see <see cref="AddressMember"/>.</summary>
+        private static ModellingAppServerWrapper AssetMember(LabelAsset asset, IpInterval address) => AddressMember(asset.Name, address);
 
         /// <summary>
         /// The existing App label of the owner on a management: the label of its name, else a label of the App key whose value

@@ -69,7 +69,7 @@ namespace FWO.Test
 
         private void AssertTimeRange()
         {
-            (string expectedStart, string expectedEnd) = DynGraphqlQuery.ResolveTimeRange(timeFilter);
+            (string expectedStart, string expectedEnd) = DynGraphqlQuery.ForTimeZone(Services.GetRequiredService<UserConfig>()).ResolveUtcRange(timeFilter);
             Assert.That(api.RequestedImportTimes, Has.Count.AtLeast(2));
             Assert.That(api.RequestedImportTimes[^2], Is.EqualTo(expectedStart));
             Assert.That(api.RequestedImportTimes[^1], Is.EqualTo(expectedEnd));

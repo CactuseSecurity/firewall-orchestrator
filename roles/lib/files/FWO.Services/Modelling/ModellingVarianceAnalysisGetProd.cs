@@ -5,6 +5,7 @@ using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Logging;
+using FWO.Services.Workflow;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -23,19 +24,21 @@ namespace FWO.Services.Modelling
         private HashSet<long>? NameFieldRuleOwnerConnectionIds { get; set; }
         private sealed record RelevantImportContext(long? ImportId, HashSet<int> ManagementIds);
 
+        /// <summary>
+        /// Selects the managements the variance analysis compares with and requests on: the request targets (see
+        /// <see cref="IsRequestTarget"/>) not ignored in workflows, and loads their device specific settings.
+        /// </summary>
         private async Task InitManagements()
         {
             try
             {
                 List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames);
-                RelevantManagements = [];
-                foreach (Management mgt in managements.Where(IsRequestTarget))
+                RelevantManagements = [.. managements.Where(IsRequestTarget)];
+                await LoadManagementSettings();
+                RelevantManagements.RemoveAll(mgt => WorkflowIgnoreList.IsIgnored(SettingsOf(mgt)));
+                foreach (Management mgt in RelevantManagements)
                 {
-                    RelevantManagements.Add(mgt);
-                    if (!alreadyCreatedAppServers.ContainsKey(mgt.Id))
-                    {
-                        alreadyCreatedAppServers.Add(mgt.Id, []);
-                    }
+                    alreadyCreatedAppServers.TryAdd(mgt.Id, []);
                 }
             }
             catch (Exception exception)
@@ -455,7 +458,7 @@ namespace FWO.Services.Modelling
             {
                 var rebuildVariables = new
                 {
-                    rebuildCutoff = DateTime.Now.AddHours(-kRuleOwnerRebuildMaxAgeHours).ToString("yyyy-MM-dd HH:mm:ss")
+                    rebuildCutoff = DateTime.UtcNow.AddHours(-kRuleOwnerRebuildMaxAgeHours).ToString("O")
                 };
                 var mappingVariables = new
                 {
@@ -740,7 +743,7 @@ namespace FWO.Services.Modelling
             {
                 var Variables = new
                 {
-                    time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                    time = DateTime.UtcNow.ToString("O"),
                     mgmIds = mgtId
                 };
 

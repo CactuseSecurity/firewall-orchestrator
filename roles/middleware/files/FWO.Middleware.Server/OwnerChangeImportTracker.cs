@@ -76,7 +76,6 @@ namespace FWO.Middleware.Server
                 new
                 {
                     controlId = _importControlId,
-                    stopTime = DateTime.UtcNow,
                     successful,
                     rule_owner_mapping_done = false
                 });

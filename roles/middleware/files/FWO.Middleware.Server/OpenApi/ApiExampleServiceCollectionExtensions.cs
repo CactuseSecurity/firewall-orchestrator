@@ -614,9 +614,9 @@ public sealed class GetOwnerResponseExample : ApiExampleProvider<GetOwnerRespons
         LastRecertified = new DateTime(2026, 1, 10, 9, 0, 0, DateTimeKind.Utc),
         LastRecertifier = 7,
         LastRecertifierDn = "uid=certifier,ou=users,dc=example,dc=com",
-        NextRecertDate = new DateTime(2027, 1, 10, 9, 0, 0, DateTimeKind.Utc),
+        NextRecertDate = new DateOnly(2027, 1, 10),
         RecertActive = true,
-        DecommDate = new DateTime(2027, 6, 30, 0, 0, 0, DateTimeKind.Utc),
+        DecommDate = new DateOnly(2027, 6, 30),
         AdditionalInfo = new Dictionary<string, string> { ["costCenter"] = "CC-42" }
     };
 }
@@ -654,9 +654,9 @@ public sealed class GetAuditProofCriticalChangesResponseExample : ApiExampleProv
         [
             new AuditProofCriticalChangeResponse
             {
-                // Unspecified on purpose: the stored column is timezone-naive, so the endpoint emits
-                // no offset and the documented example has to render the same way.
-                ChangeTime = new DateTime(2026, 9, 11, 8, 11, 0, DateTimeKind.Unspecified),
+
+
+                ChangeTime = new DateTime(2026, 9, 11, 8, 11, 0, DateTimeKind.Utc),
                 ChangeUserName = "abc",
                 ChangeUserId = 42,
                 ChangeContent = "Updated workflow ticket"
@@ -689,8 +689,8 @@ public sealed class GetTicketRequestExample : ApiExampleProvider<GetTicketReques
 /// </summary>
 public sealed class GetTicketResponseExample : ApiExampleProvider<GetTicketResponse>
 {
-    // Unspecified on purpose: the stored columns are timezone-naive, so the endpoint emits no offset.
-    private static readonly DateTime kCreationDate = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Unspecified);
+
+    private static readonly DateTime kCreationDate = new(2026, 9, 11, 8, 11, 0, DateTimeKind.Utc);
 
     /// <inheritdoc />
     public override GetTicketResponse GetExample() => new()

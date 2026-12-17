@@ -392,7 +392,7 @@ namespace FWO.Services.Modelling
             }
             if (IsHostBased(mgt))
             {
-                return LabelMembersChanged(appRole.AppServers, existingAppRole);
+                return LabelMembersChanged(appRole.AppServers, existingAppRole, mgt);
             }
 
             if (appRole is ModellingAppZone appZone)

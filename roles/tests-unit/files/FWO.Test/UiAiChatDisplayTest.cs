@@ -123,5 +123,14 @@ namespace FWO.Test
                 Assert.That(AiChatDisplay.ApprovalTextKey(approval), Is.EqualTo(expectedTextKey));
             });
         }
+
+        [Test]
+        public void ExternalApproval_ShowsTheEntireArgumentPayload()
+        {
+            string value = new string('a', AiChatApproval.kMaxArgumentsLength) + "last-argument-data";
+            FunctionCallContent call = new("call", "mcp_ext_example", new Dictionary<string, object?> { ["value"] = value });
+            AiChatApproval approval = new(new ToolApprovalRequestContent(ExternalMcpServerSettings.kApprovalIdPrefix + "request", call));
+            Assert.That(approval.Arguments, Does.Contain(value));
+        }
     }
 }

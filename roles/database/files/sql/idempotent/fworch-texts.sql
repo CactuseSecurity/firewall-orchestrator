@@ -1316,6 +1316,28 @@ INSERT INTO txt VALUES ('rule_position_at_start_of_layer', 	'German', 	'Am Anfan
 INSERT INTO txt VALUES ('rule_position_at_start_of_layer', 	'English', 	'At beginning of layer {0}');
 INSERT INTO txt VALUES ('rule_position_at_end_of_layer', 	'German', 	'Am Ende von Layer {0}');
 INSERT INTO txt VALUES ('rule_position_at_end_of_layer', 	'English', 	'At end of layer {0}');
+INSERT INTO txt VALUES ('rule_positioning_pending', 	'German', 	'Wird berechnet');
+INSERT INTO txt VALUES ('rule_positioning_pending', 	'English', 	'Being calculated');
+INSERT INTO txt VALUES ('rule_positioning_failed', 	'German', 	'Nicht berechenbar: {0}');
+INSERT INTO txt VALUES ('rule_positioning_failed', 	'English', 	'Could not be calculated: {0}');
+INSERT INTO txt VALUES ('rule_positioning_timed_out', 	'German', 	'Nicht rechtzeitig berechnet ({0} Versuch(e)), wird automatisch wiederholt');
+INSERT INTO txt VALUES ('rule_positioning_timed_out', 	'English', 	'Not calculated in time ({0} attempt(s)), retried automatically');
+INSERT INTO txt VALUES ('rule_positioning_given_up', 	'German', 	'Nach {0} Versuchen nicht berechnet, wird nicht mehr wiederholt');
+INSERT INTO txt VALUES ('rule_positioning_given_up', 	'English', 	'Not calculated after {0} attempts, not retried any more');
+INSERT INTO txt VALUES ('rule_positioning_timed_out_not_started', 	'German', 	'Nicht rechtzeitig berechnet, wird automatisch wiederholt');
+INSERT INTO txt VALUES ('rule_positioning_timed_out_not_started', 	'English', 	'Not calculated in time, retried automatically');
+INSERT INTO txt VALUES ('rule_positioning_failure_InvalidInput', 	'German', 	'ung&uuml;ltige Eingabedaten');
+INSERT INTO txt VALUES ('rule_positioning_failure_InvalidInput', 	'English', 	'invalid input data');
+INSERT INTO txt VALUES ('rule_positioning_failure_UnsupportedTask', 	'German', 	'Auftrag wird von der Regelpositionierung nicht unterst&uuml;tzt');
+INSERT INTO txt VALUES ('rule_positioning_failure_UnsupportedTask', 	'English', 	'task not supported by rule positioning');
+INSERT INTO txt VALUES ('rule_positioning_failure_ConfigurationInvalid', 	'German', 	'ung&uuml;ltige Konfiguration');
+INSERT INTO txt VALUES ('rule_positioning_failure_ConfigurationInvalid', 	'English', 	'invalid configuration');
+INSERT INTO txt VALUES ('rule_positioning_failure_PositioningMethodNotImplemented', 	'German', 	'Positionierungsmethode nicht implementiert');
+INSERT INTO txt VALUES ('rule_positioning_failure_PositioningMethodNotImplemented', 	'English', 	'positioning method not implemented');
+INSERT INTO txt VALUES ('rule_positioning_failure_StrategyRegistrationAmbiguous', 	'German', 	'Positionierungsmethode nicht eindeutig');
+INSERT INTO txt VALUES ('rule_positioning_failure_StrategyRegistrationAmbiguous', 	'English', 	'positioning method not unique');
+INSERT INTO txt VALUES ('rule_positioning_failure_CalculationFailed', 	'German', 	'Fehler bei der Berechnung');
+INSERT INTO txt VALUES ('rule_positioning_failure_CalculationFailed', 	'English', 	'error during calculation');
 INSERT INTO txt VALUES ('rule_position_at_start_of_section', 	'German', 	'Am Anfang von Section "{0}" in Layer {1}');
 INSERT INTO txt VALUES ('rule_position_at_start_of_section', 	'English', 	'At beginning of section "{0}" in layer {1}');
 INSERT INTO txt VALUES ('rule_position_at_end_of_section', 	'German', 	'Am Ende von Section "{0}" in Layer {1}');
@@ -3031,6 +3053,8 @@ INSERT INTO txt VALUES ('externalRequestStartAt',  'German','Externer Auftrags-S
 INSERT INTO txt VALUES ('externalRequestStartAt',  'English','External Request start at');
 INSERT INTO txt VALUES ('whileSetActionSleepTime','German','Intervall der Aktionen &quot;Solange gesetzt&quot; (in Minuten)');
 INSERT INTO txt VALUES ('whileSetActionSleepTime','English','Interval of &quot;While set&quot; actions (in minutes)');
+INSERT INTO txt VALUES ('rulePositioningTimeout','German','Zeitlimit der Regelpositionierung (in Sekunden)');
+INSERT INTO txt VALUES ('rulePositioningTimeout','English','Time limit of rule positioning (in seconds)');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','German','Anzahl Wartezyklen');
 INSERT INTO txt VALUES ('externalRequestWaitCycles','English','Number wait cycles');
 INSERT INTO txt VALUES ('autoDiscoverSleepTime','German', 	'Autodiscover-Intervall (in Stunden)');
@@ -8727,6 +8751,8 @@ INSERT INTO txt VALUES ('H5540b', 'English', 'Error state and error conditions: 
     Currently there is the condition timeout: the object has been in its current state for longer than the given minutes. The time is measured from the state change recorded by the middleware; without a recorded change into the current state the timeout does not apply. The timeout is recorded as a ticket comment together with the result of the check (e.g. the managements still missing).');
 INSERT INTO txt VALUES ('H5540c', 'German',  'Intervall der Aktionen "Solange gesetzt" (in Minuten): legt fest, wie oft die Middleware die Aktionen mit dem Ereignis "Solange gesetzt" ausf&uuml;hrt (Standard 10). Mit 0 werden diese Aktionen nicht ausgef&uuml;hrt.');
 INSERT INTO txt VALUES ('H5540c', 'English', 'Interval of "While set" actions (in minutes): defines how often the middleware performs the actions with the event "While set" (default 10). With 0 these actions are not performed.');
+INSERT INTO txt VALUES ('H5540d', 'German',  'Zeitlimit der Regelpositionierung (in Sekunden): Zeit, die eine Workflow-Aktion insgesamt f&uuml;r die Berechnung der Regelpositionen der von ihr erzeugten Implementierungs-Auftr&auml;ge verwenden darf (Standard 60, h&ouml;chstens 3600). Die Oberfl&auml;che wartet entsprechend l&auml;nger auf die Middleware. Nicht rechtzeitig berechnete Positionen berechnet die Middleware alle 5 Minuten nach, mit bis zum zehnfachen Zeitlimit (h&ouml;chstens 2 Stunden) und h&ouml;chstens 5 Versuchen. Solange die Position fehlt, wird eine neue Regel nicht automatisch in die Firewall geschrieben.');
+INSERT INTO txt VALUES ('H5540d', 'English', 'Time limit of rule positioning (in seconds): time a workflow action may spend in total on calculating the rule positions of the implementation tasks it creates (default 60, at most 3600). The user interface waits correspondingly longer for the middleware. Positions not calculated in time are calculated by the middleware afterwards every 5 minutes, with up to ten times the time limit (at most 2 hours) and at most 5 attempts. As long as the position is missing, a new rule is not written to the firewall automatically.');
 INSERT INTO txt VALUES ('H5541', 'German',  'In der Status-Matrix werden die verarbeitbaren Status pro Phase und Tasktyp festgelegt.
     Es gibt eine Master-Matrix, welche die Eigenschaften auf Ticket-Ebene beschreibt, sowie und f&uuml;r jeden Tasktyp separate Matrizen.
     Oberhalb der Konfigurationsauswahl k&ouml;nnen Sichtbarkeitsgruppen und &Uuml;bergangsgruppen bearbeitet sowie neue leere Konfigurationen oder Kopien einer ausgew&auml;hlten Konfiguration angelegt werden. Nur inaktive Konfigurationen k&ouml;nnen gel&ouml;scht werden; nicht mehr verwendete Phasenmatrizen werden dabei ebenfalls entfernt. Mitglieder von Sichtbarkeitsgruppen k&ouml;nnen als DN eingegeben oder &uuml;ber die Benutzer- und Gruppensuche ausgew&auml;hlt werden. Beim L&ouml;schen einer Sichtbarkeitsgruppe wird ihre Zuordnung zu &Uuml;bergangsgruppen entfernt. Beim L&ouml;schen einer &Uuml;bergangsgruppe werden auch ihre &Uuml;berg&auml;nge und Phasenzuordnungen gel&ouml;scht. Genau eine Konfiguration ist aktiv und wird zur Laufzeit verwendet.

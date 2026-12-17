@@ -75,7 +75,7 @@ namespace FWO.Middleware.Server.Controllers
                 using ApiConnection apiConnectionUserContext = new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
                 ReportType reportType = (ReportType)template.ReportParams.ReportType;
 
-                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt);
+                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt, exitOnFailure: false);
                 using UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, targetUser.DbId);
                 apiConnectionUserContext.SetBestRoleForReport(User, reportType, userConfig.GetExplicitlyDeniedRoles(reportType));
 

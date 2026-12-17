@@ -284,6 +284,40 @@ namespace FWO.Test
             Assert.That(apiConnection.Calls, Is.Empty);
         }
 
+        [Test]
+        public async Task SaveMergedNwData_CountsFailedSaveAndDeleteOperations()
+        {
+            AreaIpDataImportTestApiConnection apiConnection = new()
+            {
+                ExistingAreasResponse = [CreateExistingArea(10, "stale", "Stale Area")],
+                ThrowOnQueries = [ModellingQueries.newArea, ModellingQueries.setNwGroupDeletedState]
+            };
+            AreaIpDataImport import = new(apiConnection, new GlobalConfig());
+            ModellingImportNwData merged = new() { Areas = [new ModellingImportAreaData("New Area", "new")] };
+            MethodInfo save = typeof(AreaIpDataImport).GetMethod("SaveMergedNwData", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await (Task)save.Invoke(import, [merged, CancellationToken.None])!;
+
+            Assert.That(apiConnection.CallCounts[MonitorQueries.addDataImportLogEntry], Is.EqualTo(3));
+            Assert.That(apiConnection.Calls.Select(call => call.Query), Does.Contain(ModellingQueries.newArea));
+            Assert.That(apiConnection.Calls.Select(call => call.Query), Does.Contain(ModellingQueries.setNwGroupDeletedState));
+        }
+
+        [Test]
+        public async Task ReactivateArea_LogsQueryFailure()
+        {
+            AreaIpDataImportTestApiConnection apiConnection = new()
+            {
+                ThrowOnQueries = [ModellingQueries.setNwGroupDeletedState]
+            };
+            AreaIpDataImport import = new(apiConnection, new GlobalConfig());
+            MethodInfo reactivate = typeof(AreaIpDataImport).GetMethod("ReactivateArea", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await (Task)reactivate.Invoke(import, [CreateExistingArea(10, "area", "Area", isDeleted: true)])!;
+
+            Assert.That(apiConnection.CallCounts[MonitorQueries.addDataImportLogEntry], Is.EqualTo(1));
+        }
+
         private static string CreateTempRoot()
         {
             string tempRoot = Path.Combine(Path.GetTempPath(), $"fwo-area-ip-{Guid.NewGuid():N}");
@@ -359,6 +393,7 @@ namespace FWO.Test
             public List<(string Query, object? Variables)> Calls { get; } = [];
             public List<ModellingNetworkArea> ExistingAreasResponse { get; set; } = [];
             public Action? OnGetAreas { get; set; }
+            public HashSet<string> ThrowOnQueries { get; set; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -368,6 +403,11 @@ namespace FWO.Test
                     count = 0;
                 }
                 CallCounts[query] = count + 1;
+
+                if (ThrowOnQueries.Contains(query))
+                {
+                    throw new InvalidOperationException("query failed");
+                }
 
                 if (query == ModellingQueries.getAreas)
                 {

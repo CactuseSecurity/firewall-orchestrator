@@ -94,22 +94,30 @@ namespace FWO.Test
 
         private static MonitoringMainTestSetup RenderComponent(MiddlewareClient? middlewareClient, params string[] roles)
         {
+            return RenderComponent(middlewareClient, null, roles);
+        }
+
+        private static MonitoringMainTestSetup RenderComponent(MiddlewareClient? middlewareClient, Action<SimulatedUserConfig>? configureUserConfig, params string[] roles)
+        {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(roles));
             MonitoringMainTestApiConn apiConn = new();
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton(middlewareClient ?? new MiddlewareClient("http://localhost/"));
             SimulatedUserConfig userConfig = new();
+            configureUserConfig?.Invoke(userConfig);
             context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddSingleton<UiSessionTracker>();
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitoringMain>());
 
-            return new MonitoringMainTestSetup(context, component.FindComponent<MonitoringMain>().Instance, apiConn, userConfig);
+            IRenderedComponent<MonitoringMain> rendered = component.FindComponent<MonitoringMain>();
+            return new MonitoringMainTestSetup(context, rendered.Instance, apiConn, userConfig, rendered);
         }
 
         [Test]
@@ -126,6 +134,20 @@ namespace FWO.Test
 
             Assert.That(alerts, Is.Empty);
             Assert.That(setup.ApiConn.AcknowledgedAlertIds, Is.EqualTo(new List<long> { 123L }));
+        }
+
+        [Test]
+        public async Task Acknowledge_WhenAlertListIsUnavailable_ReportsException()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent();
+            List<Exception?> errors = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            SetPrivateField(setup.Component, "alertEntrys", (List<Alert>)null!);
+
+            await InvokePrivateTask(setup.Component, "Acknowledge", new Alert { Id = 123 });
+
+            Assert.That(errors, Has.Count.EqualTo(1));
+            Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
         }
 
         [Test]
@@ -146,6 +168,20 @@ namespace FWO.Test
 
             Assert.That(alerts, Is.Empty);
             Assert.That(setup.ApiConn.AcknowledgeAllCalls, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AcknowledgeAllOpen_WhenAlertListIsUnavailable_ReportsException()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent();
+            List<Exception?> errors = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            SetPrivateField(setup.Component, "alertEntrys", (List<Alert>)null!);
+
+            await InvokePrivateTask(setup.Component, "AcknowledgeAllOpen");
+
+            Assert.That(errors, Has.Count.EqualTo(1));
+            Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
         }
 
         [Test]
@@ -209,6 +245,19 @@ namespace FWO.Test
             Assert.That(actions[0].AlertId, Is.EqualTo(alert.Id));
             Assert.That(actions[0].Supermanager, Is.EqualTo(alert.Title));
             Assert.That(GetPrivateField<bool>(monitoring, "AutoDiscoverMode"), Is.True);
+        }
+
+        [Test]
+        public void ShowAutodiscDetails_WhenAlertIsMissing_ReportsException()
+        {
+            using MonitoringMainTestSetup setup = RenderComponent();
+            List<Exception?> errors = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+
+            InvokePrivateVoid(setup.Component, "ShowAutodiscDetails", new object[] { null! });
+
+            Assert.That(errors, Has.Count.EqualTo(1));
+            Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
         }
 
         [Test]
@@ -471,22 +520,132 @@ namespace FWO.Test
             Assert.That(messages[0].ErrorFlag, Is.True);
             Assert.That(messages[0].Message, Does.Contain(setup.UserConfig.GetText("E5113")).And.Contain("used_demo: Global"));
         }
+
+        [Test]
+        public async Task ApiFailures_ReportErrorsAndKeepCleanupInactive()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent();
+            MonitoringMain monitoring = setup.Component;
+            setup.UserConfig.User.Roles.Add(Roles.Admin);
+            setup.UserConfig.SetExecutionMode(Roles.Admin);
+            List<(Exception? Exception, string Title)> messages = [];
+            SetPrivateProperty(monitoring, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, _, _) =>
+                messages.Add((exception, title))));
+
+            setup.ApiConn.FailQuery = DeviceQueries.getManagementNames;
+            await InvokePrivateTask(monitoring, "OnInitializedAsync");
+            await InvokePrivateTask(monitoring, "RemoveSampleData");
+
+            setup.ApiConn.FailQuery = MonitorQueries.getOpenAlerts;
+            await InvokePrivateTask(monitoring, "RefreshAlerts");
+
+            setup.ApiConn.FailQuery = DeviceQueries.deleteManagement;
+            Assert.That(await InvokePrivateBoolTask(monitoring, "DeleteManagement", new Management { Id = 1 }), Is.False);
+            setup.ApiConn.FailQuery = DeviceQueries.deleteCredential;
+            Assert.That(await InvokePrivateBoolTask(monitoring, "DeleteCredential", new Credential { Id = 2 }), Is.False);
+            setup.ApiConn.FailQuery = OwnerQueries.deleteOwner;
+            Assert.That(await InvokePrivateBoolTask(monitoring, "DeleteOwner", new FwoOwner { Id = 3 }), Is.False);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(6));
+                Assert.That(messages.TrueForAll(message => message.Exception is InvalidOperationException), Is.True);
+                Assert.That(GetPrivateField<bool>(monitoring, "workInProgress"), Is.False);
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task MiddlewareDeleteFailures_ReportErrors(bool throwException)
+        {
+            MonitoringMainCleanupHandler handler = new() { FailDeletes = true, ThrowDeletes = throwException };
+            TestMiddlewareClient middlewareClient = new("http://localhost/");
+            middlewareClient.UseHandler(handler);
+            await using MonitoringMainTestSetup setup = RenderComponent(middlewareClient);
+            List<(Exception? Exception, string Title)> messages = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, _, _) =>
+                messages.Add((exception, title))));
+
+            Assert.That(await InvokePrivateBoolTask(setup.Component, "DeleteUser", new UiUser { DbId = 1, LdapConnection = new UiLdapConnection { Id = 2 } }), Is.False);
+            Assert.That(await InvokePrivateBoolTask(setup.Component, "DeleteTenant", new Tenant { Id = 3, Name = "tenant_demo" }), Is.False);
+            Assert.That(await InvokePrivateBoolTask(setup.Component, "DeleteGroup", "group_demo"), Is.False);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Has.Count.EqualTo(3));
+                Assert.That(messages.ConvertAll(message => message.Title), Is.EqualTo(new List<string>
+                {
+                    setup.UserConfig.GetText("delete_user"),
+                    setup.UserConfig.GetText("delete_tenant"),
+                    setup.UserConfig.GetText("delete_group")
+                }));
+            });
+        }
+
+        [Test]
+        public async Task PrivilegedAlertRows_RenderEveryActionType()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent(null, userConfig =>
+            {
+                userConfig.User.Roles.Add(Roles.Admin);
+                userConfig.SetExecutionMode(Roles.Admin);
+            }, Roles.Admin);
+            setup.ApiConn.OpenAlerts.Clear();
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 1, Source = GlobalConst.kAutodiscovery, AlertCode = AlertCode.Autodiscovery, ManagementId = 1 });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 2, AlertCode = AlertCode.NoImport });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 3, AlertCode = AlertCode.SuccessfulImportOverdue });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 4, AlertCode = AlertCode.ImportRunningTooLong });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 5, AlertCode = AlertCode.SampleDataExisting });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 6, AlertCode = AlertCode.UiError });
+            setup.ApiConn.OpenAlerts.Add(new Alert { Id = 7, Source = GlobalConst.kAutodiscovery, AlertCode = AlertCode.AutoDiscoveryErrorUnspecific });
+
+            await setup.Rendered.InvokeAsync(() => InvokePrivateTask(setup.Component, "RefreshAlerts"));
+            setup.Rendered.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.Rendered.Markup, Does.Contain("mgm_demo"));
+                Assert.That(setup.Rendered.FindComponents<FWO.Ui.Shared.PageSizeComponent>(), Has.Count.EqualTo(1));
+                Assert.That(setup.Rendered.FindAll("button[disabled]"), Is.Not.Empty);
+            });
+
+            setup.UserConfig.User.Roles.Add(Roles.Auditor);
+            setup.UserConfig.SetExecutionMode(Roles.Auditor);
+            setup.Rendered.Render();
+            Assert.That(setup.Rendered.FindAll("button.btn-sm.btn-secondary[disabled]"), Is.Not.Empty);
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<FWO.Ui.Shared.AutoDiscovery>().Instance.Closing.InvokeAsync(false));
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<FWO.Ui.Shared.ImportDetails>().Instance.Closing.InvokeAsync(false));
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<FWO.Ui.Shared.ImportRollback>().Instance.Closing.InvokeAsync(false));
+
+            setup.ApiConn.OpenAlerts.Clear();
+            await setup.Rendered.InvokeAsync(() => InvokePrivateTask(setup.Component, "RefreshAlerts"));
+            setup.Rendered.Render();
+            Assert.That(setup.Rendered.Markup, Does.Contain(setup.UserConfig.GetText("no_open_alerts")));
+        }
+
+        private static async Task<bool> InvokePrivateBoolTask(MonitoringMain component, string name, object argument)
+        {
+            return await (Task<bool>)InvokePrivateMethod(component, name, argument)!;
+        }
     }
 
     internal sealed class MonitoringMainTestSetup : IDisposable, IAsyncDisposable
     {
-        public MonitoringMainTestSetup(BunitContext context, MonitoringMain component, MonitoringMainTestApiConn apiConn, SimulatedUserConfig userConfig)
+        public MonitoringMainTestSetup(BunitContext context, MonitoringMain component, MonitoringMainTestApiConn apiConn, SimulatedUserConfig userConfig, IRenderedComponent<MonitoringMain> rendered)
         {
             Context = context;
             Component = component;
             ApiConn = apiConn;
             UserConfig = userConfig;
+            Rendered = rendered;
         }
 
         public BunitContext Context { get; }
         public MonitoringMain Component { get; }
         public MonitoringMainTestApiConn ApiConn { get; }
         public SimulatedUserConfig UserConfig { get; }
+        public IRenderedComponent<MonitoringMain> Rendered { get; }
 
         public void Dispose()
         {
@@ -522,9 +681,14 @@ namespace FWO.Test
         public List<Tenant> Tenants { get; } = [new Tenant { Id = 4, Name = "tenant_demo" }];
         public List<FwoOwner> Owners { get; } = [new FwoOwner { Id = 5, Name = "owner_demo" }];
         public List<Alert> OpenAlerts { get; } = [new Alert { Id = 1, Source = "monitoring", Title = "alert" }];
+        public string? FailQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FailQuery)
+            {
+                throw new InvalidOperationException("Monitoring query failed");
+            }
             if (typeof(QueryResponseType) == typeof(List<Management>) && query == DeviceQueries.getManagementNames)
             {
                 ManagementQueryCalls++;
@@ -622,9 +786,19 @@ namespace FWO.Test
         public int DeleteUserCalls { get; private set; }
         public int DeleteTenantCalls { get; private set; }
         public int DeleteGroupCalls { get; private set; }
+        public bool FailDeletes { get; set; }
+        public bool ThrowDeletes { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (FailDeletes && request.Method == HttpMethod.Delete)
+            {
+                if (ThrowDeletes)
+                {
+                    throw new InvalidOperationException("Middleware delete failed");
+                }
+                return Task.FromResult(CreateJsonResponse(HttpStatusCode.InternalServerError, "false"));
+            }
             if (request.RequestUri != null && request.RequestUri.AbsolutePath.EndsWith("/Group", StringComparison.OrdinalIgnoreCase))
             {
                 if (request.Method == HttpMethod.Get)

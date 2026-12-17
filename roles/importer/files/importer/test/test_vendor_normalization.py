@@ -173,18 +173,39 @@ def make_named_manager(name: str, uid: str) -> MagicMock:
     return manager
 
 
+def make_super_manager(uid: str, sub_managers: list[MagicMock]) -> MagicMock:
+    manager = make_named_manager("fmc", uid)
+    manager.sub_managers = sub_managers
+    return manager
+
+
 def test_require_manager_uids_accepts_unique_uids() -> None:
-    require_manager_uids(make_named_manager("fmc", "u1"), [make_named_manager("branch", "u2")])
+    branch = make_named_manager("branch", "u2")
+
+    require_manager_uids(make_super_manager("u1", [branch]), [branch])
+
+
+def test_require_manager_uids_ignores_blank_and_shared_uids_of_disabled_sub_managers() -> None:
+    branch = make_named_manager("branch", "u2")
+    disabled = [make_named_manager("old", ""), make_named_manager("old-1", "x"), make_named_manager("old-2", "x")]
+
+    require_manager_uids(make_super_manager("u1", [branch, *disabled]), [branch])
 
 
 @pytest.mark.parametrize(
-    ("super_uid", "sub_uid", "message"),
+    ("super_uid", "sub_uid", "disabled_uid", "message"),
     [
-        ("", "u2", "management 'fmc' has no uid"),
-        ("u1", "  ", "management 'branch' has no uid"),
-        ("u1", "u1", "managements 'fmc' and 'branch' share the uid 'u1'"),
+        ("", "u2", "u3", "management 'fmc' has no uid"),
+        ("u1", "  ", "u3", "management 'branch' has no uid"),
+        ("u1", "u1", "u3", "managements 'fmc' and 'branch' share the uid 'u1'"),
+        ("u1", "u2", "u2", "managements 'branch' and 'old' share the uid 'u2'"),
     ],
 )
-def test_require_manager_uids_rejects_blank_and_shared_uids(super_uid: str, sub_uid: str, message: str) -> None:
+def test_require_manager_uids_rejects_blank_and_shared_uids(
+    super_uid: str, sub_uid: str, disabled_uid: str, message: str
+) -> None:
+    branch = make_named_manager("branch", sub_uid)
+    disabled = make_named_manager("old", disabled_uid)
+
     with pytest.raises(FwoImporterError, match=message):
-        require_manager_uids(make_named_manager("fmc", super_uid), [make_named_manager("branch", sub_uid)])
+        require_manager_uids(make_super_manager(super_uid, [branch, disabled]), [branch])

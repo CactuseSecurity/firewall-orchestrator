@@ -394,11 +394,23 @@ def test_fmc_super_manager_with_gateways_of_its_own_fails() -> None:
 
 def test_null_values_of_the_fmc_keep_the_defaults() -> None:
     rule = FmcAccessRule.model_validate(
-        {"id": "r", "name": "r", "action": "ALLOW", "timeRangeObjects": None, "sourceNetworks": None, "users": None}
+        {
+            "id": "r",
+            "name": "r",
+            "action": "ALLOW",
+            "timeRangeObjects": None,
+            "sourceNetworks": {"objects": [None, {"id": "h1", "name": "web", "type": "Host"}], "literals": None},
+            "destinationNetworks": None,
+            "users": None,
+        }
     )
 
     assert rule.time_range_objects == []
-    assert rule.source_networks is None or rule.source_networks.objects == []
+    assert rule.source_networks is not None
+    assert [ref.id for ref in rule.source_networks.objects] == ["h1"]
+    assert rule.source_networks.literals == []
+    assert rule.destination_networks is None
+    assert rule.users is None
 
 
 @pytest.mark.parametrize(("users", "is_set"), [(["u1"], True), ([], False), ("group", True)])
@@ -407,3 +419,11 @@ def test_criteria_in_other_shapes_are_kept(users: object, is_set: bool) -> None:
 
     assert rule.users is not None
     assert rule.users.has_entries() is is_set
+
+
+def test_multi_domain_normalization_requires_unique_manager_uids() -> None:
+    branch = make_management("fmc-mgm", BRANCH_DEVICES, domain_name="Global/Branch")
+    fmc = make_management("fmc-mgm", [], is_super_manager=True, sub_managers=[branch])
+
+    with pytest.raises(FwoImporterError, match="share the uid 'fmc-mgm'"):
+        cifp_normalizer.normalize_config(load_native_config(), fmc, False)

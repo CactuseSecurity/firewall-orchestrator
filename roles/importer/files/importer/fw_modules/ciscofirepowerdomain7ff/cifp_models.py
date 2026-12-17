@@ -14,10 +14,19 @@ class FmcBaseModel(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def drop_null_values(cls, data: object) -> object:
-        """The FMC may send null for an unset field: the field then keeps its default (e.g. an empty list)."""
-        if isinstance(data, dict):
-            return {key: value for key, value in cast("dict[str, object]", data).items() if value is not None}
-        return data
+        """
+        The FMC may send null for an unset field, which then keeps its default (e.g. an empty list), or null entries
+        in a list, which are left out.
+        """
+        if not isinstance(data, dict):
+            return data
+        values: dict[str, object] = {}
+        for key, value in cast("dict[str, object]", data).items():
+            if isinstance(value, list):
+                values[key] = [entry for entry in cast("list[object]", value) if entry is not None]
+            elif value is not None:
+                values[key] = value
+        return values
 
 
 class FmcRef(FmcBaseModel):

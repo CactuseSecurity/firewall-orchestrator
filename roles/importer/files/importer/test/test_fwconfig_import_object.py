@@ -2385,3 +2385,95 @@ class TestFwConfigImportObjectUpdateObjectDiffs:
         stats.increment_service_object_add_count.assert_called_once_with(0)
         stats.increment_service_object_delete_count.assert_called_once_with(0)
         stats.increment_service_object_change_count.assert_called_once_with(1)
+
+
+class TestFwConfigImportObjectGlobalGroupMembers:
+    """Groups of a sub-manager may contain objects of the super manager, which only the global configs hold."""
+
+    def move_last_object_to_global_configs(
+        self, fwconfig_import_object: FwConfigImportObject, fwconfig_builder: FwConfigBuilder
+    ) -> tuple[FwConfigNormalized, str]:
+        current_config, _ = fwconfig_builder.build_config(network_object_count=2)
+        member_uid = list(current_config.network_objects.keys())[-1]
+        for obj in list(current_config.network_objects.values())[:-1]:
+            obj.obj_member_refs = member_uid
+        prev_config = copy.deepcopy(current_config)
+        global_config = copy.deepcopy(current_config)
+        global_config.network_objects = {member_uid: current_config.network_objects.pop(member_uid)}
+        prev_global_config = copy.deepcopy(global_config)
+        del prev_config.network_objects[member_uid]
+        fwconfig_import_object.normalized_config = current_config
+        fwconfig_import_object.global_normalized_config = global_config
+        fwconfig_import_object.prev_global_normalized_config = prev_global_config
+        return prev_config, member_uid
+
+    def test_unchanged_global_member_is_neither_removed_nor_added(
+        self,
+        fwconfig_import_object: FwConfigImportObject,
+        fwconfig_builder: FwConfigBuilder,
+        mocker: MockerFixture,
+    ):
+        prev_config, member_uid = self.move_last_object_to_global_configs(fwconfig_import_object, fwconfig_builder)
+        assert fwconfig_import_object.normalized_config is not None
+        group_uid = next(iter(prev_config.network_objects))
+        fwconfig_import_object.uid2id_mapper.get_network_object_id = mocker.Mock(return_value=7)
+        fwconfig_import_object.prev_group_flats_mapper.get_network_object_flats = mocker.Mock(return_value={member_uid})
+        removed_members: list[dict[str, Any]] = []
+        removed_flats: list[dict[str, Any]] = []
+        new_members: list[dict[str, Any]] = []
+
+        fwconfig_import_object.find_removed_objects(
+            current_config_objects=fwconfig_import_object.normalized_config.network_objects,
+            prev_config_objects=prev_config.network_objects,
+            removed_members=removed_members,
+            removed_flats=removed_flats,
+            prefix="objgrp",
+            uid=group_uid,
+            typ=Type.NETWORK_OBJECT,
+        )
+        fwconfig_import_object.collect_group_members(
+            group_id=1,
+            current_config_objects=fwconfig_import_object.normalized_config.network_objects,
+            new_group_members=new_members,
+            member_uids=[member_uid],
+            obj_type=Type.NETWORK_OBJECT,
+            prefix="objgrp",
+            prev_member_uids=[member_uid],
+            prev_config_objects=prev_config.network_objects,
+        )
+
+        assert removed_members == []
+        assert removed_flats == []
+        assert new_members == []
+
+    def test_changed_global_member_is_replaced(
+        self,
+        fwconfig_import_object: FwConfigImportObject,
+        fwconfig_builder: FwConfigBuilder,
+        mocker: MockerFixture,
+    ):
+        prev_config, member_uid = self.move_last_object_to_global_configs(fwconfig_import_object, fwconfig_builder)
+        assert fwconfig_import_object.normalized_config is not None
+        assert fwconfig_import_object.global_normalized_config is not None
+        fwconfig_import_object.global_normalized_config.network_objects[member_uid].obj_comment = "changed"
+        fwconfig_import_object.uid2id_mapper.get_network_object_id = mocker.Mock(return_value=7)
+        new_members: list[dict[str, Any]] = []
+
+        fwconfig_import_object.collect_group_members(
+            group_id=1,
+            current_config_objects=fwconfig_import_object.normalized_config.network_objects,
+            new_group_members=new_members,
+            member_uids=[member_uid],
+            obj_type=Type.NETWORK_OBJECT,
+            prefix="objgrp",
+            prev_member_uids=[member_uid],
+            prev_config_objects=prev_config.network_objects,
+        )
+
+        assert [member["objgrp_member_id"] for member in new_members] == [7]
+
+    def test_member_missing_everywhere_counts_as_changed(self, fwconfig_import_object: FwConfigImportObject):
+        fwconfig_import_object.global_normalized_config = None
+        fwconfig_import_object.prev_global_normalized_config = None
+
+        assert not fwconfig_import_object.is_member_unchanged(Type.SERVICE_OBJECT, "missing", {}, {})

@@ -164,7 +164,10 @@ def normalize_multi_domain(
     each sub-manager those of its domain. Objects of intermediate domains are imported into each sub-manager below.
     """
     check_super_manager(
-        mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
+        mgm_details,
+        get_importable_devices(mgm_details.devices, force_import),
+        get_importable_sub_managers(mgm_details, force_import),
+        cifp_const.FMC_SUB_MANAGEMENT_TYPE,
     )
     domain_refs = get_domain_refs(native_config)
     global_domain = get_global_domain(domain_refs)

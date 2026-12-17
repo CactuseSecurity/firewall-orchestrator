@@ -292,7 +292,10 @@ def get_native_config(mgm_details: Management, force_import: bool) -> PaloNative
     if mgm_details.is_super_manager:
         # before the login, so that a wrong setup costs no API key
         check_super_manager(
-            mgm_details, get_importable_devices(mgm_details.devices, force_import), palo_const.PALO_SUB_MANAGEMENT_TYPE
+            mgm_details,
+            get_importable_devices(mgm_details.devices, force_import),
+            get_importable_sub_managers(mgm_details, force_import),
+            palo_const.PALO_SUB_MANAGEMENT_TYPE,
         )
     with requests.Session() as session:
         # keep a CA bundle path (the host trust store); an unset certificate check (None) means verify

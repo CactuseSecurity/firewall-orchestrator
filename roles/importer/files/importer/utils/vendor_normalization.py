@@ -269,37 +269,46 @@ def get_gateway_uid(device: dict[str, Any]) -> str:
     return gateway_uid
 
 
-def check_super_manager(mgm_details: Management, devices: list[dict[str, Any]], sub_management_type: str) -> None:
+def check_super_manager(
+    mgm_details: Management,
+    devices: list[dict[str, Any]],
+    importable_sub_managers: list[Management],
+    sub_management_type: str,
+) -> None:
     """
     Check the setup of a super manager before importing it: no gateways of its own and a unique uid for it and each
-    sub-manager.
+    sub-manager that is imported.
 
     Raises:
         FwoImporterError: If the setup would lose gateways or put configs into the wrong management.
 
     """
     reject_super_manager_devices(mgm_details, devices, sub_management_type)
-    require_manager_uids(mgm_details, mgm_details.sub_managers)
+    require_manager_uids(mgm_details, importable_sub_managers)
 
 
-def require_manager_uids(mgm_details: Management, sub_managers: list[Management]) -> None:
+def require_manager_uids(mgm_details: Management, importable_sub_managers: list[Management]) -> None:
     """
     The import assigns the configs of a super manager and its sub-managers to the managements by their uids, so
-    missing or shared uids would put rulebases, rules and objects into the wrong management.
+    missing or shared uids would put rulebases, rules and objects into the wrong management. A manager that is
+    imported needs a uid of its own; it must not even share it with a disabled sub-manager, as the import skips the
+    configs of disabled sub-managers by their uid. A disabled sub-manager may keep an empty uid.
 
     Raises:
-        FwoImporterError: If a manager has no uid or two managers share one.
+        FwoImporterError: If an imported manager has no uid or shares it with another manager.
 
     """
-    managers_by_uid: dict[str, str] = {}
-    for manager in [mgm_details, *sub_managers]:
+    all_managers = [mgm_details, *mgm_details.sub_managers]
+    for manager in [mgm_details, *importable_sub_managers]:
         if not manager.uid.strip():
             raise FwoImporterError(f"management '{manager.name}' has no uid; set a unique uid for it")
-        if manager.uid in managers_by_uid:
+        sharing_manager = next(
+            (other for other in all_managers if other is not manager and other.uid == manager.uid), None
+        )
+        if sharing_manager is not None:
             raise FwoImporterError(
-                f"managements '{managers_by_uid[manager.uid]}' and '{manager.name}' share the uid '{manager.uid}'"
+                f"managements '{manager.name}' and '{sharing_manager.name}' share the uid '{manager.uid}'"
             )
-        managers_by_uid[manager.uid] = manager.name
 
 
 def reject_super_manager_devices(

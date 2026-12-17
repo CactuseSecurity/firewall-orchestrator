@@ -122,7 +122,10 @@ def normalize_panorama(
     their parent device groups.
     """
     check_super_manager(
-        mgm_details, get_importable_devices(mgm_details.devices, force_import), palo_const.PALO_SUB_MANAGEMENT_TYPE
+        mgm_details,
+        get_importable_devices(mgm_details.devices, force_import),
+        get_importable_sub_managers(mgm_details, force_import),
+        palo_const.PALO_SUB_MANAGEMENT_TYPE,
     )
     rulebase_keys = (palo_const.PALO_RULEBASE_PRE, palo_const.PALO_RULEBASE_POST)
     shared_objects = PaloScopeObjects(None)

@@ -33,6 +33,7 @@ class FwConfigImportObject:
     import_state: ImportStateController
     normalized_config: FwConfigNormalized | None = None
     global_normalized_config: FwConfigNormalized | None = None
+    prev_global_normalized_config: FwConfigNormalized | None = None
     group_flats_mapper: GroupFlatsMapper
     prev_group_flats_mapper: GroupFlatsMapper
     uid2id_mapper: Uid2IdMapper
@@ -57,6 +58,8 @@ class FwConfigImportObject:
         change_logger = ChangeLogger()
         if self.normalized_config is None:
             raise FwoImporterError("no normalized config available in FwConfigImportObject.update_object_diffs")
+        # groups of a sub-manager may contain objects of the super manager, see is_member_unchanged
+        self.prev_global_normalized_config = prev_global_config
         # calculate network object diffs
         # here we are handling the previous config as a dict for a while
         deleted_nw_obj_uids: list[str] = list(
@@ -455,11 +458,38 @@ class FwConfigImportObject:
     def get_config_objects(self, typ: Type, prev_config: FwConfigNormalized) -> tuple[dict[str, Any], dict[str, Any]]:
         if self.normalized_config is None:
             raise FwoImporterError("no normalized config available in FwConfigImportObject.get_config_objects")
+        return self.get_objects_of_type(typ, prev_config), self.get_objects_of_type(typ, self.normalized_config)
+
+    @staticmethod
+    def get_objects_of_type(typ: Type, config: FwConfigNormalized) -> dict[str, Any]:
+        """Return the network objects, service objects or users of a config."""
         if typ == Type.NETWORK_OBJECT:
-            return prev_config.network_objects, self.normalized_config.network_objects
+            return config.network_objects
         if typ == Type.SERVICE_OBJECT:
-            return prev_config.service_objects, self.normalized_config.service_objects
-        return prev_config.users, self.normalized_config.users
+            return config.service_objects
+        return config.users
+
+    def find_member(
+        self, typ: Type, uid: str, config_objects: dict[str, Any], global_config: FwConfigNormalized | None
+    ) -> Any | None:
+        """Look a group member up in the objects of the manager, then in those of its super manager."""
+        if uid in config_objects:
+            return config_objects[uid]
+        if global_config is None:
+            return None
+        return self.get_objects_of_type(typ, global_config).get(uid)
+
+    def is_member_unchanged(
+        self, typ: Type, uid: str, prev_config_objects: dict[str, Any], current_config_objects: dict[str, Any]
+    ) -> bool:
+        """
+        Whether a group member exists in both configs unchanged. A group of a sub-manager may contain an object of the
+        super manager (e.g. a Global object of an FMC or a shared object of a Panorama), which only the global configs
+        hold.
+        """
+        prev_member = self.find_member(typ, uid, prev_config_objects, self.prev_global_normalized_config)
+        current_member = self.find_member(typ, uid, current_config_objects, self.global_normalized_config)
+        return prev_member is not None and prev_member == current_member
 
     def get_id(self, typ: Type, uid: str, before_update: bool = False) -> int:
         if typ == Type.NETWORK_OBJECT:
@@ -614,9 +644,8 @@ class FwConfigImportObject:
             member_uids = self.get_members(typ, self.get_refs(typ, current_config_objects[uid]))
             flat_member_uids = self.get_flats(typ, uid)
         for prev_member_uid in prev_member_uids:
-            if (
-                prev_member_uid in member_uids
-                and current_config_objects[prev_member_uid] == prev_config_objects[prev_member_uid]
+            if prev_member_uid in member_uids and self.is_member_unchanged(
+                typ, prev_member_uid, prev_config_objects, current_config_objects
             ):
                 continue  # member was not removed or changed
             prev_member_id = self.get_id(typ, prev_member_uid, before_update=True)
@@ -629,9 +658,8 @@ class FwConfigImportObject:
                 }
             )
         for prev_flat_member_uid in prev_flat_member_uids:
-            if (
-                prev_flat_member_uid in flat_member_uids
-                and current_config_objects[prev_flat_member_uid] == prev_config_objects[prev_flat_member_uid]
+            if prev_flat_member_uid in flat_member_uids and self.is_member_unchanged(
+                typ, prev_flat_member_uid, prev_config_objects, current_config_objects
             ):
                 continue  # flat member was not removed or changed
             prev_flat_member_id = self.get_id(typ, prev_flat_member_uid, before_update=True)
@@ -709,9 +737,8 @@ class FwConfigImportObject:
         prev_config_objects: dict[str, Any],
     ):
         for flat_member_uid in sorted(flat_member_uids):  # deterministic order for better debugging and testing
-            if (
-                flat_member_uid in prev_flat_member_uids
-                and prev_config_objects[flat_member_uid] == current_config_objects[flat_member_uid]
+            if flat_member_uid in prev_flat_member_uids and self.is_member_unchanged(
+                obj_type, flat_member_uid, prev_config_objects, current_config_objects
             ):
                 continue  # flat member was not added or changed
             flat_member_id = self.get_id(obj_type, flat_member_uid)
@@ -736,7 +763,9 @@ class FwConfigImportObject:
     ):
         added_member_ids: set[int] = set()
         for member_uid in member_uids:
-            if member_uid in prev_member_uids and prev_config_objects[member_uid] == current_config_objects[member_uid]:
+            if member_uid in prev_member_uids and self.is_member_unchanged(
+                obj_type, member_uid, prev_config_objects, current_config_objects
+            ):
                 continue  # member was not added or changed
             member_id = self.get_id(obj_type, member_uid)
             if member_id in added_member_ids:

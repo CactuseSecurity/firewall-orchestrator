@@ -29,7 +29,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list, format_url_host
+from utils.vendor_normalization import dict_list, format_url_host, reject_super_manager_devices
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -251,6 +251,9 @@ FIREWALL_RULEBASES: dict[str, str] = {palo_const.PALO_RULEBASE_LOCAL: palo_const
 
 def fetch_panorama_config(client: PaloRestClient, mgm_details: Management, force_import: bool) -> PaloNativeConfig:
     """Read the shared objects and rules of a Panorama and those of the device groups of its sub-managements."""
+    reject_super_manager_devices(
+        mgm_details, get_importable_devices(mgm_details.devices, force_import), palo_const.PALO_SUB_MANAGEMENT_TYPE
+    )
     native_config = PaloNativeConfig(is_panorama=True)
     native_config.shared = fetch_scope(
         client, palo_const.PALO_LOCATION_SHARED, palo_const.PALO_SHARED_SCOPE_NAME, PANORAMA_RULEBASES

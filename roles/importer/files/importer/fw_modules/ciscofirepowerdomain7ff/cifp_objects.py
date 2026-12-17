@@ -102,12 +102,14 @@ class FmcObjectStore:
             self.add_service_object(svc_obj)
         return svc_obj.svc_uid, svc_obj.svc_name
 
-    def resolve_application(self, ref: FmcRef) -> tuple[str, str]:
-        """Return (uid, name) of an application, imported as service without ports."""
+    def resolve_application(
+        self, ref: FmcRef, uid_prefix: str = cifp_const.FMC_APPLICATION_UID_PREFIX, kind: str = "application"
+    ) -> tuple[str, str]:
+        """Return (uid, name) of an application (or application filter), imported as service without ports."""
         name = ref.name or ref.id or ""
-        uid = cifp_const.FMC_APPLICATION_UID_PREFIX + name
+        uid = uid_prefix + name
         if self.find_service(uid) is None:
-            self.add_service_object(create_named_service_object(uid, name, "application"))
+            self.add_service_object(create_named_service_object(uid, name, kind))
         return uid, name
 
     def resolve_zone(self, zone_name: str) -> str:

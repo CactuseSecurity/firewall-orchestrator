@@ -316,7 +316,7 @@ def test_rule_criteria_beyond_networks_and_ports() -> None:
 
     assert normalized_rule.rule_dst_refs == "dyn-1"
     assert store.network_objects["dyn-1"].obj_typ == "dynamic_net_obj"
-    assert normalized_rule.rule_svc_refs == "application:risky"
+    assert normalized_rule.rule_svc_refs == "application-filter:risky"
     assert normalized_rule.rule_comment == (
         "web; criteria not imported: source ports, users, URLs, inline application filters"
     )
@@ -328,3 +328,65 @@ def test_port_literal_without_protocol_gets_a_readable_name() -> None:
     uid, name = resolve_port_literal(FmcPortLiteral(type="PortLiteral", port="8080"), store)
 
     assert (uid, name) == ("any/8080", "any/8080")
+
+
+def test_application_and_filter_of_the_same_name_stay_apart() -> None:
+    rule = FmcAccessRule.model_validate(
+        {
+            "id": "r",
+            "name": "r",
+            "action": "ALLOW",
+            "applications": {
+                "applications": [{"id": "1", "name": "SSH", "type": "Application"}],
+                "applicationFilters": [{"id": "2", "name": "SSH", "type": "ApplicationFilter"}],
+            },
+        }
+    )
+
+    [normalized_rule] = normalize_policy_rules(
+        FmcAccessPolicy(id="p", name="p", rules=[rule]), FmcObjectStore()
+    ).values()
+
+    assert normalized_rule.rule_svc_refs == "application-filter:SSH|application:SSH"
+
+
+def test_empty_criteria_are_not_named_in_the_comment() -> None:
+    rule = FmcAccessRule.model_validate(
+        {
+            "id": "r",
+            "name": "r",
+            "action": "ALLOW",
+            "users": {"objects": []},
+            "urls": {"objects": [], "literals": [], "urlCategoriesWithReputation": []},
+            "vlanTags": {},
+            "applications": {"inlineApplicationFilters": [{}]},
+        }
+    )
+
+    [normalized_rule] = normalize_policy_rules(
+        FmcAccessPolicy(id="p", name="p", rules=[rule]), FmcObjectStore()
+    ).values()
+
+    assert normalized_rule.rule_comment is None
+
+
+def test_sub_domain_device_links_a_global_policy_read_for_the_super_manager() -> None:
+    native_config = load_native_config()
+    global_policy = native_config.domains[1].access_policies.pop(1)
+    native_config.domains[0].access_policies = [global_policy]
+    branch = make_management("branch-mgm", BRANCH_DEVICES, domain_name="Branch")
+    fmc = make_management("fmc-mgm", [], is_super_manager=True, sub_managers=[branch])
+
+    super_manager, sub_manager = cifp_normalizer.normalize_config(native_config, fmc, False).ManagerSet
+
+    assert [rulebase.uid for rulebase in super_manager.configs[0].rulebases] == ["pol-global"]
+    links = {gateway.Uid: gateway.RulebaseLinks[0].to_rulebase_uid for gateway in sub_manager.configs[0].gateways}
+    assert links == {"dev-uuid-1": "pol-branch", "ftd-branch-2": "pol-global"}
+    assert sub_manager.configs[0].gateways[1].RulebaseLinks[0].is_global
+
+
+def test_fmc_super_manager_with_gateways_of_its_own_fails() -> None:
+    fmc = make_management("fmc-mgm", [{"name": "ftd", "uid": "ftd"}], is_super_manager=True)
+
+    with pytest.raises(FwoImporterError, match="Cisco Firepower Domain"):
+        cifp_normalizer.normalize_config(load_native_config(), fmc, False)

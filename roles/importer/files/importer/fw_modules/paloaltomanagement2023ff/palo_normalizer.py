@@ -22,7 +22,7 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid
+from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid, reject_super_manager_devices
 
 if TYPE_CHECKING:
     from typing import Any
@@ -121,6 +121,9 @@ def normalize_panorama(
     follow this order. Device groups nested in other device groups are imported without the objects and rules of
     their parent device groups.
     """
+    reject_super_manager_devices(
+        mgm_details, get_importable_devices(mgm_details.devices, force_import), palo_const.PALO_SUB_MANAGEMENT_TYPE
+    )
     rulebase_keys = (palo_const.PALO_RULEBASE_PRE, palo_const.PALO_RULEBASE_POST)
     shared_objects = PaloScopeObjects(None)
     normalize_scope_objects(native_config.shared, shared_objects)

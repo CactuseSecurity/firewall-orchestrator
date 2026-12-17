@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -92,10 +92,20 @@ class FmcObjectSelection(FmcBaseModel):
     objects: list[FmcRef] = []
 
 
+class FmcCriteriaSelection(FmcBaseModel):
+    """A rule criterion the importer does not normalize (users, URLs, VLAN tags, ...): only whether it is set counts."""
+
+    model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True, extra="allow")
+
+    def has_entries(self) -> bool:
+        """Whether any list or value of the criterion is non-empty: '{"objects": []}' is not set."""
+        return any(bool(value) for value in (self.model_extra or {}).values())
+
+
 class FmcApplicationSelection(FmcBaseModel):
     applications: list[FmcRef] = []
     application_filters: list[FmcRef] = []
-    inline_application_filters: list[Any] = []
+    inline_application_filters: list[FmcCriteriaSelection] = []
 
 
 class FmcAccessRule(FmcBaseModel):
@@ -113,12 +123,12 @@ class FmcAccessRule(FmcBaseModel):
     source_dynamic_objects: FmcObjectSelection | None = None
     destination_dynamic_objects: FmcObjectSelection | None = None
     # criteria the normalized rule cannot express; they are named in the rule comment
-    users: Any = None
-    urls: Any = None
-    vlan_tags: Any = None
-    source_security_group_tags: Any = None
-    destination_security_group_tags: Any = None
-    time_range_objects: Any = None
+    users: FmcCriteriaSelection | None = None
+    urls: FmcCriteriaSelection | None = None
+    vlan_tags: FmcCriteriaSelection | None = None
+    source_security_group_tags: FmcCriteriaSelection | None = None
+    destination_security_group_tags: FmcCriteriaSelection | None = None
+    time_range_objects: list[FmcRef] = []
     log_begin: bool = False
     log_end: bool = False
     description: str | None = None

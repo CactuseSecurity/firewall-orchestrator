@@ -26,6 +26,8 @@ PALO_LOCATION_SHARED = "shared"
 PALO_LOCATION_VSYS = "vsys"
 PALO_LOCATION_DEVICE_GROUP = "device-group"
 PALO_DEFAULT_VSYS = "vsys1"
+# the device type of a device group of a Panorama, which is also the type of a stand-alone firewall management
+PALO_SUB_MANAGEMENT_TYPE = "Palo Alto Management"
 PALO_SHARED_SCOPE_NAME = "shared"
 
 # keys of the rulebases of a scope

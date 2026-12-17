@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from fw_modules.paloaltomanagement2023ff import palo_normalizer
+from fw_modules.paloaltomanagement2023ff.palo_mapping import get_vsys_name
 from fw_modules.paloaltomanagement2023ff.palo_models import PaloNativeConfig, PaloScopeConfig, PaloSecurityRule
 from fw_modules.paloaltomanagement2023ff.palo_rule import get_rule_track, normalize_rules
 from fw_modules.paloaltomanagement2023ff.palo_scope import PaloScopeObjects
@@ -367,6 +368,18 @@ def test_invalid_address_value_becomes_dynamic() -> None:
 
     assert scope_objects.network_objects["v/bad"].obj_typ == "dynamic_net_obj"
     assert scope_objects.network_objects["v/empty"].obj_typ == "dynamic_net_obj"
+
+
+def test_vsys_defaults_to_vsys1() -> None:
+    assert get_vsys_name({"local_rulebase_name": None}) == "vsys1"
+
+
+def test_panorama_with_gateways_of_its_own_fails() -> None:
+    panorama = make_panorama()
+    panorama.devices = [{"name": "fw", "uid": "fw"}]
+
+    with pytest.raises(FwoImporterError, match="Palo Alto Management"):
+        palo_normalizer.normalize_config(load_native_config("paloalto_panorama_native_config.json"), panorama, False)
 
 
 def test_generated_member_uids_cannot_collide_with_service_names() -> None:

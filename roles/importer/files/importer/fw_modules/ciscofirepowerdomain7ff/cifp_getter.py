@@ -36,7 +36,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list, format_url_host
+from utils.vendor_normalization import dict_list, format_url_host, reject_super_manager_devices
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -139,9 +139,9 @@ class FmcClient:
     def _refresh(self) -> None:
         """Refresh the expired access token, or generate a new one once the refreshes are used up."""
         if self.refresh_count >= cifp_const.FMC_MAX_TOKEN_REFRESHES or not self.refresh_token:
-            if self._credentials is None or self.login_count >= cifp_const.FMC_MAX_LOGINS:
+            if not self._can_login_again():
                 raise FwLoginFailedError("FMC access token expired and cannot be refreshed any more")
-            self.login(*self._credentials)
+            self.login(*self._login_credentials())
             return
         self.refresh_count += 1
         try:
@@ -154,12 +154,25 @@ class FmcClient:
             )
         except requests.exceptions.RequestException as request_error:
             raise FwLoginFailedError(f"FMC token refresh failed ({type(request_error).__name__})") from None
+        if response.status_code == HTTP_UNAUTHORIZED and self._can_login_again():
+            # the FMC no longer accepts the refresh token
+            self.login(*self._login_credentials())
+            return
         if response.status_code not in (HTTP_OK, HTTP_NO_CONTENT):
             raise FwLoginFailedError(f"FMC token refresh failed with HTTP status {response.status_code}")
         self._set_tokens(response)
 
+    def _can_login_again(self) -> bool:
+        return self._credentials is not None and self.login_count < cifp_const.FMC_MAX_LOGINS
+
+    def _login_credentials(self) -> tuple[str, str]:
+        if self._credentials is None:
+            raise FwLoginFailedError("FMC login credentials are no longer available")
+        return self._credentials
+
     def logout(self) -> None:
-        """Revoke the access token; a failure is only logged, the token expires anyway."""
+        """Revoke the access token and forget the credentials; a failure is only logged, the token expires anyway."""
+        self._credentials = None
         if not self.access_token:
             return
         try:
@@ -283,12 +296,22 @@ def fetch_objects(client: FmcClient, domain_config: FmcDomainConfig) -> None:
     )
 
 
+def get_policy_resource(policy_id: str) -> str:
+    return f"{cifp_const.FMC_ACCESS_POLICY_RESOURCE}/{quote(policy_id, safe='')}"
+
+
 def fetch_access_policy(client: FmcClient, domain_uid: str, policy_id: str) -> FmcAccessPolicy:
     """Read an access policy with its owning domain and its rules in rule order."""
-    policy_resource = f"{cifp_const.FMC_ACCESS_POLICY_RESOURCE}/{quote(policy_id, safe='')}"
+    policy_resource = get_policy_resource(policy_id)
     policy = parse_items(
         FmcOwnedObject, [client.get_json(client.domain_url(domain_uid, policy_resource), {})], "access policy"
     )[0]
+    return fetch_policy_rules(client, domain_uid, policy)
+
+
+def fetch_policy_rules(client: FmcClient, domain_uid: str, policy: FmcOwnedObject) -> FmcAccessPolicy:
+    """Read the rules of an access policy in rule order."""
+    policy_resource = get_policy_resource(policy.id)
     rules = parse_items(
         FmcAccessRule, client.get_all(domain_uid, f"{policy_resource}/accessrules"), f"rules of policy {policy.name}"
     )
@@ -301,19 +324,27 @@ def fetch_global_policies(client: FmcClient, domain_config: FmcDomainConfig) -> 
     Read all access policies of the Global domain: they are rulebases of the super manager, also those whose devices
     are paused or disabled, as their gateways keep linking to them.
     """
-    policy_refs = parse_items(
-        FmcRef, client.get_all(domain_config.domain_uid, cifp_const.FMC_ACCESS_POLICY_RESOURCE), "access policies"
+    policies = parse_items(
+        FmcOwnedObject,
+        client.get_all(domain_config.domain_uid, cifp_const.FMC_ACCESS_POLICY_RESOURCE),
+        "access policies",
     )
-    for policy_ref in policy_refs:
-        if not policy_ref.id:
-            continue
-        policy = fetch_access_policy(client, domain_config.domain_uid, policy_ref.id)
+    for policy in policies:
+        # the expanded list names the owning domain, so policies of other domains are skipped before reading rules
         if policy.owner_domain_uid in (None, domain_config.domain_uid):
-            domain_config.access_policies.append(policy)
+            domain_config.access_policies.append(fetch_policy_rules(client, domain_config.domain_uid, policy))
 
 
-def fetch_domain(client: FmcClient, domain: FmcDomainRef, devices: list[dict[str, Any]]) -> FmcDomainConfig:
-    """Read the objects of a domain, its devices and the access policies assigned to the given FWO devices."""
+def fetch_domain(
+    client: FmcClient,
+    domain: FmcDomainRef,
+    devices: list[dict[str, Any]],
+    known_policy_ids: frozenset[str] = frozenset(),
+) -> FmcDomainConfig:
+    """
+    Read the objects of a domain, its devices and the access policies assigned to the given FWO devices, except the
+    known policies (those of the Global domain, read for the super manager already).
+    """
     domain_config = FmcDomainConfig(domain_uid=domain.uid, domain_name=domain.name)
     fetch_objects(client, domain_config)
     if not devices:
@@ -326,7 +357,7 @@ def fetch_domain(client: FmcClient, domain: FmcDomainRef, devices: list[dict[str
         fmc_device = match_fmc_device(device, domain_config.devices)
         if fmc_device.access_policy is None or not fmc_device.access_policy.id:
             FWOLogger.warning(f"FMC device '{fmc_device.name}' has no access policy")
-        elif fmc_device.access_policy.id not in policy_ids:
+        elif fmc_device.access_policy.id not in policy_ids and fmc_device.access_policy.id not in known_policy_ids:
             policy_ids.append(fmc_device.access_policy.id)
     domain_config.access_policies = [fetch_access_policy(client, domain.uid, policy_id) for policy_id in policy_ids]
     return domain_config
@@ -339,14 +370,18 @@ def fetch_native_config(
         domain = find_domain(domains, mgm_details)
         devices = get_importable_devices(mgm_details.devices, force_import)
         return FmcNativeConfig(is_multi_domain=False, domains=[fetch_domain(client, domain, devices)])
+    reject_super_manager_devices(
+        mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
+    )
     native_config = FmcNativeConfig(is_multi_domain=True)
     global_domain_config = fetch_domain(client, get_global_domain(domains), [])
     fetch_global_policies(client, global_domain_config)
     native_config.domains.append(global_domain_config)
+    global_policy_ids = frozenset(policy.id for policy in global_domain_config.access_policies)
     sub_managers = get_importable_sub_managers(mgm_details, force_import)
     for sub_manager, domain in find_sub_manager_domains(domains, sub_managers):
         devices = get_importable_devices(sub_manager.devices, force_import)
-        native_config.domains.append(fetch_domain(client, domain, devices))
+        native_config.domains.append(fetch_domain(client, domain, devices, global_policy_ids))
     return native_config
 
 

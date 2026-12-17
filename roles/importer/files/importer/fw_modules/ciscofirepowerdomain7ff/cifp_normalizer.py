@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from fw_modules.ciscofirepowerdomain7ff import cifp_const
 from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import (
     FmcDomainRef,
     find_domain,
@@ -27,7 +28,7 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid
+from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid, reject_super_manager_devices
 
 if TYPE_CHECKING:
     from typing import Any
@@ -114,7 +115,10 @@ def add_gateways(
         fmc_device = match_fmc_device(device, domain_config.devices)
         links: list[tuple[str, bool]] = []
         policy_id = fmc_device.access_policy.id if fmc_device.access_policy is not None else None
-        if policy_id is not None and policy_id in policies:
+        if global_config is not None and policy_id in global_config.rulebases:
+            # a policy of the Global domain, already a rulebase of the super manager
+            links.append((policy_id, True))
+        elif policy_id is not None and policy_id in policies:
             policy = policies[policy_id]
             is_global = global_config is not None and policy.owner_domain_uid == global_config.domain_uid
             target_config = global_config if is_global and global_config is not None else manager_config
@@ -159,6 +163,9 @@ def normalize_multi_domain(
     Normalize a multi-domain FMC: the super manager holds the objects and access policies of the Global domain,
     each sub-manager those of its domain. Objects of intermediate domains are imported into each sub-manager below.
     """
+    reject_super_manager_devices(
+        mgm_details, get_importable_devices(mgm_details.devices, force_import), cifp_const.FMC_SUB_MANAGEMENT_TYPE
+    )
     domain_refs = get_domain_refs(native_config)
     global_domain = get_global_domain(domain_refs)
     global_store = FmcObjectStore()

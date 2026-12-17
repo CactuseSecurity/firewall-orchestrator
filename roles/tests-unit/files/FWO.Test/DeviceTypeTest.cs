@@ -28,7 +28,6 @@ namespace FWO.Test
         }
 
         [TestCase(DeviceTypeIds.kFirepowerManagementCenter, DeviceTypeIds.kFirepowerGateway)]
-        [TestCase(DeviceTypeIds.kPaloAltoPanorama, DeviceTypeIds.kPaloAltoFirewall)]
         public void SuperManagementTypes_HaveTheirGatewayType(int superManagementTypeId, int gatewayTypeId)
         {
             Assert.That(new DeviceType { Id = superManagementTypeId }.GetGatewayTypeId(), Is.EqualTo(gatewayTypeId));

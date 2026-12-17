@@ -39,7 +39,10 @@ FMC_DEVICE_RESOURCE = "devices/devicerecords"
 FMC_ACCESS_POLICY_RESOURCE = "policy/accesspolicies"
 
 FMC_ANY = "any"
+# the device type of an FMC domain, which is also the type of a stand-alone FMC
+FMC_SUB_MANAGEMENT_TYPE = "Cisco Firepower Domain"
 FMC_UNIMPORTED_CRITERIA_NOTE = "criteria not imported: "
+FMC_APPLICATION_FILTER_UID_PREFIX = "application-filter:"
 FMC_APPLICATION_UID_PREFIX = "application:"
 FMC_ICMP_UID_PREFIX = "icmp"
 FMC_ICMPV6_UID_PREFIX = "icmp6"

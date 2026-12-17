@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+import ipaddress
+from typing import TYPE_CHECKING, Any, cast
 
 import fwo_const
 from fwo_exceptions import FwoImporterError
@@ -11,6 +12,9 @@ from models.networkobject import NetworkObject
 from models.rulebase_link import RulebaseLinkUidBased
 from models.serviceobject import ServiceObject
 from netaddr import AddrFormatError, IPAddress, IPNetwork
+
+if TYPE_CHECKING:
+    from models.management import Management
 
 IPV4_VERSION = 4
 IPV4_HOST_BITS = 32
@@ -236,10 +240,17 @@ def join_refs_and_names(refs_and_names: list[tuple[str, str]]) -> tuple[str, str
 
 
 def format_url_host(hostname: str) -> str:
-    """The host part of a URL: an IPv6 address literal needs brackets."""
-    if ":" in hostname and not hostname.startswith("["):
-        return f"[{hostname}]"
-    return hostname
+    """
+    The host part of a URL: an IPv6 address literal needs brackets, and the '%' of its zone id is encoded. Anything
+    else (a name, an IPv4 address, a host already written with brackets or with a port) is kept as it is.
+    """
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        return hostname
+    if address.version == IPV4_VERSION:
+        return hostname
+    return f"[{hostname.replace('%', '%25')}]"
 
 
 def get_gateway_uid(device: dict[str, Any]) -> str:
@@ -250,12 +261,30 @@ def get_gateway_uid(device: dict[str, Any]) -> str:
         FwoImporterError: If the device has no uid.
 
     """
-    gateway_uid = str(device.get("uid") or "").strip()
-    if not gateway_uid:
+    gateway_uid = str(device.get("uid") or "")
+    if not gateway_uid.strip():
         raise FwoImporterError(
             f"gateway '{device.get('name')}' has no uid; set the uid of the gateway, the import maps gateways by it"
         )
     return gateway_uid
+
+
+def reject_super_manager_devices(
+    mgm_details: Management, devices: list[dict[str, Any]], sub_management_type: str
+) -> None:
+    """
+    A super manager imports only the gateways of its sub-managers, so gateways of its own would silently be lost.
+
+    Raises:
+        FwoImporterError: If the super manager has gateways to import.
+
+    """
+    if devices:
+        raise FwoImporterError(
+            f"super management '{mgm_details.name}' has gateways of its own, but it imports only the gateways of its "
+            f"sub-managements; for a stand-alone management use the type '{sub_management_type}' without a super "
+            "management"
+        )
 
 
 def dict_list(value: object) -> list[dict[str, Any]]:

@@ -1,6 +1,7 @@
+from unittest.mock import MagicMock
+
 import fwo_const
 import pytest
-from fw_modules.paloaltomanagement2023ff.palo_mapping import get_vsys_name
 from fwo_exceptions import FwoImporterError
 from netaddr import IPNetwork
 from utils.vendor_normalization import (
@@ -11,10 +12,12 @@ from utils.vendor_normalization import (
     create_named_service_object,
     create_service_group,
     dict_list,
+    format_url_host,
     get_gateway_uid,
     join_refs_and_names,
     network_object_from_ip_literal,
     parse_port_range,
+    reject_super_manager_devices,
 )
 
 
@@ -133,8 +136,30 @@ def test_dict_list() -> None:
 
 
 def test_get_gateway_uid_requires_the_device_uid() -> None:
-
-    assert get_gateway_uid({"uid": " fw-1 ", "name": "fw"}) == "fw-1"
-    assert get_vsys_name({"local_rulebase_name": None}) == "vsys1"
+    assert get_gateway_uid({"uid": " fw-1 ", "name": "fw"}) == " fw-1 "
     with pytest.raises(FwoImporterError, match="gateway 'fw' has no uid"):
-        get_gateway_uid({"uid": "", "name": "fw"})
+        get_gateway_uid({"uid": " ", "name": "fw"})
+
+
+@pytest.mark.parametrize(
+    ("hostname", "expected"),
+    [
+        ("fd00::1", "[fd00::1]"),
+        ("fe80::1%eth0", "[fe80::1%25eth0]"),
+        ("[fd00::1]", "[fd00::1]"),
+        ("10.0.0.1", "10.0.0.1"),
+        ("fmc.example.com", "fmc.example.com"),
+        ("fmc.example.com:8443", "fmc.example.com:8443"),
+    ],
+)
+def test_format_url_host(hostname: str, expected: str) -> None:
+    assert format_url_host(hostname) == expected
+
+
+def test_reject_super_manager_devices() -> None:
+    management = MagicMock()
+    management.name = "fmc"
+
+    reject_super_manager_devices(management, [], "Cisco Firepower Domain")
+    with pytest.raises(FwoImporterError, match="use the type 'Cisco Firepower Domain'"):
+        reject_super_manager_devices(management, [{"name": "ftd"}], "Cisco Firepower Domain")

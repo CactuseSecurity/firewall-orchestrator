@@ -55,7 +55,6 @@ namespace FWO.Data
             { 13, DeviceTypeIds.kCheckPointR8x },   // Check Point MDS R8x-> Check Point R8x (?)
             { DeviceTypeIds.kCheckPointR8x, DeviceTypeIds.kCheckPointR8x },   // Check Point R8x Mgr-> Check Point R8x Mgr
             { DeviceTypeIds.kFirepowerManagementCenter, DeviceTypeIds.kFirepowerGateway },
-            { DeviceTypeIds.kPaloAltoPanorama, DeviceTypeIds.kPaloAltoFirewall },
             { kAzureManagementTypeId, kAzureFirewallTypeId }   // Azure 2022ff -> Azure Firewall 2022ff
         };
 
@@ -77,7 +76,7 @@ namespace FWO.Data
         /// <summary>
         /// Super managements whose sub-managements and gateways cannot be discovered automatically (yet).
         /// </summary>
-        private static readonly List<int> SupermanagersWithoutAutodiscovery =
+        private static readonly IReadOnlyList<int> SupermanagersWithoutAutodiscovery =
         [
             DeviceTypeIds.kFirepowerManagementCenter,
             DeviceTypeIds.kPaloAltoPanorama

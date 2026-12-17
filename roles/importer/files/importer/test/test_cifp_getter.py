@@ -7,7 +7,7 @@ import requests
 from fw_modules.ciscofirepowerdomain7ff import cifp_getter
 from fw_modules.ciscofirepowerdomain7ff.cifp_getter import FmcClient
 from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import FmcDomainRef
-from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
+from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError, FwoImporterError
 from model_controllers.management_controller import (
     ConnectionInfo,
     CredentialInfo,
@@ -392,7 +392,10 @@ def test_new_tokens_are_limited() -> None:
 def test_fetch_global_policies_reads_all_policies_of_the_global_domain() -> None:
     fake_fmc = FakeFmc(
         {
-            "g/policy/accesspolicies": [{"id": "pol-g", "name": "G"}, {"id": "pol-x", "name": "X"}, {"name": "no id"}],
+            "g/policy/accesspolicies": [
+                {"id": "pol-g", "name": "G", "type": "AccessPolicy", "metadata": {"domain": {"id": "g"}}},
+                {"id": "pol-x", "name": "X", "type": "AccessPolicy", "metadata": {"domain": {"id": "b"}}},
+            ],
             "g/policy/accesspolicies/pol-g": {
                 "id": "pol-g",
                 "name": "G",
@@ -413,8 +416,60 @@ def test_fetch_global_policies_reads_all_policies_of_the_global_domain() -> None
     cifp_getter.fetch_global_policies(make_client(MagicMock(get=fake_fmc.get)), domain_config)
 
     assert [(policy.id, len(policy.rules)) for policy in domain_config.access_policies] == [("pol-g", 1)]
+    # the policy of another domain is skipped before its rules are read
+    assert "g/policy/accesspolicies/pol-x/accessrules" not in fake_fmc.requested
 
 
 def test_build_api_url_brackets_ipv6_hosts() -> None:
     assert cifp_getter.build_api_url("fd00::1", 443) == "https://[fd00::1]:443/api"
     assert cifp_getter.build_api_url("[fd00::1]", None) == "https://[fd00::1]/api"
+
+
+def test_refresh_rejected_with_401_generates_a_new_token() -> None:
+    session = MagicMock()
+    session.post.side_effect = [
+        FakeResponse(status_code=204, headers=TOKEN_HEADERS),
+        FakeResponse(status_code=401),
+        FakeResponse(status_code=204, headers=TOKEN_HEADERS),
+    ]
+    session.get.side_effect = [FakeResponse(status_code=401), FakeResponse(body={"ok": True})]
+    client = FmcClient(session, API_URL + "/api")
+    client.login("api", "pw")
+
+    assert client.get_json(API_URL + "/x", {}) == {"ok": True}
+    assert client.login_count == 2
+
+
+def test_logout_forgets_the_credentials() -> None:
+    session = MagicMock()
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+    client = FmcClient(session, API_URL + "/api")
+    client.login("api", "pw")
+    client.logout()
+    client.access_token = "still-set"  # noqa: S105 - test value
+    client.refresh_count = 3
+    session.get.return_value = FakeResponse(status_code=401)
+
+    # without the credentials an expired token cannot be replaced by a new login
+    with pytest.raises(FwLoginFailedError, match="refreshed"):
+        client.get(API_URL + "/x", {})
+    assert [call.args[0].rsplit("/", 1)[1] for call in session.post.call_args_list] == ["generatetoken", "revokeaccess"]
+
+
+def test_sub_domain_skips_policies_read_for_the_global_domain() -> None:
+    fake_fmc = FakeFmc(BRANCH_RESOURCES)
+    client = make_client(MagicMock(get=fake_fmc.get))
+
+    domain_config = cifp_getter.fetch_domain(
+        client, FmcDomainRef("b", "Global/Branch"), [{"name": "ftd-1"}], frozenset({"pol-1"})
+    )
+
+    assert domain_config.access_policies == []
+    assert "b/policy/accesspolicies/pol-1" not in fake_fmc.requested
+
+
+def test_super_manager_with_gateways_of_its_own_fails() -> None:
+    fmc = make_management("fmc", [{"name": "ftd-1", "uid": "d1"}], is_super_manager=True)
+
+    with pytest.raises(FwoImporterError, match="Cisco Firepower Domain"):
+        cifp_getter.fetch_native_config(make_client(), [FmcDomainRef("g", "Global")], fmc, False)

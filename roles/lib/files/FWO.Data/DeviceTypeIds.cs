@@ -15,9 +15,6 @@ public static class DeviceTypeIds
     /// <summary>Gateway (FTD) of a Cisco Firepower Management Center.</summary>
     public const int kFirepowerGateway = 16;
 
-    /// <summary>Palo Alto firewall (virtual system).</summary>
-    public const int kPaloAltoFirewall = 21;
-
     /// <summary>Palo Alto Panorama (super management of device groups).</summary>
     public const int kPaloAltoPanorama = 22;
 

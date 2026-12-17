@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from fw_modules.ciscofirepowerdomain7ff.cifp_models import (
         FmcAccessPolicy,
         FmcAccessRule,
+        FmcCriteriaSelection,
         FmcNetworkSelection,
         FmcObjectSelection,
     )
@@ -54,8 +55,13 @@ def normalize_rule_services(rule: FmcAccessRule, store: FmcObjectStore) -> tuple
         members += [store.resolve_service_ref(ref) for ref in rule.destination_ports.objects]
         members += [resolve_port_literal(literal, store) for literal in rule.destination_ports.literals]
     if rule.applications is not None:
-        applications = rule.applications.applications + rule.applications.application_filters
-        members += [store.resolve_application(application) for application in applications]
+        members += [store.resolve_application(application) for application in rule.applications.applications]
+        members += [
+            store.resolve_application(
+                application_filter, cifp_const.FMC_APPLICATION_FILTER_UID_PREFIX, "application filter"
+            )
+            for application_filter in rule.applications.application_filters
+        ]
     if not members:
         members.append(store.resolve_any_service())
     return join_refs_and_names(members)
@@ -69,18 +75,23 @@ def normalize_rule_zones(selection: FmcObjectSelection | None, store: FmcObjectS
     return fwo_const.LIST_DELIMITER.join(sorted(store.resolve_zone(zone_name) for zone_name in zone_names))
 
 
+def _is_set(selection: FmcCriteriaSelection | None) -> bool:
+    return selection is not None and selection.has_entries()
+
+
 def get_unimported_criteria(rule: FmcAccessRule) -> list[str]:
     """The criteria of a rule that the normalized rule cannot express, so that the rule matches less than it shows."""
     source_ports = rule.source_ports
     criteria = {
         "source ports": source_ports is not None and bool(source_ports.objects or source_ports.literals),
-        "users": bool(rule.users),
-        "URLs": bool(rule.urls),
-        "VLAN tags": bool(rule.vlan_tags),
-        "security group tags": bool(rule.source_security_group_tags or rule.destination_security_group_tags),
+        "users": _is_set(rule.users),
+        "URLs": _is_set(rule.urls),
+        "VLAN tags": _is_set(rule.vlan_tags),
+        "security group tags": _is_set(rule.source_security_group_tags)
+        or _is_set(rule.destination_security_group_tags),
         "time ranges": bool(rule.time_range_objects),
         "inline application filters": rule.applications is not None
-        and bool(rule.applications.inline_application_filters),
+        and any(selection.has_entries() for selection in rule.applications.inline_application_filters),
     }
     return [criterion for criterion, is_set in criteria.items() if is_set]
 

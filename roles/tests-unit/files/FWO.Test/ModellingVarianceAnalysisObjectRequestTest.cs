@@ -398,7 +398,10 @@ namespace FWO.Test
             SimulatedUserConfig userConfig = Config(false);
             ModellingServiceGroup group = new()
             {
-                Id = 4, Name = "Web", IdString = "SG001", AppId = 1,
+                Id = 4,
+                Name = "Web",
+                IdString = "SG001",
+                AppId = 1,
                 Services = [new() { Content = Web }, new() { Content = Esp }, new() { Content = Foreign }]
             };
             ModellingConnection connection = Connection(false);

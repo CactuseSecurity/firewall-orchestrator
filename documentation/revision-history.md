@@ -15,6 +15,15 @@
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
 ## 10.3.0 - 17.12.2026
+## 10.3.1 - Unreleased
+- rule positioning no longer makes workflow actions fail in the UI with "request timed out" and no longer silently leaves implementation tasks without a position (#6057)
+  - one configurable time limit per workflow action for all its implementation tasks (new setting `rulePositioningTimeout`, default 60 s, max 3600 s); the UI waits for the middleware 100 s longer than this limit
+  - gateways of the same request task that share the same rulebase graph are positioned only once; network and service resolution is done once per request task
+  - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
+  - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
+  - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+
+## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.
 - Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
 - AI chat: the AI uses the tools of external MCP servers (Streamable HTTP over HTTPS) that an admin adds in Settings > AI Settings > External MCP servers

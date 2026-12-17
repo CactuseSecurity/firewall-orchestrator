@@ -39050,6 +39050,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39082,6 +39086,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39114,6 +39122,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39146,6 +39158,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39179,6 +39195,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39212,6 +39232,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39244,6 +39268,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39277,6 +39305,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39310,6 +39342,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39342,6 +39378,10 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
                     ],
                     "filter": {}
@@ -39388,6 +39428,10 @@
                       "recent_handler",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "start",
                       "state_id",
                       "stop"

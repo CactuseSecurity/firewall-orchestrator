@@ -66,7 +66,7 @@
 
 - name: "generic recert: claims of the first login"
   set_fact:
-    generic_claims_login: "{{ lookup('ansible.builtin.template', 'jwt-claims.j2', template_vars={'jwt': generic_login.json.AccessToken}) | from_json }}"
+    generic_claims_login: "{{ lookup('ansible.builtin.template', 'jwt-payload.j2', template_vars={'jwt': generic_login.json.AccessToken}) | b64decode | from_json }}"
   no_log: true
 
 - name: "generic recert: without assignment the user may recertify no generic device type"
@@ -172,7 +172,7 @@
           - generic_ids.owner_b | string in claims['x-hasura-recertifiable-owners']
         fail_msg: "unexpected claims after refresh: {{ claims['x-hasura-generic-recert-responsibles'] | default('missing') }}"
       vars:
-        claims: "{{ lookup('ansible.builtin.template', 'jwt-claims.j2', template_vars={'jwt': generic_refresh.json.AccessToken}) | from_json }}"
+        claims: "{{ lookup('ansible.builtin.template', 'jwt-payload.j2', template_vars={'jwt': generic_refresh.json.AccessToken}) | b64decode | from_json }}"
 
     - name: "generic recert: decisions of the recertifier"
       include_tasks: test-generic-recert-case.yml
@@ -343,7 +343,7 @@
           - claims['x-hasura-generic-recert-responsibles'] == '{}'
         fail_msg: "unexpected claim after removing the assignment: {{ claims['x-hasura-generic-recert-responsibles'] | default('missing') }}"
       vars:
-        claims: "{{ lookup('ansible.builtin.template', 'jwt-claims.j2', template_vars={'jwt': generic_second_refresh.json.AccessToken}) | from_json }}"
+        claims: "{{ lookup('ansible.builtin.template', 'jwt-payload.j2', template_vars={'jwt': generic_second_refresh.json.AccessToken}) | b64decode | from_json }}"
 
   always:
     # deleting the managements cascades to their import rows, items and decisions, deleting the owners to

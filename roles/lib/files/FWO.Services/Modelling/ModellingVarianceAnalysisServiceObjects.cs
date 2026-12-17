@@ -248,18 +248,14 @@ namespace FWO.Services.Modelling
             }
             string updateTitle = userConfig.GetText("update_svc_grp") + groupName;
             List<ModellingService> members = [.. ModellingServiceWrapper.Resolve(svcGrp.Services)];
-            HashSet<string> prodMembers = new(prodGroup.ServiceGroups.Select(member => member.Object?.Name).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+            List<NetworkService> prodMembers = [.. prodGroup.ServiceGroups.Select(member => member.Object).OfType<NetworkService>()
+                .DistinctBy(member => member.Name, StringComparer.OrdinalIgnoreCase)];
+            HashSet<string> prodMemberNames = new(prodMembers.Select(member => member.Name), StringComparer.OrdinalIgnoreCase);
             HashSet<string> modelledMembers = new(members.Select(member => ServiceRequestName(member, mgt)), StringComparer.OrdinalIgnoreCase);
             List<WfReqElement> changes =
             [
-                .. NewServiceGroupMembers(members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))), groupName, mgt),
-                .. prodMembers.Where(name => !modelledMembers.Contains(name)).Select(name => new WfReqElement
-                {
-                    RequestAction = RequestAction.delete.ToString(),
-                    Field = ElemFieldType.service.ToString(),
-                    Name = name,
-                    GroupName = groupName
-                })
+                .. NewServiceGroupMembers(members.Where(member => !prodMemberNames.Contains(ServiceRequestName(member, mgt))), groupName, mgt),
+                .. prodMembers.Where(member => !modelledMembers.Contains(member.Name)).Select(member => RemovedServiceGroupMember(member, groupName))
             ];
             if (changes.Count > 0 && !IsRequested(TaskList, updateTitle, mgt))
             {
@@ -275,6 +271,21 @@ namespace FWO.Services.Modelling
                 });
             }
         }
+
+        /// <summary>
+        /// A member of the service group on the management that the modelled group no longer has. It is removed by its name;
+        /// protocol and ports are only taken along for the display.
+        /// </summary>
+        private static WfReqElement RemovedServiceGroupMember(NetworkService member, string groupName) => new()
+        {
+            RequestAction = RequestAction.delete.ToString(),
+            Field = ElemFieldType.service.ToString(),
+            Name = member.Name,
+            Port = member.DestinationPort,
+            PortEnd = member.DestinationPortEnd,
+            ProtoId = member.ProtoId,
+            GroupName = groupName
+        };
 
         private static Dictionary<string, string> ServiceGroupAddInfo(ModellingServiceGroup svcGrp) => new()
         {

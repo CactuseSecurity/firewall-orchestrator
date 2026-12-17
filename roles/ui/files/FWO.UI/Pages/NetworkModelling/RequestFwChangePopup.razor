@@ -410,15 +410,23 @@
     }
 
     /// <summary>
-    /// Builds the display text for one group member.
+    /// Builds the display text for one group member: services by protocol and ports, or by their name if they have no
+    /// values (e.g. a member that is removed from a group on the firewall).
     /// </summary>
     private string DisplayMember(WfReqElement elem)
     {
         string memberText = elem.Field == ElemFieldType.service.ToString()
-            ? DisplayServiceElement(elem, false)
+            ? DisplayServiceMember(elem)
             : DisplayBase.DisplayIpWithName(WfElementBase.ToNetworkObject(elem));
 
         return $"<span class=\"{CssClass(elem)}\" >{WebUtility.HtmlEncode(memberText)}</span>";
+    }
+
+    /// <summary>A service member by protocol and ports, by its name if it has neither.</summary>
+    private string DisplayServiceMember(WfReqElement elem)
+    {
+        string values = DisplayServiceElement(elem, false);
+        return string.IsNullOrWhiteSpace(values) ? elem.Name ?? "" : values;
     }
 
     /// <summary>

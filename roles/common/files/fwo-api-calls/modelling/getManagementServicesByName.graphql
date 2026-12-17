@@ -11,6 +11,9 @@ query getManagementServicesByName($mgmId: Int!, $names: [String!]!) {
       byId: serviceBySvcgrpMemberId {
         svc_id
         svc_name
+        svc_port
+        svc_port_end
+        ip_proto_id
       }
     }
   }

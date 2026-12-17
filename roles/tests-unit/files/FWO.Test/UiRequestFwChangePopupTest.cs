@@ -635,6 +635,40 @@ namespace FWO.Test
             Assert.That(details, Does.Not.Contain("MyServiceGroup"));
         }
 
+        [Test]
+        public void DisplayTaskDetails_ForServiceGroupModify_ShowsRemovedMembersByValuesElseByEncodedName()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new();
+            SimulatedUserConfig userConfig = CreateUserConfig();
+            FwoOwner selectedApp = new() { Id = 7, Name = "App" };
+            List<ModellingConnection> connections = [];
+            WfReqTask task = new()
+            {
+                TaskType = WfTaskType.group_modify.ToString(),
+                RequestAction = RequestAction.modify.ToString(),
+                Elements =
+                [
+                    new() { RequestAction = RequestAction.delete.ToString(), Field = ElemFieldType.service.ToString(), Name = "tcp_22", Port = 22, ProtoId = 6, GroupName = "SG001" },
+                    new() { RequestAction = RequestAction.delete.ToString(), Field = ElemFieldType.service.ToString(), Name = "old<b>\"'svc", GroupName = "SG001" }
+                ]
+            };
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, userConfig, selectedApp, connections);
+
+            component.WaitForAssertion(() => Assert.That(apiConn.Queries, Does.Contain(StmQueries.getIpProtocols)));
+
+            string details = (string)InvokePrivate(component.Instance, "DisplayTaskDetails", task)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(details, Does.Contain("<b>Members to remove:</b>"));
+                Assert.That(details, Does.Contain("22/tcp"));
+                Assert.That(details, Does.Contain("old&lt;b&gt;&quot;&#39;svc"));
+                Assert.That(details, Does.Not.Contain("old<b>"));
+            });
+        }
+
         private static SimulatedUserConfig CreateUserConfig()
         {
             return new()

@@ -234,6 +234,37 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task ServiceGroup_RemovedMemberCarriesItsValuesOnce()
+        {
+            SimulatedUserConfig userConfig = Config(false);
+            ModellingServiceGroup group = new() { Id = 4, Name = "Web", IdString = "SG001", AppId = 1, Services = [new() { Content = Web }] };
+            ModellingConnection connection = Connection(false);
+            connection.Services = [];
+            connection.ServiceGroups = [new() { Content = group }];
+            ModellingVarianceAnalysisTestApiConn apiConnection = CheckPoint();
+            apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
+            NetworkService ssh = new() { Id = 1, Name = "tcp_22", ProtoId = 6, DestinationPort = 22 };
+            apiConnection.ManagementServices =
+            [
+                new() { Id = 9, Name = "SG001", ServiceGroups = [new() { Id = 1, Object = ssh }, new() { Id = 1, Object = ssh }] },
+                new() { Id = 2, Name = "tcp_8080" }
+            ];
+
+            List<WfReqTask> tasks = await Request(apiConnection, userConfig, connection);
+
+            WfReqElement removed = tasks.Single(task => task.TaskType == WfTaskType.group_modify.ToString()).Elements
+                .Single(element => element.RequestAction == RequestAction.delete.ToString());
+            Assert.Multiple(() =>
+            {
+                Assert.That(removed.Name, Is.EqualTo("tcp_22"));
+                Assert.That(removed.ProtoId, Is.EqualTo(6));
+                Assert.That(removed.Port, Is.EqualTo(22));
+                Assert.That(removed.PortEnd, Is.Null);
+                Assert.That(removed.GroupName, Is.EqualTo("SG001"));
+            });
+        }
+
         private static T Invoke<T>(ModellingVarianceAnalysis analysis, string method, params object?[] arguments) =>
             (T)typeof(ModellingVarianceAnalysis).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(analysis, arguments)!;
 

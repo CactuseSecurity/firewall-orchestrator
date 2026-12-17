@@ -47,7 +47,7 @@ namespace FWO.Test
         public async Task ChangeReportObjShouldBeVisibleInReportTabAfterNavigation()
         {
             ReportChanges changeReport = BuildChangeReport();
-            Rule changedRule = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule;
+            Rule changedRule = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule!;
             long objId = changedRule.Tos[0].Object.Id;
 
             string elementId = await NavigateToObjectLink(changeReport, ReportType.Changes, objId, []);
@@ -59,7 +59,7 @@ namespace FWO.Test
         public async Task ScrollToLinkTargetIsRetriedAfterLazilyFetchedObjectsAreRendered()
         {
             ReportChanges changeReport = BuildChangeReport();
-            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule.Tos[0].Object.Id;
+            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Tos[0].Object.Id;
             // the target is never reported as found, so every scroll attempt stays visible in the invocations
             (IRenderedComponent<RightSidebar> cut, JSRuntimeInvocationHandler<bool> scrollHandler) = RenderSidebarAtObjectLink(changeReport, ReportType.Changes, objId, [], false);
 
@@ -78,7 +78,7 @@ namespace FWO.Test
         public async Task PendingScrollTargetIsClearedOnceTheLinkedObjectIsFound()
         {
             ReportChanges changeReport = BuildChangeReport();
-            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule.Tos[0].Object.Id;
+            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Tos[0].Object.Id;
             (IRenderedComponent<RightSidebar> cut, _) = RenderSidebarAtObjectLink(changeReport, ReportType.Changes, objId, [], true);
 
             IRenderedComponent<AnchorNavToRSB> anchorNavToRSB = cut.FindComponent<AnchorNavToRSB>();
@@ -119,7 +119,7 @@ namespace FWO.Test
         {
             ReportChanges changeReport = BuildChangeReport();
             int managementId = changeReport.ReportData.ManagementData[0].Id;
-            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule.Tos[0].Object.Id;
+            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Tos[0].Object.Id;
             UiRsbTestApiConn failingOnceApi = new() { FailObjectDetailQueries = 1 };
             (IRenderedComponent<RightSidebar> cut, _) = RenderSidebarAtObjectLink(changeReport, ReportType.Changes, objId, [], true, failingOnceApi);
             string elementSelector = $"#report-m{managementId}-{ObjCatString.NwObj}0x{objId}";
@@ -142,7 +142,7 @@ namespace FWO.Test
         {
             ReportChanges changeReport = BuildChangeReport();
             int managementId = changeReport.ReportData.ManagementData[0].Id;
-            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule.Tos[0].Object.Id;
+            long objId = changeReport.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Tos[0].Object.Id;
             UiRsbTestApiConn api = new();
             (IRenderedComponent<RightSidebar> cut, _) = RenderSidebarAtObjectLink(changeReport, ReportType.Changes, objId, [], true, api);
             Task DoNothing() => Task.CompletedTask;

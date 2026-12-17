@@ -15,6 +15,7 @@
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
   - a name is only written if the flow object still has the old name, and every rename of a named flow object is written to the audit log; the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
+- api: upgrade hasura graphql API to 2.51.10. Hasura no longer takes PostgreSQL `COMMENT`s into the GraphQL schema; descriptions now come from the metadata only (FWO defines none, so the API is unchanged).
 
 ## 10.2.1 - Unreleased
 - Guardicore labels: further addresses of assets carrying a label (a second network interface, a container bridge such as 172.17.0.1) no longer fail label writes. The variance analysis no longer requests removing addresses of assets that carry the label through a modelled address, unless another asset carrying the label holds them too; the firewall writer lets addresses no IP criterion holds leave the label with assets that no longer match it after the write and only fails the task, naming the addresses and assets, for assets that still carry the label

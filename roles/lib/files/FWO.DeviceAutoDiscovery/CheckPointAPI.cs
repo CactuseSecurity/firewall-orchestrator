@@ -13,6 +13,7 @@ namespace FWO.DeviceAutoDiscovery
     public class CheckPointClient : RestApiClient
     {
         private const int kPageSize = 500;
+        private enum PageProgress { Invalid, More, Complete }
         private readonly string CPSidHeaderKey = "X-chkp-sid";
         private readonly string Autodiscovery = "Autodiscovery";
         private readonly string ContentType = "Content-Type";
@@ -81,22 +82,13 @@ namespace FWO.DeviceAutoDiscovery
                     return null;
                 if (response.Data.DomainList.Any(domain => domain == null || string.IsNullOrWhiteSpace(domain.Name)))
                     return null;
-                if (expectedTotal != null && response.Data.Total != expectedTotal)
+                PageProgress progress = AppendPage(domainList, response.Data.DomainList, response.Data.Total,
+                    ref expectedTotal, seenUids, domain => domain.Uid);
+                if (progress == PageProgress.Invalid)
                     return null;
-                expectedTotal ??= response.Data.Total;
-                if (response.Data.DomainList.Any(domain => !string.IsNullOrEmpty(domain.Uid) && !seenUids.Add(domain.Uid)))
-                    return null;
-                domainList.AddRange(response.Data.DomainList);
-                if (expectedTotal == null)
-                    return response.Data.DomainList.Count < kPageSize ? domainList : null;
-                if (domainList.Count > expectedTotal)
-                    return null;
-                if (domainList.Count == expectedTotal)
-                    break;
-                if (response.Data.DomainList.Count == 0)
-                    return null;
+                if (progress == PageProgress.Complete)
+                    return domainList;
             }
-            return domainList;
         }
 
         /// <summary>
@@ -125,21 +117,44 @@ namespace FWO.DeviceAutoDiscovery
                     return null;
                 if (response.Data.DeviceList.Any(device => device == null))
                     return null;
-                if (expectedTotal != null && response.Data.Total != expectedTotal)
+                PageProgress progress = AppendPage(allDevices, response.Data.DeviceList, response.Data.Total,
+                    ref expectedTotal, seenUids, device => device.Uid);
+                if (progress == PageProgress.Invalid)
                     return null;
-                expectedTotal ??= response.Data.Total;
-                if (response.Data.DeviceList.Any(device => !string.IsNullOrEmpty(device.Uid) && !seenUids.Add(device.Uid)))
-                    return null;
-                allDevices.AddRange(response.Data.DeviceList);
-                if (expectedTotal == null)
-                    return response.Data.DeviceList.Count < kPageSize ? allDevices : null;
-                if (allDevices.Count > expectedTotal)
-                    return null;
-                if (allDevices.Count == expectedTotal)
+                if (progress == PageProgress.Complete)
                     return allDevices;
-                if (response.Data.DeviceList.Count == 0)
-                    return null;
             }
+        }
+
+        /// <summary>Validates and appends a Check Point inventory page without accepting incomplete results.</summary>
+        /// <typeparam name="T">The type of returned inventory object.</typeparam>
+        /// <param name="allObjects">Objects from earlier pages; extended only for a valid page.</param>
+        /// <param name="pageObjects">Objects in the current page.</param>
+        /// <param name="pageTotal">The total reported by the current page.</param>
+        /// <param name="expectedTotal">The total reported by the first page.</param>
+        /// <param name="seenUids">UIDs returned by earlier pages.</param>
+        /// <param name="getUid">Reads the UID used to detect repeated objects.</param>
+        /// <returns>Whether the page is invalid, complete, or requires another request.</returns>
+        private static PageProgress AppendPage<T>(List<T> allObjects, List<T> pageObjects, int? pageTotal,
+            ref int? expectedTotal, HashSet<string> seenUids, Func<T, string> getUid)
+        {
+            if (expectedTotal != null && pageTotal != expectedTotal)
+                return PageProgress.Invalid;
+            expectedTotal ??= pageTotal;
+            foreach (T item in pageObjects)
+            {
+                string uid = getUid(item);
+                if (!string.IsNullOrEmpty(uid) && !seenUids.Add(uid))
+                    return PageProgress.Invalid;
+            }
+            allObjects.AddRange(pageObjects);
+            if (expectedTotal == null)
+                return pageObjects.Count < kPageSize ? PageProgress.Complete : PageProgress.Invalid;
+            if (allObjects.Count > expectedTotal)
+                return PageProgress.Invalid;
+            if (allObjects.Count == expectedTotal)
+                return PageProgress.Complete;
+            return pageObjects.Count == 0 ? PageProgress.Invalid : PageProgress.More;
         }
 
         /// <summary>Gets Check Point managers and warns about gateways without an installed policy.</summary>

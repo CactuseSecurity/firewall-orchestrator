@@ -14,11 +14,16 @@ namespace FWO.Test
         {
             public List<Management> Existing { get; set; } = [];
             public bool FailManagementLookup { get; set; }
+            public bool CancelManagementLookup { get; set; }
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 if (query == DeviceQueries.getManagementsDetails)
                 {
+                    if (CancelManagementLookup)
+                    {
+                        throw new OperationCanceledException("management lookup canceled");
+                    }
                     if (FailManagementLookup)
                     {
                         throw new InvalidOperationException("lookup failed");
@@ -111,6 +116,16 @@ namespace FWO.Test
             DiscoveryProcessingException? error = Assert.ThrowsAsync<DiscoveryProcessingException>(
                 () => discovery.GetDeltas([new Management { Name = "new" }]));
             Assert.That(error?.InnerException, Is.TypeOf<InvalidOperationException>());
+        }
+
+        [Test]
+        public void GetDeltas_PropagatesCanceledManagementLookup()
+        {
+            AutoDiscoveryBase discovery = new(CreateSuper(), new DiscoveryApi { CancelManagementLookup = true }, true);
+
+            OperationCanceledException? error = Assert.ThrowsAsync<OperationCanceledException>(() => discovery.GetDeltas([]));
+
+            Assert.That(error?.Message, Is.EqualTo("management lookup canceled"));
         }
 
         [Test]

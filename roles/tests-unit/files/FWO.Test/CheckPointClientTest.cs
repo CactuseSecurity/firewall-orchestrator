@@ -126,6 +126,19 @@ namespace FWO.Test
             Assert.That(await client.GetAllCpDevices("session"), Is.Empty);
         }
 
+        [Test]
+        public async Task Devices_RejectNullObjectAndPageLargerThanReportedTotal()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[null],"total":1}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"one","uid":"1"},{"name":"two","uid":"2"}],"total":1}"""));
+            StubCheckPointClient client = CreateClient(handler);
+
+            Assert.That(await client.GetAllCpDevices("session"), Is.Null);
+            Assert.That(await client.GetAllCpDevices("session"), Is.Null);
+            Assert.That(handler.Requests, Has.Count.EqualTo(2));
+        }
+
         [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"one","uid":"1"}],"total":2}""")]
         [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[]}""")]
         [TestCase("""{"objects":[{"name":"one","uid":"1"}],"total":2}""", """{"objects":[{"name":"two","uid":"2"}],"total":3}""")]
@@ -213,6 +226,15 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GlobalDomain_NullResponseReturnsEmptyUid()
+        {
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, "null"));
+
+            Assert.That(await CreateClient(handler).GetGlobalDomainUid("session"), Is.Empty);
+        }
+
+        [Test]
         public async Task MdsUid_ReturnsFirstMdsAndHandlesRejectedOrIncompleteResponses()
         {
             Management management = new() { Hostname = "checkpoint.test", Port = 443 };
@@ -238,6 +260,21 @@ namespace FWO.Test
             Assert.That(await client.GetMdsUid(management), Is.EqualTo("mds-uid"));
             Assert.That(await client.GetMdsUid(management), Is.Empty);
             Assert.That(handler.Requests.Any(request => request.Path == "/web_api/show-mdss" && request.Session == "session"), Is.True);
+        }
+
+        [Test]
+        public async Task MdsUid_NullLookupResponseReturnsEmptyAndLogsOut()
+        {
+            Management management = new() { Hostname = "checkpoint.test", Port = 443 };
+            management.ImportCredential.ImportUser = "alice";
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"system-session"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "null"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+
+            Assert.That(await CreateClient(handler).GetMdsUid(management), Is.Empty);
+            Assert.That(handler.Requests.Select(request => request.Path),
+                Is.EqualTo(new List<string> { "/web_api/login", "/web_api/show-mdss", "/web_api/logout" }));
         }
 
         [Test]

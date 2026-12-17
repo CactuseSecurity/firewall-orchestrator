@@ -1496,6 +1496,94 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ActionsReordered_KeepsWritingToTheDraggedStateWhenAnotherStateIsOpenedMeanwhile()
+        {
+            SettingsStates component = new();
+            TaskCompletionSource<bool> gate = new();
+            SettingsStatesTestApiConn apiConn = new() { SortOrderGate = gate, SortOrderGateOnCallNumber = 2 };
+            // the first two actions of state 7 were swapped
+            WfState draggedState = new()
+            {
+                Id = 7,
+                Actions = [StateAction(20, 2), StateAction(10, 1), StateAction(30, 3), StateAction(40, 4)]
+            };
+            WfState otherState = new()
+            {
+                Id = 8,
+                Actions = [StateAction(10, 1), StateAction(20, 2), StateAction(30, 3), StateAction(40, 4)]
+            };
+            SetInjectedApiConnection(component, apiConn);
+            SetPrivateField(component, "actState", draggedState);
+            SetPrivateField(component, "AddStateMode", false);
+
+            Task reorder = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
+            bool pausedAtSecondWrite = !reorder.IsCompleted && apiConn.Queries.Count == 2;
+            // the dialog is closed and state 8 is opened while the second write is pending
+            GetPrivateMethod("EditState").Invoke(component, [otherState]);
+            gate.SetResult(true);
+            await reorder;
+
+            WfState openedState = GetPrivateField<WfState>(component, "actState");
+            Assert.Multiple(() =>
+            {
+                Assert.That(pausedAtSecondWrite, Is.True);
+                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 4).ToList()));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "stateId")), Is.All.EqualTo(7));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 20, 10, 30, 40 }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
+                Assert.That(openedState.Id, Is.EqualTo(8));
+                Assert.That(openedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 10, 20, 30, 40 }));
+            });
+        }
+
+        [Test]
+        public async Task RemoveActionFromState_KeepsWritingToTheEditedStateWhenAnotherStateIsOpenedMeanwhile()
+        {
+            SettingsStates component = new();
+            TaskCompletionSource<bool> gate = new();
+            SettingsStatesTestApiConn apiConn = new() { RemoveStateActionGate = gate };
+            WfStateActionDataHelper removedAction = StateAction(10, 1);
+            WfState editedState = new()
+            {
+                Id = 7,
+                Actions = [removedAction, StateAction(20, 2), StateAction(30, 3)]
+            };
+            WfState otherState = new()
+            {
+                Id = 8,
+                Actions = [StateAction(20, 1), StateAction(30, 2), StateAction(10, 3)]
+            };
+            SetInjectedApiConnection(component, apiConn);
+            SetPrivateField(component, "actState", editedState);
+            SetPrivateField(component, "AddStateMode", false);
+
+            Task removal = (Task)GetPrivateMethod("RemoveActionFromState").Invoke(component, [removedAction])!;
+            bool pausedAtRemoval = !removal.IsCompleted && apiConn.Queries.Count == 1;
+            // the dialog is closed and state 8 is opened while the removal is pending
+            GetPrivateMethod("EditState").Invoke(component, [otherState]);
+            gate.SetResult(true);
+            await removal;
+
+            WfState openedState = GetPrivateField<WfState>(component, "actState");
+            Assert.Multiple(() =>
+            {
+                Assert.That(pausedAtRemoval, Is.True);
+                Assert.That(apiConn.Queries, Is.EqualTo(new List<string>
+                {
+                    RequestQueries.removeStateAction,
+                    RequestQueries.updateStateActionSortOrder,
+                    RequestQueries.updateStateActionSortOrder
+                }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "stateId")), Is.All.EqualTo(7));
+                Assert.That(apiConn.Variables.Skip(1).Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 20, 30 }));
+                Assert.That(apiConn.Variables.Skip(1).Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
+                Assert.That(editedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 30 }));
+                Assert.That(openedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 30, 10 }));
+                Assert.That(openedState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
+            });
+        }
+
+        [Test]
         public async Task ActionsReordered_OnlyRenumbersActionsOfANewState()
         {
             SettingsStates component = new();
@@ -1533,6 +1621,11 @@ namespace FWO.Test
         public int AddStateActionCallCount { get; private set; }
         public TaskCompletionSource<bool>? CreateStateGate { get; set; }
         public TaskCompletionSource<bool>? AddStateActionGate { get; set; }
+        public TaskCompletionSource<bool>? RemoveStateActionGate { get; set; }
+        /// <summary>Holds back the sort order update with this number (counted from 1) until <see cref="SortOrderGate"/> opens.</summary>
+        public int SortOrderGateOnCallNumber { get; set; }
+        public TaskCompletionSource<bool>? SortOrderGate { get; set; }
+        private int sortOrderCallCount;
 
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -1540,6 +1633,15 @@ namespace FWO.Test
             if (variables != null)
             {
                 Variables.Add(variables);
+            }
+
+            if (query == RequestQueries.updateStateActionSortOrder && SortOrderGate != null && ++sortOrderCallCount == SortOrderGateOnCallNumber)
+            {
+                await SortOrderGate.Task;
+            }
+            if (query == RequestQueries.removeStateAction && RemoveStateActionGate != null)
+            {
+                await RemoveStateActionGate.Task;
             }
 
             if (query == RequestQueries.createState && CreateStateGate != null)

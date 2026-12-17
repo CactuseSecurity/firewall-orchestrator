@@ -603,21 +603,30 @@ else
         }
     }
 
+    /// <summary>
+    /// Removes an action from the edited state and saves the sort order of the remaining stored actions. The state and the
+    /// stored actions are taken before the first request, so a state opened while the requests run is not changed.
+    /// </summary>
+    /// <param name="action">The action to remove.</param>
     private async Task RemoveActionFromState(WfStateActionDataHelper action)
     {
         try
         {
+            WfState editedState = actState;
+            int stateId = editedState.Id;
             bool shouldPersistAction = ShouldPersistStateAction(action);
+            bool stateExists = StateExistsInDatabase();
+            List<WfStateActionDataHelper> storedRemainingActions = [.. editedState.Actions.Where(other => other != action && ShouldPersistStateAction(other))];
             if (shouldPersistAction)
             {
-                await apiConnection.SendQueryAsync<object>(RequestQueries.removeStateAction, new { stateId = actState.Id, actionId = action.Action.Id });
+                await apiConnection.SendQueryAsync<object>(RequestQueries.removeStateAction, new { stateId, actionId = action.Action.Id });
                 persistedNewStateActionIds.Remove(action.Action.Id);
             }
-            actState.Actions.Remove(action);
-            NormalizeActionSortOrder(actState);
-            if (StateExistsInDatabase())
+            editedState.Actions.Remove(action);
+            NormalizeActionSortOrder(editedState);
+            if (stateExists)
             {
-                await SaveActionSortOrder(actState.Actions.Where(ShouldPersistStateAction));
+                await SaveActionSortOrder(stateId, SortOrdersOf(storedRemainingActions));
             }
         }
         catch (Exception exception)
@@ -658,16 +667,19 @@ else
     /// Renumbers the actions after one was dragged to another position and saves the sort order of all stored actions,
     /// if the state is already stored. Saving only the moved rows is not enough: the stored sort orders can have gaps
     /// (deleting an action removes its rows without renumbering the others), and rows outside the moved range would then
-    /// keep values that no longer match the order shown.
+    /// keep values that no longer match the order shown. The state and the sort orders are taken before the first
+    /// request, so a state opened while the requests run is not changed.
     /// </summary>
     private async Task ActionsReordered()
     {
         try
         {
-            NormalizeActionSortOrder(actState);
+            WfState editedState = actState;
+            NormalizeActionSortOrder(editedState);
             if (StateExistsInDatabase())
             {
-                await SaveActionSortOrder(actState.Actions.Where(ShouldPersistStateAction));
+                List<StateActionSortOrder> sortOrders = SortOrdersOf(editedState.Actions.Where(ShouldPersistStateAction));
+                await SaveActionSortOrder(editedState.Id, sortOrders);
             }
         }
         catch (Exception exception)
@@ -676,15 +688,32 @@ else
         }
     }
 
-    private async Task SaveActionSortOrder(IEnumerable<WfStateActionDataHelper> stateActions)
+    /// <summary>The sort order of one action of a state, as it is to be stored.</summary>
+    private sealed record StateActionSortOrder(int ActionId, int SortOrder);
+
+    /// <summary>
+    /// Takes the current sort orders of the given actions, so later changes in the editor do not alter what is written.
+    /// </summary>
+    private static List<StateActionSortOrder> SortOrdersOf(IEnumerable<WfStateActionDataHelper> stateActions)
     {
-        foreach (WfStateActionDataHelper stateAction in stateActions)
+        return [.. stateActions.Select(stateAction => new StateActionSortOrder(stateAction.Action.Id, stateAction.SortOrder))];
+    }
+
+    /// <summary>
+    /// Stores the sort orders of actions of one state. The state is passed in rather than read from the editor, because
+    /// another state can be opened while the requests run.
+    /// </summary>
+    /// <param name="stateId">The state whose actions are updated.</param>
+    /// <param name="sortOrders">The actions and their sort orders.</param>
+    private async Task SaveActionSortOrder(int stateId, List<StateActionSortOrder> sortOrders)
+    {
+        foreach (StateActionSortOrder sortOrder in sortOrders)
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.updateStateActionSortOrder, new
             {
-                stateId = actState.Id,
-                actionId = stateAction.Action.Id,
-                sortOrder = stateAction.SortOrder
+                stateId,
+                actionId = sortOrder.ActionId,
+                sortOrder = sortOrder.SortOrder
             });
         }
     }

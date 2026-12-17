@@ -14,6 +14,9 @@ For a feature-centric, thematically grouped view see
 
 ---
 
+### 10.3.0 - Unreleased
+- AI chat can use tools from external Streamable HTTP MCP servers that an administrator configures and enables in the AI settings, optionally with OAuth client credentials.
+
 ### 10.2.1 - Unreleased
 - The new device specific setting **Provision new rules disabled** writes new rules (access tasks) disabled to Check Point and Guardicore, e.g. in a pilot phase; a firewall administrator enables them by hand, and while the setting is on, changes of existing rules keep their enabled state.
 - The new device specific setting **Ignore in workflows** leaves managements and gateways that are only imported for reporting out of all workflows, while they stay in reports and compliance.

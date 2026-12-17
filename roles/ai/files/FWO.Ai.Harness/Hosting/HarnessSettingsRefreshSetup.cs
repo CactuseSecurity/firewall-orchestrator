@@ -1,4 +1,5 @@
 using FWO.Ai.Harness.Agent;
+using FWO.Ai.Harness.Mcp;
 using FWO.Ai.Harness.Settings;
 using FWO.Api.Client;
 using FWO.Config.File;
@@ -26,9 +27,15 @@ internal static class HarnessSettingsRefreshSetup
         ArgumentNullException.ThrowIfNull(settings);
         services.TryAddSingleton<AiSettingsRefreshTrigger>();
         services.AddSingleton<ITechnicalUserLogin>(_ => new MiddlewareTechnicalUserLogin(settings, ConfigFile.MiddlewareServerNativeUri));
-        services.AddSingleton<IAiConfigReader>(serviceProvider => new FwoAiConfigReader(serviceProvider.GetRequiredService<ITechnicalUserLogin>(),
+        services.AddSingleton(serviceProvider => new FwoAiConfigReader(serviceProvider.GetRequiredService<ITechnicalUserLogin>(),
             accessToken => new GraphQlApiConnection(ConfigFile.ApiServerUri, accessToken)));
-        services.AddSingleton<IAiSettingsSource>(serviceProvider => new FwoAiSettingsSource(serviceProvider.GetRequiredService<IAiConfigReader>()));
+        services.AddSingleton<IAiConfigReader>(serviceProvider => serviceProvider.GetRequiredService<FwoAiConfigReader>());
+        services.TryAddSingleton<ExternalMcpServers>();
+        services.AddSingleton<ExternalMcpSettingsRefresh>();
+        services.AddSingleton<IAiSettingsSource>(serviceProvider => new FwoAiSettingsSource(serviceProvider.GetRequiredService<IAiConfigReader>())
+        {
+            ExternalMcpSettings = serviceProvider.GetRequiredService<ExternalMcpSettingsRefresh>()
+        });
         services.AddSingleton(serviceProvider => new AiSettingsRefresher(
             serviceProvider.GetRequiredService<IAiSettingsSource>(),
             serviceProvider.GetRequiredService<AgentFactoryHolder>(),

@@ -567,6 +567,41 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// A task whose stored additional info is no JSON object of strings, e.g. written by an integration over the API,
+        /// cannot be marked; the tasks after it are marked all the same.
+        /// </summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_MalformedTask_MarksTheOthers()
+        {
+            const string kMalformed = "{\"ref\":1}";
+            WfImplTask malformed = ImplTask(10, false);
+            malformed.AdditionalInfo = kMalformed;
+            WfImplTask second = ImplTask(11, false);
+            WfImplTask third = ImplTask(12, false);
+            WfReqTask reqTask = ReqTask(1, malformed, second, third);
+            WfImplTask storedMalformed = ImplTask(10, false);
+            storedMalformed.AdditionalInfo = kMalformed;
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, storedMalformed, ImplTask(11, false), ImplTask(12, false))));
+            ProvisioningWorkList workList = new();
+            foreach (WfImplTask implTask in reqTask.ImplementationTasks)
+            {
+                workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, false));
+            }
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(Ticket(reqTask), workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.EqualTo(2));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 11, 12 }));
+                Assert.That(malformed.IsImplementedAutomatically(), Is.False);
+                Assert.That(malformed.AdditionalInfo, Is.EqualTo(kMalformed), "left as it is");
+                Assert.That(second.IsImplementedAutomatically(), Is.True);
+                Assert.That(third.IsImplementedAutomatically(), Is.True);
+            }
+        }
+
         /// <summary>A task whose stored version cannot be read is not written, as its loaded additional info may be outdated.</summary>
         [Test]
         public async Task MarkAutomaticImplTasks_StoredTaskMissing_WritesNothing()

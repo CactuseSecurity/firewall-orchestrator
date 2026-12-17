@@ -29,6 +29,8 @@ namespace FWO.Middleware.Server
         /// twice and a finished entry, e.g. set to done by hand, is skipped. After a finished firewall write whose
         /// implementation task is still not finished, nothing is created and a workflow alert is raised, as the same
         /// task would be written again.
+        /// A failure hands the marked tasks back to a person, also those marked by an earlier run, unless a request still
+        /// carries the provisioning on, see <see cref="HandBackMarkedTasks"/>.
         /// </summary>
         /// <param name="ticketId">Ticket to provision.</param>
         /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope.</param>
@@ -46,7 +48,7 @@ namespace FWO.Middleware.Server
                 Log.WriteInfo(kProvisioningLogTitle, $"External request {previousRequest?.Id} wrote a single implementation task of ticket {ticketId}; nothing follows it.");
                 return true;
             }
-            WfTicket? markedTicket = null;
+            WfTicket? resolvedTicket = null;
             try
             {
                 WfTicket? ticket = await InitAndResolve(ticketId);
@@ -55,6 +57,8 @@ namespace FWO.Middleware.Server
                     Log.WriteWarning(kProvisioningLogTitle, $"Ticket {ticketId} not found.");
                     return false;
                 }
+                // tasks marked by an earlier run are handed back on a failure as well, as nothing would write them
+                resolvedTicket = ticket;
                 if (await StopsAfterUnfinishedWrite(ticket, previousRequest))
                 {
                     return false;
@@ -74,17 +78,16 @@ namespace FWO.Middleware.Server
                     return true;
                 }
                 await wfHandler.MarkAutomaticImplTasks(ticket, workList);
-                markedTicket = ticket;
                 await EndWaitsForPerson(unfinishedRequests, "ended by a person pressing a button that writes manual targets; the provisioning continues.");
                 return await CreateRequestForNextEntry(ticket, workList, previousRequest, release);
             }
             catch (Exception exception)
             {
                 Log.WriteError(kProvisioningLogTitle, $"Provisioning of ticket {ticketId} failed: ", exception);
-                if (markedTicket != null)
+                if (resolvedTicket != null)
                 {
-                    // the marked tasks are handed back unless the request was created before the failure and writes them
-                    await HandBackMarkedTasks(markedTicket);
+                    // the marked tasks are handed back unless a request, e.g. one created before the failure, writes them
+                    await HandBackMarkedTasks(resolvedTicket);
                 }
                 return false;
             }

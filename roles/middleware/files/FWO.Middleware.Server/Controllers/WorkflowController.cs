@@ -402,8 +402,9 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
-            // the page may have offered the button before the provisioning marked the task, see WfHandler.IsReadOnlyAsImplementedAutomatically
-            if (statefulObject is WfImplTask implTask && wfHandler.IsBeingImplementedAutomatically(implTask))
+            // the page may have offered the button before the provisioning marked the task, see WfHandler.IsReadOnlyAsImplementedAutomatically;
+            // like there only in the implementation phase, e.g. a planner works on a marked task sent back to the planning
+            if (phase == WorkflowPhases.implementation && statefulObject is WfImplTask implTask && wfHandler.IsBeingImplementedAutomatically(implTask))
             {
                 SetWarning(result, $"Action {parameters.ActionId} is refused: implementation task {implTask.Id} is being written to the firewall by FWO.");
                 return false;

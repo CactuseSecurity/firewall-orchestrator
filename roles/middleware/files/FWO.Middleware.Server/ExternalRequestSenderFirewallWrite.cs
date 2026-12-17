@@ -151,7 +151,8 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Takes over the finished request into the ticket. The firewall write is done already, so a failure here is
-        /// only logged and does not repeat the write.
+        /// only logged and does not repeat the write. Nothing takes the request over later, so the provisioning of the
+        /// ticket stops: the tasks it marked are handed back to a person.
         /// </summary>
         private static async Task FollowUp(ExternalRequest request, ExternalRequestHandler extReqHandler)
         {
@@ -162,6 +163,7 @@ namespace FWO.Middleware.Server
             catch (Exception exception)
             {
                 Log.WriteError(kFirewallWriteLogTitle, $"{RequestInfo(request)} is {request.ExtRequestState}, but follow-up processing failed.", exception);
+                await extReqHandler.HandBackTasksOfStoppedProvisioning(request);
             }
         }
 

@@ -2,6 +2,7 @@ using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using FWO.Middleware.Server;
 using NUnit.Framework;
 
@@ -199,6 +200,82 @@ namespace FWO.Test
             {
                 Assert.That(result, Is.False);
                 Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Has.Count.EqualTo(4), "marked, then handed back");
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// A failure before the tasks are marked anew, e.g. a transient error reading the requests of the ticket, hands
+        /// back the tasks marked by an earlier run as well: no request is created that would write them.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_FailsBeforeMarking_HandsBackTheMarksOfAnEarlierRun()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            bool failed = false;
+            apiConnection.QueryHook = query =>
+            {
+                if (query == ExtRequestQueries.getUnfinishedRequestsOfTicket && !failed)
+                {
+                    failed = true;
+                    throw new InvalidOperationException("Transient failure.");
+                }
+            };
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.False);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// A firewall write whose take-over into the ticket fails is not taken over later, so the provisioning of the
+        /// ticket stops there: the marked tasks are handed back to a person.
+        /// </summary>
+        [Test]
+        public async Task SenderRun_FollowUpOfAFirewallWriteFails_HandsTheMarkedTasksBack()
+        {
+            WfTicket ticket = MarkedTicket();
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            ExternalRequest request = Request(ExtStates.ExtReqInitialized.ToString());
+            request.Locked = true;
+            apiConnection.OpenRequests.Add(request);
+            bool written = false;
+            bool failed = false;
+            Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds, bool restrictToGateways)
+            {
+                written = true;
+                return Task.FromResult(ModifyFirewallResult.Succeeded("written", []));
+            }
+            // the take-over starts with loading the ticket, which reads the ip protocols first
+            apiConnection.QueryHook = query =>
+            {
+                if (written && !failed && query == StmQueries.getIpProtocols)
+                {
+                    failed = true;
+                    throw new InvalidOperationException("Transient failure.");
+                }
+            };
+            using ExternalRequestSender sender = new(apiConnection, new SimulatedGlobalConfig(), null, Write)
+            {
+                HandlerFactory = () => CreateHandler(apiConnection)
+            };
+
+            List<string> failedRequests = await sender.Run();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(failedRequests, Is.Empty);
+                Assert.That(failed, Is.True, "the take-over failed");
+                Assert.That(request.ExtRequestState, Is.EqualTo(ExtStates.ExtReqDone.ToString()));
                 Assert.That(IsMarked(ticket, kImplTaskId), Is.False);
                 Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
             }

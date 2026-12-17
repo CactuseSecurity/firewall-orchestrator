@@ -144,7 +144,8 @@ namespace FWO.Services.Workflow
         /// Writes the changed marks into the stored additional info, so that the values written since the task was loaded,
         /// e.g. the uids of the rules a firewall write answered, are kept; a mark already stored is not written again. A
         /// task whose stored version cannot be read is not written, as its loaded additional info may be outdated. The
-        /// loaded task takes over the mark only; it keeps its loaded mark if its write fails. A failure is only logged.
+        /// loaded task takes over the mark only; it keeps its loaded mark if its write fails. A failure is only logged; a
+        /// task that fails, e.g. as its additional info is no JSON object of strings, does not stop the others.
         /// </summary>
         /// <returns>The number of marks written.</returns>
         private async Task<int> WriteMarks(long ticketId, List<(WfImplTask ImplTask, bool Automatic)> changes)
@@ -153,40 +154,61 @@ namespace FWO.Services.Workflow
             {
                 return 0;
             }
-            int written = 0;
+            WfTicket? storedTicket;
             try
             {
                 // loaded after a state change, so that the history entry shows the stored state
-                WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
-                foreach ((WfImplTask implTask, bool automatic) in changes)
-                {
-                    WfImplTask? storedTask = StoredImplTask(storedTicket, implTask.Id);
-                    if (storedTask == null)
-                    {
-                        Log.WriteWarning(kAutomaticImplementationLogTitle, $"The stored implementation task {implTask.Id} of ticket {ticketId} " +
-                            "could not be read; its mark is not written.");
-                        continue;
-                    }
-                    if (storedTask.IsImplementedAutomatically() == automatic)
-                    {
-                        implTask.SetImplementedAutomatically(automatic);
-                        continue;
-                    }
-                    // a copy, so that the loaded task keeps its previous mark if the write fails
-                    WfImplTask markedImplTask = new(storedTask) { TicketId = ticketId };
-                    markedImplTask.SetImplementedAutomatically(automatic);
-                    if (await dbAcc.UpdateImplTaskAdditionalInfo(markedImplTask, storedTicket))
-                    {
-                        implTask.SetImplementedAutomatically(automatic);
-                        written++;
-                    }
-                }
+                storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
             }
             catch (Exception exception)
             {
                 Log.WriteError(kAutomaticImplementationLogTitle, $"The automatic implementation of the tasks of ticket {ticketId} could not be marked.", exception);
+                return 0;
+            }
+            int written = 0;
+            foreach ((WfImplTask implTask, bool automatic) in changes)
+            {
+                try
+                {
+                    if (await WriteMark(dbAcc, storedTicket, ticketId, implTask, automatic))
+                    {
+                        written++;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Log.WriteError(kAutomaticImplementationLogTitle, $"The automatic implementation of implementation task {implTask.Id} " +
+                        $"of ticket {ticketId} could not be marked.", exception);
+                }
             }
             return written;
+        }
+
+        /// <summary>Writes the mark of one task, see <see cref="WriteMarks"/>.</summary>
+        /// <returns>True if the mark was written.</returns>
+        private static async Task<bool> WriteMark(WfDbAccess dbAccess, WfTicket? storedTicket, long ticketId, WfImplTask implTask, bool automatic)
+        {
+            WfImplTask? storedTask = StoredImplTask(storedTicket, implTask.Id);
+            if (storedTask == null)
+            {
+                Log.WriteWarning(kAutomaticImplementationLogTitle, $"The stored implementation task {implTask.Id} of ticket {ticketId} " +
+                    "could not be read; its mark is not written.");
+                return false;
+            }
+            if (storedTask.IsImplementedAutomatically() == automatic)
+            {
+                implTask.SetImplementedAutomatically(automatic);
+                return false;
+            }
+            // a copy, so that the loaded task keeps its previous mark if the write fails
+            WfImplTask markedImplTask = new(storedTask) { TicketId = ticketId };
+            markedImplTask.SetImplementedAutomatically(automatic);
+            if (!await dbAccess.UpdateImplTaskAdditionalInfo(markedImplTask, storedTicket))
+            {
+                return false;
+            }
+            implTask.SetImplementedAutomatically(automatic);
+            return true;
         }
 
         /// <summary>

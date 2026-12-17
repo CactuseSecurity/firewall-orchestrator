@@ -1525,12 +1525,14 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// A button on an open implementation task the provisioning is writing is refused, also if the page offered it
-        /// before the task was marked; a finished task is no longer written, so its button is accepted.
+        /// A button on an open implementation task the provisioning is writing is refused in the implementation phase, also
+        /// if the page offered it before the task was marked; a finished task is no longer written, so its button is
+        /// accepted. Like in the UI, the planner may work on a marked task, e.g. of a request task sent back to the planning.
         /// </summary>
-        [TestCase(210, false)]
-        [TestCase(249, true)]
-        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, bool expectedValid)
+        [TestCase(210, WorkflowPhases.implementation, false)]
+        [TestCase(249, WorkflowPhases.implementation, true)]
+        [TestCase(210, WorkflowPhases.planning, true)]
+        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, WorkflowPhases phase, bool expectedValid)
         {
             WfStateAction action = new()
             {
@@ -1541,7 +1543,7 @@ namespace FWO.Test
             };
             WfHandler handler = new()
             {
-                Phase = WorkflowPhases.implementation,
+                Phase = phase,
                 ActionHandler = new ActionHandler(new SimulatedApiConnection(), new WfHandler())
             };
             SetPrivateField(handler.ActionHandler, "states", new List<WfState>
@@ -1556,7 +1558,7 @@ namespace FWO.Test
             WorkflowActionResult result = new();
 
             bool valid = InvokePrivateStatic<bool>(typeof(WorkflowController), "ValidateOfferedAction",
-                handler, parameters, WfObjectScopes.ImplementationTask, WorkflowPhases.implementation, persistedTask, result);
+                handler, parameters, WfObjectScopes.ImplementationTask, phase, persistedTask, result);
 
             Assert.Multiple(() =>
             {

@@ -1,4 +1,5 @@
 using Bunit;
+using BlazorTable;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
@@ -478,6 +479,65 @@ namespace FWO.Test
                 ?? throw new InvalidOperationException("Expected displayed task list."));
 
             Assert.That(displayedTasks, Is.Empty);
+        }
+
+        [Test]
+        public async Task ReportedTickets_RenderedForWorkflowMonitoring_ShowsAutoCreateButton()
+        {
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddBlazorTable();
+            context.Services.AddSingleton<UserConfig>(new MonitorWorkflowUserConfig());
+            WfReqTask reqTask = new()
+            {
+                Id = 2,
+                TicketId = 1,
+                Title = "Req",
+                StateId = 3,
+                TaskType = WfTaskType.access.ToString()
+            };
+            reqTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+            WfTicket ticket = new()
+            {
+                Id = 1,
+                Title = "Ticket",
+                StateId = 2,
+                Tasks = [reqTask]
+            };
+            bool autoCreateClicked = false;
+
+            IRenderedComponent<ReportedTickets> component = context.Render<ReportedTickets>(parameters => parameters
+                .Add(p => p.Tickets, [ticket])
+                .Add(p => p.StateNames, new Dictionary<int, string> { [2] = "Approved", [3] = "Implementation" })
+                .Add(p => p.SelectedReportType, ReportType.TicketReport)
+                .Add(p => p.DetailedView, true)
+                .Add(p => p.ShowFullTicket, true)
+                .Add(p => p.TaskTypes, [WfTaskType.access])
+                .Add(p => p.ShowStateChangeButtons, true)
+                .Add(p => p.SortDescendingById, true)
+                .Add(p => p.CanAutoCreateImplementationTasks, (Func<WfTicket, WfReqTask, bool>)((_, _) => true))
+                .Add(p => p.AutoCreateImplementationTasks, (Func<WfTicket, WfReqTask, Task>)((_, _) =>
+                {
+                    autoCreateClicked = true;
+                    return Task.CompletedTask;
+                })));
+
+            component.Find("tbody a").Click();
+
+            Assert.That(component.Markup, Does.Contain("Autocreate implementation tasks"));
+
+            component.Find("button.btn-warning").Click();
+
+            Assert.That(autoCreateClicked, Is.True);
+        }
+
+        [Test]
+        public void ReportedTickets_GetFlowBundleId_ReturnsStoredBundleId()
+        {
+            WfReqTask reqTask = new();
+            reqTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-1-2");
+
+            Assert.That(InvokePrivateMethod(new ReportedTickets(), "GetFlowBundleId", reqTask), Is.EqualTo("bundle-1-2"));
         }
     }
 }

@@ -16,6 +16,8 @@ CREATE TABLE public.changelog_rule (change_time timestamp, docu_time timestamp);
 CREATE TABLE firewall.rule_metadata (rule_first_hit timestamp, rule_last_hit timestamp);
 CREATE TABLE request.ticket (date_created timestamp, date_completed timestamp, ticket_deadline timestamp);
 CREATE TABLE public.report_schedule (report_schedule_start_time timestamp);
+-- referenced by the new table ai_external_mcp_server of the same upgrade
+CREATE TABLE public.credential (id integer PRIMARY KEY);
 CREATE VIEW public.view_rule_changes AS SELECT change_time FROM public.changelog_rule;
 CREATE VIEW public.view_changes AS SELECT * FROM public.view_rule_changes;
 CREATE MATERIALIZED VIEW public.view_rule_with_owner AS SELECT * FROM public.view_changes;
@@ -67,6 +69,9 @@ BEGIN
             AND pg_typeof(report_schedule_start_time) = 'timestamp'::regtype)
         OR NOT EXISTS (SELECT FROM config WHERE config_key = 'installationTimeZone' AND config_value = 'Europe/Paris') THEN
         RAISE EXCEPTION 'Unexpected calendar date, schedule or overwritten preference';
+    END IF;
+    IF to_regclass('public.ai_external_mcp_server') IS NULL THEN
+        RAISE EXCEPTION 'Missing table ai_external_mcp_server';
     END IF;
 END;
 $test$;

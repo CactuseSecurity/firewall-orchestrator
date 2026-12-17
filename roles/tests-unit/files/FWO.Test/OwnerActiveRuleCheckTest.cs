@@ -1,4 +1,5 @@
 using FWO.Api.Client.Queries;
+using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
@@ -87,6 +88,60 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckActiveRulesSync_ProcessesTextAndHtmlNotificationsForActiveRules()
+        {
+            OwnerActiveRuleCheckApiConn apiConnection = new();
+            apiConnection.ActiveRulesByOwnerId[7] = [new Rule { Uid = "rule-1", Name = "Rule A", DeviceName = "Device A" }];
+            apiConnection.Notifications =
+            [
+                CreateNotification(1, NotificationDeadline.None, NotificationLayout.SimpleText),
+                CreateNotification(2, NotificationDeadline.None, NotificationLayout.HtmlInBody),
+                CreateNotification(3, NotificationDeadline.DecommissionDate, NotificationLayout.SimpleText)
+            ];
+            OwnerActiveRuleCheck service = new(apiConnection, new GlobalConfig { OwnerActiveRuleEmailBody = "Active rules" });
+
+            int sent = await service.CheckActiveRulesSync(new FwoOwner { Id = 7, Name = "Owner A", ExtAppId = "APP-7" });
+
+            Assert.That(sent, Is.Zero);
+            Assert.That(apiConnection.LoggedNotifications, Is.EqualTo(2));
+            Assert.That(apiConnection.UpdatedNotificationCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task CheckActiveRulesByScheduler_ProcessesDueNotification()
+        {
+            OwnerActiveRuleCheckApiConn apiConnection = new()
+            {
+                Owners = [new FwoOwner { Id = 7, Name = "Owner A", ExtAppId = "APP-7", DecommDate = DateTime.Today.AddDays(1) }],
+                Notifications = [CreateNotification(4, NotificationDeadline.DecommissionDate, NotificationLayout.SimpleText)]
+            };
+            apiConnection.ActiveRulesByOwnerId[7] = [new Rule { Uid = "rule-1", Name = "Rule A", DeviceName = "Device A" }];
+            OwnerActiveRuleCheck service = new(apiConnection, new GlobalConfig { OwnerActiveRuleEmailBody = "Active rules" });
+
+            int sent = await service.CheckActiveRulesByScheduler();
+
+            Assert.That(sent, Is.Zero);
+            Assert.That(apiConnection.ActiveRuleQueryCalls, Is.EqualTo(1));
+            Assert.That(apiConnection.UpdatedNotificationCount, Is.EqualTo(1));
+        }
+
+        private static FwoNotification CreateNotification(int id, NotificationDeadline deadline, NotificationLayout layout) => new()
+        {
+            Id = id,
+            Active = true,
+            NotificationClient = NotificationClient.AppDecomm,
+            Deadline = deadline,
+            Layout = layout,
+            Logging = NotificationLoggingMode.LogOnly,
+            RecipientTo = EmailRecipientOption.OtherAddresses,
+            EmailAddressTo = "owner@example.test",
+            EmailSubject = "decommission",
+            EmailBody = "body",
+            IntervalBeforeDeadline = SchedulerInterval.Days,
+            OffsetBeforeDeadline = 1
+        };
+
+        [Test]
         public void ExtractChangeId_ReturnsField2_ForValidJson()
         {
             string changeId = InvokeExtractChangeId("{\"field-2\":\"CHG-123\",\"ChangeID\":\"fallback\"}");
@@ -141,9 +196,12 @@ namespace FWO.Test
         {
             public int ActiveRuleQueryCalls { get; private set; }
             public int OwnerQueryCalls { get; private set; }
+            public int LoggedNotifications { get; private set; }
+            public int UpdatedNotificationCount { get; private set; }
 
             public Dictionary<int, List<Rule>> ActiveRulesByOwnerId { get; } = [];
             public List<FwoOwner> Owners { get; set; } = [];
+            public List<FwoNotification> Notifications { get; set; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -161,6 +219,38 @@ namespace FWO.Test
                         ? activeRules
                         : [];
                     return Task.FromResult((QueryResponseType)(object)result);
+                }
+
+                if (query == NotificationQueries.getNotifications)
+                {
+                    return Task.FromResult((QueryResponseType)(object)Notifications);
+                }
+                if (query == AuthQueries.getLdapConnections)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<Ldap>());
+                }
+                if (query == OwnerQueries.getOwnerResponsibleTypes)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<OwnerResponsibleType>());
+                }
+                if (query == AuthQueries.getUserEmails)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<UiUser>());
+                }
+                if (query == NotificationQueries.insertNotificationLog)
+                {
+                    ++LoggedNotifications;
+                    return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { Id = LoggedNotifications }] });
+                }
+                if (query == NotificationQueries.updateNotificationLog)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 1 });
+                }
+                if (query == NotificationQueries.updateNotificationsLastSent)
+                {
+                    object? ids = variables?.GetType().GetProperty("ids")?.GetValue(variables);
+                    UpdatedNotificationCount = ids is System.Collections.ICollection collection ? collection.Count : 0;
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = UpdatedNotificationCount });
                 }
 
                 throw new NotImplementedException($"Query not implemented in owner active rule check test api: {query}");

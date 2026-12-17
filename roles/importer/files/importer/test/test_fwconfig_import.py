@@ -220,6 +220,29 @@ class TestImportManagementSet:
         consistency_checker.assert_called_once_with()
         config_writer.assert_called_once_with()
 
+    @pytest.mark.parametrize("is_super_manager", [True, False])
+    def test_import_config_separates_the_uid_mappings_of_the_managers(
+        self, importer: FwConfigImport, service_provider: ServiceProvider, is_super_manager: bool
+    ):
+        manager = make_manager(is_super_manager=is_super_manager)
+        importer.import_state.state.management_map = {manager.manager_uid: 42}
+        mapper = service_provider.get_uid2id_mapper(importer.import_state.state.import_id)
+        calls: list[str] = []
+
+        def import_single_config(_: FwConfigManager) -> None:
+            calls.append("import")
+
+        with (
+            patch.object(mapper, "clear_local_mappings", side_effect=lambda: calls.append("clear")),
+            patch.object(mapper, "make_local_mappings_global", side_effect=lambda: calls.append("global")),
+            patch.object(FwConfigImport, "import_single_config", side_effect=import_single_config),
+            patch.object(FwConfigImport, "consistency_check_config_against_db"),
+            patch.object(FwConfigImport, "write_latest_config"),
+        ):
+            importer.import_config(service_provider, manager, FwConfigNormalized())
+
+        assert calls == (["clear", "import", "global"] if is_super_manager else ["clear", "import"])
+
     def test_import_config_with_unknown_manager_raises(
         self, importer: FwConfigImport, service_provider: ServiceProvider
     ):

@@ -111,10 +111,15 @@ class FwConfigImport:
         # TODO: clean separation between values relevant for all managers and those only relevant for specific managers - see #3646
         self.import_state.state.mgm_details.current_mgm_id = mgm_id
         self.import_state.state.mgm_details.current_mgm_is_super_manager = manager.is_super_manager
+        # the uid mappings live for the whole import: drop those of the manager imported before this one
+        uid2id_mapper = service_provider.get_uid2id_mapper(self.import_state.state.import_id)
+        uid2id_mapper.clear_local_mappings()
         config_importer = FwConfigImport()  # TODO: strange to create another import object here - see #3154
         config_importer.import_single_config(manager)
         config_importer.consistency_check_config_against_db()
         config_importer.write_latest_config()
+        if manager.is_super_manager:
+            uid2id_mapper.make_local_mappings_global()
 
     def get_paused_sub_manager_uids(self) -> set[str]:
         """

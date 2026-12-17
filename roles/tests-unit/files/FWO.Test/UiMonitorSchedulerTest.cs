@@ -54,6 +54,13 @@ namespace FWO.Test
             property.SetValue(component, value);
         }
 
+        private static void SetPrivateField<T>(MonitorScheduler component, string fieldName, T value)
+        {
+            FieldInfo field = typeof(MonitorScheduler).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(typeof(MonitorScheduler).FullName, fieldName);
+            field.SetValue(component, value);
+        }
+
         private static TestSetup RenderComponent(TestMiddlewareClient client, string role = Roles.Admin)
         {
             BunitContext context = new();
@@ -242,6 +249,89 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task EmptyScheduler_ShowsEmptyStateAndRefreshButton()
+        {
+            SchedulerSequenceHandler handler = new();
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+            using TestSetup setup = RenderComponent(client);
+
+            Assert.That(setup.Rendered.Markup, Does.Contain("scheduler_no_jobs"));
+            await setup.Rendered.Find(".btn-secondary").ClickAsync();
+            Assert.That(handler.GetJobsCalls, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task RefreshLoop_ReloadsOnTickAndStopsWhenCancelled()
+        {
+            SchedulerSequenceHandler handler = new() { NextJobs = CreateJobs("Initial"), RefreshedJobs = CreateJobs("Refreshed") };
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+            using TestSetup setup = RenderComponent(client);
+            using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
+            using CancellationTokenSource cancellation = new();
+            SetPrivateField(setup.Component, "refreshTimer", timer);
+            Task? refresh = null;
+            await setup.Rendered.InvokeAsync(() =>
+            {
+                refresh = (Task)GetPrivateMethod("RefreshLoop", typeof(CancellationToken)).Invoke(setup.Component, [cancellation.Token])!;
+            });
+
+            await handler.SecondGetJobs.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.Cancel();
+            await refresh!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.GetJobsCalls, Is.GreaterThanOrEqualTo(2));
+                Assert.That(GetPrivateField<List<SchedulerJobInfo>>(setup.Component, "jobs")[0].JobName, Is.EqualTo("Refreshed"));
+            });
+        }
+
+        [Test]
+        public async Task FailedJobStart_ReportsErrorAndReloads()
+        {
+            SchedulerSequenceHandler handler = new() { NextJobs = CreateJobs("Initial"), RefreshedJobs = CreateJobs("Initial"), FailRun = true };
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+            using TestSetup setup = RenderComponent(client);
+            setup.Component.Dispose();
+            List<string> messages = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+
+            await setup.Rendered.InvokeAsync(() => (Task)GetPrivateMethod("TriggerJob", typeof(string)).Invoke(setup.Component, ["Initial"])!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Does.Contain("scheduler_start_now"));
+                Assert.That(handler.RunCalls, Is.EqualTo(1));
+                Assert.That(handler.GetJobsCalls, Is.GreaterThanOrEqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task DisposedMiddlewareClient_IsReportedByFetchAndTrigger()
+        {
+            SchedulerSequenceHandler handler = new() { NextJobs = CreateJobs("Initial") };
+            TestMiddlewareClient client = new();
+            client.UseHandler(handler);
+            using TestSetup setup = RenderComponent(client);
+            setup.Component.Dispose();
+            client.Dispose();
+            List<string> messages = [];
+            SetPrivateProperty(setup.Component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+
+            await (Task)GetPrivateMethod("LoadJobs").Invoke(setup.Component, null)!;
+            await setup.Rendered.InvokeAsync(() => (Task)GetPrivateMethod("TriggerJob", typeof(string)).Invoke(setup.Component, ["Initial"])!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Does.Contain("scheduler_fetch_jobs"));
+                Assert.That(messages, Does.Contain("scheduler_start_now"));
+            });
+        }
+
         private static List<SchedulerJobInfo> CreateJobs(params string[] jobNames)
         {
             List<SchedulerJobInfo> jobs = [];
@@ -284,14 +374,22 @@ namespace FWO.Test
         public List<SchedulerJobInfo> NextJobs { get; set; } = [];
         public List<SchedulerJobInfo> RefreshedJobs { get; set; } = [];
         public int GetJobsCalls { get; private set; }
+        public Task SecondGetJobs => secondGetJobs.Task;
         public int RunCalls { get; private set; }
+        public bool FailRun { get; set; }
         public List<string> RunJobNames { get; } = [];
+
+        private readonly TaskCompletionSource<bool> secondGetJobs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri != null && request.RequestUri.AbsolutePath.EndsWith("/Scheduler", StringComparison.OrdinalIgnoreCase))
             {
                 GetJobsCalls++;
+                if (GetJobsCalls >= 2)
+                {
+                    secondGetJobs.TrySetResult(true);
+                }
                 List<SchedulerJobInfo> jobs = GetJobsCalls > 1 ? RefreshedJobs : NextJobs;
                 return SchedulerResponseHelper.JsonResponse(HttpStatusCode.OK, JsonSerializer.Serialize(jobs));
             }
@@ -309,7 +407,7 @@ namespace FWO.Test
                         RunJobNames.Add(jobName.GetString() ?? string.Empty);
                     }
                 }
-                return SchedulerResponseHelper.JsonResponse(HttpStatusCode.OK, "true");
+                return SchedulerResponseHelper.JsonResponse(FailRun ? HttpStatusCode.InternalServerError : HttpStatusCode.OK, FailRun ? "false" : "true");
             }
 
             return SchedulerResponseHelper.JsonResponse(HttpStatusCode.NotFound, "{}");

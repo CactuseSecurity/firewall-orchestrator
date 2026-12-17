@@ -207,6 +207,7 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Asynchronous initial JWT bootstrap; subscription-aware reconnect after JWT refresh | 9.1.5 |
 | AI chat uses the current page and the selected UI language | 10.2.0 |
 | UI themes with corporate design colours (six presets incl. two dark themes, live preview, readability check, eye-friendly status colours) | 10.2.1 |
+| AI chat uses tools of external MCP servers configured by an admin (optionally with OAuth client credentials) | 10.3.0 |
 
 ## Security & hardening
 

@@ -13,6 +13,8 @@ namespace FWO.Test
     {
         private const string kThemeFile = "wwwroot/css/fwo-theme.css";
         private const string kSiteFile = "wwwroot/css/site.css";
+        private const string kBeoLogoFile = "Shared/BeoLogo.razor.css";
+        private const string kBeoColourPrefix = "--fwo-beo-";
         private const string kThemeFileName = "fwo-theme.css";
         private const string kBootstrapFileName = "bootstrap.min.css";
         private const string kUiOutOfReach = "The UI sources are not deployed next to the tests.";
@@ -293,6 +295,30 @@ namespace FWO.Test
         {
             Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True,
                 $"{selector} needs {property} from {expected}.");
+        }
+
+        /// <summary>
+        /// The logo of BeO, the AI assistant, keeps the colours of the bird in every preset: each of them is a base value
+        /// of the theme. Its ring follows the text around it, on the navigation the navigation text, so the black bird
+        /// stays visible on dark surfaces.
+        /// </summary>
+        [Test]
+        public void BeoLogoColoursAreThemeValues()
+        {
+            DirectoryInfo uiRoot = RequireUiRoot();
+            List<string> beoColours = [.. ThemeVariableRegex().Matches(ReadTheme(uiRoot, kBeoLogoFile))
+                .Select(match => match.Groups[1].Value)
+                .Where(variable => variable.StartsWith(kBeoColourPrefix, StringComparison.Ordinal))
+                .Distinct()];
+            List<string> unset = [.. beoColours.Where(variable => !ThemeSets(uiRoot, ":root", variable, "#"))];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(beoColours, Is.Not.Empty);
+                Assert.That(unset, Is.Empty, $"Colours of {kBeoLogoFile} that {kThemeFile} does not set.");
+                Assert.That(ThemeSets(uiRoot, ".beo-outline", "stroke", "var(--fwo-text)", kBeoLogoFile), Is.True);
+                Assert.That(ThemeSets(uiRoot, ".beo-logo-on-nav .beo-outline", "stroke", "var(--fwo-nav-fg)", kBeoLogoFile), Is.True);
+            });
         }
 
         /// <summary>
@@ -581,6 +607,9 @@ namespace FWO.Test
 
         [GeneratedRegex(@"\b(red|green|blue|yellow|orange|black|white|gray|grey)\b", RegexOptions.IgnoreCase, kRegexTimeoutMilliseconds)]
         private static partial Regex NamedColorRegex();
+
+        [GeneratedRegex(@"var\((--fwo-[a-z0-9-]+)\)", RegexOptions.None, kRegexTimeoutMilliseconds)]
+        private static partial Regex ThemeVariableRegex();
 
         [GeneratedRegex(@"\bstyle=""([^""]*)""", RegexOptions.None, kRegexTimeoutMilliseconds)]
         private static partial Regex StyleAttributeRegex();

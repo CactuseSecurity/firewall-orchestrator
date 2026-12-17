@@ -9,8 +9,8 @@ namespace FWO.Ui.Services
     /// </summary>
     public static class AiChatDisplay
     {
-        /// <summary>Text key of the name of the chat, in the navigation bar and the panel title.</summary>
-        public const string kChatTextKey = "ai_chat";
+        /// <summary>Text key of the name of the AI assistant (BeO), in the navigation bar and the panel title.</summary>
+        public const string kAssistantNameTextKey = "ai_assistant_name";
 
         /// <summary>Text key of the button starting a new conversation.</summary>
         public const string kNewChatTextKey = "ai_new_chat";
@@ -53,6 +53,12 @@ namespace FWO.Ui.Services
 
         /// <summary>Text key shown in an empty conversation.</summary>
         public const string kIntroTextKey = "U0017";
+
+        /// <summary>
+        /// Text keys of the example questions an empty conversation suggests. They need only the online help and the
+        /// session of the user (page, roles), so they stay valid when BeO learns to read more.
+        /// </summary>
+        public static readonly IReadOnlyList<string> kSuggestionTextKeys = ["ai_suggestion_page", "ai_suggestion_report_filter", "ai_suggestion_roles"];
 
         /// <summary>Text key of the disclaimer below the input.</summary>
         public const string kDisclaimerTextKey = "U0018";

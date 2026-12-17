@@ -16,6 +16,7 @@ namespace FWO.Config.Api
     {
         public GlobalConfig? GlobalConfig => globalConfig;
         private readonly GlobalConfig? globalConfig;
+        private readonly bool owningGlobalConfig;
 
         /// <summary>
         /// Indicates whether the administrator is allowed to perform a full rollback
@@ -47,7 +48,13 @@ namespace FWO.Config.Api
             return new UserConfig(globalConfig, apiConnection, new UiUser { DbId = 0, Language = language }, owningApiConnection);
         }
 
-        public static async Task<UserConfig> ConstructAsync(GlobalConfig globalConfig, ApiConnection apiConnection, int userId, bool owningApiConnection = false)
+        /// <summary>Creates an initialized user configuration from the global and user-specific API data.</summary>
+        /// <param name="globalConfig">Global configuration used for defaults and translations.</param>
+        /// <param name="apiConnection">API connection used to load the user configuration.</param>
+        /// <param name="userId">Database id of the user to load.</param>
+        /// <param name="owningApiConnection">Whether the returned config disposes the API connection.</param>
+        /// <param name="owningGlobalConfig">Whether the returned config disposes the global configuration.</param>
+        public static async Task<UserConfig> ConstructAsync(GlobalConfig globalConfig, ApiConnection apiConnection, int userId, bool owningApiConnection = false, bool owningGlobalConfig = false)
         {
             UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getOwnUser, new { userId });
             UiUser? user = users.FirstOrDefault();
@@ -56,15 +63,22 @@ namespace FWO.Config.Api
                 Log.WriteError("Load user config", $"User with id {userId} could not be found in database.");
                 throw new KeyNotFoundException();
             }
-            return new UserConfig(globalConfig, apiConnection, user, owningApiConnection);
+            return new UserConfig(globalConfig, apiConnection, user, owningApiConnection, owningGlobalConfig);
         }
 
-        public UserConfig(GlobalConfig globalConfig, ApiConnection apiConnection, UiUser user, bool owningApiConnection = false) : base(apiConnection, user.DbId, withSubscription: false, owningApiConnection)
+        /// <summary>Creates a user configuration from an already loaded global configuration.</summary>
+        /// <param name="globalConfig">Global configuration used for defaults and translations.</param>
+        /// <param name="apiConnection">API connection used to load user-specific config data.</param>
+        /// <param name="user">User whose settings and language should be applied.</param>
+        /// <param name="owningApiConnection">Whether this config disposes the API connection.</param>
+        /// <param name="owningGlobalConfig">Whether this config disposes the global configuration.</param>
+        public UserConfig(GlobalConfig globalConfig, ApiConnection apiConnection, UiUser user, bool owningApiConnection = false, bool owningGlobalConfig = false) : base(apiConnection, user.DbId, withSubscription: false, owningApiConnection)
         {
             User = user;
             Translate = GetLanguageDictionary(globalConfig.LangDict, user.Language!);
             Overwrite = Task.Run(async () => await GetCustomDict(user.Language!)).Result;
             this.globalConfig = globalConfig;
+            this.owningGlobalConfig = owningGlobalConfig;
             OnGlobalConfigChange(globalConfig, globalConfig.RawConfigItems);
             globalConfig.OnChange += OnGlobalConfigChange;
         }
@@ -572,6 +586,10 @@ namespace FWO.Config.Api
             if (disposing && globalConfig != null)
             {
                 globalConfig.OnChange -= OnGlobalConfigChange;
+                if (owningGlobalConfig)
+                {
+                    globalConfig.Dispose();
+                }
             }
 
             base.Dispose(disposing); // Call base class dispose

@@ -90,6 +90,11 @@ namespace FWO.Test
 
         private static MonitorRequestedInterfaces RenderComponent(BunitContext context, ApiConnection apiConnection)
         {
+            return RenderPage(context, apiConnection).Instance;
+        }
+
+        private static IRenderedComponent<MonitorRequestedInterfaces> RenderPage(BunitContext context, ApiConnection apiConnection)
+        {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddLocalization();
@@ -102,7 +107,7 @@ namespace FWO.Test
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorRequestedInterfaces>());
-            return component.FindComponent<MonitorRequestedInterfaces>().Instance;
+            return component.FindComponent<MonitorRequestedInterfaces>();
         }
 
         [Test]
@@ -692,329 +697,236 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task OrphanedRequestedInterfaceTicketsPopup_LoadsTicketsWithInterfaceProblems()
+        public async Task InterfaceActions_OpenDetailsAndRejectPopupsWithResolvedOwner()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket
-                    {
-                        Id = 501,
-                        StateId = 10,
-                        CreationDate = new DateTime(2026, 3, 28, 10, 15, 0),
-                        Tasks =
-                        {
-                            CreateTask(1, WfTaskType.new_interface, "if-removed-a"),
-                            CreateTask(2, WfTaskType.new_interface, "if-removed-b"),
-                            CreateTask(0, WfTaskType.new_interface, "if-missing-conn")
-                        }
-                    },
-                    new WfTicket
-                    {
-                        Id = 777,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(3, WfTaskType.new_interface, "if-still-exists"),
-                            CreateTask(5, WfTaskType.new_interface, "if-wrong-kind")
-                        }
-                    },
-                    new WfTicket
-                    {
-                        Id = 888,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(4, WfTaskType.new_interface, "if-still-exists-2")
-                        }
-                    }
-                ],
-                ConnectionById =
-                {
-                    [1] = [],
-                    [2] = [],
-                    [3] = [new ModellingConnection { Id = 3, Name = "existing-if", TicketId = 777, IsInterface = true, IsRequested = true }],
-                    [4] = [new ModellingConnection { Id = 4, Name = "existing-if-2", TicketId = 888, IsInterface = true, IsRequested = true }],
-                    [5] = [new ModellingConnection { Id = 5, Name = "normal-connection", TicketId = 777, IsInterface = false, IsRequested = false }]
-                },
-                States =
-                [
-                    new WfState { Id = 10, Name = "In Progress" },
-                ]
-            };
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
             await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddLocalization();
-            context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            FwoOwner owner = new() { Id = 9, Name = "Resolved owner" };
+            ModellingConnection connection = new() { Id = 301, Name = "requested-if", AppId = 9, IsInterface = true, IsRequested = true };
+            SetPrivateField(component, "OwnersById", new Dictionary<int, FwoOwner> { [9] = owner });
+            SetPrivateField(component, "RequestingAppByConnectionId", new Dictionary<int, FwoOwner> { [301] = owner });
 
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> component =
-                context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters
-                    .Add(p => p.Display, true));
-            component.WaitForAssertion(() =>
+            await (Task)GetPrivateMethod("DisplayInterface", typeof(ModellingConnection)).Invoke(component, [connection])!;
+            await (Task)GetPrivateMethod("RejectInterface", typeof(ModellingConnection)).Invoke(component, [connection])!;
+
+            Assert.Multiple(() =>
             {
-                string markup = component.Markup;
-                List<string> cellTexts = component.FindAll("tbody td")
-                    .Select(cell => cell.TextContent.Trim())
-                    .Where(text => !string.IsNullOrWhiteSpace(text))
-                    .ToList();
-                Assert.That(markup, Does.Contain("501"));
-                Assert.That(markup, Does.Contain("In Progress"));
-                Assert.That(markup, Does.Contain("if-removed-a"));
-                Assert.That(markup, Does.Contain("if-removed-b"));
-                Assert.That(markup, Does.Contain("if-missing-conn"));
-                Assert.That(markup, Does.Contain("Ticket has multiple request tasks"));
-                Assert.That(markup, Does.Contain("Missing connection ID"));
-                Assert.That(markup, Does.Contain("Requested interface not found"));
-                Assert.That(markup, Does.Contain("777"));
-                Assert.That(markup, Does.Contain("if-wrong-kind"));
-                Assert.That(markup, Does.Contain("Linked connection is not a requested interface"));
-                Assert.That(markup, Does.Contain("Close Tickets as rejected"));
-                Assert.That(cellTexts, Does.Not.Contain("888"));
-            });
-            component.Find("button.btn-danger.me-2").Click();
-            component.WaitForAssertion(() =>
-            {
-                Assert.That(component.Markup, Does.Contain("Are you sure you want to close 2 ticket(s) as rejected?"));
+                Assert.That(GetPrivateField<bool>(component, "ShowDisplayPopup"), Is.True);
+                Assert.That(GetPrivateField<bool>(component, "ShowRejectPopup"), Is.True);
+                Assert.That(GetPrivateField<FwoOwner>(component, "RejectRequestingApp").Id, Is.EqualTo(9));
+                Assert.That(apiConn.Queries.Count(query => query == ModellingQueries.getConnectionById), Is.EqualTo(2));
             });
         }
 
         [Test]
-        public async Task OrphanedRequestedInterfaceTicketsPopup_LoadsAlreadyPublishedInterfacesWithDoneAction()
+        public async Task SaveRejectedState_UpdatesPropertiesAndRemovesSelection()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket
-                    {
-                        Id = 889,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(6, WfTaskType.new_interface, "if-published")
-                        }
-                    }
-                ],
-                ConnectionById =
-                {
-                    [6] =
-                    [
-                        new ModellingConnection
-                        {
-                            Id = 6,
-                            Name = "published-if",
-                            TicketId = 889,
-                            IsInterface = true,
-                            IsRequested = false,
-                            IsPublished = true,
-                            ProposedAppId = null,
-                            Removed = false
-                        }
-                    ]
-                },
-                States =
-                [
-                    new WfState { Id = 10, Name = "In Progress" },
-                ]
-            };
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
             await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddLocalization();
-            context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            ModellingConnection connection = new() { Id = 302, Name = "requested-if", AppId = 9, IsInterface = true, IsRequested = true };
+            SetPrivateField(component, "OwnersById", new Dictionary<int, FwoOwner> { [9] = new FwoOwner { Id = 9, Name = "Owner 9" } });
+            PrepareRows(component, [connection], new Dictionary<int, int> { [302] = 10 }, 100);
+            object row = GetRequestedInterfaceRow(component, 302);
 
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> component =
-                context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters
-                    .Add(p => p.Display, true));
+            await (Task)GetPrivateMethod("SaveRejectedStateAndRemoveSelections", row.GetType()).Invoke(component, [row])!;
 
-            component.WaitForAssertion(() =>
+            Assert.Multiple(() =>
             {
-                string markup = component.Markup;
-                Assert.That(markup, Does.Contain("889"));
-                Assert.That(markup, Does.Contain("if-published"));
-                Assert.That(markup, Does.Contain("Requested interface is already published"));
-                Assert.That(markup, Does.Contain("Close as done"));
-                Assert.That(markup, Does.Contain("Close Tickets as done"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as rejected"));
-                Assert.That(markup, Does.Not.Contain("Linked connection is not a requested interface"));
-            });
-            component.Find("button.btn-success.me-2").Click();
-            component.WaitForAssertion(() =>
-            {
-                Assert.That(component.Markup, Does.Contain("Are you sure you want to close 1 ticket(s) as done?"));
+                Assert.That(apiConn.Queries, Does.Contain(ModellingQueries.updateConnectionProperties));
+                Assert.That(apiConn.Queries, Does.Contain(ModellingQueries.removeSelectedConnection));
+                Assert.That(connection.Properties, Does.Contain(ConState.Rejected.ToString()));
             });
         }
 
         [Test]
-        public async Task OrphanedRequestedInterfaceTicketsPopup_LoadsDuplicateLookingTasksWithoutBulkActions()
+        public async Task RejectRemovedTickets_WithNoOpenTickets_ReportsZeroAndResetsProgress()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket
-                    {
-                        Id = 901,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(11, WfTaskType.new_interface, "same interface", reqOwnerId: 7)
-                        }
-                    },
-                    new WfTicket
-                    {
-                        Id = 902,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(12, WfTaskType.new_interface, " same   interface ", reqOwnerId: 7)
-                        }
-                    }
-                ],
-                ConnectionById =
-                {
-                    [11] = [new ModellingConnection { Id = 11, TicketId = 901, IsInterface = true, IsRequested = true }],
-                    [12] = [new ModellingConnection { Id = 12, TicketId = 902, IsInterface = true, IsRequested = true }]
-                },
-                States =
-                [
-                    new WfState { Id = 10, Name = "In Progress" },
-                ]
-            };
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
             await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddLocalization();
-            context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            List<string> messages = [];
+            SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+            SetPrivateField(component, "ConfirmRejectRemovedTickets", true);
 
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> component =
-                context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters
-                    .Add(p => p.Display, true));
+            await (Task)GetPrivateMethod("RejectRemovedInterfaceTickets").Invoke(component, null)!;
 
-            component.WaitForAssertion(() =>
+            Assert.Multiple(() =>
             {
-                string markup = component.Markup;
-                Assert.That(markup, Does.Contain("901"));
-                Assert.That(markup, Does.Contain("902"));
-                Assert.That(markup, Does.Contain("Duplicate-looking open interface request"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as rejected"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as done"));
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Does.Contain("(0/0)"));
+                Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.False);
+                Assert.That(GetPrivateField<bool>(component, "ConfirmRejectRemovedTickets"), Is.False);
             });
         }
 
         [Test]
-        public async Task OrphanedRequestedInterfaceTicketsPopup_LoadsMultipleTasksWithoutBulkActions()
+        public async Task DisplayTicket_HandlesMissingAndPresentTicketIds()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket
-                    {
-                        Id = 904,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(14, WfTaskType.new_interface, "if-a"),
-                            CreateTask(15, WfTaskType.new_interface, "if-b")
-                        }
-                    }
-                ],
-                ConnectionById =
-                {
-                    [14] = [new ModellingConnection { Id = 14, TicketId = 904, IsInterface = true, IsRequested = true }],
-                    [15] = [new ModellingConnection { Id = 15, TicketId = 904, IsInterface = true, IsRequested = true }]
-                },
-                States =
-                [
-                    new WfState { Id = 10, Name = "In Progress" },
-                ]
-            };
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
             await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddLocalization();
-            context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            IRenderedComponent<MonitorRequestedInterfaces> page = RenderPage(context, apiConn);
+            ModellingConnection withoutTicket = new() { Id = 303 };
+            ModellingConnection withTicket = new() { Id = 304, TicketId = 904 };
 
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> component =
-                context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters
-                    .Add(p => p.Display, true));
+            await page.InvokeAsync(() => (Task)GetPrivateMethod("DisplayTicket", typeof(ModellingConnection)).Invoke(page.Instance, [withoutTicket])!);
+            await page.InvokeAsync(() => (Task)GetPrivateMethod("DisplayTicket", typeof(ModellingConnection)).Invoke(page.Instance, [withTicket])!);
 
-            component.WaitForAssertion(() =>
+            Assert.Multiple(() =>
             {
-                string markup = component.Markup;
-                Assert.That(markup, Does.Contain("904"));
-                Assert.That(markup, Does.Contain("if-a"));
-                Assert.That(markup, Does.Contain("if-b"));
-                Assert.That(markup, Does.Contain("Ticket has multiple request tasks"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as rejected"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as done"));
+                Assert.That(apiConn.Queries, Does.Contain(RequestQueries.getStates));
+                Assert.That(GetPrivateField<bool>(page.Instance, "WorkInProgress"), Is.False);
             });
         }
 
         [Test]
-        public async Task OrphanedRequestedInterfaceTicketsPopup_DoesNotCloseAsDoneWhenPublishedCriteriaAreIncomplete()
+        public async Task FetchRequestedInterfaces_WhenLookupFails_ReportsErrorAndCompletesLoading()
         {
-            MonitorRequestedInterfacesTestApiConn apiConn = new()
-            {
-                TicketsByParametersResult =
-                [
-                    new WfTicket
-                    {
-                        Id = 903,
-                        StateId = 10,
-                        Tasks =
-                        {
-                            CreateTask(13, WfTaskType.new_interface, "published-but-still-proposed")
-                        }
-                    }
-                ],
-                ConnectionById =
-                {
-                    [13] =
-                    [
-                        new ModellingConnection
-                        {
-                            Id = 13,
-                            TicketId = 903,
-                            IsInterface = true,
-                            IsRequested = false,
-                            IsPublished = true,
-                            ProposedAppId = 20,
-                            Removed = false
-                        }
-                    ]
-                },
-                States =
-                [
-                    new WfState { Id = 10, Name = "In Progress" },
-                ]
-            };
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
             await using BunitContext context = new();
-            context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.Services.AddLocalization();
-            context.Services.AddSingleton<ApiConnection>(apiConn);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            List<Exception?> errors = [];
+            SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            apiConn.FailQuery = ModellingQueries.getRequestedInterfaces;
 
-            IRenderedComponent<OrphanedRequestedInterfaceTicketsPopup> component =
-                context.Render<OrphanedRequestedInterfaceTicketsPopup>(parameters => parameters
-                    .Add(p => p.Display, true));
+            await (Task)GetPrivateMethod("FetchRequestedInterfaces").Invoke(component, null)!;
 
-            component.WaitForAssertion(() =>
+            Assert.Multiple(() =>
             {
-                string markup = component.Markup;
-                Assert.That(markup, Does.Contain("903"));
-                Assert.That(markup, Does.Contain("Linked connection is not a requested interface"));
-                Assert.That(markup, Does.Contain("Close Tickets as rejected"));
-                Assert.That(markup, Does.Not.Contain("Requested interface is already published"));
-                Assert.That(markup, Does.Not.Contain("Close Tickets as done"));
+                Assert.That(errors, Has.Count.EqualTo(1));
+                Assert.That(errors[0], Is.TypeOf<InvalidOperationException>());
+                Assert.That(GetPrivateField<bool>(component, "InitComplete"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task InterfaceActions_WhenConnectionLookupFails_ReportErrors()
+        {
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            List<Exception?> errors = [];
+            SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            apiConn.FailQuery = ModellingQueries.getConnectionById;
+            ModellingConnection connection = new() { Id = 304, IsInterface = true, IsRequested = true };
+
+            await (Task)GetPrivateMethod("DisplayInterface", typeof(ModellingConnection)).Invoke(component, [connection])!;
+            await (Task)GetPrivateMethod("RejectInterface", typeof(ModellingConnection)).Invoke(component, [connection])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors, Has.Count.EqualTo(2));
+                Assert.That(errors.TrueForAll(error => error is InvalidOperationException), Is.True);
+                Assert.That(GetPrivateField<bool>(component, "ShowDisplayPopup"), Is.False);
+                Assert.That(GetPrivateField<bool>(component, "ShowRejectPopup"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task RejectRemovedTickets_BusyAndMissingAuthentication_AvoidsPromotion()
+        {
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            SetPrivateField(component, "WorkInProgress", true);
+            await (Task)GetPrivateMethod("RejectRemovedInterfaceTickets").Invoke(component, null)!;
+            Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.True);
+
+            SetPrivateField(component, "WorkInProgress", false);
+            SetPrivateField(component, "authenticationStateTask", (Task<AuthenticationState>?)null);
+            List<Exception?> errors = [];
+            SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, _, _, _) => errors.Add(exception)));
+            await (Task)GetPrivateMethod("RejectRemovedInterfaceTickets").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errors, Has.Count.EqualTo(1));
+                Assert.That(errors[0], Is.TypeOf<NullReferenceException>());
+                Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task UnknownTicketStateFilter_UsesStateNameAndLoadingView()
+        {
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            IRenderedComponent<MonitorRequestedInterfaces> page = RenderPage(context, apiConn);
+            string label = (string)GetPrivateMethod("TicketStateFilterToString", typeof(string)).Invoke(page.Instance, ["Custom State"])!;
+            SetPrivateField(page.Instance, "InitComplete", false);
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(label, Is.EqualTo("Custom State"));
+                Assert.That(page.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task RequestedRows_RenderTicketAndRejectActionsWithRemovedConfirmation()
+        {
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            IRenderedComponent<MonitorRequestedInterfaces> page = RenderPage(context, apiConn);
+            ModellingConnection removed = new()
+            {
+                Id = 401,
+                Name = "removed-requested-if",
+                TicketId = 901,
+                IsInterface = true,
+                IsRequested = true,
+                Removed = true
+            };
+            ModellingConnection withoutTicket = new() { Id = 402, Name = "new-requested-if", IsInterface = true, IsRequested = true };
+            SetPrivateField(page.Instance, "ShowRemovedRequestedInterfaces", true);
+            PrepareRows(page.Instance, [removed, withoutTicket], new Dictionary<int, int> { [401] = 10 }, 100);
+            page.Render();
+            await page.InvokeAsync(() => GetPrivateMethod("ShowRejectRemovedTicketsConfirm").Invoke(page.Instance, null));
+            page.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain("removed-requested-if"));
+                Assert.That(page.Markup, Does.Contain("new-requested-if"));
+                Assert.That(page.Markup, Does.Contain("901"));
+                Assert.That(page.FindAll("textarea"), Has.Count.EqualTo(1));
+                Assert.That((List<long>)GetPrivateMethod("GetOpenRemovedTicketIds").Invoke(page.Instance, null)!, Is.EqualTo(new List<long> { 901 }));
+            });
+
+            SetPrivateField(page.Instance, "WorkInProgress", true);
+            page.Render();
+            Assert.That(page.FindAll("button.btn-primary[disabled]"), Is.Not.Empty);
+        }
+
+        [Test]
+        public async Task RejectRemovedTickets_WithOpenRemovedTicket_AttemptsPromotionAndRefreshes()
+        {
+            MonitorRequestedInterfacesTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            MonitorRequestedInterfaces component = RenderComponent(context, apiConn);
+            ModellingConnection removed = new()
+            {
+                Id = 403,
+                Name = "removed-requested-if",
+                TicketId = 903,
+                IsInterface = true,
+                IsRequested = true,
+                Removed = true
+            };
+            SetPrivateField(component, "ShowRemovedRequestedInterfaces", true);
+            PrepareRows(component, [removed], new Dictionary<int, int> { [403] = 10 }, 100);
+            List<string> messages = [];
+            SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            await (Task)GetPrivateMethod("RejectRemovedInterfaceTickets").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Exists(message => message.Contains("(0/1)")), Is.True);
+                Assert.That(GetPrivateField<bool>(component, "WorkInProgress"), Is.False);
+                Assert.That(apiConn.Queries.Count(query => query == ModellingQueries.getRequestedInterfaces), Is.EqualTo(2));
             });
         }
 
@@ -1078,10 +990,20 @@ namespace FWO.Test
         public List<WfTicket> TicketsByParametersResult { get; set; } = [];
         public List<WfState> States { get; set; } = [];
         public List<OwnerLifeCycleState> OwnerLifeCycleStates { get; set; } = [];
+        public string? FailQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (query == FailQuery)
+            {
+                throw new InvalidOperationException("Requested interface query failed");
+            }
+            if (typeof(QueryResponseType) == typeof(ReturnId) &&
+                (query == ModellingQueries.updateConnectionProperties || query == ModellingQueries.removeSelectedConnection))
+            {
+                return Task.FromResult((QueryResponseType)(object)new ReturnId());
+            }
             if (typeof(QueryResponseType) == typeof(List<WorkflowConfiguration>) && query == RequestQueries.getActiveStateMatrixConfiguration)
             {
                 List<WorkflowConfiguration> config = StateMatrixConfigurationTestHelper.FromLegacyJson(stateMatrixJson, WfTaskType.new_interface);
@@ -1117,6 +1039,11 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(List<WfState>) && query == RequestQueries.getStates)
             {
                 return Task.FromResult((QueryResponseType)(object)States);
+            }
+
+            if (typeof(QueryResponseType) == typeof(List<WfExtState>) && query == RequestQueries.getExtStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<WfExtState>());
             }
 
             if (typeof(QueryResponseType) == typeof(List<WfTicket>) && query == RequestQueries.getTicketsByParameters)

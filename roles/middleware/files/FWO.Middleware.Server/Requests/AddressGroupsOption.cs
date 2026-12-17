@@ -9,13 +9,13 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class AddressGroupsOption : IRequestWithAdditionalData
 {
     /// <summary>
-    /// Gets or sets a value indicating whether zone groups are returned in a separate list.
+    /// Whether zone groups are returned in a separate list.
     /// </summary>
     [JsonPropertyName("separateZoneGroups")]
     public bool? SeparateZoneGroups { get; set; }
 
     /// <summary>
-    /// Gets the AdditionalData value.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

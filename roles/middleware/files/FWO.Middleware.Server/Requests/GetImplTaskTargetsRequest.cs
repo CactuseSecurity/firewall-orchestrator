@@ -16,31 +16,30 @@ public sealed class GetImplTaskTargetsRequest : IRequestWithRootAdditionalData
     private GetImplTaskTargetsOptions options = new();
 
     /// <summary>
-    /// Gets or sets the database id of the management the request task belongs to, greater than 0. Omitted or
-    /// <c>null</c> resolves the targets of all managements, like an object task without management (e.g. ordered
-    /// through the REST interface); only an admin may ask for all managements. Defaults to <c>null</c>.
+    /// Database id of the management the request task belongs to, greater than 0. Omitted or <c>null</c> resolves the
+    /// targets of all managements, like an object task without management (e.g. ordered through the REST interface);
+    /// only an admin may ask for all managements. Defaults to <c>null</c>.
     /// </summary>
     [JsonPropertyName("managementId")]
     public int? ManagementId { get; set; }
 
     /// <summary>
-    /// Gets or sets whether the object task orders services (true) or network objects (false). Decides whether
-    /// the device specific setting serviceObjectCreation or addressObjectCreation applies. Defaults to false.
+    /// Whether the object task orders services (true) or network objects (false). Decides whether the device specific
+    /// setting serviceObjectCreation or addressObjectCreation applies. Defaults to false.
     /// </summary>
     [JsonPropertyName("isServiceObject")]
     public bool IsServiceObject { get; set; } = false;
 
     /// <summary>
-    /// Gets or sets whether the object task orders time objects. Selects the device specific setting
-    /// timeObjectCreation instead of addressObjectCreation. Must not be true together with isServiceObject.
-    /// Defaults to false.
+    /// Whether the object task orders time objects. Selects the device specific setting timeObjectCreation instead of
+    /// addressObjectCreation. Must not be true together with isServiceObject. Defaults to false.
     /// </summary>
     [JsonPropertyName("isTimeObject")]
     public bool IsTimeObject { get; set; } = false;
 
     /// <summary>
-    /// Gets or sets the optional output options. Defaults to an empty object, which applies no restriction. An
-    /// explicit <c>null</c> is treated like the default.
+    /// Optional output options. Defaults to an empty object, which applies no restriction. An explicit <c>null</c> is
+    /// treated like the default.
     /// </summary>
     [JsonPropertyName("options")]
     public GetImplTaskTargetsOptions Options
@@ -50,8 +49,7 @@ public sealed class GetImplTaskTargetsRequest : IRequestWithRootAdditionalData
     }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is reported back to
-    /// the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -63,31 +61,29 @@ public sealed class GetImplTaskTargetsRequest : IRequestWithRootAdditionalData
 public sealed class GetImplTaskTargetsOptions : IRequestWithAdditionalData
 {
     /// <summary>
-    /// Gets or sets the optional response filter. When omitted or <c>null</c> no response field restricts the
-    /// result.
+    /// Optional response filter. When omitted or <c>null</c> no response field restricts the result.
     /// </summary>
     [JsonPropertyName("filter")]
     public ImplTaskTargetFilter? Filter { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of target managements to return, between 1 and the configured
-    /// <c>maxRestResponseObjectLimit</c> (default 10000). When omitted or <c>null</c>, a page of that size is
-    /// returned. Together with <see cref="Offset"/> it pages the ordered result; the <c>X-Has-More</c> response
-    /// header tells whether further targets follow.
+    /// Maximum number of target managements to return, between 1 and the configured <c>maxRestResponseObjectLimit</c>
+    /// (default 10000). When omitted or <c>null</c>, a page of that size is returned. Together with
+    /// <see cref="Offset"/> it pages the ordered result; the <c>X-Has-More</c> response header tells whether further
+    /// targets follow.
     /// </summary>
     [JsonPropertyName("limit")]
     public int? Limit { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional number of target managements to skip before the first returned one. Must not be
-    /// negative. When omitted or <c>null</c>, no target is skipped.
+    /// Optional number of target managements to skip before the first returned one. Must not be negative. When omitted
+    /// or <c>null</c>, no target is skipped.
     /// </summary>
     [JsonPropertyName("offset")]
     public int? Offset { get; set; }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is reported back to
-    /// the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -106,21 +102,20 @@ public sealed class ImplTaskTargetFilter : IRequestWithAdditionalData
     public const int kMaxNameLength = 256;
 
     /// <summary>
-    /// Gets or sets the optional exact management id filter.
+    /// Optional exact management id filter.
     /// </summary>
     [JsonPropertyName("id")]
     public int? Id { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional exact management name filter. Compared case-insensitively. At most
-    /// <see cref="kMaxNameLength"/> characters.
+    /// Optional exact management name filter. Compared case-insensitively. At most <see cref="kMaxNameLength"/>
+    /// characters.
     /// </summary>
     [JsonPropertyName("name")]
     public string? Name { get; set; }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is reported back to
-    /// the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

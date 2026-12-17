@@ -542,7 +542,7 @@ namespace FWO.Test
             {
                 Assert.That(ruleDetails, Does.Contain("time_object: &lt;b&gt;new&lt;/b&gt;, old (removed)"));
                 Assert.That(ruleDetails, Does.Not.Contain("<b>new</b>"));
-                Assert.That(serviceDetails, Is.EqualTo("service: tcp_800 (800/tcp)"));
+                Assert.That(serviceDetails, Is.EqualTo("Service: tcp_800 (800/tcp)"));
                 Assert.That(timeDetails, Does.StartWith("time_object: mod20261218 (until "));
             });
         }

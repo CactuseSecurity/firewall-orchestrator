@@ -4098,8 +4098,9 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>The task selection "manual" needs a ticket past the approval; one before its end is not promoted.</summary>
         [Test]
-        public async Task AutoPromoteWithManualTaskSelection_InRequestPhase_PromotesNothing()
+        public async Task AutoPromoteWithManualTaskSelection_BeforeTheEndOfTheApproval_PromotesNothing()
         {
             ActionHandlerTestApiConn apiConn = new()
             {
@@ -4108,7 +4109,10 @@ namespace FWO.Test
             List<(string Title, string Message, bool ErrorFlag)> messages = [];
             WfHandler wfHandler = new((_, title, message, errorFlag) => messages.Add((title, message, errorFlag)),
                 new SimulatedUserConfig(), new System.Security.Claims.ClaimsPrincipal(), apiConn,
-                new MiddlewareClient("http://localhost/"), WorkflowPhases.request);
+                new MiddlewareClient("http://localhost/"), WorkflowPhases.request)
+            {
+                MasterStateMatrix = new StateMatrix { ApprovalLowestEndState = 99 }
+            };
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfTicket ticket = new() { StateId = 1 };

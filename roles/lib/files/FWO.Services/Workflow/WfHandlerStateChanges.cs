@@ -301,6 +301,11 @@ namespace FWO.Services.Workflow
             }
             try
             {
+                if (await RefusesAsImplementedAutomatically(ActImplTask))
+                {
+                    DisplayPromoteImplTaskMode = false;
+                    return;
+                }
                 ActImplTask.StateId = implTask.StateId;
                 ActImplTask.CurrentHandler = userConfig.User;
                 await PersistActImplTaskStateAndCascade(placeholderData);

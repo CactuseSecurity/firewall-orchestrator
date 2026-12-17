@@ -52,9 +52,11 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Whether a promotion by a person leaves an implementation task to the provisioning, as it is writing the task
-        /// (see <see cref="IsBeingImplementedAutomatically"/>).
+        /// (see <see cref="IsBeingImplementedAutomatically"/>). Only from the implementation phase on: a planner works on
+        /// the tasks of a request task sent back to the planning, even if they still carry a mark.
         /// </summary>
-        private bool IsLeftToTheProvisioning(WfImplTask implTask) => ActsDirectlyForPerson && IsBeingImplementedAutomatically(implTask);
+        private bool IsLeftToTheProvisioning(WfImplTask implTask) => Phase >= WorkflowPhases.implementation && ActsDirectlyForPerson
+            && IsBeingImplementedAutomatically(implTask);
 
         /// <summary>
         /// Marks the actions of a state event (e.g. on set, on leave) as running until the returned scope is disposed:
@@ -118,6 +120,9 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Auto-forward with the task selection <see cref="AutoPromoteTaskSelection.Manual"/>: promotes the tasks of a ticket
         /// or request task a person implements into the target state; the request tasks and the ticket follow their tasks.
+        /// The object has to have passed the approval, e.g. be in the state "approved": whether a task is implemented by a
+        /// person is decided by its state, not by the phase of the handler, as the actions of a state may run in a handler
+        /// of another phase, e.g. of the approval or of the provisioning.
         /// </summary>
         /// <param name="statefulObject">Ticket or request task.</param>
         /// <param name="scope">Scope of the object.</param>
@@ -126,10 +131,10 @@ namespace FWO.Services.Workflow
         private async Task<bool> AutoPromoteManualTasks(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId)
         {
             bool supportedScope = scope == WfObjectScopes.Ticket || scope == WfObjectScopes.RequestTask;
-            if (toStateId == null || !supportedScope || Phase <= WorkflowPhases.approval)
+            if (toStateId == null || !supportedScope || statefulObject.StateId < MasterStateMatrix.ApprovalLowestEndState)
             {
                 Log.WriteWarning(kSelectivePromotionLogTitle, "The task selection \"manual\" needs a fixed target state, the scope ticket or " +
-                    $"request task and a phase after the approval; {scope} {GetStatefulObjectId(statefulObject)} in phase {Phase} is not promoted.");
+                    $"request task and an object past the approval; {scope} {GetStatefulObjectId(statefulObject)} in state {statefulObject.StateId} is not promoted.");
                 return false;
             }
 

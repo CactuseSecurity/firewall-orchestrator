@@ -1,0 +1,10 @@
+# the stored state and additional info of an implementation task, e.g. whether the provisioning is writing it
+# (ImplementedAutomatically), checked before a person changes a task the page may have loaded before it was marked
+query getImplTaskAdditionalInfo($id: bigint!) {
+  request_impltask(where: { id: { _eq: $id } }) {
+    id
+    task_type
+    state_id
+    additional_info
+  }
+}

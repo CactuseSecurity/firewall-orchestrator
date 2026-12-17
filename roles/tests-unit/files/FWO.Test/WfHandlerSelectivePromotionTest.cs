@@ -252,22 +252,50 @@ namespace FWO.Test
             });
         }
 
-        [TestCase(null, WorkflowPhases.implementation, WfObjectScopes.Ticket)]
-        [TestCase(kImplementedState, WorkflowPhases.approval, WfObjectScopes.Ticket)]
-        [TestCase(kImplementedState, WorkflowPhases.implementation, WfObjectScopes.Approval)]
-        public async Task ManualSelection_UnsupportedConfiguration_PromotesNothing(int? targetState, WorkflowPhases phase, WfObjectScopes scope)
+        /// <summary>
+        /// Refused without a fixed target state, in another scope, or for a ticket that has not passed the approval yet.
+        /// </summary>
+        [TestCase(null, kOpenState, WfObjectScopes.Ticket)]
+        [TestCase(kImplementedState, kApprovedState - 1, WfObjectScopes.Ticket)]
+        [TestCase(kImplementedState, kOpenState, WfObjectScopes.Approval)]
+        public async Task ManualSelection_UnsupportedConfiguration_PromotesNothing(int? targetState, int ticketState, WfObjectScopes scope)
         {
             List<string> messages = [];
-            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: phase));
+            WfHandler handler = CreateHandler(CreateApi(), messages, new());
             WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kManualManagementId));
+            ticket.StateId = ticketState;
+            ticket.ResetStateChanged();
 
             bool promoted = await handler.AutoPromote(ticket, scope, targetState, AutoPromoteTaskSelection.Manual);
 
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.False);
-                Assert.That(ticket.StateId, Is.EqualTo(kOpenState));
+                Assert.That(ticket.StateId, Is.EqualTo(ticketState));
                 Assert.That(ReqTaskState(ticket, 1), Is.EqualTo(kOpenState));
+            });
+        }
+
+        /// <summary>
+        /// The actions of a state run in a handler of any phase, e.g. the OnSet actions of "approved" in the approval or
+        /// those of the provisioning in the request phase: the selection decides by the state of the object.
+        /// </summary>
+        [TestCase(WorkflowPhases.request)]
+        [TestCase(WorkflowPhases.approval)]
+        public async Task ManualSelection_ApprovedTicketInAHandlerOfAnEarlierPhase_IsPromoted(WorkflowPhases phase)
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: phase));
+            WfTicket ticket = Ticket(handler, ReqTask(1, kApprovedState, kManualManagementId));
+            ticket.StateId = kApprovedState;
+            ticket.ResetStateChanged();
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState, AutoPromoteTaskSelection.Manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
             });
         }
 
@@ -792,6 +820,29 @@ namespace FWO.Test
                 Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
                 Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kOpenState));
                 Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
+            });
+        }
+
+        /// <summary>
+        /// A planner promotes the tasks of a request task sent back to the planning, even if they still carry a mark: the
+        /// provisioning does not write a task that is being planned.
+        /// </summary>
+        [Test]
+        public async Task AllSelection_PlanningPhase_MarkedTaskIsPromotedByThePlanner()
+        {
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: WorkflowPhases.planning));
+            WfReqTask reqTask = ReqTask(1, kOpenState, kAutomaticManagementId);
+            reqTask.ImplementationTasks[0].SetImplementedAutomatically(true);
+            WfTicket ticket = Ticket(handler, reqTask);
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kImplementedState));
+                Assert.That(handler.ActTicket.StateId, Is.EqualTo(kImplementedState));
             });
         }
 

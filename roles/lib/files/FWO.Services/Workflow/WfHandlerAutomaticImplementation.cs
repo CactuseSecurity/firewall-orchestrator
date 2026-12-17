@@ -1,3 +1,4 @@
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
@@ -22,9 +23,10 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Stores with each open implementation task of the work list whether the provisioning writes it to the firewall
-        /// itself, see <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>. Only changed marks are written; a task
-        /// outside the work list, e.g. outside the request task scope, keeps its mark. A failure is only logged, as the
-        /// provisioning goes on without the marks.
+        /// itself, see <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>. A task whose request task is still being
+        /// planned is not marked yet, as the planner works on it; it is marked when the provisioning reaches it after the
+        /// planning. Only changed marks are written; a task outside the work list, e.g. outside the request task scope,
+        /// keeps its mark. A failure is only logged, as the provisioning goes on without the marks.
         /// </summary>
         /// <param name="ticket">Ticket the work list was built for, holding the stored marks.</param>
         /// <param name="workList">Work list just built from the current settings.</param>
@@ -33,7 +35,7 @@ namespace FWO.Services.Workflow
         {
             List<(WfImplTask ImplTask, bool Automatic)> changes = [.. workList.Items
                 .Where(item => item.ImplTask != null && !item.IsFinished)
-                .Select(item => (ImplTask: item.ImplTask!, Automatic: item.Way == ProvisioningWay.FirewallWrite))
+                .Select(item => (ImplTask: item.ImplTask!, Automatic: item.Way == ProvisioningWay.FirewallWrite && !item.WaitsForPlanning))
                 .Where(change => change.ImplTask.IsImplementedAutomatically() != change.Automatic)];
             return await WriteMarks(ticket.Id, changes);
         }
@@ -73,13 +75,20 @@ namespace FWO.Services.Workflow
         /// Persists the state of an implementation task. A task the provisioning wrote, or that reached the end state of
         /// the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be
         /// corrected, it is implemented by a person. The mark is looked up in the stored task as well, as the given one
-        /// may have been loaded before the provisioning marked it, e.g. in the monitoring.
+        /// may have been loaded before the provisioning marked it, e.g. in the monitoring. Only the middleware may write
+        /// the additional info: a task a person finishes in the UI loses its mark when the middleware runs the actions of
+        /// its new state, see <see cref="HandBackFinishedImplTask"/>.
         /// </summary>
         private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
             NotificationPlaceholderData? placeholderData = null)
         {
             if (dbAcc == null)
             {
+                return;
+            }
+            if (!usedInMwServer)
+            {
+                await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
                 return;
             }
             // loaded here instead of in the state update, which takes it over
@@ -90,6 +99,23 @@ namespace FWO.Services.Workflow
             {
                 await WriteMarks(implTask.TicketId, [(implTask, false)]);
             }
+        }
+
+        /// <summary>
+        /// Removes the mark of an implementation task that reached the end state of the implementation phase, e.g. set by
+        /// a person in the UI, which may not write the mark itself. Called by the middleware when it runs the actions of
+        /// the new state of the task, with the task as stored.
+        /// </summary>
+        /// <param name="implTask">Implementation task as stored.</param>
+        /// <param name="ticketId">Ticket of the task.</param>
+        /// <returns>True if the mark was removed.</returns>
+        public async Task<bool> HandBackFinishedImplTask(WfImplTask implTask, long ticketId)
+        {
+            if (!implTask.IsImplementedAutomatically() || !IsImplTaskFinished(implTask))
+            {
+                return false;
+            }
+            return await WriteMarks(ticketId, [(implTask, false)]) > 0;
         }
 
         /// <summary>The stored version of an implementation task; null if the ticket was not read or the task is not stored.</summary>
@@ -107,7 +133,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Writes the changed marks into the stored additional info, so that the values written since the task was loaded,
-        /// e.g. the uids of the rules a firewall write answered, are kept; a mark already stored is not written again. The
+        /// e.g. the uids of the rules a firewall write answered, are kept; a mark already stored is not written again. A
+        /// task whose stored version cannot be read is not written, as its loaded additional info may be outdated. The
         /// loaded task takes over the mark only; it keeps its loaded mark if its write fails. A failure is only logged.
         /// </summary>
         /// <returns>The number of marks written.</returns>
@@ -125,13 +152,19 @@ namespace FWO.Services.Workflow
                 foreach ((WfImplTask implTask, bool automatic) in changes)
                 {
                     WfImplTask? storedTask = StoredImplTask(storedTicket, implTask.Id);
-                    if (storedTask?.IsImplementedAutomatically() == automatic)
+                    if (storedTask == null)
+                    {
+                        Log.WriteWarning(kAutomaticImplementationLogTitle, $"The stored implementation task {implTask.Id} of ticket {ticketId} " +
+                            "could not be read; its mark is not written.");
+                        continue;
+                    }
+                    if (storedTask.IsImplementedAutomatically() == automatic)
                     {
                         implTask.SetImplementedAutomatically(automatic);
                         continue;
                     }
                     // a copy, so that the loaded task keeps its previous mark if the write fails
-                    WfImplTask markedImplTask = new(storedTask ?? implTask) { TicketId = ticketId };
+                    WfImplTask markedImplTask = new(storedTask) { TicketId = ticketId };
                     markedImplTask.SetImplementedAutomatically(automatic);
                     if (await dbAcc.UpdateImplTaskAdditionalInfo(markedImplTask, storedTicket))
                     {
@@ -190,8 +223,42 @@ namespace FWO.Services.Workflow
             return !usedInMwServer && !SystemContext && Phase == WorkflowPhases.implementation && IsBeingImplementedAutomatically(implTask);
         }
 
+        /// <summary>
+        /// Whether a person in the implementation phase of the UI may not change an implementation task, as the stored task
+        /// shows that the provisioning is writing it: the page may have loaded it before it was marked. The loaded task
+        /// takes over the mark, so that it is shown read-only, and the person is told. A task that cannot be read is left
+        /// to the person.
+        /// </summary>
+        /// <param name="implTask">The loaded implementation task a person is about to change.</param>
+        /// <returns>True if the change is refused.</returns>
+        public async Task<bool> RefusesAsImplementedAutomatically(WfImplTask implTask)
+        {
+            if (usedInMwServer || SystemContext || Phase != WorkflowPhases.implementation || apiConnection == null || implTask.Id <= 0)
+            {
+                return false;
+            }
+            WfImplTask? storedTask;
+            try
+            {
+                storedTask = (await apiConnection.SendQueryAsync<List<WfImplTask>>(RequestQueries.getImplTaskAdditionalInfo, new { id = implTask.Id }))
+                    .FirstOrDefault();
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kAutomaticImplementationLogTitle, $"Whether implementation task {implTask.Id} is written automatically could not be read: {exception.Message}");
+                return false;
+            }
+            if (storedTask == null || !IsBeingImplementedAutomatically(storedTask))
+            {
+                return false;
+            }
+            implTask.SetImplementedAutomatically(true);
+            DisplayMessageInUi(null, userConfig.GetText("save_task"), userConfig.GetText("E8022"), true);
+            return true;
+        }
+
         /// <summary>Whether an implementation task is marked as written automatically and has not finished the implementation phase.</summary>
-        private bool IsBeingImplementedAutomatically(WfImplTask implTask)
+        public bool IsBeingImplementedAutomatically(WfImplTask implTask)
         {
             return implTask.IsImplementedAutomatically()
                 && stateMatrixDict.Matrices.TryGetValue(implTask.TaskType, out StateMatrix? implTaskMatrix)

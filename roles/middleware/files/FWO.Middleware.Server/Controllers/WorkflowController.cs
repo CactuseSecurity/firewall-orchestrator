@@ -402,6 +402,13 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
+            // the page may have offered the button before the provisioning marked the task, see WfHandler.IsReadOnlyAsImplementedAutomatically
+            if (statefulObject is WfImplTask implTask && wfHandler.IsBeingImplementedAutomatically(implTask))
+            {
+                SetWarning(result, $"Action {parameters.ActionId} is refused: implementation task {implTask.Id} is being written to the firewall by FWO.");
+                return false;
+            }
+
             return true;
         }
 
@@ -555,6 +562,11 @@ namespace FWO.Middleware.Server.Controllers
                     parameters.NotificationPlaceholders);
             }
 
+            if (statefulObject is WfImplTask implTask)
+            {
+                // the UI may not write the mark of a task a person finished, so it is removed here, see WfHandler.PersistImplTaskState
+                await wfHandler.HandBackFinishedImplTask(implTask, actionTicketId ?? implTask.TicketId);
+            }
             MarkStateChanged(statefulObject, parameters.OldStateId, parameters.NewStateId, parameters.StateChangedByCreation);
             await wfHandler.ActionHandler!.DoStateChangeActions(statefulObject, scope, owner, actionTicketId, userGrpDn, parameters.NotificationPlaceholders);
             return true;

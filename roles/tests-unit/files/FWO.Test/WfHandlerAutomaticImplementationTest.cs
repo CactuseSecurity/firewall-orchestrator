@@ -60,6 +60,21 @@ namespace FWO.Test
             return handler;
         }
 
+        /// <summary>A handler of the UI for an implementer, with database access through the given connection.</summary>
+        private static WfHandler CreateUiHandlerWithDatabase(ApiConnection api, List<string> messages)
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Roles = [Roles.Implementer];
+            WfHandler handler = new((_, _, message, _) => messages.Add(message), userConfig, new ClaimsPrincipal(), api, null!, WorkflowPhases.implementation);
+            SetMatrix(handler);
+            ActionHandler actionHandler = new(api, handler);
+            actionHandler.Init([]).GetAwaiter().GetResult();
+            handler.ActionHandler = actionHandler;
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, handler.userConfig, api, actionHandler, false, WorkflowPhases.implementation);
+            typeof(WfHandler).GetField("dbAcc", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(handler, dbAccess);
+            return handler;
+        }
+
         private static void SetMatrix(WfHandler handler)
         {
             FieldInfo field = typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)
@@ -437,6 +452,159 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// The UI may not write the additional info: a task a person finishes keeps its stored mark there, without an error;
+        /// the middleware removes it when it runs the actions of the new state.
+        /// </summary>
+        [Test]
+        public async Task PersistImplTaskState_InTheUi_WritesNoMark()
+        {
+            WfImplTask implTask = ImplTask(10, true, kImplementedState);
+            implTask.TicketId = kTicketId;
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            List<string> messages = [];
+
+            await InvokePersistImplTaskState(CreateUiHandlerWithDatabase(api, messages), implTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.EqualTo(1));
+                Assert.That(api.UpdatedImplTaskIds, Is.Empty);
+                Assert.That(messages, Is.Empty);
+            }
+        }
+
+        /// <summary>Only a marked task that reached the end state of the implementation phase is handed back.</summary>
+        [TestCase(true, kImplementedState, true)]
+        [TestCase(true, kOpenState, false)]
+        [TestCase(false, kImplementedState, false)]
+        public async Task HandBackFinishedImplTask_RemovesOnlyTheMarkOfAFinishedTask(bool marked, int stateId, bool expected)
+        {
+            WfImplTask stored = ImplTask(10, marked, stateId);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, stored)));
+
+            bool handedBack = await CreateMiddlewareHandler(api).HandBackFinishedImplTask(stored, kTicketId);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(handedBack, Is.EqualTo(expected));
+                Assert.That(api.UpdatedImplTaskIds, Has.Count.EqualTo(expected ? 1 : 0));
+            }
+        }
+
+        /// <summary>
+        /// A task whose request task is still being planned is not marked, and loses a mark it still carries, as the
+        /// planner works on it.
+        /// </summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_TaskWaitingForPlanning_IsNotMarked()
+        {
+            WfImplTask unmarked = ImplTask(10, false);
+            WfImplTask marked = ImplTask(11, true);
+            WfReqTask reqTask = ReqTask(1, unmarked, marked);
+            WfTicket ticket = Ticket(reqTask);
+            MarkRecordingApiConn api = new(ticket);
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, unmarked, null, false, WaitsForPlanning: true));
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, marked, null, false, WaitsForPlanning: true));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.EqualTo(1));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 11 }));
+                Assert.That(unmarked.IsImplementedAutomatically(), Is.False);
+                Assert.That(marked.IsImplementedAutomatically(), Is.False);
+            }
+        }
+
+        /// <summary>A task whose stored version cannot be read is not written, as its loaded additional info may be outdated.</summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_StoredTaskMissing_WritesNothing()
+        {
+            WfImplTask implTask = ImplTask(10, false);
+            WfReqTask reqTask = ReqTask(1, implTask);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1)));
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.FirewallWrite, reqTask, implTask, null, false));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(Ticket(reqTask), workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.Zero);
+                Assert.That(api.UpdatedImplTaskIds, Is.Empty);
+                Assert.That(implTask.IsImplementedAutomatically(), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// A person may not change a task the page loaded before the provisioning marked it: the stored mark counts, the
+        /// loaded task takes it over and the person is told. An unmarked, a finished or an unreadable task is left to the
+        /// person.
+        /// </summary>
+        [TestCase(true, kOpenState, false, true)]
+        [TestCase(false, kOpenState, false, false)]
+        [TestCase(true, kImplementedState, false, false)]
+        [TestCase(true, kOpenState, true, false)]
+        public async Task RefusesAsImplementedAutomatically_DecidesByTheStoredMark(bool storedMarked, int storedState, bool readFails, bool expected)
+        {
+            WfImplTask loaded = ImplTask(10, false);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, storedMarked, storedState)))) { FailsImplTaskRead = readFails };
+            List<string> messages = [];
+
+            bool refused = await CreateUiHandlerWithDatabase(api, messages).RefusesAsImplementedAutomatically(loaded);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(refused, Is.EqualTo(expected));
+                Assert.That(loaded.IsImplementedAutomatically(), Is.EqualTo(expected), "the loaded task is shown read-only");
+                Assert.That(messages, Has.Count.EqualTo(expected ? 1 : 0));
+            }
+        }
+
+        /// <summary>The middleware and other phases do not read the stored mark for a person.</summary>
+        [Test]
+        public async Task RefusesAsImplementedAutomatically_InTheMiddleware_ReadsNothing()
+        {
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            WfHandler handler = CreateMiddlewareHandler(api);
+            int queriesBefore = api.QueryCount;
+
+            bool refused = await handler.RefusesAsImplementedAutomatically(ImplTask(10, false));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(refused, Is.False);
+                Assert.That(api.QueryCount, Is.EqualTo(queriesBefore));
+            }
+        }
+
+        /// <summary>A person promoting a task marked since the page was loaded changes nothing.</summary>
+        [Test]
+        public async Task PromoteImplTask_TaskMarkedSinceThePageWasLoaded_IsRefused()
+        {
+            WfImplTask loaded = ImplTask(10, false);
+            WfReqTask reqTask = ReqTask(1, loaded);
+            WfTicket ticket = Ticket(reqTask);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            List<string> messages = [];
+            WfHandler handler = CreateUiHandlerWithDatabase(api, messages);
+            handler.SetTicketEnv(ticket);
+            handler.SetReqTaskEnv(reqTask);
+            handler.TrySetImplTaskEnv(loaded);
+
+            await handler.PromoteImplTask(new WfStatefulObject { StateId = kImplementedState });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(handler.ActImplTask.StateId, Is.EqualTo(kOpenState));
+                Assert.That(api.StateUpdates, Is.Zero);
+                Assert.That(messages, Has.Count.EqualTo(1));
+            }
+        }
+
         private static async Task InvokePersistImplTaskState(WfHandler handler, WfImplTask implTask)
         {
             MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
@@ -494,12 +662,25 @@ namespace FWO.Test
 
             public int StateUpdates { get; private set; }
 
+            /// <summary>Whether reading the stored mark of a single implementation task fails.</summary>
+            public bool FailsImplTaskRead { get; init; }
+
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 ++QueryCount;
                 if (query == RequestQueries.getTicketById && typeof(T) == typeof(WfTicket))
                 {
                     return Task.FromResult((T)(object)storedTicket);
+                }
+                if (query == RequestQueries.getImplTaskAdditionalInfo)
+                {
+                    if (FailsImplTaskRead)
+                    {
+                        throw new InvalidOperationException("The query failed.");
+                    }
+                    long readId = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
+                    List<WfImplTask> found = [.. storedTicket.Tasks.SelectMany(reqTask => reqTask.ImplementationTasks).Where(implTask => implTask.Id == readId)];
+                    return Task.FromResult((T)(object)found);
                 }
                 if (query == RequestQueries.updateImplementationTaskState)
                 {

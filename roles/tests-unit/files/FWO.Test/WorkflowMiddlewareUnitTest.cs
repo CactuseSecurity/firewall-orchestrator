@@ -1524,6 +1524,47 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A button on an open implementation task the provisioning is writing is refused, also if the page offered it
+        /// before the task was marked; a finished task is no longer written, so its button is accepted.
+        /// </summary>
+        [TestCase(210, false)]
+        [TestCase(249, true)]
+        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, bool expectedValid)
+        {
+            WfStateAction action = new()
+            {
+                Id = 1,
+                Event = StateActionEvents.OfferButton.ToString(),
+                Scope = WfObjectScopes.ImplementationTask.ToString(),
+                TaskType = WfTaskType.access.ToString()
+            };
+            WfHandler handler = new()
+            {
+                Phase = WorkflowPhases.implementation,
+                ActionHandler = new ActionHandler(new SimulatedApiConnection(), new WfHandler())
+            };
+            SetPrivateField(handler.ActionHandler, "states", new List<WfState>
+            {
+                new() { Id = stateId, Actions = [new WfStateActionDataHelper { Action = action }] }
+            });
+            StateMatrixDict matrices = (StateMatrixDict)typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(handler)!;
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { ImplementationLowestEndState = 249 };
+            WfImplTask persistedTask = new() { Id = 7, StateId = stateId, TaskType = WfTaskType.access.ToString() };
+            persistedTask.SetImplementedAutomatically(true);
+            WorkflowActionParameters parameters = new() { ActionId = action.Id, OldStateId = stateId, NewStateId = stateId };
+            WorkflowActionResult result = new();
+
+            bool valid = InvokePrivateStatic<bool>(typeof(WorkflowController), "ValidateOfferedAction",
+                handler, parameters, WfObjectScopes.ImplementationTask, WorkflowPhases.implementation, persistedTask, result);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.EqualTo(expectedValid));
+                Assert.That(result.ErrorMessage, expectedValid ? Is.Null.Or.Empty : Does.Contain("written to the firewall by FWO"));
+            });
+        }
+
         [Test]
         public void WorkflowController_ValidateOfferedAction_RejectsWhenActionIsNotOffered()
         {

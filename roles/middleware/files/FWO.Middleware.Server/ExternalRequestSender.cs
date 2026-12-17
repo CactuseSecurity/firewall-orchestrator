@@ -163,7 +163,7 @@ namespace FWO.Middleware.Server
         /// Discards a request that is neither written to the firewall nor handed to Tufin SecureChange, e.g. one of the
         /// former Check Point ticket path created before the upgrade. It would fail in every cycle and, as the only active
         /// request of its ticket, block the ticket; discarding it ends it with the reason, the ticket can be implemented
-        /// again by its actions. Nothing follows it, so the tasks a provisioning blocked by it marked are handed back.
+        /// again by its actions.
         /// </summary>
         private async Task DiscardUnsupportedRequest(ExternalRequest request)
         {
@@ -175,8 +175,6 @@ namespace FWO.Middleware.Server
             // finishing the request ends its block of the ticket (one active request per ticket)
             await apiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestFinal,
                 new { id = request.Id, extRequestState = request.ExtRequestState, finishDate = DateTime.UtcNow });
-            using ExternalRequestHandler extReqHandler = HandlerFactory?.Invoke() ?? new(userConfig, apiConnection);
-            await extReqHandler.HandBackTasksOfStoppedProvisioning(request);
         }
 
         /// <summary>Releases the lock of a request taken for this run.</summary>
@@ -361,7 +359,7 @@ namespace FWO.Middleware.Server
         {
             request.ExtRequestState = ExtStates.ExtReqRejected.ToString();
             await UpdateRequestCreation(request);
-            using ExternalRequestHandler extReqHandler = HandlerFactory?.Invoke() ?? new(userConfig, apiConnection);
+            using ExternalRequestHandler extReqHandler = new(userConfig, apiConnection);
             await extReqHandler.HandleStateChange(request);
         }
 

@@ -1,5 +1,4 @@
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -7,19 +6,14 @@ using FWO.Logging;
 namespace FWO.Services.Workflow
 {
     /// <summary>
-    /// Marks the implementation tasks the provisioning writes to the firewall itself, and hides those still open from
-    /// the users implementing tasks by hand, so they do not act on a task that is being written (#6040).
+    /// Marks the implementation tasks the provisioning writes to the firewall itself, and shows those still open
+    /// read-only, labelled as implemented automatically, so that nobody acts on a task that is being written (#6040). A
+    /// mark counts only while a request of the ticket carries the provisioning on (<see cref="WfImplTask.ProvisioningRunning"/>):
+    /// a provisioning that stops, however it stops, leaves its tasks to a person without removing the marks.
     /// </summary>
     public partial class WfHandler
     {
         private const string kAutomaticImplementationLogTitle = "Automatic Implementation";
-
-        /// <summary>
-        /// Whether the tickets loaded by this handler leave out the open implementation tasks the provisioning writes
-        /// itself: only in the implementation phase of the UI, and not for admins and auditors, who see every task.
-        /// </summary>
-        private bool HidesAutomaticImplTasks => !usedInMwServer && !SystemContext && Phase == WorkflowPhases.implementation
-            && !userConfig.CanUseAnyRole(Roles.Admin, Roles.Auditor);
 
         /// <summary>
         /// Stores with each open implementation task of the work list whether the provisioning writes it to the firewall
@@ -41,9 +35,10 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Removes the mark of the open implementation tasks of a ticket the provisioning no longer writes itself, e.g. as
-        /// it stopped or discarded their request, so that they are shown to the users implementing tasks by hand again.
-        /// A failure is only logged, it never throws.
+        /// Removes the mark of the open implementation tasks of a ticket the provisioning no longer writes itself while it
+        /// goes on, e.g. as it discarded their request, so that they are not shown read-only while the provisioning writes
+        /// the other tasks. A provisioning that stops needs no such cleanup, as its marks no longer count then. A failure is
+        /// only logged, it never throws.
         /// </summary>
         /// <param name="ticket">Ticket with its stored marks.</param>
         /// <param name="implTaskId">The only implementation task handed back; null for all open tasks of the ticket.</param>
@@ -60,25 +55,25 @@ namespace FWO.Services.Workflow
             }
             catch (Exception exception)
             {
-                Log.WriteError(kAutomaticImplementationLogTitle, $"The tasks of ticket {ticket.Id} to be shown again could not be determined.", exception);
+                Log.WriteError(kAutomaticImplementationLogTitle, $"The tasks of ticket {ticket.Id} no longer written automatically could not be determined.", exception);
                 return 0;
             }
             int cleared = await WriteMarks(ticket.Id, changes);
             if (cleared > 0)
             {
-                Log.WriteInfo(kAutomaticImplementationLogTitle, $"Ticket {ticket.Id}: {cleared} implementation tasks are no longer written automatically and are shown again.");
+                Log.WriteInfo(kAutomaticImplementationLogTitle, $"Ticket {ticket.Id}: {cleared} implementation tasks are no longer written automatically.");
             }
             return cleared;
         }
 
         /// <summary>
-        /// Persists the state of an implementation task. A task the provisioning wrote, or that reached the end state of
-        /// the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be
-        /// corrected, it is implemented by a person. The mark is looked up in the stored task as well, as the given one
-        /// may have been loaded before the provisioning marked it, e.g. in the monitoring. Only the middleware and admins
-        /// may write the additional info: an admin removes the mark in the UI as well, e.g. in the monitoring with the
-        /// state actions suppressed; a task another person finishes in the UI loses its mark when the middleware runs the
-        /// actions of its new state, see <see cref="HandBackFinishedImplTask"/>.
+        /// Persists the state of an implementation task. In the middleware, a task the provisioning wrote, or that reached
+        /// the end state of the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a
+        /// rejected task to be corrected, it is implemented by a person even while the provisioning writes other tasks of
+        /// the ticket. The mark is looked up in the stored task as well, as the given one may have been loaded before the
+        /// provisioning marked it. Only the middleware may write the additional info: a task a person finishes in the UI
+        /// loses its mark when the middleware runs the actions of its new state, see <see cref="HandBackFinishedImplTask"/>;
+        /// a mark left otherwise counts only while the provisioning runs, which marks its open tasks anew in each step.
         /// </summary>
         private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
             NotificationPlaceholderData? placeholderData = null)
@@ -87,8 +82,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            bool writesAsAdmin = !usedInMwServer && apiConnection != null && userConfig.CanUseAnyRole(Roles.Admin);
-            if (!usedInMwServer && !writesAsAdmin)
+            if (!usedInMwServer)
             {
                 await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
                 return;
@@ -99,12 +93,6 @@ namespace FWO.Services.Workflow
             bool marked = implTask.IsImplementedAutomatically() || StoredImplTask(storedTicket, implTask.Id)?.IsImplementedAutomatically() == true;
             if (!marked || !IsImplTaskFinished(implTask))
             {
-                return;
-            }
-            if (writesAsAdmin)
-            {
-                // the role the page runs with may be another one of the admin, which may not write the additional info
-                await apiConnection!.RunWithRole(Roles.Admin, () => WriteMarks(implTask.TicketId, [(implTask, false)]));
                 return;
             }
             await WriteMarks(implTask.TicketId, [(implTask, false)]);
@@ -212,41 +200,10 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Leaves out of a loaded ticket the implementation tasks the provisioning is still writing, see
-        /// <see cref="HidesAutomaticImplTasks"/>, and the request tasks left without any implementation task by that, as
-        /// nothing of them is implemented by hand. A task that reached the end state of the implementation phase, e.g.
-        /// rejected after a failed write, stays visible.
-        /// </summary>
-        /// <param name="ticket">Loaded ticket; its task lists are narrowed in place.</param>
-        /// <returns>False if nothing of the ticket is left to implement by hand.</returns>
-        private bool RemoveAutomaticImplTasks(WfTicket ticket)
-        {
-            int hiddenReqTasks = 0;
-            List<WfReqTask> remainingReqTasks = [];
-            foreach (WfReqTask reqTask in ticket.Tasks)
-            {
-                int implTaskCount = reqTask.ImplementationTasks.Count;
-                reqTask.ImplementationTasks = [.. reqTask.ImplementationTasks.Where(implTask => !IsBeingImplementedAutomatically(implTask))];
-                if (implTaskCount > 0 && reqTask.ImplementationTasks.Count == 0)
-                {
-                    hiddenReqTasks++;
-                    continue;
-                }
-                remainingReqTasks.Add(reqTask);
-            }
-            ticket.Tasks = remainingReqTasks;
-            if (hiddenReqTasks > 0)
-            {
-                Log.WriteDebug(kAutomaticImplementationLogTitle, $"Ticket {ticket.Id}: {hiddenReqTasks} request tasks are implemented automatically and not shown.");
-            }
-            return hiddenReqTasks == 0 || ticket.Tasks.Count > 0;
-        }
-
-        /// <summary>
         /// Whether an implementation task is shown read-only and labelled as implemented automatically: in the
-        /// implementation phase of the UI, as long as the provisioning is writing it. Only admins and auditors see such a
-        /// task, as it is hidden from everybody else (see <see cref="HidesAutomaticImplTasks"/>); they intervene in the
-        /// monitoring of the external requests instead.
+        /// implementation phase of the UI, as long as the provisioning is writing it, see
+        /// <see cref="IsBeingImplementedAutomatically"/>. This holds for everybody: admins intervene in the monitoring of
+        /// the external requests instead, e.g. by discarding a request, which stops the provisioning.
         /// </summary>
         /// <param name="implTask">The implementation task.</param>
         public bool IsReadOnlyAsImplementedAutomatically(WfImplTask implTask)
@@ -256,9 +213,9 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Whether a person in the implementation phase of the UI may not change an implementation task, as the stored task
-        /// shows that the provisioning is writing it: the page may have loaded it before it was marked. The loaded task
-        /// takes over the mark, so that it is shown read-only, and the person is told. A task that cannot be read is left
-        /// to the person.
+        /// shows that the provisioning is writing it: the page may have loaded it before it was marked or before the
+        /// provisioning started. The loaded task takes over the mark, so that it is shown read-only, and the person is
+        /// told. A task that cannot be read is left to the person.
         /// </summary>
         /// <param name="implTask">The loaded implementation task a person is about to change.</param>
         /// <returns>True if the change is refused.</returns>
@@ -284,14 +241,68 @@ namespace FWO.Services.Workflow
                 return false;
             }
             implTask.SetImplementedAutomatically(true);
+            implTask.ProvisioningRunning = true;
             DisplayMessageInUi(null, userConfig.GetText("save_task"), userConfig.GetText("E8022"), true);
             return true;
         }
 
-        /// <summary>Whether an implementation task is marked as written automatically and has not finished the implementation phase.</summary>
+        /// <summary>
+        /// Whether a person may not promote the given request tasks into the target state, as the provisioning is still
+        /// writing one of their implementation tasks below it (see <see cref="IsLeftToTheProvisioning"/>): set to the target
+        /// state, the request task would pass that task, like in the promotion of the ticket. The stored tasks count, as the
+        /// loaded ticket may have been loaded before a task was marked or the provisioning started, and may leave out tasks
+        /// the user cannot see. The person is told; a ticket that cannot be read is left to the person.
+        /// </summary>
+        /// <param name="reqTasks">The request tasks to promote, e.g. a request task with the tasks of its bundle.</param>
+        /// <param name="targetStateId">Target state of the promotion.</param>
+        /// <returns>True if the promotion is refused.</returns>
+        private async Task<bool> RefusesReqTaskPromotionAsImplementedAutomatically(List<WfReqTask> reqTasks, int targetStateId)
+        {
+            if (Phase < WorkflowPhases.implementation || !ActsDirectlyForPerson || dbAcc == null || reqTasks.Count == 0)
+            {
+                return false;
+            }
+            WfTicket? storedTicket;
+            try
+            {
+                storedTicket = await dbAcc.LoadPreviousTicket(ActTicket.Id);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kAutomaticImplementationLogTitle, $"Whether tasks of ticket {ActTicket.Id} are written automatically could not be read: {exception.Message}");
+                return false;
+            }
+            WfReqTask? reqTaskBeingWritten = reqTasks.FirstOrDefault(reqTask => StoredImplTasksOf(reqTask, storedTicket)
+                .Any(implTask => implTask.StateId < targetStateId && IsLeftToTheProvisioning(implTask)));
+            if (reqTaskBeingWritten == null)
+            {
+                return false;
+            }
+            Log.WriteInfo(kAutomaticImplementationLogTitle, $"Request task {reqTaskBeingWritten.Id} of ticket {ActTicket.Id} is not promoted to state " +
+                $"{targetStateId}: the provisioning is still writing one of its implementation tasks.");
+            DisplayMessageInUi(null, userConfig.GetText("promote_task"), userConfig.GetText("E8023"), true);
+            return true;
+        }
+
+        /// <summary>
+        /// The stored implementation tasks of a request task and its loaded ones not stored; the loaded ones if the ticket
+        /// was not read.
+        /// </summary>
+        private static List<WfImplTask> StoredImplTasksOf(WfReqTask reqTask, WfTicket? storedTicket)
+        {
+            List<WfImplTask> storedImplTasks = StoredVersion(storedTicket, reqTask)?.ImplementationTasks ?? [];
+            HashSet<long> storedIds = [.. storedImplTasks.Select(implTask => implTask.Id)];
+            return [.. storedImplTasks, .. reqTask.ImplementationTasks.Where(implTask => !storedIds.Contains(implTask.Id))];
+        }
+
+        /// <summary>
+        /// Whether the provisioning is writing an implementation task: it is marked as written automatically, a request of
+        /// its ticket carried the provisioning on when it was read (<see cref="WfImplTask.ProvisioningRunning"/>), and it
+        /// has not finished the implementation phase.
+        /// </summary>
         public bool IsBeingImplementedAutomatically(WfImplTask implTask)
         {
-            return implTask.IsImplementedAutomatically()
+            return implTask.IsImplementedAutomatically() && implTask.ProvisioningRunning
                 && stateMatrixDict.Matrices.TryGetValue(implTask.TaskType, out StateMatrix? implTaskMatrix)
                 && implTask.StateId < implTaskMatrix.ImplementationLowestEndState;
         }

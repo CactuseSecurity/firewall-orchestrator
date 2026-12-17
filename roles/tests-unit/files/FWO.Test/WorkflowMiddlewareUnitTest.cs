@@ -1527,12 +1527,15 @@ namespace FWO.Test
         /// <summary>
         /// A button on an open implementation task the provisioning is writing is refused in the implementation phase, also
         /// if the page offered it before the task was marked; a finished task is no longer written, so its button is
-        /// accepted. Like in the UI, the planner may work on a marked task, e.g. of a request task sent back to the planning.
+        /// accepted, as is one whose mark a stopped provisioning left behind. Like in the UI, the planner may work on a
+        /// marked task, e.g. of a request task sent back to the planning.
         /// </summary>
-        [TestCase(210, WorkflowPhases.implementation, false)]
-        [TestCase(249, WorkflowPhases.implementation, true)]
-        [TestCase(210, WorkflowPhases.planning, true)]
-        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, WorkflowPhases phase, bool expectedValid)
+        [TestCase(210, WorkflowPhases.implementation, true, false)]
+        [TestCase(249, WorkflowPhases.implementation, true, true)]
+        [TestCase(210, WorkflowPhases.planning, true, true)]
+        [TestCase(210, WorkflowPhases.implementation, false, true)]
+        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, WorkflowPhases phase,
+            bool provisioningRunning, bool expectedValid)
         {
             WfStateAction action = new()
             {
@@ -1552,7 +1555,7 @@ namespace FWO.Test
             });
             StateMatrixDict matrices = (StateMatrixDict)typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(handler)!;
             matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { ImplementationLowestEndState = 249 };
-            WfImplTask persistedTask = new() { Id = 7, StateId = stateId, TaskType = WfTaskType.access.ToString() };
+            WfImplTask persistedTask = new() { Id = 7, StateId = stateId, TaskType = WfTaskType.access.ToString(), ProvisioningRunning = provisioningRunning };
             persistedTask.SetImplementedAutomatically(true);
             WorkflowActionParameters parameters = new() { ActionId = action.Id, OldStateId = stateId, NewStateId = stateId };
             WorkflowActionResult result = new();

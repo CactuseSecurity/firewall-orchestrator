@@ -33,6 +33,8 @@ fragment implTaskDetails on request_impltask {
   free_text
   rule_position
   additional_info
+  # whether the mark ImplementedAutomatically counts, see request_impltask.provisioning_running
+  provisioning_running
   elements: elements {
     id
     implementation_task_id

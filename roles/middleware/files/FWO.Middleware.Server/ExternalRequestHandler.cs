@@ -163,73 +163,24 @@ namespace FWO.Middleware.Server
         /// </summary>
         public async Task<bool> PatchState(ExternalRequest externalRequest)
         {
-            return (await TryPatchState(externalRequest)).Patched;
-        }
-
-        /// <summary>
-        /// Patches the state of a request as an admin decided in the monitoring. A request closed in a final state, e.g.
-        /// discarded, stops the provisioning of its ticket, as nothing follows it, so the open tasks of the ticket are no
-        /// longer marked as written automatically and are shown to the users implementing tasks by hand. This needs the
-        /// state to be stored: a request whose state could not be written is still processed. If another request of the
-        /// ticket still carries the provisioning on, e.g. as the admin closed a request that had already finished, only
-        /// the task of the closed request is handed back.
-        /// </summary>
-        /// <param name="externalRequest">Request with the new state.</param>
-        /// <returns>True if the state was patched.</returns>
-        public async Task<bool> PatchStateByAdmin(ExternalRequest externalRequest)
-        {
-            (bool patched, bool stateStored) = await TryPatchState(externalRequest);
-            if (patched && stateStored && kFinalRequestStates.Contains(externalRequest.ExtRequestState))
-            {
-                await HandBackTasksOfStoppedProvisioning(externalRequest);
-            }
-            return patched;
-        }
-
-        /// <summary>Stores the state of a request and takes a done or rejected one over into the ticket.</summary>
-        /// <returns>Whether the request was patched without an error, and whether its state was stored.</returns>
-        private async Task<(bool Patched, bool StateStored)> TryPatchState(ExternalRequest externalRequest)
-        {
             try
             {
-                bool stateStored = await UpdateRequestState(externalRequest);
+                await UpdateRequestState(externalRequest);
                 if (externalRequest.ExtRequestState == ExtStates.ExtReqRejected.ToString() ||
                     externalRequest.ExtRequestState == ExtStates.ExtReqDone.ToString())
                 {
                     await HandleStateChange(externalRequest);
                 }
-                return (true, stateStored);
+                return true;
             }
             catch (Exception exception)
             {
                 Log.WriteError("Patch External Request State", $"Runs into exception: ", exception);
-                return (false, false);
+                return false;
             }
         }
 
-        /// <summary>
-        /// Removes the marks of the open tasks of a ticket whose request stopped, see <see cref="HandBackMarkedTasks"/>; a
-        /// failure is only logged.
-        /// </summary>
-        internal async Task HandBackTasksOfStoppedProvisioning(ExternalRequest stoppedRequest)
-        {
-            try
-            {
-                WfTicket? ticket = await InitAndResolve(stoppedRequest.TicketId);
-                if (ticket != null)
-                {
-                    await HandBackMarkedTasks(ticket, stoppedRequest);
-                }
-            }
-            catch (Exception exception)
-            {
-                Log.WriteError("Patch External Request State", $"The tasks of ticket {stoppedRequest.TicketId} could not be handed back to a person: ", exception);
-            }
-        }
-
-        /// <summary>Stores the state of a request, with the finish date for a final state; a failure is only logged.</summary>
-        /// <returns>Whether the state was stored.</returns>
-        private async Task<bool> UpdateRequestState(ExternalRequest request)
+        private async Task UpdateRequestState(ExternalRequest request)
         {
             try
             {
@@ -242,7 +193,7 @@ namespace FWO.Middleware.Server
                         finishDate = DateTime.UtcNow
                     };
                     await ApiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestFinal, FinalVariables);
-                    return true;
+                    return;
                 }
                 var Variables = new
                 {
@@ -250,12 +201,10 @@ namespace FWO.Middleware.Server
                     extRequestState = request.ExtRequestState
                 };
                 await ApiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExtRequestProcess, Variables);
-                return true;
             }
             catch (Exception exception)
             {
                 Log.WriteError("External Request Handler", $"State update failed: ", exception);
-                return false;
             }
         }
 

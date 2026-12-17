@@ -201,6 +201,12 @@ namespace FWO.Services.Workflow
             try
             {
                 List<WfReqTask> requestTasks = GetBundledRequestTasks(ActReqTask);
+                if (await RefusesReqTaskPromotionAsImplementedAutomatically(
+                    [.. requestTasks.Where(requestTask => requestTask.Id == ActReqTask.Id || requestTask.StateId < reqTask.StateId)], reqTask.StateId))
+                {
+                    DisplayPromoteReqTaskMode = false;
+                    return;
+                }
                 foreach (WfReqTask requestTask in requestTasks)
                 {
                     if (requestTask.Id != ActReqTask.Id && requestTask.StateId >= reqTask.StateId)
@@ -799,8 +805,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// The states a request task is derived from: those of its loaded implementation tasks, and of its stored ones
-        /// the loaded ticket leaves out, e.g. hidden from the user by visibility or as written automatically. Without
-        /// them the last visible task finished would finish the request task while the others are still open.
+        /// the loaded ticket leaves out, e.g. hidden from the user by visibility. Without them the last visible task
+        /// finished would finish the request task while the others are still open.
         /// </summary>
         /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
         /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
@@ -811,7 +817,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// The loaded implementation tasks of a request task and its stored ones the loaded ticket leaves out, e.g. hidden
-        /// from the user by visibility or as written automatically.
+        /// from the user by visibility.
         /// </summary>
         /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
         /// <param name="storedTicket">Stored ticket; null to take the loaded implementation tasks only.</param>
@@ -896,7 +902,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Sets the stop time of a request task once all its implementation tasks are stopped, also those the loaded
-        /// ticket leaves out, e.g. still being written automatically.
+        /// ticket leaves out, e.g. hidden from the user by visibility.
         /// </summary>
         /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
         /// <param name="storedTicket">Stored ticket; null to check the loaded implementation tasks only.</param>

@@ -211,8 +211,7 @@ namespace FWO.Test
                 Assert.That(localApiConnection.UpdateExtRequestFinal.Single(), Does.Contain(ExtStates.ExtReqDiscarded.ToString()),
                     "the request is finished, so it no longer blocks its ticket");
                 Assert.That(localApiConnection.UpdateExtRequestProcess, Is.Empty);
-                Assert.That(localApiConnection.TriedToGetLdapsForHandleStateChange, Is.EqualTo(1),
-                    "the workflow is only started to hand back the tasks marked while the request blocked the ticket");
+                Assert.That(localApiConnection.TriedToGetLdapsForHandleStateChange, Is.Zero);
             });
         }
 

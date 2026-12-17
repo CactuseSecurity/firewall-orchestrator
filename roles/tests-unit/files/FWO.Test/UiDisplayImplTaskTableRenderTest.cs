@@ -347,16 +347,22 @@ internal sealed class UiDisplayImplTaskTableRenderTest
     /// An open implementation task the provisioning writes to the firewall itself is labelled as such for the admin, who
     /// still sees it in the implementation phase (#6040).
     /// </summary>
-    [Test]
-    public async Task DisplayImplTaskTable_LabelsTheTaskTheProvisioningWritesItself()
+    /// <summary>
+    /// The open task the provisioning writes itself is labelled for every role, as it is shown to the implementers as
+    /// well (#6040).
+    /// </summary>
+    [TestCase(Roles.Admin)]
+    [TestCase(Roles.Implementer)]
+    public async Task DisplayImplTaskTable_LabelsTheTaskTheProvisioningWritesItself(string role)
     {
-        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Admin);
-        await using BunitContext context = CreateContext(userConfig, Roles.Admin);
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(role);
+        await using BunitContext context = CreateContext(userConfig, role);
         WfHandler handler = CreateHandler(userConfig, WorkflowPhases.implementation, readOnly: false, planningActive: false);
         StateMatrix matrix = UiRequestCoverageTest.CreateMatrix();
         matrix.ImplementationLowestEndState = 10;
         UiRequestCoverageTest.SetMatrix(handler, WfTaskType.access.ToString(), matrix);
         handler.ActReqTask.ImplementationTasks[0].SetImplementedAutomatically(true);
+        handler.ActReqTask.ImplementationTasks[0].ProvisioningRunning = true;
 
         IRenderedComponent<DisplayImplTaskTable> table = RenderTable(context, handler, WorkflowPhases.implementation, implTaskView: true);
 

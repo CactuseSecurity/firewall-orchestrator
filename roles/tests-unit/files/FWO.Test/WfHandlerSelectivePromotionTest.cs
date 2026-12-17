@@ -573,13 +573,16 @@ namespace FWO.Test
 
         /// <summary>
         /// A request task whose implementation task the user does not see, e.g. as the provisioning writes it, is not
-        /// set to the target state with the ticket: its visible implementation task is promoted, and it follows both.
+        /// set to the target state with the ticket: in the planning its visible implementation task is promoted, like the
+        /// implementation tasks of the other request tasks, and it follows both; in the other phases the promotion of the
+        /// ticket leaves implementation tasks alone, so it keeps following them unchanged.
         /// </summary>
-        [Test]
-        public async Task AllSelection_RequestTaskWithUnloadedOpenImplTask_FollowsItsTasks()
+        [TestCase(WorkflowPhases.planning, kImplementedState)]
+        [TestCase(WorkflowPhases.implementation, kOpenState)]
+        public async Task AllSelection_RequestTaskWithUnloadedOpenImplTask_FollowsItsTasks(WorkflowPhases phase, int expectedVisibleImplTaskState)
         {
             List<string> messages = [];
-            WfHandler handler = CreateHandler(CreateApi(), messages, new());
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: phase));
             WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kManualManagementId), ReqTask(2, kOpenState, kManualManagementId));
             WorkflowWriteCountingApiConn dbApi = new(ticket,
                 [ReqTask(1, kOpenState, kManualManagementId, kAutomaticManagementId), ReqTask(2, kOpenState, kManualManagementId)]);
@@ -590,7 +593,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.True);
-                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(expectedVisibleImplTaskState));
                 Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState), "the hidden task 11 is still open");
                 Assert.That(ReqTaskState(handler.ActTicket, 2), Is.EqualTo(kImplementedState));
                 Assert.That(handler.ActTicket.StateId, Is.LessThan(kImplementedState), "the ticket waits for the hidden task");
@@ -686,6 +689,7 @@ namespace FWO.Test
             WfHandler handler = CreateHandler(CreateApi(), messages, new());
             WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kManualManagementId);
             reqTask.ImplementationTasks[1].SetImplementedAutomatically(true);
+            reqTask.ImplementationTasks[1].ProvisioningRunning = true;
             WfTicket ticket = Ticket(handler, reqTask);
 
             bool promoted;
@@ -736,13 +740,15 @@ namespace FWO.Test
 
         /// <summary>
         /// In the middleware every task is loaded: a request task with an implementation task in a state the caller does
-        /// not see is not set to the target state as a whole; its visible task is promoted, and it follows both.
+        /// not see is not set to the target state as a whole; in the planning its visible task is promoted, and it follows
+        /// both, in the implementation phase its implementation tasks are left alone.
         /// </summary>
-        [Test]
-        public async Task AllSelection_CallerContext_ImplTaskTheCallerCannotSee_KeepsTheRequestTaskBack()
+        [TestCase(WorkflowPhases.planning, kImplementedState)]
+        [TestCase(WorkflowPhases.implementation, kOpenState)]
+        public async Task AllSelection_CallerContext_ImplTaskTheCallerCannotSee_KeepsTheRequestTaskBack(WorkflowPhases phase, int expectedVisibleImplTaskState)
         {
             List<string> messages = [];
-            WfHandler handler = CreateHandler(CreateApi(), messages, new(VisibilityBased: true, SystemContext: true, ActsForCaller: true));
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(phase, VisibilityBased: true, SystemContext: true, ActsForCaller: true));
             WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kManualManagementId);
             reqTask.ImplementationTasks[1].StateId = kHiddenState;
             WfTicket ticket = Ticket(handler, reqTask, ReqTask(2, kOpenState, kManualManagementId));
@@ -752,7 +758,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(promoted, Is.True);
-                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(expectedVisibleImplTaskState));
                 Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kHiddenState));
                 Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
                 Assert.That(ReqTaskState(handler.ActTicket, 2), Is.EqualTo(kImplementedState));
@@ -791,17 +797,22 @@ namespace FWO.Test
 
         /// <summary>
         /// A button of a person leaves a task the provisioning is writing to the provisioning, also where every task is
-        /// loaded; the actions of a state event move it like any other task.
+        /// loaded: its request task is not promoted, and its other implementation tasks are left alone in the implementation
+        /// phase, so nothing is promoted and the person is told. The actions of a state event move it like any other task.
         /// </summary>
-        [TestCase(false)]
-        [TestCase(true)]
-        public async Task AllSelection_ImplTaskBeingWrittenAutomatically_IsLeftToTheProvisioning(bool stateEvent)
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        public async Task AllSelection_ImplTaskBeingWrittenAutomatically_IsLeftToTheProvisioning(bool stateEvent, bool provisioningRunning)
         {
             List<string> messages = [];
             WfHandler handler = CreateHandler(CreateApi(), messages, new(SystemContext: true, ActsForCaller: true));
             WfReqTask reqTask = ReqTask(1, kOpenState, kManualManagementId, kAutomaticManagementId);
             reqTask.ImplementationTasks[1].SetImplementedAutomatically(true);
+            reqTask.ImplementationTasks[1].ProvisioningRunning = provisioningRunning;
             WfTicket ticket = Ticket(handler, reqTask);
+            // a mark a stopped provisioning left behind does not count
+            bool leftToTheProvisioning = !stateEvent && provisioningRunning;
 
             bool promoted;
             using (stateEvent ? handler.BeginStateEventActions() : null)
@@ -811,13 +822,14 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(promoted, Is.True);
-                if (stateEvent)
+                Assert.That(promoted, Is.EqualTo(!leftToTheProvisioning));
+                if (!leftToTheProvisioning)
                 {
                     Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(kImplementedState), "the request task is promoted as a whole");
                     return;
                 }
-                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kOpenState), "not set to implemented as if a person had implemented it");
                 Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(kOpenState));
                 Assert.That(ReqTaskState(handler.ActTicket, 1), Is.LessThan(kImplementedState));
             });
@@ -834,6 +846,7 @@ namespace FWO.Test
             WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: WorkflowPhases.planning));
             WfReqTask reqTask = ReqTask(1, kOpenState, kAutomaticManagementId);
             reqTask.ImplementationTasks[0].SetImplementedAutomatically(true);
+            reqTask.ImplementationTasks[0].ProvisioningRunning = true;
             WfTicket ticket = Ticket(handler, reqTask);
 
             bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
@@ -918,7 +931,7 @@ namespace FWO.Test
         /// Gives the handler a database access on its own api connection, like production does after loading; the device
         /// specific settings keep coming from the handler's connection.
         /// </summary>
-        private static void SetDbAccess(WfHandler handler, ApiConnection dbApi)
+        internal static void SetDbAccess(WfHandler handler, ApiConnection dbApi)
         {
             ActionHandler actionHandler = new(dbApi, handler);
             actionHandler.Init([]).GetAwaiter().GetResult();
@@ -931,7 +944,7 @@ namespace FWO.Test
         /// Stores the ticket state written last and counts the writes of ticket and implementation task states. The
         /// stored ticket has the request tasks of the live ticket, or the given ones, e.g. with tasks the user does not see.
         /// </summary>
-        private sealed class WorkflowWriteCountingApiConn(WfTicket liveTicket, List<WfReqTask>? storedTasks = null) : SimulatedApiConnection
+        internal sealed class WorkflowWriteCountingApiConn(WfTicket liveTicket, List<WfReqTask>? storedTasks = null) : SimulatedApiConnection
         {
             private int storedTicketState = liveTicket.StateId;
 

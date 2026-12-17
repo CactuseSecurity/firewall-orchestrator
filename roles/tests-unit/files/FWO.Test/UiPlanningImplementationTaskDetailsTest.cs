@@ -93,16 +93,19 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
 
     /// <summary>
     /// The header of an open implementation task the provisioning writes to the firewall itself labels it as such in the
-    /// implementation phase (#6040); a finished or unmarked task has no label.
+    /// implementation phase (#6040); a finished or unmarked task has no label, nor has a task whose mark a stopped
+    /// provisioning left behind.
     /// </summary>
-    [TestCase(true, 2, true)]
-    [TestCase(true, 10, false)]
-    [TestCase(false, 2, false)]
-    public async Task PlanningImplementationTaskDetails_LabelsTheTaskTheProvisioningWritesItself(bool marked, int stateId, bool expected)
+    [TestCase(true, 2, true, true)]
+    [TestCase(true, 10, true, false)]
+    [TestCase(false, 2, true, false)]
+    [TestCase(true, 2, false, false)]
+    public async Task PlanningImplementationTaskDetails_LabelsTheTaskTheProvisioningWritesItself(bool marked, int stateId, bool provisioningRunning,
+        bool expected)
     {
         string taskType = WfTaskType.access.ToString();
         WfReqTask requestTask = new() { Id = 11, TaskType = taskType };
-        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType, StateId = stateId };
+        WfImplTask implementationTask = new() { Id = 21, ReqTaskId = 11, TaskType = taskType, StateId = stateId, ProvisioningRunning = provisioningRunning };
         implementationTask.SetImplementedAutomatically(marked);
         WfHandler handler = UiRequestCoverageTest.CreateHandler(new SimulatedApiConnection(), UiRequestCoverageTest.CreateUserConfig(Roles.Admin),
             WorkflowPhases.implementation);

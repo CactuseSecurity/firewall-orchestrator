@@ -72,7 +72,8 @@ namespace FWO.Data.Workflow
         public const string ImplementedRuleUids = "ImplementedRuleUids";
         /// <summary>
         /// "true" if the provisioning writes the implementation task to the firewall itself, so no person implements it;
-        /// set by the middleware whenever it builds the provisioning work list, absent otherwise.
+        /// set by the middleware whenever it builds the provisioning work list, absent otherwise. The mark counts only
+        /// while a request of the ticket carries the provisioning on, see <see cref="WfImplTask.ProvisioningRunning"/>.
         /// </summary>
         public const string ImplementedAutomatically = "ImplementedAutomatically";
     }

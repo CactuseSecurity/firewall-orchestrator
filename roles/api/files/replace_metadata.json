@@ -37314,6 +37314,18 @@
                   }
                 }
               ],
+              "computed_fields": [
+                {
+                  "name": "provisioning_running",
+                  "definition": {
+                    "function": {
+                      "name": "impltask_provisioning_running",
+                      "schema": "public"
+                    }
+                  },
+                  "comment": "Whether an external request of the ticket of the task carries the provisioning on; only then does the mark ImplementedAutomatically count"
+                }
+              ],
               "insert_permissions": [
                 {
                   "role": "approver",
@@ -37498,6 +37510,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37529,6 +37544,9 @@
                       "additional_info",
                       "rule_position",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37562,6 +37580,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37593,6 +37614,9 @@
                       "additional_info",
                       "rule_position",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37627,6 +37651,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -37660,6 +37687,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37691,6 +37721,9 @@
                       "additional_info",
                       "rule_position",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37725,6 +37758,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -37758,6 +37794,9 @@
                       "rule_position",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37789,6 +37828,9 @@
                       "additional_info",
                       "rule_position",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }

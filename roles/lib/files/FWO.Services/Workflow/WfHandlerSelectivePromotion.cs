@@ -197,8 +197,8 @@ namespace FWO.Services.Workflow
         /// Promotes the request tasks of the active ticket the acting user can see, with their approvals, and then the ticket:
         /// into the requested state if no request task is left behind, otherwise into the state derived from its request tasks.
         /// A request task with open implementation tasks the user may not promote, as the user does not see them or the
-        /// provisioning is writing them, only gets the other implementation tasks promoted and follows all of them; it
-        /// counts as left behind.
+        /// provisioning is writing them, is not set to the target state: in the planning phase only the other implementation
+        /// tasks are promoted and it follows all of them, see <see cref="PromoteLoadedImplTasks"/>; it counts as left behind.
         /// </summary>
         private async Task<bool> PromoteVisibleTasksAndActTicket(TicketPromotionRequest request)
         {
@@ -313,19 +313,37 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Promotes the loaded implementation tasks of the given request tasks the acting user can see and the provisioning
-        /// is not writing; each request task follows all its implementation tasks, the loaded and the stored ones.
+        /// Promotes the loaded implementation tasks of the given request tasks the acting user can see, like the promotion
+        /// of a whole request task does: only in the planning phase, into the state the request task derives from the
+        /// target state of the ticket. Each request task follows all its implementation tasks, the loaded and the stored
+        /// ones. In the other phases the promotion of the ticket leaves implementation tasks alone, so these request tasks
+        /// keep following their implementation tasks unchanged. The provisioning writes tasks only from the implementation
+        /// phase on, so none of the tasks promoted here is left to it.
         /// </summary>
         /// <returns>The ids of the request tasks with a promoted implementation task.</returns>
         private async Task<HashSet<long>> PromoteLoadedImplTasks(List<WfReqTask> reqTasks, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds)
         {
             HashSet<long> promotedTaskIds = [];
+            if (Phase != WorkflowPhases.planning)
+            {
+                if (reqTasks.Count > 0)
+                {
+                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request tasks {string.Join(", ", reqTasks.Select(reqTask => reqTask.Id))} have implementation " +
+                        "tasks the promotion may not move; outside the planning they follow their implementation tasks unchanged.");
+                }
+                return promotedTaskIds;
+            }
             foreach (WfReqTask reqTask in reqTasks.OrderBy(task => task.TaskNumber))
             {
-                Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks the promotion may not move; " +
-                    "only the others are promoted, and the request task follows all of them.");
-                FrozenSet<long> writtenAutomatically = reqTask.ImplementationTasks.Where(IsLeftToTheProvisioning).Select(implTask => implTask.Id).ToFrozenSet();
-                if (await PromoteManualImplTasks(reqTask, writtenAutomatically, targetStateId, exclusiveVisibilityGroupIds) > 0)
+                if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
+                {
+                    Log.WriteWarning(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has the unknown task type {reqTask.TaskType}; it is not promoted.");
+                    continue;
+                }
+                int implTaskTargetStateId = reqTaskMatrix.getDerivedStateFromSubStates([targetStateId]);
+                Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks the promotion may not move; only the " +
+                    $"others are promoted to state {implTaskTargetStateId}, and the request task follows all of them.");
+                if (await PromoteManualImplTasks(reqTask, FrozenSet<long>.Empty, implTaskTargetStateId, exclusiveVisibilityGroupIds) > 0)
                 {
                     promotedTaskIds.Add(reqTask.Id);
                 }

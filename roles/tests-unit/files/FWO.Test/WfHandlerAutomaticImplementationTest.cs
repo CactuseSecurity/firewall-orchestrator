@@ -13,7 +13,7 @@ namespace FWO.Test
 {
     /// <summary>
     /// Tests the mark of the implementation tasks the provisioning writes itself, and that the implementation phase of the
-    /// UI hides the open ones from the users implementing tasks by hand (#6040).
+    /// UI shows the open ones read-only while a request of their ticket carries the provisioning on (#6040).
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -82,9 +82,18 @@ namespace FWO.Test
             ((StateMatrixDict)field.GetValue(handler)!).Matrices[kTaskType] = CreateMatrix();
         }
 
-        private static WfImplTask ImplTask(long id, bool automatic, int stateId = kOpenState)
+        /// <summary>An implementation task as read while the provisioning of its ticket runs, unless stated otherwise.</summary>
+        private static WfImplTask ImplTask(long id, bool automatic, int stateId = kOpenState, bool provisioningRunning = true)
         {
-            WfImplTask implTask = new() { Id = id, ReqTaskId = id / 10, TaskNumber = (int)(id % 10) + 1, TaskType = kTaskType, StateId = stateId };
+            WfImplTask implTask = new()
+            {
+                Id = id,
+                ReqTaskId = id / 10,
+                TaskNumber = (int)(id % 10) + 1,
+                TaskType = kTaskType,
+                StateId = stateId,
+                ProvisioningRunning = provisioningRunning
+            };
             implTask.SetImplementedAutomatically(automatic);
             return implTask;
         }
@@ -108,95 +117,40 @@ namespace FWO.Test
 
         private static List<long> ImplTaskIds(WfTicket ticket) => [.. ticket.Tasks.SelectMany(task => task.ImplementationTasks).Select(implTask => implTask.Id)];
 
-        [Test]
-        public void TicketFilter_Implementer_HidesTheOpenTasksWrittenAutomatically()
+        /// <summary>
+        /// The tickets of the implementation phase keep the tasks the provisioning writes, for every role: they are shown
+        /// read-only instead of being left out.
+        /// </summary>
+        [TestCase(Roles.Implementer)]
+        [TestCase(Roles.Admin)]
+        [TestCase(Roles.Auditor)]
+        public void TicketFilter_ImplementationPhase_KeepsTheTasksWrittenAutomatically(string role)
         {
-            WfTicket ticket = Ticket(
-                ReqTask(1, ImplTask(10, true), ImplTask(11, false)),
-                ReqTask(2, ImplTask(20, true, kImplementedState)));
+            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), ImplTask(11, false)), ReqTask(2, ImplTask(20, true)));
 
-            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
+            Func<WfTicket, bool>? filter = TicketFilter(CreateUiHandler(role));
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(shown, Is.True);
-                Assert.That(ImplTaskIds(ticket), Is.EquivalentTo(new List<long> { 11, 20 }), "a task the provisioning finished, e.g. rejected, stays visible");
+                Assert.That(filter == null || filter(ticket), Is.True);
+                Assert.That(ImplTaskIds(ticket), Is.EquivalentTo(new List<long> { 10, 11, 20 }));
             }
-        }
-
-        [Test]
-        public void TicketFilter_RequestTaskOnlyWrittenAutomatically_IsLeftOut()
-        {
-            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true)), ReqTask(2, ImplTask(20, false)), ReqTask(3));
-
-            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(shown, Is.True);
-                Assert.That(ticket.Tasks.Select(task => task.Id), Is.EquivalentTo(new List<long> { 2, 3 }), "a request task without implementation tasks stays");
-            }
-        }
-
-        [Test]
-        public void TicketFilter_TicketOnlyWrittenAutomatically_IsNotShown()
-        {
-            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), ImplTask(11, true)));
-
-            Assert.That(TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket), Is.False);
         }
 
         /// <summary>
-        /// Additional info that is no string dictionary, e.g. written by an integration over the API, holds no mark: the
-        /// filter shows the task and the other tasks instead of failing.
+        /// Every role sees an open task the provisioning writes read-only in the implementation phase; a finished task, an
+        /// unmarked one and one whose mark a stopped provisioning left behind can be worked on.
         /// </summary>
-        [TestCase("{\"x\":1}")]
-        [TestCase("not json")]
-        public void TicketFilter_MalformedAdditionalInfo_ShowsTheTask(string additionalInfo)
-        {
-            WfImplTask malformed = ImplTask(11, false);
-            malformed.AdditionalInfo = additionalInfo;
-            WfTicket ticket = Ticket(ReqTask(1, ImplTask(10, true), malformed));
-
-            bool shown = TicketFilter(CreateUiHandler(Roles.Implementer))!(ticket);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(malformed.IsImplementedAutomatically(), Is.False);
-                Assert.That(shown, Is.True);
-                Assert.That(ImplTaskIds(ticket), Is.EqualTo(new List<long> { 11 }));
-            }
-        }
-
+        [TestCase(Roles.Implementer)]
         [TestCase(Roles.Admin)]
         [TestCase(Roles.Auditor)]
-        public void TicketFilter_AdminOrAuditor_SeesEveryTask(string role)
-        {
-            Func<WfTicket, bool>? filter = TicketFilter(CreateUiHandler(role));
-
-            Assert.That(filter, Is.Null);
-        }
-
-        [Test]
-        public void TicketFilter_OtherPhase_HidesNothing()
-        {
-            Assert.That(TicketFilter(CreateUiHandler(Roles.Reviewer, WorkflowPhases.review)), Is.Null);
-        }
-
-        [Test]
-        public void TicketFilter_MiddlewareServer_HidesNothing()
-        {
-            Assert.That(TicketFilter(CreateMiddlewareHandler(new MarkRecordingApiConn(new WfTicket()))), Is.Null);
-        }
-
-        [TestCase(Roles.Admin)]
-        [TestCase(Roles.Auditor)]
-        public void CanActOnImplTask_AdminOrAuditor_OpenTaskWrittenAutomaticallyIsReadOnly(string role)
+        public void CanActOnImplTask_AnyRole_OpenTaskWrittenAutomaticallyIsReadOnly(string role)
         {
             WfHandler handler = CreateUiHandler(role);
             WfImplTask automatic = ImplTask(10, true);
             WfImplTask manual = ImplTask(11, false);
             WfImplTask finished = ImplTask(12, true, kImplementedState);
+            WfImplTask leftBehind = ImplTask(13, true, provisioningRunning: false);
 
             using (Assert.EnterMultipleScope())
             {
@@ -205,6 +159,40 @@ namespace FWO.Test
                 Assert.That(handler.IsReadOnlyAsImplementedAutomatically(manual), Is.False);
                 Assert.That(handler.CanActOnImplTaskInCurrentPhase(manual), Is.True);
                 Assert.That(handler.IsReadOnlyAsImplementedAutomatically(finished), Is.False, "a finished task carries no label");
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(leftBehind), Is.False, "no request writes it");
+                Assert.That(handler.CanActOnImplTaskInCurrentPhase(leftBehind), Is.True);
+            }
+        }
+
+        /// <summary>A mark counts only on an open task while a request of its ticket carries the provisioning on.</summary>
+        [TestCase(true, true, kOpenState, true)]
+        [TestCase(true, false, kOpenState, false)]
+        [TestCase(false, true, kOpenState, false)]
+        [TestCase(true, true, kImplementedState, false)]
+        public void IsBeingImplementedAutomatically_NeedsTheMarkARunningProvisioningAndAnOpenTask(bool marked, bool provisioningRunning, int stateId, bool expected)
+        {
+            WfImplTask implTask = ImplTask(10, marked, stateId, provisioningRunning);
+
+            Assert.That(CreateUiHandler(Roles.Implementer).IsBeingImplementedAutomatically(implTask), Is.EqualTo(expected));
+        }
+
+        /// <summary>
+        /// Additional info that is no string dictionary, e.g. written by an integration over the API, holds no mark: the
+        /// task can be worked on instead of failing the page.
+        /// </summary>
+        [TestCase("{\"x\":1}")]
+        [TestCase("not json")]
+        public void IsReadOnlyAsImplementedAutomatically_MalformedAdditionalInfo_IsNotReadOnly(string additionalInfo)
+        {
+            WfImplTask malformed = ImplTask(11, false);
+            malformed.AdditionalInfo = additionalInfo;
+            WfHandler handler = CreateUiHandler(Roles.Implementer);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(malformed.IsImplementedAutomatically(), Is.False);
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(malformed), Is.False);
+                Assert.That(handler.CanActOnImplTaskInCurrentPhase(malformed), Is.True);
             }
         }
 
@@ -475,49 +463,24 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// The UI may not write the additional info: a task a person finishes keeps its stored mark there, without an error;
-        /// the middleware removes it when it runs the actions of the new state.
+        /// The UI does not write the additional info, not even for an admin: a task a person finishes keeps its stored mark
+        /// there, without an error; the middleware removes it when it runs the actions of the new state.
         /// </summary>
-        [Test]
-        public async Task PersistImplTaskState_InTheUi_WritesNoMark()
+        [TestCase(Roles.Implementer)]
+        [TestCase(Roles.Admin)]
+        public async Task PersistImplTaskState_InTheUi_WritesNoMark(string role)
         {
             WfImplTask implTask = ImplTask(10, true, kImplementedState);
             implTask.TicketId = kTicketId;
             MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
             List<string> messages = [];
 
-            await InvokePersistImplTaskState(CreateUiHandlerWithDatabase(api, messages), implTask);
+            await InvokePersistImplTaskState(CreateUiHandlerWithDatabase(api, messages, role), implTask);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(api.StateUpdates, Is.EqualTo(1));
                 Assert.That(api.UpdatedImplTaskIds, Is.Empty);
-                Assert.That(messages, Is.Empty);
-            }
-        }
-
-        /// <summary>
-        /// An admin may write the additional info in the UI, e.g. in the monitoring with the state actions suppressed:
-        /// the mark of a task the admin finishes is removed there, with the admin role; an open task keeps it.
-        /// </summary>
-        [TestCase(kImplementedState, true)]
-        [TestCase(kOpenState, false)]
-        public async Task PersistImplTaskState_AdminInTheUi_RemovesTheMarkOfAFinishedTask(int stateId, bool removed)
-        {
-            WfImplTask implTask = ImplTask(10, false, stateId);
-            implTask.TicketId = kTicketId;
-            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
-            List<string> messages = [];
-
-            await InvokePersistImplTaskState(CreateUiHandlerWithDatabase(api, messages, Roles.Admin), implTask);
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(api.StateUpdates, Is.EqualTo(1));
-                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(removed ? new List<long> { 10 } : []));
-                Assert.That(api.WriteRoles, Is.EqualTo(removed ? new List<string?> { Roles.Admin } : []));
-                Assert.That(api.ActiveRole, Is.Null, "the role is switched back");
-                Assert.That(api.WrittenAdditionalInfos.All(info => !info.Contains(AdditionalInfoKeys.ImplementedAutomatically)), Is.True);
                 Assert.That(messages, Is.Empty);
             }
         }
@@ -623,26 +586,29 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// A person may not change a task the page loaded before the provisioning marked it: the stored mark counts, the
-        /// loaded task takes it over and the person is told. An unmarked, a finished or an unreadable task is left to the
-        /// person.
+        /// A person may not change a task the page loaded before the provisioning marked it or started: the stored task
+        /// counts, the loaded task takes its mark over and the person is told. An unmarked, a finished or an unreadable task
+        /// is left to the person, as is one whose mark a stopped provisioning left behind.
         /// </summary>
-        [TestCase(true, kOpenState, false, true)]
-        [TestCase(false, kOpenState, false, false)]
-        [TestCase(true, kImplementedState, false, false)]
-        [TestCase(true, kOpenState, true, false)]
-        public async Task RefusesAsImplementedAutomatically_DecidesByTheStoredMark(bool storedMarked, int storedState, bool readFails, bool expected)
+        [TestCase(true, true, kOpenState, false, true)]
+        [TestCase(false, true, kOpenState, false, false)]
+        [TestCase(true, true, kImplementedState, false, false)]
+        [TestCase(true, true, kOpenState, true, false)]
+        [TestCase(true, false, kOpenState, false, false)]
+        public async Task RefusesAsImplementedAutomatically_DecidesByTheStoredTask(bool storedMarked, bool storedRunning, int storedState, bool readFails,
+            bool expected)
         {
-            WfImplTask loaded = ImplTask(10, false);
-            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, storedMarked, storedState)))) { FailsImplTaskRead = readFails };
+            WfImplTask loaded = ImplTask(10, false, provisioningRunning: false);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, storedMarked, storedState, storedRunning)))) { FailsImplTaskRead = readFails };
             List<string> messages = [];
+            WfHandler handler = CreateUiHandlerWithDatabase(api, messages);
 
-            bool refused = await CreateUiHandlerWithDatabase(api, messages).RefusesAsImplementedAutomatically(loaded);
+            bool refused = await handler.RefusesAsImplementedAutomatically(loaded);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(refused, Is.EqualTo(expected));
-                Assert.That(loaded.IsImplementedAutomatically(), Is.EqualTo(expected), "the loaded task is shown read-only");
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(loaded), Is.EqualTo(expected), "the loaded task is shown read-only");
                 Assert.That(messages, Has.Count.EqualTo(expected ? 1 : 0));
             }
         }
@@ -664,11 +630,14 @@ namespace FWO.Test
             }
         }
 
-        /// <summary>A person promoting a task marked since the page was loaded changes nothing.</summary>
-        [Test]
-        public async Task PromoteImplTask_TaskMarkedSinceThePageWasLoaded_IsRefused()
+        /// <summary>
+        /// A person promoting a task marked since the page was loaded, or whose provisioning started since, changes nothing.
+        /// </summary>
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task PromoteImplTask_TaskWrittenAutomaticallySinceThePageWasLoaded_IsRefused(bool loadedMarked, bool loadedRunning)
         {
-            WfImplTask loaded = ImplTask(10, false);
+            WfImplTask loaded = ImplTask(10, loadedMarked, provisioningRunning: loadedRunning);
             WfReqTask reqTask = ReqTask(1, loaded);
             WfTicket ticket = Ticket(reqTask);
             MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
@@ -726,7 +695,7 @@ namespace FWO.Test
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(states, Is.EquivalentTo(expectedStates),
-                    "the loaded state wins, the hidden open task keeps the request task open");
+                    "the loaded state wins, the open task left out of the loaded ticket keeps the request task open");
                 Assert.That(statesWithoutStoredTicket, Is.EqualTo(new List<int> { kImplementedState }));
             }
         }
@@ -747,22 +716,6 @@ namespace FWO.Test
 
             /// <summary>Whether reading the stored mark of a single implementation task fails.</summary>
             public bool FailsImplTaskRead { get; init; }
-
-            /// <summary>The role set explicitly, null if none.</summary>
-            public string? ActiveRole { get; private set; }
-
-            /// <summary>The role set explicitly at each additional info write.</summary>
-            public List<string?> WriteRoles { get; } = [];
-
-            public override void SetRole(string role)
-            {
-                ActiveRole = role;
-            }
-
-            public override void SwitchBack()
-            {
-                ActiveRole = null;
-            }
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -791,7 +744,6 @@ namespace FWO.Test
                 {
                     long id = Convert.ToInt64(variables?.GetType().GetProperty("id")?.GetValue(variables));
                     UpdatedImplTaskIds.Add(id);
-                    WriteRoles.Add(ActiveRole);
                     WrittenAdditionalInfos.Add(variables?.GetType().GetProperty("additionalInfo")?.GetValue(variables)?.ToString() ?? "");
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = RefusesUpdates ? -1 : id });
                 }

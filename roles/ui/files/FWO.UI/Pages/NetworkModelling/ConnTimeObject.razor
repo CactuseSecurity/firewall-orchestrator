@@ -61,8 +61,8 @@
         {
             return userConfig.GetText("no_time_object");
         }
-        string start = timeObject.StartDate == null ? userConfig.GetText("immediately") : userConfig.FormatDate(timeObject.StartDate.Value);
-        return $"{timeObject.Name} ({start} - {userConfig.FormatDate(timeObject.EndDate)})";
+        string? start = timeObject.StartDate == null ? null : userConfig.FormatDate(timeObject.StartDate.Value);
+        return $"{timeObject.Name} ({DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatDate(timeObject.EndDate))})";
     }
 
     /// <summary>Removes the time object from the connection; it is valid at all times after saving.</summary>

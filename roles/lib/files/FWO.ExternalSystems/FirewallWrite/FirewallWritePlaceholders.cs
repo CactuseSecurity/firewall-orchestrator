@@ -98,6 +98,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         // time objects of a rule (JSON list): the requested ones, or the vendor's "any" time if the rule has none
         public const string RuleTimes = "@@RULE_TIMES@@";
 
+        // time field of a rule change, e.g. ,"time":["fwoT1"] (Check Point): only if the task adds or removes a time
+        // object, else empty, so that a change of other fields keeps the time of the rule
+        public const string RuleTimeField = "@@RULE_TIME_FIELD@@";
+
         // ports of the one protocol of a rule (Guardicore): JSON lists of port numbers and of ranges {"start":..,"end":..}
         public const string RulePorts = "@@RULE_PORTS@@";
         public const string RulePortRanges = "@@RULE_PORT_RANGES@@";

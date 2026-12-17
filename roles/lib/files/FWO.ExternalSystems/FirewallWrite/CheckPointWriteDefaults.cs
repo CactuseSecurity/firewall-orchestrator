@@ -27,14 +27,13 @@ namespace FWO.ExternalSystems.FirewallWrite
              "action":"@@RULE_ACTION@@","track":{"type":"@@RULE_TRACKING@@"},"install-on":@@INSTALL_ON@@,"comments":"@@RULE_COMMENT@@"}
             """;
 
-        // the time of a rule is only set when a task adds or removes a time object, so that other changes keep it
-        private const string kRuleTimeModifyBody = """{"uid":"@@RULE_UID@@","layer":"@@LAYER_NAME@@","time":@@RULE_TIMES@@}""";
-
         // A rule to modify is written as its complete target state, as for every other vendor: set-access-rule accepts
         // only one action per field and call, so adding and removing at once ({"add":..,"remove":..}) is refused.
+        // @@RULE_TIME_FIELD@@ brings the whole time field with its comma, and only if the task adds or removes a time
+        // object, so that other changes keep the time of the rule.
         private const string kRuleModifyBody = """
             {"uid":"@@RULE_UID@@","layer":"@@LAYER_NAME@@",
-             "source":@@RULE_SOURCES@@,"destination":@@RULE_DESTINATIONS@@,"service":@@RULE_SERVICES@@}
+             "source":@@RULE_SOURCES@@,"destination":@@RULE_DESTINATIONS@@,"service":@@RULE_SERVICES@@@@RULE_TIME_FIELD@@}
             """;
 
         private const string kInstallPolicyBody = """
@@ -81,7 +80,6 @@ namespace FWO.ExternalSystems.FirewallWrite
                 { FirewallWriteOperation.TimeDelete, new("POST delete-time", """{"name":"@@TIME_NAME@@"}""") },
                 { FirewallWriteOperation.RuleCreate, new("POST add-access-rule", kRuleCreateBody) },
                 { FirewallWriteOperation.RuleModify, new("POST set-access-rule", kRuleModifyBody) },
-                { FirewallWriteOperation.RuleTimeModify, new("POST set-access-rule", kRuleTimeModifyBody) },
                 { FirewallWriteOperation.RuleDelete, new("POST delete-access-rule", kRuleUidBody) },
                 { FirewallWriteOperation.Publish, new("POST publish", "{}") },
                 { FirewallWriteOperation.InstallPolicy, new("POST install-policy", kInstallPolicyBody) }

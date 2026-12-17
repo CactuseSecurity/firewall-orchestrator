@@ -160,10 +160,9 @@
                 </Dropdown>
             </div>
         </SettingsRow>
-        <SettingsRow LabelKey="timeObjectUserChars" TooltipKey="H5684" LabelFor="timeObjectUserChars">
-            <input id="timeObjectUserChars" type="number" min="0" max="@ModellingTimeObjectNaming.MaxUserChars(namingConvention.TimeObjectDateFormat)"
-                class="form-control form-control-sm settings-input-sm @TimeObjectNameInvalidClass" aria-describedby="timeObjectNameFeedback"
-                @bind="namingConvention.TimeObjectUserChars" />
+        <SettingsRow LabelKey="timeObjectPrefix" TooltipKey="H5684" LabelFor="timeObjectPrefix">
+            <input id="timeObjectPrefix" type="text" class="form-control form-control-sm settings-input-md @TimeObjectNameInvalidClass"
+                aria-describedby="timeObjectNameFeedback" @bind="namingConvention.TimeObjectPrefix" @bind:event="oninput" />
         </SettingsRow>
         <SettingsRow LabelKey="timeObjectNameExample" TooltipKey="H5686">
             <div>
@@ -180,6 +179,9 @@
                     <div class="form-text">@(userConfig.GetText("time_object_name_counter_info"))</div>
                 </details>
             </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="timeObjectApproverPrefix" TooltipKey="H5687" LabelFor="timeObjectApproverPrefix">
+            <input id="timeObjectApproverPrefix" type="text" class="form-control form-control-sm settings-input-md" @bind="namingConvention.TimeObjectApproverPrefix" />
         </SettingsRow>
         <SettingsRow LabelKey="dns_lookup" TooltipKey="H5643" LabelFor="cbx_dns_lookup">
             <div class="form-check form-switch">
@@ -567,35 +569,34 @@ else
         return namingConvention.IsFixedPartLengthValid() ? "E5602" : "E5601";
     }
 
-    /// <summary>
-    /// The name a time object ending today would get with the current settings and the name of the logged in user,
-    /// e.g. "20261216".
-    /// </summary>
+    /// <summary>The name a time object ending today would get with the current settings, e.g. "20261216".</summary>
     private string TimeObjectNameExample()
     {
-        return ModellingTimeObjectNaming.BaseName(userConfig.Today(), userConfig.User.Name, namingConvention);
+        return ModellingTimeObjectNaming.BaseName(userConfig.Today(), namingConvention);
     }
 
-    /// <summary>Whether date format and user name characters give time object names longer than Check Point accepts.</summary>
+    /// <summary>Whether date format and prefix give time object names longer than Check Point accepts.</summary>
     private bool TimeObjectNameTooLong => !ModellingTimeObjectNaming.IsValid(namingConvention);
 
     private string TimeObjectNameInvalidClass => TimeObjectNameTooLong ? "is-invalid" : "";
 
-    /// <summary>The parts of the example name: the user part, if any, and the end date, which is today in the example.</summary>
+    /// <summary>The parts of the example name: the prefix, if any, and the end date, which is today in the example.</summary>
     private string TimeObjectNameStructure()
     {
-        string userPart = ModellingTimeObjectNaming.UserPart(userConfig.User.Name, namingConvention.TimeObjectUserChars);
+        string prefix = TimeObjectPrefix;
         string endDate = userConfig.GetText("time_object_name_end_date");
-        return userPart.Length > 0 ? $"{userPart} + {endDate}" : endDate;
+        return prefix.Length > 0 ? $"{prefix} + {endDate}" : endDate;
     }
 
-    /// <summary>The length of date format and user name characters against the length Check Point accepts, e.g. "8 + 4 = 12 ...".</summary>
+    /// <summary>The length of date format and prefix against the length Check Point accepts, e.g. "8 + 4 = 12 ...".</summary>
     private string TimeObjectNameLengthMessage()
     {
         int dateLength = namingConvention.TimeObjectDateFormat.Length;
-        int userChars = namingConvention.TimeObjectUserChars;
-        return string.Format(userConfig.GetText("time_object_name_length"), dateLength, userChars, dateLength + userChars, ModellingTimeObjectNaming.kMaxNameLength);
+        int prefixLength = TimeObjectPrefix.Length;
+        return string.Format(userConfig.GetText("time_object_name_length"), dateLength, prefixLength, dateLength + prefixLength, ModellingTimeObjectNaming.kMaxNameLength);
     }
+
+    private string TimeObjectPrefix => namingConvention.TimeObjectPrefix?.Trim() ?? "";
 
     private void PrepareConfigData()
     {

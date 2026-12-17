@@ -48,7 +48,6 @@ public enum FirewallWriteOperation
     LabelDelete,
     RuleCreate,
     RuleModify,
-    RuleTimeModify,
     RuleDelete,
     Publish,
     InstallPolicy

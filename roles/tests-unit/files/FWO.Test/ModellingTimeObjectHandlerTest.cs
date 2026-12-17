@@ -177,7 +177,7 @@ namespace FWO.Test
         public async Task Save_RefusesMissingEndStartAfterEndAndNoFreeName()
         {
             TimeObjectApiConnection apiConnection = new() { FirewallNames = [new() { Name = "ima301231" }] };
-            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection, "{\"timeObjectUserChars\":3,\"timeObjectDateFormat\":\"yyMMdd\"}");
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection, "{\"timeObjectPrefix\":\"ima\",\"timeObjectDateFormat\":\"yyMMdd\"}");
             handler.Create();
             ModellingTimeObject? withoutEnd = await handler.Save();
             handler.StartImmediately = false;
@@ -194,7 +194,7 @@ namespace FWO.Test
                 Assert.That(withoutEnd, Is.Null);
                 Assert.That(startAfterEnd, Is.Null);
                 Assert.That(messages, Is.EqualTo(new List<string> { "E5102", "E9051" }));
-                Assert.That(withCounter?.Name, Is.EqualTo("i10301231"), "from counter 10 on the counter replaces the end of the user part");
+                Assert.That(withCounter?.Name, Is.EqualTo("i10301231"), "from counter 10 on the counter replaces the end of the prefix");
             });
         }
 

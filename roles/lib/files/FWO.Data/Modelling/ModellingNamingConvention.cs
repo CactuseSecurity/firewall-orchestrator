@@ -45,9 +45,15 @@ namespace FWO.Data.Modelling
         [JsonProperty("serviceGroupPattern"), JsonPropertyName("serviceGroupPattern")]
         public string ServiceGroupPattern { get; set; } = kDefaultServiceGroupPattern;
 
-        /// <summary>Number of characters of the user name at the start of a generated time object name; 0 for none.</summary>
-        [JsonProperty("timeObjectUserChars"), JsonPropertyName("timeObjectUserChars")]
-        public int TimeObjectUserChars { get; set; }
+        /// <summary>Prefix of a generated time object name, before the end date; empty for a name made of the date only.</summary>
+        [JsonProperty("timeObjectPrefix"), JsonPropertyName("timeObjectPrefix")]
+        public string TimeObjectPrefix { get; set; } = "";
+
+        /// <summary>
+        /// Prefix of time objects an approver defines, to tell them from requested ones. Stored, but not used yet.
+        /// </summary>
+        [JsonProperty("timeObjectApproverPrefix"), JsonPropertyName("timeObjectApproverPrefix")]
+        public string TimeObjectApproverPrefix { get; set; } = "";
 
         /// <summary>Format of the end date in a generated time object name, see <see cref="ModellingTimeObjectNaming.DateFormats"/>.</summary>
         [JsonProperty("timeObjectDateFormat"), JsonPropertyName("timeObjectDateFormat")]
@@ -86,7 +92,13 @@ namespace FWO.Data.Modelling
             {
                 TimeObjectDateFormat = ModellingTimeObjectNaming.kDefaultDateFormat;
             }
-            TimeObjectUserChars = Math.Clamp(TimeObjectUserChars, 0, ModellingTimeObjectNaming.MaxUserChars(TimeObjectDateFormat));
+            TimeObjectPrefix = TimeObjectPrefix?.Trim() ?? "";
+            int maxPrefixLength = ModellingTimeObjectNaming.MaxPrefixLength(TimeObjectDateFormat);
+            if (TimeObjectPrefix.Length > maxPrefixLength)
+            {
+                TimeObjectPrefix = TimeObjectPrefix[..maxPrefixLength];
+            }
+            TimeObjectApproverPrefix = TimeObjectApproverPrefix?.Trim() ?? "";
         }
 
         /// <summary>

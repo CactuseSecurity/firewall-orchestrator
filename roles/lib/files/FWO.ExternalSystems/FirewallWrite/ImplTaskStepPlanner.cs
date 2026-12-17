@@ -300,21 +300,16 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>
         /// Plans the change of an existing rule, written as its complete target state; a task without a current element
         /// on one side is refused, see <see cref="FirewallRuleValues.EnsureCompleteTargetState"/>. A task that adds or
-        /// removes a time object sets the time of the rule in a step of its own; without time element the time of the
-        /// rule stays as it is, so that a restriction is never lost by a change of other fields.
+        /// removes a time object writes the time of the rule in the same call; without time element the time of the
+        /// rule stays as it is, so that a restriction is never lost by a change of other fields, see
+        /// <see cref="FirewallTimeValues.SetRuleTimeField"/>.
         /// </summary>
         private static List<FirewallWriteStep> PlanRuleModify(WfImplTask implTask, FirewallVendorProfile profile, FirewallWriteContext context)
         {
             FirewallRuleValues.EnsureCompleteTargetState(implTask);
-            string ruleUid = RuleUid(implTask);
-            List<FirewallWriteStep> steps = [ExistingRuleStep(FirewallWriteOperation.RuleModify, implTask, profile, ruleUid, context)];
-            if (FirewallTimeValues.ChangesRuleTime(implTask))
-            {
-                FirewallWriteStep timeStep = ExistingRuleStep(FirewallWriteOperation.RuleTimeModify, implTask, profile, ruleUid, context);
-                FirewallTimeValues.SetRuleTimes(timeStep, implTask, profile, alwaysRequired: true);
-                steps.Add(timeStep);
-            }
-            return steps;
+            FirewallWriteStep ruleStep = ExistingRuleStep(FirewallWriteOperation.RuleModify, implTask, profile, RuleUid(implTask), context);
+            FirewallTimeValues.SetRuleTimeField(ruleStep, implTask, profile);
+            return [ruleStep];
         }
 
         /// <summary>Plans the deletion of the existing rules a rule_delete task names, one step per rule in its imported layer.</summary>

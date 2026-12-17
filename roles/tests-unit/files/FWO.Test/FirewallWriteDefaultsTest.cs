@@ -15,6 +15,7 @@ namespace FWO.Test
         private const int kGenericFirewallDeviceTypeId = 31;
         private const string kListValue = "[\"a\",\"b\"]";
         private const string kNameObjectsValue = "[{\"name\":\"a\"}]";
+        private const string kTimeFieldValue = ",\"time\":[\"a\"]";
 
         private static readonly List<int> kSupportedDeviceTypes =
         [
@@ -75,6 +76,10 @@ namespace FWO.Test
                 else if (kNameObjectPlaceholders.Contains(placeholder))
                 {
                     step.SetJson(placeholder, kNameObjectsValue);
+                }
+                else if (placeholder == FirewallWritePlaceholders.RuleTimeField)
+                {
+                    step.SetJson(placeholder, kTimeFieldValue);
                 }
                 else if (placeholder == FirewallWritePlaceholders.RulePosition)
                 {

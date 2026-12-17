@@ -213,7 +213,7 @@ namespace FWO.Test
             globalConfig.LangDict[GlobalConst.kEnglish]["E5604"] = "Time object name too long";
             SettingsModelling component = CreateComponent();
             SetPrivateProperty(component, "userConfig", UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false));
-            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectUserChars = 4 };
+            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectPrefix = "fwoT" };
             SetPrivateField(component, "namingConvention", namingConvention);
             List<string> messages = [];
             SetPrivateProperty(component, "DisplayMessageInUi",
@@ -224,19 +224,19 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages, Is.EqualTo(new List<string> { "Time object name too long" }));
-                Assert.That(namingConvention.TimeObjectUserChars, Is.EqualTo(4), "the entered value stays to be corrected by the user");
+                Assert.That(namingConvention.TimeObjectPrefix, Is.EqualTo("fwoT"), "the entered value stays to be corrected by the user");
             });
         }
 
-        /// <summary>Verifies the limit of user name characters: 11 minus the length of the date format.</summary>
-        [TestCase("yyMMdd", 5, false)]
-        [TestCase("yyMMdd", 6, true)]
-        [TestCase("yyyyMMdd", 3, false)]
-        [TestCase("yyyyMMdd", 4, true)]
-        public void TimeObjectNameTooLong_MarksTheFieldsBeyondElevenCharacters(string dateFormat, int userChars, bool tooLong)
+        /// <summary>Verifies the limit of the prefix: 11 minus the length of the date format.</summary>
+        [TestCase("yyMMdd", "fwoTi", false)]
+        [TestCase("yyMMdd", "fwoTim", true)]
+        [TestCase("yyyyMMdd", "fwo", false)]
+        [TestCase("yyyyMMdd", "fwoT", true)]
+        public void TimeObjectNameTooLong_MarksTheFieldsBeyondElevenCharacters(string dateFormat, string prefix, bool tooLong)
         {
             SettingsModelling component = CreateComponent();
-            SetPrivateField(component, "namingConvention", new ModellingNamingConvention { TimeObjectDateFormat = dateFormat, TimeObjectUserChars = userChars });
+            SetPrivateField(component, "namingConvention", new ModellingNamingConvention { TimeObjectDateFormat = dateFormat, TimeObjectPrefix = prefix });
 
             bool result = (bool)typeof(SettingsModelling).GetProperty("TimeObjectNameTooLong", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
             string invalidClass = (string)typeof(SettingsModelling).GetProperty("TimeObjectNameInvalidClass", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
@@ -257,20 +257,19 @@ namespace FWO.Test
             globalConfig.LangDict[GlobalConst.kEnglish]["time_object_name_end_date"] = "end date";
             SettingsModelling component = CreateComponent();
             UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
-            userConfig.User.Name = "admin";
             SetPrivateProperty(component, "userConfig", userConfig);
-            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectUserChars = 4 };
+            ModellingNamingConvention namingConvention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectPrefix = "fwoT" };
             SetPrivateField(component, "namingConvention", namingConvention);
 
             string lengthMessage = (string)GetPrivateMethod("TimeObjectNameLengthMessage").Invoke(component, null)!;
-            string withUserPart = (string)GetPrivateMethod("TimeObjectNameStructure").Invoke(component, null)!;
-            namingConvention.TimeObjectUserChars = 0;
+            string withPrefix = (string)GetPrivateMethod("TimeObjectNameStructure").Invoke(component, null)!;
+            namingConvention.TimeObjectPrefix = "";
             string onlyDate = (string)GetPrivateMethod("TimeObjectNameStructure").Invoke(component, null)!;
 
             Assert.Multiple(() =>
             {
                 Assert.That(lengthMessage, Is.EqualTo("8 + 4 = 12 > 11"));
-                Assert.That(withUserPart, Is.EqualTo("admi + end date"));
+                Assert.That(withPrefix, Is.EqualTo("fwoT + end date"));
                 Assert.That(onlyDate, Is.EqualTo("end date"));
             });
         }

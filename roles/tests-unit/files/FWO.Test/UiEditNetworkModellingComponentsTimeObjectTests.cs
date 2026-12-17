@@ -88,7 +88,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(markupWithTimeObject, Does.Contain("&lt;b&gt;x&lt;/b&gt;"));
-                Assert.That(markupWithTimeObject, Does.Contain("immediately"));
+                Assert.That(markupWithTimeObject, Does.Contain("until"));
                 Assert.That(connHandler.ActConn.TimeObjectId, Is.Null);
                 Assert.That(connHandler.ActConn.TimeObject, Is.Null);
                 Assert.That(changedCalls, Is.EqualTo(1));

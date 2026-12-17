@@ -2,6 +2,7 @@ using FWO.Basics;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using System.Globalization;
+using System.Text.Json;
 
 namespace FWO.ExternalSystems.FirewallWrite
 {
@@ -20,6 +21,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kTrue = "true";
         private const string kFalse = "false";
         private const string kTimeNotWritten = "the task restricts the rule in time; without it the rule would apply at all times";
+        private const string kNoTimeObjects = "the rules of this firewall have no time objects";
+        private const string kTimeFieldName = "time";
 
         /// <summary>Whether an element describes a time object.</summary>
         public static bool IsTimeElement(WfImplElement element) => element.Field == nameof(ElemFieldType.time);
@@ -74,15 +77,60 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Sets the time objects of a rule: the names of its time elements that are not removed, else the vendor's "any"
-        /// time. If the rule asks for a time object, or <paramref name="alwaysRequired"/> is set, the template must use
-        /// the time list, so that the time restriction is never dropped.
+        /// Sets the time objects of a new rule: the names of its time elements that are not removed, else the vendor's
+        /// "any" time. If the rule asks for a time object, the template must use the time list, so that the time
+        /// restriction is never dropped.
         /// </summary>
         /// <param name="step">The rule step.</param>
         /// <param name="implTask">The rule task.</param>
         /// <param name="profile">The vendor profile.</param>
-        /// <param name="alwaysRequired">True for a step that only changes the time of a rule.</param>
-        public static void SetRuleTimes(FirewallWriteStep step, WfImplTask implTask, FirewallVendorProfile profile, bool alwaysRequired = false)
+        public static void SetRuleTimes(FirewallWriteStep step, WfImplTask implTask, FirewallVendorProfile profile)
+        {
+            List<string> names = RuleTimeNames(implTask, profile);
+            if (names.Count == 0)
+            {
+                step.SetMissing(FirewallWritePlaceholders.RuleTimes, kNoTimeObjects, FirewallWriteErrorKind.Unsupported);
+            }
+            else
+            {
+                step.SetStringList(FirewallWritePlaceholders.RuleTimes, names);
+            }
+            if (HasRuleTime(implTask))
+            {
+                step.Require(FirewallWritePlaceholders.RuleTimes, kTimeNotWritten);
+            }
+        }
+
+        /// <summary>
+        /// Sets the time field of a rule change: the whole field with the time objects of the rule, e.g.
+        /// <c>,"time":["fwoT1"]</c>, if the task adds or removes a time object, else nothing, so that a change of other
+        /// fields keeps the time of the rule, also one set by hand. The template of a task that changes the time must use
+        /// the field, so that a restriction is neither dropped nor kept against the request.
+        /// </summary>
+        /// <param name="step">The rule step.</param>
+        /// <param name="implTask">The rule task.</param>
+        /// <param name="profile">The vendor profile.</param>
+        public static void SetRuleTimeField(FirewallWriteStep step, WfImplTask implTask, FirewallVendorProfile profile)
+        {
+            if (!ChangesRuleTime(implTask))
+            {
+                step.SetText(FirewallWritePlaceholders.RuleTimeField, "");
+                return;
+            }
+            List<string> names = RuleTimeNames(implTask, profile);
+            if (names.Count == 0)
+            {
+                step.SetMissing(FirewallWritePlaceholders.RuleTimeField, kNoTimeObjects, FirewallWriteErrorKind.Unsupported);
+            }
+            else
+            {
+                step.SetJson(FirewallWritePlaceholders.RuleTimeField, $",\"{kTimeFieldName}\":{JsonSerializer.Serialize(names)}");
+            }
+            step.Require(FirewallWritePlaceholders.RuleTimeField, kTimeNotWritten);
+        }
+
+        /// <summary>The names of the time elements of a rule task that are not removed, else the vendor's "any" time, if it has one.</summary>
+        private static List<string> RuleTimeNames(WfImplTask implTask, FirewallVendorProfile profile)
         {
             List<string> names = [.. implTask.ImplElements
                 .Where(element => IsTimeElement(element) && element.ImplAction != nameof(RequestAction.delete))
@@ -92,18 +140,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 names.Add(profile.AnyTimeName);
             }
-            if (names.Count == 0)
-            {
-                step.SetMissing(FirewallWritePlaceholders.RuleTimes, "the rules of this firewall have no time objects", FirewallWriteErrorKind.Unsupported);
-            }
-            else
-            {
-                step.SetStringList(FirewallWritePlaceholders.RuleTimes, names);
-            }
-            if (alwaysRequired || HasRuleTime(implTask))
-            {
-                step.Require(FirewallWritePlaceholders.RuleTimes, kTimeNotWritten);
-            }
+            return names;
         }
 
         /// <summary>

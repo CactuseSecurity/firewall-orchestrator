@@ -355,11 +355,11 @@
         return string.Join("<br>", lines);
     }
 
-    /// <summary>The period of a time element: its start, or "immediately" without one, and its end, both as instants in the zone of the user.</summary>
+    /// <summary>The period of a time element, start and end as instants in the zone of the user, see <see cref="DisplayService.DisplayTimePeriod"/>.</summary>
     private string DisplayPeriod(WfReqElement element)
     {
-        string start = element.StartTime == null ? userConfig.GetText("immediately") : userConfig.FormatTime(element.StartTime.Value);
-        return $"{start} - {userConfig.FormatTime(element.EndTime)}";
+        string? start = element.StartTime == null ? null : userConfig.FormatTime(element.StartTime.Value);
+        return DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatTime(element.EndTime));
     }
 
     private string DisplayServices(WfReqTask task)

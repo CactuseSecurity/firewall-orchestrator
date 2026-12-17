@@ -147,8 +147,8 @@
 
     private string DisplayPeriod(ModellingTimeObject timeObject)
     {
-        string start = timeObject.StartDate == null ? userConfig.GetText("immediately") : userConfig.FormatDate(timeObject.StartDate.Value);
-        return $"{start} - {userConfig.FormatDate(timeObject.EndDate)}";
+        string? start = timeObject.StartDate == null ? null : userConfig.FormatDate(timeObject.StartDate.Value);
+        return DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatDate(timeObject.EndDate));
     }
 
     private async Task TakeOver(ModellingTimeObject existing)

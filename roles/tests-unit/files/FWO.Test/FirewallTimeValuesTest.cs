@@ -10,7 +10,7 @@ namespace FWO.Test
 {
     /// <summary>
     /// Tests the time objects of the firewall write library: time object steps of object tasks, the time list of new
-    /// rules, the time step of changed rules and the refusal to write a rule without its requested time restriction.
+    /// rules, the time field of changed rules and the refusal to write a rule without its requested time restriction.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -22,7 +22,6 @@ namespace FWO.Test
         private static readonly DateTime kEnd = new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Utc).AddDays(1).AddTicks(-1);
         private static readonly List<FirewallWriteOperation> kTimeOperations =
             [FirewallWriteOperation.TimeCreate, FirewallWriteOperation.TimeModify, FirewallWriteOperation.TimeDelete];
-        private static readonly List<FirewallWriteOperation> kRuleAndTime = [FirewallWriteOperation.RuleModify, FirewallWriteOperation.RuleTimeModify];
 
         private static string Value(FirewallWriteStep step, string placeholder) => step.Values[placeholder].Value;
 
@@ -200,55 +199,59 @@ namespace FWO.Test
         [Test]
         public void RuleModify_WithoutTimeChangeKeepsTheTimeOfTheRule()
         {
-            List<FirewallWriteStep> withoutTime = Plan(RuleModify());
-            List<FirewallWriteStep> unchangedTime = Plan(RuleModify(Time(kTimeName, null, kEnd, RequestAction.unchanged)));
+            FirewallWriteStep withoutTime = Plan(RuleModify()).Single();
+            FirewallWriteStep unchangedTime = Plan(RuleModify(Time(kTimeName, null, kEnd, RequestAction.unchanged))).Single();
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(withoutTime.Single().Operation, Is.EqualTo(FirewallWriteOperation.RuleModify));
-                Assert.That(unchangedTime.Single().Operation, Is.EqualTo(FirewallWriteOperation.RuleModify));
-                Assert.That(FirewallWriteDefaults.GetTemplate(FirewallVendors.kCheckPointR8x, FirewallWriteOperation.RuleModify), Does.Not.Contain("time"));
+                Assert.That(withoutTime.Operation, Is.EqualTo(FirewallWriteOperation.RuleModify));
+                Assert.That(RenderCheckPointRuleModify(withoutTime)["time"], Is.Null, "without time change the call leaves the time of the rule as it is");
+                Assert.That(RenderCheckPointRuleModify(unchangedTime)["time"], Is.Null);
+                Assert.That(withoutTime.RequiredPlaceholders.Keys, Does.Not.Contain(FirewallWritePlaceholders.RuleTimeField));
             }
         }
 
         [Test]
-        public void RuleModify_AddedTimeIsSetInAStepOfItsOwn()
+        public void RuleModify_AddedTimeIsWrittenInTheSameCall()
         {
-            List<FirewallWriteStep> steps = Plan(RuleModify(Time("old", null, kStart, RequestAction.delete), Time(kTimeName, null, kEnd)));
-            FirewallWriteDefault shipped = FirewallWriteDefaults.Get(FirewallVendors.kCheckPointR8x, FirewallWriteOperation.RuleTimeModify)!;
-            JsonNode body = JsonNode.Parse(FirewallTemplateRenderer.Render(SetLayer(steps[1]), shipped.Endpoint, shipped.Template).Body!)!;
+            FirewallWriteStep step = Plan(RuleModify(Time("old", null, kStart, RequestAction.delete), Time(kTimeName, null, kEnd))).Single();
+            JsonNode body = RenderCheckPointRuleModify(step);
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(steps.Select(step => step.Operation), Is.EqualTo(kRuleAndTime));
-                Assert.That(Value(steps[1], FirewallWritePlaceholders.RuleTimes), Is.EqualTo($"[\"{kTimeName}\"]"));
+                Assert.That(step.Operation, Is.EqualTo(FirewallWriteOperation.RuleModify));
                 Assert.That(body["time"]!.AsArray().Single()!.GetValue<string>(), Is.EqualTo(kTimeName));
                 Assert.That(body["uid"]!.GetValue<string>(), Is.EqualTo("uid-1"));
+                Assert.That(body["service"], Is.Not.Null);
+                Assert.That(step.RequiredPlaceholders.Keys, Does.Contain(FirewallWritePlaceholders.RuleTimeField));
             }
         }
 
         [Test]
         public void RuleModify_RemovedTimeSetsTheRuleBackToAny()
         {
-            List<FirewallWriteStep> steps = Plan(RuleModify(Time(kTimeName, null, kEnd, RequestAction.delete)));
+            FirewallWriteStep step = Plan(RuleModify(Time(kTimeName, null, kEnd, RequestAction.delete))).Single();
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(steps.Select(step => step.Operation), Is.EqualTo(kRuleAndTime));
-                Assert.That(Value(steps[1], FirewallWritePlaceholders.RuleTimes), Is.EqualTo("[\"Any\"]"));
-                Assert.That(steps[1].RequiredPlaceholders.Keys, Does.Contain(FirewallWritePlaceholders.RuleTimes));
+                Assert.That(RenderCheckPointRuleModify(step)["time"]!.AsArray().Single()!.GetValue<string>(), Is.EqualTo("Any"));
+                Assert.That(step.RequiredPlaceholders.Keys, Does.Contain(FirewallWritePlaceholders.RuleTimeField));
             }
         }
 
         [Test]
-        public void RuleModify_OnVendorWithoutTimeStepFailsBeforeAnythingIsSent()
+        public void RuleModify_TemplateWithoutTimeFieldFailsBeforeAnythingIsSent()
         {
-            List<FirewallWriteStep> steps = Plan(RuleModify(Time(kTimeName, null, kEnd)), FirewallVendors.kFortiOsGateway);
+            FirewallWriteStep forti = Plan(RuleModify(Time(kTimeName, null, kEnd)), FirewallVendors.kFortiOsGateway).Single();
+            FirewallWriteDefault fortiDefault = FirewallWriteDefaults.Get(FirewallVendors.kFortiOsGateway, FirewallWriteOperation.RuleModify)!;
+            FirewallWriteStep checkPoint = SetLayer(Plan(RuleModify(Time(kTimeName, null, kEnd, RequestAction.delete))).Single());
+            FirewallWriteDefault checkPointDefault = FirewallWriteDefaults.Get(FirewallVendors.kCheckPointR8x, FirewallWriteOperation.RuleModify)!;
+            string customizedTemplate = checkPointDefault.Template.Replace(FirewallWritePlaceholders.RuleTimeField, "");
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(steps[^1].Operation, Is.EqualTo(FirewallWriteOperation.RuleTimeModify));
-                Assert.That(FirewallWriteDefaults.Get(FirewallVendors.kFortiOsGateway, FirewallWriteOperation.RuleTimeModify), Is.Null);
+                AssertKind(FirewallWriteErrorKind.Unsupported, () => FirewallTemplateRenderer.Render(forti, fortiDefault.Endpoint, fortiDefault.Template));
+                AssertKind(FirewallWriteErrorKind.Unsupported, () => FirewallTemplateRenderer.Render(checkPoint, checkPointDefault.Endpoint, customizedTemplate));
             }
         }
 
@@ -278,5 +281,11 @@ namespace FWO.Test
         }
 
         private static FirewallWriteStep SetLayer(FirewallWriteStep step) => step.SetText(FirewallWritePlaceholders.LayerName, "Network");
+
+        private static JsonNode RenderCheckPointRuleModify(FirewallWriteStep step)
+        {
+            FirewallWriteDefault shipped = FirewallWriteDefaults.Get(FirewallVendors.kCheckPointR8x, FirewallWriteOperation.RuleModify)!;
+            return JsonNode.Parse(FirewallTemplateRenderer.Render(SetLayer(step), shipped.Endpoint, shipped.Template).Body!)!;
+        }
     }
 }

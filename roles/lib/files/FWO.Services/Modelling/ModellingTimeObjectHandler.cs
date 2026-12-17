@@ -280,7 +280,7 @@ namespace FWO.Services.Modelling
                 StringComparer.OrdinalIgnoreCase);
             HashSet<string> foreignNames = new(firewallObjects.Select(timeObject => timeObject.Name).Where(name => !fwoNames.Contains(name)),
                 StringComparer.OrdinalIgnoreCase);
-            return ModellingTimeObjectNaming.FreeName(endDate, userConfig.User.Name, convention,
+            return ModellingTimeObjectNaming.FreeName(endDate, convention,
                 name => otherFwoNames.Contains(name) || foreignNames.Contains(name));
         }
 

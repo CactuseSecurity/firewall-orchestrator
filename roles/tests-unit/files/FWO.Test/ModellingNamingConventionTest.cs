@@ -219,18 +219,22 @@ namespace FWO.Test
         {
             ModellingNamingConvention old = ModellingNamingConvention.FromJson("{\"useAppPart\":true,\"freePartLength\":3}");
             ModellingNamingConvention invalid = ModellingNamingConvention.FromJson(
-                "{\"serviceGroupPattern\":null,\"timeObjectDateFormat\":\"MM/dd\",\"timeObjectUserChars\":9}");
-            ModellingNamingConvention tooManyChars = ModellingNamingConvention.FromJson("{\"timeObjectDateFormat\":\"yyMMdd\",\"timeObjectUserChars\":8}");
+                "{\"serviceGroupPattern\":null,\"timeObjectDateFormat\":\"MM/dd\",\"timeObjectPrefix\":\"abcdefghi\",\"timeObjectApproverPrefix\":null}");
+            ModellingNamingConvention tooLong = ModellingNamingConvention.FromJson("{\"timeObjectDateFormat\":\"yyMMdd\",\"timeObjectPrefix\":\" abcdefgh \"}");
+            ModellingNamingConvention approver = ModellingNamingConvention.FromJson("{\"timeObjectApproverPrefix\":\"apr\"}");
 
             Assert.Multiple(() =>
             {
                 Assert.That(old.ServiceGroupPattern, Is.EqualTo("SG"));
                 Assert.That(old.TimeObjectDateFormat, Is.EqualTo("yyyyMMdd"));
-                Assert.That(old.TimeObjectUserChars, Is.Zero);
+                Assert.That(old.TimeObjectPrefix, Is.Empty);
+                Assert.That(old.TimeObjectApproverPrefix, Is.Empty);
                 Assert.That(invalid.ServiceGroupPattern, Is.EqualTo("SG"));
                 Assert.That(invalid.TimeObjectDateFormat, Is.EqualTo("yyyyMMdd"));
-                Assert.That(invalid.TimeObjectUserChars, Is.EqualTo(3));
-                Assert.That(tooManyChars.TimeObjectUserChars, Is.EqualTo(5));
+                Assert.That(invalid.TimeObjectPrefix, Is.EqualTo("abc"));
+                Assert.That(invalid.TimeObjectApproverPrefix, Is.Empty);
+                Assert.That(tooLong.TimeObjectPrefix, Is.EqualTo("abcde"));
+                Assert.That(approver.TimeObjectApproverPrefix, Is.EqualTo("apr"), "the approver prefix is stored, though not used yet");
             });
         }
 

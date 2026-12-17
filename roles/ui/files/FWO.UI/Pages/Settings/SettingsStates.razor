@@ -103,11 +103,11 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <ReorderableRows TItem="WfStateActionDataHelper" Items="actState.Actions" TableRows="true" Disabled="!WriteAllowed"
+                            <ReorderableRows TItem="WfStateActionDataHelper" Items="actState.Actions" TableRows="true" Disabled="@(!WriteAllowed || actionChangeInProgress)"
                                              OnReordered="ActionsReordered">
                                 <RowTemplate Context="row">
                                     <td>
-                                        <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveActionFromState(row.Item)">
+                                        <button type="button" class="btn btn-sm btn-danger" disabled="@actionChangeInProgress" @onclick="() => RemoveActionFromState(row.Item)">
                                             @(DisplayService.DisplayButton(userConfig, "remove", Icons.Delete))</button>
                                     </td>
                                     <td>@row.Item.SortOrder</td>
@@ -203,6 +203,11 @@ else
     private bool EditExtStatesMode = false;
     private bool addActionInProgress = false;
     private bool saveInProgress = false;
+    /// <summary>
+    /// True while a removal or a new order of actions is being written. Further moves and removals wait for it, because
+    /// overlapping writes could finish in a different order and store an older order over a newer one.
+    /// </summary>
+    private bool actionChangeInProgress = false;
     private readonly HashSet<int> persistedNewStateActionIds = [];
 
     /// <summary>Collects the states whose actions create the external requests before the implementation tasks, see <see cref="WfState.CreatesExtRequestsBeforeImplTasks"/>.</summary>
@@ -610,6 +615,11 @@ else
     /// <param name="action">The action to remove.</param>
     private async Task RemoveActionFromState(WfStateActionDataHelper action)
     {
+        if (actionChangeInProgress)
+        {
+            return;
+        }
+        actionChangeInProgress = true;
         try
         {
             WfState editedState = actState;
@@ -632,6 +642,10 @@ else
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("edit_state"), "", true);
+        }
+        finally
+        {
+            actionChangeInProgress = false;
         }
     }
 
@@ -672,6 +686,7 @@ else
     /// </summary>
     private async Task ActionsReordered()
     {
+        actionChangeInProgress = true;
         try
         {
             WfState editedState = actState;
@@ -685,6 +700,10 @@ else
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("edit_state"), "", true);
+        }
+        finally
+        {
+            actionChangeInProgress = false;
         }
     }
 

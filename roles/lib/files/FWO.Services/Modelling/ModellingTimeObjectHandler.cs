@@ -74,6 +74,13 @@ namespace FWO.Services.Modelling
         /// <summary>Whether connections of apps the user may not change use the time object of the dialog.</summary>
         public bool UsedByOtherApps => Usage.Any(connection => !IsEditableApp(connection.AppId));
 
+        /// <summary>
+        /// Whether the entered end date lies before today, for a new time object or a changed end date: such a time object
+        /// would never apply. An expired time object whose end date is kept stays editable.
+        /// </summary>
+        public bool EndDateInPast => EndDate is DateOnly endDate && (AddMode || ActTimeObject.EndDate != endDate)
+            && ModellingTimeObject.HasEnded(endDate, userConfig.Today());
+
         /// <summary>Whether a connection belongs to an app the user may not change.</summary>
         public bool IsOtherApp(ModellingConnection connection) => !IsEditableApp(connection.AppId);
 
@@ -290,6 +297,11 @@ namespace FWO.Services.Modelling
             if (EndDate == null || (!StartImmediately && StartDate == null))
             {
                 displayMessageInUi(null, title, userConfig.GetText("E5102"), true);
+                return false;
+            }
+            if (EndDateInPast)
+            {
+                displayMessageInUi(null, title, userConfig.GetText("E9053"), true);
                 return false;
             }
             if (startDate > EndDate)

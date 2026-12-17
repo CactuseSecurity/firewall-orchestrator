@@ -76,6 +76,7 @@ namespace FWO.Test
                 ["delete_time_object"] = "delete",
                 ["remove_time_object_from_list"] = "remove",
                 ["E9052"] = "E9052",
+                ["E9053"] = "E9053",
                 ["fetch_data"] = "fetch"
             };
             return userConfig;
@@ -299,6 +300,39 @@ namespace FWO.Test
             {
                 Assert.That(withoutEnd, Is.Zero);
                 Assert.That(handler.SameEndDate.Single().Id, Is.EqualTo(7));
+            });
+        }
+
+        [Test]
+        public async Task Save_RefusesAnEndInThePastUnlessAnExpiredTimeObjectKeepsIt()
+        {
+            DateOnly pastEnd = new(2000, 1, 31);
+            TimeObjectApiConnection apiConnection = new();
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = pastEnd;
+            bool newInPast = handler.EndDateInPast;
+            ModellingTimeObject? newSaved = await handler.Save();
+
+            await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20000131", EndDate = pastEnd });
+            bool keptInPast = handler.EndDateInPast;
+            ModellingTimeObject? keptSaved = await handler.Save();
+
+            await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20000131", EndDate = pastEnd });
+            handler.EndDate = new DateOnly(2000, 2, 29);
+            bool changedInPast = handler.EndDateInPast;
+            ModellingTimeObject? changedSaved = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(newInPast, Is.True);
+                Assert.That(newSaved, Is.Null, "a new time object ending in the past would never apply");
+                Assert.That(keptInPast, Is.False);
+                Assert.That(keptSaved?.Id, Is.EqualTo(3), "an expired time object stays editable while its end is kept");
+                Assert.That(changedInPast, Is.True);
+                Assert.That(changedSaved, Is.Null, "a changed end in the past is refused");
+                Assert.That(messages, Is.EqualTo(new List<string> { "E9053", "E9053" }));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.newTimeObject));
             });
         }
 

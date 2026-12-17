@@ -54,6 +54,8 @@ namespace FWO.Test
                 Assert.That(timeObject.HasPeriod(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15)), Is.False);
                 Assert.That(timeObject.IsExpired(kToday), Is.True);
                 Assert.That(timeObject.IsExpired(new DateOnly(2026, 12, 15)), Is.False);
+                Assert.That(ModellingTimeObject.HasEnded(new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 15)), Is.True);
+                Assert.That(ModellingTimeObject.HasEnded(new DateOnly(2026, 12, 15), new DateOnly(2026, 12, 15)), Is.False, "the end day is still valid");
                 Assert.That(copy.Name, Is.EqualTo(timeObject.Name));
                 Assert.That(copy.HasPeriod(timeObject.StartDate, timeObject.EndDate), Is.True);
                 Assert.That(ModellingTimeObject.DbDate(new DateOnly(2026, 1, 5)), Is.EqualTo("2026-01-05"));

@@ -59,7 +59,10 @@ namespace FWO.Data.Modelling
         public bool HasPeriod(DateOnly? startDate, DateOnly endDate) => StartDate == startDate && EndDate == endDate;
 
         /// <summary>Whether the validity has ended before the given day.</summary>
-        public bool IsExpired(DateOnly today) => EndDate < today;
+        public bool IsExpired(DateOnly today) => HasEnded(EndDate, today);
+
+        /// <summary>Whether a validity with the given end date has ended before the given day, so that it never applies any more.</summary>
+        public static bool HasEnded(DateOnly endDate, DateOnly today) => endDate < today;
 
         /// <summary>
         /// A start that is not in the future means "at once": the firewall treats a past start like an immediate one,

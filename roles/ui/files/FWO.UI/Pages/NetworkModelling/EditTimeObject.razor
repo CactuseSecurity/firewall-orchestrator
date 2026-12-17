@@ -25,9 +25,18 @@
             <div class="form-group row mt-2">
                 <label for="timeObjectEnd" class="col-sm-4 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9089"))">@(userConfig.GetText("end_date"))*:</label>
                 <div class="col-sm-5">
-                    <input id="timeObjectEnd" type="date" class="form-control form-control-sm" disabled="@ReadOnly" @bind="Handler.EndDate" @bind:after="Handler.RefreshSuggestions" />
+                    <input id="timeObjectEnd" type="date" class="form-control form-control-sm @(Handler.EndDateInPast ? "is-invalid" : "")" disabled="@ReadOnly"
+                        aria-describedby="timeObjectEndFeedback" @bind="Handler.EndDate" @bind:after="Handler.RefreshSuggestions" />
                 </div>
             </div>
+            @if (Handler.EndDateInPast)
+            {
+                <div class="row">
+                    <div id="timeObjectEndFeedback" class="col-sm-8 offset-sm-4 text-danger" aria-live="polite">
+                        <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("E9053"))
+                    </div>
+                </div>
+            }
             @if (Handler.AddMode && Handler.SameEndDate.Count > 0)
             {
                 <h6 class="mt-3">@(userConfig.GetText("time_object_same_end"))</h6>

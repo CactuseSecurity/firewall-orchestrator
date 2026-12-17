@@ -71,6 +71,28 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task EditTimeObject_MarksAnEndInThePast()
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            handler.Create();
+
+            IRenderedComponent<EditTimeObject> component = context.Render<EditTimeObject>(parameters => parameters
+                .Add(editor => editor.Display, true)
+                .Add(editor => editor.Handler, handler));
+            bool markedWithoutEnd = component.FindAll("#timeObjectEndFeedback").Count > 0;
+            handler.EndDate = new DateOnly(2000, 1, 31);
+            component.Render();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(markedWithoutEnd, Is.False);
+                Assert.That(component.Find("#timeObjectEndFeedback").TextContent, Does.Contain("E9053"));
+                Assert.That(component.Find("#timeObjectEnd").ClassList, Does.Contain("is-invalid"));
+            });
+        }
+
+        [Test]
         public async Task ConnTimeObject_ShowsAndRemovesTheTimeObjectOfTheConnection()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);

@@ -1,0 +1,130 @@
+import fwo_const
+import pytest
+from fwo_exceptions import FwoImporterError
+from netaddr import IPNetwork
+from utils.vendor_normalization import (
+    build_ordered_rulebase_links,
+    create_any_network_object,
+    create_any_service_object,
+    create_dynamic_network_object,
+    create_named_service_object,
+    create_service_group,
+    dict_list,
+    join_refs_and_names,
+    network_object_from_ip_literal,
+    parse_port_range,
+)
+
+
+@pytest.mark.parametrize(
+    ("literal", "obj_typ", "ip_start", "ip_end"),
+    [
+        ("10.0.0.1", "host", "10.0.0.1/32", "10.0.0.1/32"),
+        ("10.0.0.1/32", "host", "10.0.0.1/32", "10.0.0.1/32"),
+        ("10.0.0.0/24", "network", "10.0.0.0/32", "10.0.0.255/32"),
+        ("10.0.0.0/255.255.255.0", "network", "10.0.0.0/32", "10.0.0.255/32"),
+        ("10.0.0.1-10.0.0.9", "ip_range", "10.0.0.1/32", "10.0.0.9/32"),
+        ("10.0.0.5 - 10.0.0.5", "host", "10.0.0.5/32", "10.0.0.5/32"),
+        ("2001:db8::1", "host", "2001:db8::1/128", "2001:db8::1/128"),
+        ("2001:db8::/64", "network", "2001:db8::/128", "2001:db8::ffff:ffff:ffff:ffff/128"),
+    ],
+)
+def test_network_object_from_ip_literal(literal: str, obj_typ: str, ip_start: str, ip_end: str) -> None:
+    nw_obj = network_object_from_ip_literal(literal)
+
+    assert nw_obj is not None
+    assert nw_obj.obj_uid == literal.strip()
+    assert nw_obj.obj_name == literal.strip()
+    assert nw_obj.obj_typ == obj_typ
+    assert nw_obj.obj_ip == IPNetwork(ip_start)
+    assert nw_obj.obj_ip_end == IPNetwork(ip_end)
+
+
+@pytest.mark.parametrize(
+    "literal",
+    ["", "   ", "web-server", "10.0.0.9-10.0.0.1", "10.0.0.1-2001:db8::1", "10.0.0.1-foo", "300.1.1.1"],
+)
+def test_network_object_from_ip_literal_rejects_non_literals(literal: str) -> None:
+    assert network_object_from_ip_literal(literal) is None
+
+
+def test_network_object_from_ip_literal_keeps_given_uid_name_and_comment() -> None:
+    nw_obj = network_object_from_ip_literal("10.1.1.1", uid="obj-1", name="server", comment="a server")
+
+    assert nw_obj is not None
+    assert (nw_obj.obj_uid, nw_obj.obj_name, nw_obj.obj_comment) == ("obj-1", "server", "a server")
+
+
+def test_any_and_placeholder_objects() -> None:
+    any_nw = create_any_network_object("any", "Any")
+    any_svc = create_any_service_object("any", "Any")
+    dynamic = create_dynamic_network_object("geo", "Germany", "country")
+    named = create_named_service_object("app", "ssl", "application")
+
+    assert any_nw.obj_ip == IPNetwork(fwo_const.ANY_IP_START)
+    assert any_nw.obj_ip_end == IPNetwork(fwo_const.ANY_IP_END)
+    assert any_svc.ip_proto == fwo_const.ANY_IP_PROTOCOL_ID
+    assert any_svc.svc_port is None
+    assert any_svc.svc_port_end is None
+    assert dynamic.obj_typ == "dynamic_net_obj"
+    assert dynamic.obj_ip is None
+    assert named.ip_proto is None
+    assert named.svc_typ == "simple"
+
+
+def test_create_service_group() -> None:
+    group = create_service_group("grp", "group", ["a", "b"])
+    empty_group = create_service_group("empty", "empty", [])
+
+    assert group.svc_typ == "group"
+    assert group.svc_member_refs == "a|b"
+    assert group.svc_member_names == "a|b"
+    assert empty_group.svc_member_refs is None
+
+
+@pytest.mark.parametrize(
+    ("port_text", "expected"), [("80", (80, 80)), (" 1000-2000 ", (1000, 2000)), ("0-65535", (0, 65535))]
+)
+def test_parse_port_range(port_text: str, expected: tuple[int, int]) -> None:
+    assert parse_port_range(port_text) == expected
+
+
+@pytest.mark.parametrize("port_text", ["", "http", "90-80", "70000", "-1", "1-2-3"])
+def test_parse_port_range_rejects_invalid_ports(port_text: str) -> None:
+    with pytest.raises(FwoImporterError):
+        parse_port_range(port_text)
+
+
+def test_build_ordered_rulebase_links() -> None:
+    links = build_ordered_rulebase_links([("first", True), ("second", False), ("third", True)])
+
+    assert [(link.from_rulebase_uid, link.to_rulebase_uid) for link in links] == [
+        (None, "first"),
+        ("first", "second"),
+        ("second", "third"),
+    ]
+    assert [link.is_initial for link in links] == [True, False, False]
+    assert [link.is_global for link in links] == [True, False, True]
+    assert all(link.link_type == "ordered" and not link.is_section for link in links)
+
+
+def test_build_ordered_rulebase_links_without_rulebases() -> None:
+    assert build_ordered_rulebase_links([]) == []
+
+
+def test_join_refs_and_names_sorts_by_name_and_drops_duplicate_uids() -> None:
+    refs, names = join_refs_and_names([("uid-b", "beta"), ("uid-a", "alpha"), ("uid-b", "beta"), ("uid-c", "alpha")])
+
+    assert refs == "uid-a|uid-c|uid-b"
+    assert names == "alpha|alpha|beta"
+
+
+def test_join_refs_and_names_empty() -> None:
+    assert join_refs_and_names([]) == ("", "")
+
+
+def test_dict_list() -> None:
+    assert dict_list([{"a": 1}, "skip", 3, {"b": 2}]) == [{"a": 1}, {"b": 2}]
+    assert dict_list({"a": 1}) == [{"a": 1}]
+    assert dict_list(None) == []
+    assert dict_list("text") == []

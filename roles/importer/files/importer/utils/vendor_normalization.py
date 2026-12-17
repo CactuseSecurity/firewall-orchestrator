@@ -1,0 +1,232 @@
+"""Normalization helpers shared by the vendor importer modules (IP literals, any objects, ports, rulebase links)."""
+
+from __future__ import annotations
+
+from typing import Any, cast
+
+import fwo_const
+from fwo_exceptions import FwoImporterError
+from models.networkobject import NetworkObject
+from models.rulebase_link import RulebaseLinkUidBased
+from models.serviceobject import ServiceObject
+from netaddr import AddrFormatError, IPAddress, IPNetwork
+
+IPV4_VERSION = 4
+IPV4_HOST_BITS = 32
+IPV6_HOST_BITS = 128
+PORT_MIN = 0
+PORT_MAX = 65535
+IP_RANGE_SEPARATOR = "-"
+CREATED_OBJECT_COMMENT = "object created by FWO importer"
+
+
+def host_network(address: IPAddress) -> IPNetwork:
+    """Return the single-address network (/32 or /128) of an IP address."""
+    host_bits = IPV4_HOST_BITS if address.version == IPV4_VERSION else IPV6_HOST_BITS
+    return IPNetwork(f"{address}/{host_bits}")
+
+
+def _parse_ip_range_literal(literal: str) -> tuple[IPAddress, IPAddress] | None:
+    start_raw, end_raw = literal.split(IP_RANGE_SEPARATOR, 1)
+    try:
+        ip_start = IPAddress(start_raw.strip())
+        ip_end = IPAddress(end_raw.strip())
+    except (AddrFormatError, ValueError):
+        return None
+    if ip_start.version != ip_end.version or ip_start > ip_end:
+        return None
+    return ip_start, ip_end
+
+
+def _parse_ip_network_literal(literal: str) -> tuple[IPAddress, IPAddress, bool] | None:
+    try:
+        network = IPNetwork(literal.strip())
+    except (AddrFormatError, ValueError, TypeError):
+        return None
+    ip_start = IPAddress(network.first, network.version)
+    ip_end = IPAddress(network.last, network.version)
+    return ip_start, ip_end, network.size > 1
+
+
+def network_object_from_ip_literal(
+    literal: str, uid: str | None = None, name: str | None = None, comment: str | None = None
+) -> NetworkObject | None:
+    """
+    Normalize an IP literal into a network object.
+
+    Accepted literals are single addresses, CIDR prefixes, address/netmask pairs and ranges 'start-end', IPv4 or IPv6.
+
+    Args:
+        literal: The IP literal.
+        uid: The uid of the object, the literal itself if not given.
+        name: The name of the object, the literal itself if not given.
+        comment: An optional comment.
+
+    Returns:
+        NetworkObject | None: The network object (host, network or ip_range), None if the literal is no IP literal.
+
+    """
+    literal = literal.strip()
+    if not literal:
+        return None
+    obj_typ = "host"
+    if IP_RANGE_SEPARATOR in literal:
+        bounds = _parse_ip_range_literal(literal)
+        if bounds is None:
+            return None
+        ip_start, ip_end = bounds
+        if ip_start != ip_end:
+            obj_typ = "ip_range"
+    else:
+        parsed = _parse_ip_network_literal(literal)
+        if parsed is None:
+            return None
+        ip_start, ip_end, is_network = parsed
+        if is_network:
+            obj_typ = "network"
+    return NetworkObject(
+        obj_uid=uid or literal,
+        obj_name=name or literal,
+        obj_typ=obj_typ,
+        obj_ip=host_network(ip_start),
+        obj_ip_end=host_network(ip_end),
+        obj_color=fwo_const.DEFAULT_COLOR,
+        obj_comment=comment,
+    )
+
+
+def create_any_network_object(uid: str, name: str, comment: str = CREATED_OBJECT_COMMENT) -> NetworkObject:
+    """Create the network object for a vendor's 'any' address (the full IPv4 range, as in the other importers)."""
+    return NetworkObject(
+        obj_uid=uid,
+        obj_name=name,
+        obj_typ="network",
+        obj_ip=IPNetwork(fwo_const.ANY_IP_START),
+        obj_ip_end=IPNetwork(fwo_const.ANY_IP_END),
+        obj_color=fwo_const.DEFAULT_COLOR,
+        obj_comment=comment,
+    )
+
+
+def create_dynamic_network_object(uid: str, name: str, comment: str | None = None) -> NetworkObject:
+    """Create a network object whose addresses are not known statically (tags, regions, external lists, ...)."""
+    return NetworkObject(
+        obj_uid=uid,
+        obj_name=name,
+        obj_typ="dynamic_net_obj",
+        obj_color=fwo_const.DEFAULT_COLOR,
+        obj_comment=comment,
+    )
+
+
+def create_any_service_object(uid: str, name: str, comment: str = CREATED_OBJECT_COMMENT) -> ServiceObject:
+    """Create the protocol-agnostic 'any' service (ip_proto -1 without ports)."""
+    return ServiceObject(
+        svc_uid=uid,
+        svc_name=name,
+        svc_typ="simple",
+        ip_proto=fwo_const.ANY_IP_PROTOCOL_ID,
+        svc_color=fwo_const.DEFAULT_COLOR,
+        svc_comment=comment,
+    )
+
+
+def create_named_service_object(uid: str, name: str, comment: str | None = None) -> ServiceObject:
+    """Create a service object without protocol and ports, e.g. for an application or a non-IP service."""
+    return ServiceObject(
+        svc_uid=uid,
+        svc_name=name,
+        svc_typ="simple",
+        svc_color=fwo_const.DEFAULT_COLOR,
+        svc_comment=comment,
+    )
+
+
+def create_service_group(uid: str, name: str, member_refs: list[str], comment: str | None = None) -> ServiceObject:
+    """Create a service group, member names are the member uids."""
+    refs, names = join_refs_and_names([(member_ref, member_ref) for member_ref in member_refs])
+    return ServiceObject(
+        svc_uid=uid,
+        svc_name=name,
+        svc_typ="group",
+        svc_member_refs=refs or None,
+        svc_member_names=names or None,
+        svc_color=fwo_const.DEFAULT_COLOR,
+        svc_comment=comment,
+    )
+
+
+def parse_port_range(port_text: str) -> tuple[int, int]:
+    """
+    Parse a port or port range ('80', '1000-2000').
+
+    Raises:
+        FwoImporterError: If the text is no valid port or port range.
+
+    Returns:
+        tuple[int, int]: Start and end port, both equal for a single port.
+
+    """
+    start_raw, _, end_raw = port_text.strip().partition(IP_RANGE_SEPARATOR)
+    try:
+        port_start = int(start_raw)
+        port_end = int(end_raw) if end_raw else port_start
+    except ValueError:
+        raise FwoImporterError(f"invalid port or port range '{port_text}'") from None
+    if not PORT_MIN <= port_start <= port_end <= PORT_MAX:
+        raise FwoImporterError(f"invalid port or port range '{port_text}'")
+    return port_start, port_end
+
+
+def build_ordered_rulebase_links(rulebases: list[tuple[str, bool]]) -> list[RulebaseLinkUidBased]:
+    """
+    Chain rulebases in processing order: the first one is the initial rulebase, each other one follows its predecessor.
+
+    Args:
+        rulebases: The rulebase uids in processing order, each with a flag whether it belongs to the super manager.
+
+    Returns:
+        list[RulebaseLinkUidBased]: The links of one gateway.
+
+    """
+    links: list[RulebaseLinkUidBased] = []
+    previous_uid: str | None = None
+    for rulebase_uid, is_global in rulebases:
+        links.append(
+            RulebaseLinkUidBased(
+                from_rulebase_uid=previous_uid,
+                to_rulebase_uid=rulebase_uid,
+                link_type="ordered",
+                is_initial=previous_uid is None,
+                is_global=is_global,
+                is_section=False,
+            )
+        )
+        previous_uid = rulebase_uid
+    return links
+
+
+def join_refs_and_names(refs_and_names: list[tuple[str, str]]) -> tuple[str, str]:
+    """
+    Join (uid, name) pairs into the delimited refs and names of a rule field or group, each uid only once.
+
+    The pairs are sorted by name (then uid), so that a changed order on the device does not show up as a change.
+
+    Returns:
+        tuple[str, str]: The joined uids and the joined names.
+
+    """
+    unique_pairs = dict(refs_and_names)
+    sorted_pairs = sorted(unique_pairs.items(), key=lambda pair: (pair[1], pair[0]))
+    refs = fwo_const.LIST_DELIMITER.join(uid for uid, _ in sorted_pairs)
+    names = fwo_const.LIST_DELIMITER.join(name for _, name in sorted_pairs)
+    return refs, names
+
+
+def dict_list(value: object) -> list[dict[str, Any]]:
+    """Return the dict elements of a JSON list (a single dict as list of one), nothing for any other value."""
+    if isinstance(value, dict):
+        return [cast("dict[str, Any]", value)]
+    if not isinstance(value, list):
+        return []
+    return [cast("dict[str, Any]", item) for item in cast("list[object]", value) if isinstance(item, dict)]

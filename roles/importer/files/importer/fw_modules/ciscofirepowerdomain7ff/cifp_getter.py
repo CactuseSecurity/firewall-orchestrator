@@ -1,0 +1,347 @@
+"""Read the configuration of a Cisco Secure Firewall Management Center (FMC) via its REST API."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import TYPE_CHECKING, Any, TypeVar, cast
+from urllib.parse import quote
+
+import fwo_globals
+import requests
+from fw_modules.ciscofirepowerdomain7ff import cifp_const
+from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import (
+    FmcDomainRef,
+    find_domain,
+    get_global_domain,
+    get_importable_devices,
+    get_importable_sub_managers,
+    match_fmc_device,
+)
+from fw_modules.ciscofirepowerdomain7ff.cifp_models import (
+    FmcAccessPolicy,
+    FmcAccessRule,
+    FmcDevice,
+    FmcDomainConfig,
+    FmcNativeConfig,
+    FmcNetworkGroup,
+    FmcNetworkObject,
+    FmcOwnedObject,
+    FmcPortGroup,
+    FmcPortObject,
+    FmcRef,
+)
+from fwo_const import FWO_HTTP_TIMEOUT
+from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
+from fwo_log import FWOLogger
+from pydantic import BaseModel, TypeAdapter, ValidationError
+from utils.vendor_normalization import dict_list
+
+if TYPE_CHECKING:
+    from models.management import Management
+
+T = TypeVar("T", bound=BaseModel)
+
+HTTP_OK = 200
+HTTP_NO_CONTENT = 204
+HTTP_UNAUTHORIZED = 401
+HTTP_NOT_FOUND = 404
+HTTP_TOO_MANY_REQUESTS = 429
+MAX_ERROR_TEXT_LENGTH = 500
+
+
+def build_api_url(hostname: str, port: int | None) -> str:
+    port_suffix = f":{port}" if port else ""
+    return f"https://{hostname}{port_suffix}{cifp_const.FMC_API_PATH}"
+
+
+def parse_domains_header(domains_header: str | None) -> list[FmcDomainRef]:
+    """
+    Parse the DOMAINS header of the token answer: a JSON list of {"name": ..., "uuid": ...}.
+
+    Raises:
+        FwLoginFailedError: If the header is missing or malformed.
+
+    """
+    try:
+        domains = json.loads(domains_header or "")
+    except ValueError:
+        raise FwLoginFailedError("FMC login returned no valid domain list") from None
+    if not isinstance(domains, list):
+        raise FwLoginFailedError("FMC login returned no valid domain list")
+    domain_refs: list[FmcDomainRef] = []
+    for domain in cast("list[Any]", domains):
+        if isinstance(domain, dict) and "uuid" in domain and "name" in domain:
+            domain_dict = cast("dict[str, Any]", domain)
+            domain_refs.append(FmcDomainRef(uid=str(domain_dict["uuid"]), name=str(domain_dict["name"])))
+    if not domain_refs:
+        raise FwLoginFailedError("FMC login returned no domain")
+    return domain_refs
+
+
+def get_retry_seconds(response: requests.Response) -> float:
+    """Seconds to wait after a rate limited call: the Retry-After header if usable, else a default, both capped."""
+    retry_after = response.headers.get("Retry-After", "")
+    seconds = float(retry_after) if retry_after.isdigit() else float(cifp_const.FMC_DEFAULT_RETRY_SECONDS)
+    return min(seconds, float(cifp_const.FMC_MAX_RETRY_SECONDS))
+
+
+class FmcClient:
+    """An authenticated FMC API session with token refresh, rate limit handling and paging."""
+
+    def __init__(self, session: requests.Session, api_url: str) -> None:
+        self.session = session
+        self.api_url = api_url
+        self.access_token = ""
+        self.refresh_token = ""
+        self.refresh_count = 0
+
+    def _post(self, resource: str, headers: dict[str, str], auth: tuple[str, str] | None = None) -> requests.Response:
+        # tokens and credentials must only reach the configured FMC, so redirects are not followed
+        return self.session.post(
+            self.api_url + resource, headers=headers, auth=auth, timeout=FWO_HTTP_TIMEOUT, allow_redirects=False
+        )
+
+    def _set_tokens(self, response: requests.Response) -> None:
+        access_token = response.headers.get(cifp_const.FMC_ACCESS_TOKEN_HEADER)
+        if not access_token:
+            raise FwLoginFailedError("FMC returned no access token")
+        self.access_token = access_token
+        self.refresh_token = response.headers.get(cifp_const.FMC_REFRESH_TOKEN_HEADER, "")
+
+    def login(self, user: str, password: str) -> list[FmcDomainRef]:
+        """
+        Generate an access token.
+
+        Raises:
+            FwLoginFailedError: If the login fails.
+
+        Returns:
+            list[FmcDomainRef]: The domains the user can access.
+
+        """
+        try:
+            response = self._post(cifp_const.FMC_TOKEN_RESOURCE, headers={}, auth=(user, password))
+        except requests.exceptions.RequestException as request_error:
+            raise FwLoginFailedError(f"FMC login to {self.api_url} failed ({type(request_error).__name__})") from None
+        if response.status_code not in (HTTP_OK, HTTP_NO_CONTENT):
+            raise FwLoginFailedError(f"FMC login to {self.api_url} failed with HTTP status {response.status_code}")
+        self._set_tokens(response)
+        return parse_domains_header(response.headers.get(cifp_const.FMC_DOMAINS_HEADER))
+
+    def _refresh(self) -> None:
+        if self.refresh_count >= cifp_const.FMC_MAX_TOKEN_REFRESHES or not self.refresh_token:
+            raise FwLoginFailedError("FMC access token expired and cannot be refreshed any more")
+        self.refresh_count += 1
+        try:
+            response = self._post(
+                cifp_const.FMC_REFRESH_RESOURCE,
+                headers={
+                    cifp_const.FMC_ACCESS_TOKEN_HEADER: self.access_token,
+                    cifp_const.FMC_REFRESH_TOKEN_HEADER: self.refresh_token,
+                },
+            )
+        except requests.exceptions.RequestException as request_error:
+            raise FwLoginFailedError(f"FMC token refresh failed ({type(request_error).__name__})") from None
+        if response.status_code not in (HTTP_OK, HTTP_NO_CONTENT):
+            raise FwLoginFailedError(f"FMC token refresh failed with HTTP status {response.status_code}")
+        self._set_tokens(response)
+
+    def logout(self) -> None:
+        """Revoke the access token; a failure is only logged, the token expires anyway."""
+        if not self.access_token:
+            return
+        try:
+            self._post(cifp_const.FMC_REVOKE_RESOURCE, headers={cifp_const.FMC_ACCESS_TOKEN_HEADER: self.access_token})
+        except requests.exceptions.RequestException as request_error:
+            FWOLogger.warning(f"logout from FMC failed ({type(request_error).__name__}), ignoring it")
+        self.access_token = ""
+
+    def get(self, url: str, params: dict[str, Any]) -> requests.Response:
+        """GET a url, waiting on rate limiting and refreshing an expired token."""
+        rate_limit_retries = 0
+        while True:
+            try:
+                response = self.session.get(
+                    url,
+                    params=params,
+                    headers={cifp_const.FMC_ACCESS_TOKEN_HEADER: self.access_token},
+                    timeout=FWO_HTTP_TIMEOUT,
+                    allow_redirects=False,
+                )
+            except requests.exceptions.RequestException as request_error:
+                raise FwApiCallFailedError(f"FMC API call to {url} failed ({type(request_error).__name__})") from None
+            if response.status_code == HTTP_UNAUTHORIZED:
+                self._refresh()
+            elif (
+                response.status_code == HTTP_TOO_MANY_REQUESTS
+                and rate_limit_retries < cifp_const.FMC_MAX_RATE_LIMIT_RETRIES
+            ):
+                rate_limit_retries += 1
+                time.sleep(get_retry_seconds(response))
+            else:
+                return response
+
+    def get_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        result = self.get_json_or_none(url, params, allow_not_found=False)
+        if result is None:
+            raise FwApiCallFailedError(f"FMC API call to {url} found nothing")
+        return result
+
+    def get_json_or_none(self, url: str, params: dict[str, Any], allow_not_found: bool) -> dict[str, Any] | None:
+        """GET a JSON object; None if the resource is not found and that is allowed."""
+        response = self.get(url, params)
+        if allow_not_found and response.status_code == HTTP_NOT_FOUND:
+            return None
+        if response.status_code != HTTP_OK:
+            raise FwApiCallFailedError(
+                f"FMC API call to {url} failed with HTTP status {response.status_code}: "
+                f"{response.text[:MAX_ERROR_TEXT_LENGTH]}"
+            )
+        try:
+            result = response.json()
+        except ValueError:
+            raise FwApiCallFailedError(f"FMC API call to {url} returned no JSON") from None
+        if not isinstance(result, dict):
+            raise FwApiCallFailedError(f"FMC API call to {url} returned an unexpected answer")
+        return cast("dict[str, Any]", result)
+
+    def domain_url(self, domain_uid: str, resource: str) -> str:
+        return f"{self.api_url}{cifp_const.FMC_CONFIG_DOMAIN_PATH}{quote(domain_uid, safe='')}/{resource}"
+
+    def get_all(self, domain_uid: str, resource: str, optional: bool = False) -> list[dict[str, Any]]:
+        """
+        Read all items of a list resource in a domain (expanded), page by page.
+
+        Args:
+            domain_uid: The domain.
+            resource: The resource below the domain, e.g. object/hosts.
+            optional: Return no items instead of failing if the FMC does not know the resource (older versions).
+
+        Raises:
+            FwApiCallFailedError: If a call fails, a page repeats items or paging does not end.
+
+        """
+        url = self.domain_url(domain_uid, resource)
+        items: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for _ in range(cifp_const.FMC_MAX_PAGES):
+            params = {"offset": len(items), "limit": cifp_const.FMC_PAGE_SIZE, "expanded": "true"}
+            page = self.get_json_or_none(url, params, allow_not_found=optional and not items)
+            if page is None:
+                FWOLogger.warning(f"FMC does not know {resource}, skipping it")
+                return []
+            page_items = dict_list(page.get("items"))
+            page_ids = {str(item["id"]) for item in page_items if "id" in item}
+            if page_ids and page_ids <= seen_ids:
+                raise FwApiCallFailedError(f"FMC API call to {url} returned a page of items read before")
+            seen_ids |= page_ids
+            items.extend(page_items)
+            paging = dict_list(page.get("paging"))
+            total = paging[0].get("count") if paging else None
+            if not page_items or not isinstance(total, int) or len(items) >= total:
+                return items
+        raise FwApiCallFailedError(f"FMC API call to {url} exceeded {cifp_const.FMC_MAX_PAGES} pages")
+
+
+def parse_items(model_class: type[T], items: list[dict[str, Any]], context: str) -> list[T]:
+    adapter: TypeAdapter[list[T]] = TypeAdapter(cast("Any", list[model_class]))
+    try:
+        return adapter.validate_python(items)
+    except ValidationError as validation_error:
+        raise FwApiCallFailedError(f"unexpected FMC {context}: {validation_error}") from None
+
+
+def fetch_objects(client: FmcClient, domain_config: FmcDomainConfig) -> None:
+    domain_uid = domain_config.domain_uid
+    for resource in cifp_const.FMC_NETWORK_OBJECT_RESOURCES:
+        domain_config.network_objects += parse_items(FmcNetworkObject, client.get_all(domain_uid, resource), resource)
+    domain_config.network_objects += parse_items(
+        FmcNetworkObject, client.get_all(domain_uid, cifp_const.FMC_FQDN_RESOURCE, optional=True), "fqdns"
+    )
+    domain_config.network_groups = parse_items(
+        FmcNetworkGroup, client.get_all(domain_uid, cifp_const.FMC_NETWORK_GROUP_RESOURCE), "network groups"
+    )
+    for resource in cifp_const.FMC_PORT_OBJECT_RESOURCES:
+        domain_config.port_objects += parse_items(FmcPortObject, client.get_all(domain_uid, resource), resource)
+    domain_config.port_groups = parse_items(
+        FmcPortGroup, client.get_all(domain_uid, cifp_const.FMC_PORT_GROUP_RESOURCE), "port groups"
+    )
+    domain_config.security_zones = parse_items(
+        FmcRef, client.get_all(domain_uid, cifp_const.FMC_SECURITY_ZONE_RESOURCE), "security zones"
+    )
+
+
+def fetch_access_policy(client: FmcClient, domain_uid: str, policy_id: str) -> FmcAccessPolicy:
+    """Read an access policy with its owning domain and its rules in rule order."""
+    policy_resource = f"{cifp_const.FMC_ACCESS_POLICY_RESOURCE}/{quote(policy_id, safe='')}"
+    policy = parse_items(
+        FmcOwnedObject, [client.get_json(client.domain_url(domain_uid, policy_resource), {})], "access policy"
+    )[0]
+    rules = parse_items(
+        FmcAccessRule, client.get_all(domain_uid, f"{policy_resource}/accessrules"), f"rules of policy {policy.name}"
+    )
+    rules.sort(key=lambda rule: rule.metadata.rule_index if rule.metadata and rule.metadata.rule_index else 0)
+    return FmcAccessPolicy(id=policy.id, name=policy.name, owner_domain_uid=policy.owner_domain_uid, rules=rules)
+
+
+def fetch_domain(
+    client: FmcClient, domain: FmcDomainRef, devices: list[dict[str, Any]], with_objects: bool = True
+) -> FmcDomainConfig:
+    """Read the objects of a domain, its devices and the access policies assigned to the given FWO devices."""
+    domain_config = FmcDomainConfig(domain_uid=domain.uid, domain_name=domain.name)
+    if with_objects:
+        fetch_objects(client, domain_config)
+    if not devices:
+        return domain_config
+    domain_config.devices = parse_items(
+        FmcDevice, client.get_all(domain.uid, cifp_const.FMC_DEVICE_RESOURCE), "devices"
+    )
+    policy_ids: list[str] = []
+    for device in devices:
+        fmc_device = match_fmc_device(device, domain_config.devices)
+        if fmc_device.access_policy is None or not fmc_device.access_policy.id:
+            FWOLogger.warning(f"FMC device '{fmc_device.name}' has no access policy")
+        elif fmc_device.access_policy.id not in policy_ids:
+            policy_ids.append(fmc_device.access_policy.id)
+    domain_config.access_policies = [fetch_access_policy(client, domain.uid, policy_id) for policy_id in policy_ids]
+    return domain_config
+
+
+def fetch_native_config(
+    client: FmcClient, domains: list[FmcDomainRef], mgm_details: Management, force_import: bool
+) -> FmcNativeConfig:
+    if not mgm_details.is_super_manager:
+        domain = find_domain(domains, mgm_details)
+        devices = get_importable_devices(mgm_details.devices, force_import)
+        return FmcNativeConfig(is_multi_domain=False, domains=[fetch_domain(client, domain, devices)])
+    native_config = FmcNativeConfig(is_multi_domain=True)
+    native_config.domains.append(fetch_domain(client, get_global_domain(domains), []))
+    for sub_manager in get_importable_sub_managers(mgm_details, force_import):
+        devices = get_importable_devices(sub_manager.devices, force_import)
+        native_config.domains.append(fetch_domain(client, find_domain(domains, sub_manager), devices))
+    return native_config
+
+
+def get_native_config(mgm_details: Management, force_import: bool) -> FmcNativeConfig:
+    """
+    Read the native configuration of an FMC: the Global domain and the domains of the sub-managements for a super
+    manager, the domain of the management otherwise.
+
+    Args:
+        mgm_details: The management details.
+        force_import: Also read disabled sub-managements and devices.
+
+    Returns:
+        FmcNativeConfig: The native configuration.
+
+    """
+    with requests.Session() as session:
+        # keep a CA bundle path (the host trust store); an unset certificate check (None) means verify
+        session.verify = fwo_globals.verify_certs if fwo_globals.verify_certs is not None else True
+        client = FmcClient(session, build_api_url(mgm_details.hostname, mgm_details.port))
+        domains = client.login(mgm_details.import_user, mgm_details.secret)
+        try:
+            return fetch_native_config(client, domains, mgm_details, force_import)
+        finally:
+            client.logout()

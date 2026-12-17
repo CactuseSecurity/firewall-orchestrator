@@ -1,0 +1,357 @@
+import json
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+from fw_modules.ciscofirepowerdomain7ff import cifp_getter
+from fw_modules.ciscofirepowerdomain7ff.cifp_getter import FmcClient
+from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import FmcDomainRef
+from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
+from model_controllers.management_controller import (
+    ConnectionInfo,
+    CredentialInfo,
+    DeviceInfo,
+    DomainInfo,
+    ManagementController,
+    ManagerInfo,
+)
+from models.management import Management
+from pytest_mock import MockerFixture
+
+API_URL = "https://fmc.example.com:443"
+DOMAINS_HEADER = json.dumps([{"name": "Global", "uuid": "g"}, {"name": "Global/Branch", "uuid": "b"}])
+TOKEN_HEADERS = {"X-auth-access-token": "access-1", "X-auth-refresh-token": "refresh-1", "DOMAINS": DOMAINS_HEADER}
+
+
+class FakeResponse:
+    def __init__(self, status_code: int = 200, body: Any = None, headers: dict[str, str] | None = None) -> None:
+        self.status_code = status_code
+        self._body = body
+        self.headers = headers or {}
+        self.text = json.dumps(body) if body is not None else "not json"
+
+    def json(self) -> Any:
+        if self._body is None:
+            raise requests.exceptions.JSONDecodeError("no json", "", 0)
+        return self._body
+
+
+def make_client(session: MagicMock | None = None) -> FmcClient:
+    client = FmcClient(session or MagicMock(), API_URL + "/api")
+    client.access_token = "access-1"  # noqa: S105 - test value
+    client.refresh_token = "refresh-1"  # noqa: S105 - test value
+    return client
+
+
+def make_management(
+    uid: str,
+    devices: list[dict[str, Any]],
+    is_super_manager: bool = False,
+    sub_managers: list[Management] | None = None,
+    domain_name: str | None = None,
+) -> ManagementController:
+    return ManagementController(
+        mgm_id=1,
+        uid=uid,
+        devices=devices,
+        device_info=DeviceInfo(name=uid),
+        connection_info=ConnectionInfo(hostname="fmc.example.com", port=443),
+        importer_hostname="",
+        credential_info=CredentialInfo(import_user="api", secret="pw"),  # noqa: S106 - test value
+        manager_info=ManagerInfo(is_super_manager=is_super_manager, sub_managers=sub_managers or []),
+        domain_info=DomainInfo(domain_name=domain_name),
+    )
+
+
+def test_build_api_url() -> None:
+    assert cifp_getter.build_api_url("fmc", 8443) == "https://fmc:8443/api"
+    assert cifp_getter.build_api_url("fmc", None) == "https://fmc/api"
+
+
+def test_parse_domains_header() -> None:
+    assert cifp_getter.parse_domains_header(DOMAINS_HEADER) == [
+        FmcDomainRef("g", "Global"),
+        FmcDomainRef("b", "Global/Branch"),
+    ]
+
+
+@pytest.mark.parametrize("header", [None, "not json", "{}", json.dumps([{"name": "x"}])])
+def test_parse_domains_header_failures(header: str | None) -> None:
+    with pytest.raises(FwLoginFailedError):
+        cifp_getter.parse_domains_header(header)
+
+
+@pytest.mark.parametrize(("retry_after", "expected"), [("2", 2.0), ("600", 60.0), ("soon", 5.0), (None, 5.0)])
+def test_get_retry_seconds(retry_after: str | None, expected: float) -> None:
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    assert cifp_getter.get_retry_seconds(FakeResponse(headers=headers)) == expected  # type: ignore[arg-type]
+
+
+def test_login_stores_tokens_and_returns_domains() -> None:
+    session = MagicMock()
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+    client = FmcClient(session, API_URL + "/api")
+
+    domains = client.login("api", "pw")
+
+    assert [domain.uid for domain in domains] == ["g", "b"]
+    assert (client.access_token, client.refresh_token) == ("access-1", "refresh-1")
+    call = session.post.call_args
+    assert call.args[0] == API_URL + "/api/fmc_platform/v1/auth/generatetoken"
+    assert call.kwargs["auth"] == ("api", "pw")
+    assert call.kwargs["allow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+    "post_result",
+    [
+        FakeResponse(status_code=401),
+        FakeResponse(status_code=204, headers={"DOMAINS": DOMAINS_HEADER}),
+        requests.exceptions.ConnectionError("https://api:pw@fmc"),
+    ],
+)
+def test_login_failures(post_result: Any) -> None:
+    session = MagicMock()
+    session.post.side_effect = [post_result]
+    client = FmcClient(session, API_URL + "/api")
+
+    with pytest.raises(FwLoginFailedError) as error:
+        client.login("api", "pw")
+    assert "pw" not in str(error.value)
+
+
+def test_get_refreshes_expired_token() -> None:
+    session = MagicMock()
+    session.get.side_effect = [FakeResponse(status_code=401), FakeResponse(body={"ok": True})]
+    session.post.return_value = FakeResponse(
+        status_code=204, headers={"X-auth-access-token": "access-2", "X-auth-refresh-token": "refresh-2"}
+    )
+    client = make_client(session)
+
+    assert client.get_json(API_URL + "/x", {}) == {"ok": True}
+    assert session.post.call_args.kwargs["headers"] == {
+        "X-auth-access-token": "access-1",
+        "X-auth-refresh-token": "refresh-1",
+    }
+    assert session.get.call_args.kwargs["headers"] == {"X-auth-access-token": "access-2"}
+
+
+def test_refresh_is_limited() -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(status_code=401)
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+
+    with pytest.raises(FwLoginFailedError, match="refreshed"):
+        make_client(session).get(API_URL + "/x", {})
+    assert session.post.call_count == 3
+
+
+@pytest.mark.parametrize("post_result", [FakeResponse(status_code=400), requests.exceptions.Timeout()])
+def test_refresh_failures(post_result: Any) -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(status_code=401)
+    session.post.side_effect = [post_result]
+
+    with pytest.raises(FwLoginFailedError, match="refresh"):
+        make_client(session).get(API_URL + "/x", {})
+
+
+def test_get_waits_on_rate_limit(mocker: MockerFixture) -> None:
+    sleep = mocker.patch.object(cifp_getter.time, "sleep")
+    session = MagicMock()
+    session.get.side_effect = [FakeResponse(status_code=429, headers={"Retry-After": "1"}), FakeResponse(body={})]
+
+    assert make_client(session).get(API_URL + "/x", {}).status_code == 200
+    sleep.assert_called_once_with(1.0)
+
+
+def test_get_gives_up_after_rate_limit_retries(mocker: MockerFixture) -> None:
+    mocker.patch.object(cifp_getter.time, "sleep")
+    session = MagicMock()
+    session.get.return_value = FakeResponse(status_code=429)
+
+    with pytest.raises(FwApiCallFailedError, match="429"):
+        make_client(session).get_json(API_URL + "/x", {})
+    assert session.get.call_count == 6
+
+
+@pytest.mark.parametrize(
+    "get_result",
+    [
+        FakeResponse(status_code=500, body={}),
+        FakeResponse(body=None),
+        FakeResponse(body=[]),
+        requests.exceptions.Timeout(),
+    ],
+)
+def test_get_json_failures(get_result: Any) -> None:
+    session = MagicMock()
+    session.get.side_effect = [get_result]
+
+    with pytest.raises(FwApiCallFailedError):
+        make_client(session).get_json(API_URL + "/x", {})
+
+
+def test_logout_revokes_token_and_ignores_errors() -> None:
+    session = MagicMock()
+    session.post.side_effect = requests.exceptions.ConnectionError()
+    client = make_client(session)
+
+    client.logout()
+    client.logout()
+
+    assert client.access_token == ""
+    assert session.post.call_count == 1
+    assert session.post.call_args.args[0] == API_URL + "/api/fmc_platform/v1/auth/revokeaccess"
+
+
+def test_get_all_reads_pages() -> None:
+    session = MagicMock()
+    session.get.side_effect = [
+        FakeResponse(body={"items": [{"id": "1"}, {"id": "2"}], "paging": {"count": 3}}),
+        FakeResponse(body={"items": [{"id": "3"}], "paging": {"count": 3}}),
+    ]
+
+    items = make_client(session).get_all("dom/1", "object/hosts")
+
+    assert [item["id"] for item in items] == ["1", "2", "3"]
+    assert session.get.call_args_list[0].args[0] == API_URL + "/api/fmc_config/v1/domain/dom%2F1/object/hosts"
+    assert session.get.call_args_list[1].kwargs["params"] == {"offset": 2, "limit": 1000, "expanded": "true"}
+
+
+def test_get_all_without_paging_info_or_items() -> None:
+    session = MagicMock()
+    session.get.side_effect = [FakeResponse(body={"items": [{"id": "1"}]}), FakeResponse(body={"links": {}})]
+    client = make_client(session)
+
+    assert client.get_all("g", "object/hosts") == [{"id": "1"}]
+    assert client.get_all("g", "object/hosts") == []
+
+
+def test_get_all_rejects_repeated_page() -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(body={"items": [{"id": "1"}], "paging": {"count": 5}})
+
+    with pytest.raises(FwApiCallFailedError, match="read before"):
+        make_client(session).get_all("g", "object/hosts")
+
+
+def test_get_all_stops_after_max_pages(mocker: MockerFixture) -> None:
+    mocker.patch.object(cifp_getter.cifp_const, "FMC_MAX_PAGES", 2)
+    session = MagicMock()
+    session.get.side_effect = [
+        FakeResponse(body={"items": [{"id": "1"}], "paging": {"count": 5}}),
+        FakeResponse(body={"items": [{"id": "2"}], "paging": {"count": 5}}),
+    ]
+
+    with pytest.raises(FwApiCallFailedError, match="exceeded"):
+        make_client(session).get_all("g", "object/hosts")
+
+
+def test_get_all_optional_resource_not_found() -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(status_code=404, body={})
+    client = make_client(session)
+
+    assert client.get_all("g", "object/fqdns", optional=True) == []
+    with pytest.raises(FwApiCallFailedError, match="404"):
+        client.get_all("g", "object/hosts")
+
+
+def test_parse_items_rejects_unexpected_data() -> None:
+    with pytest.raises(FwApiCallFailedError, match="unexpected FMC hosts"):
+        cifp_getter.parse_items(cifp_getter.FmcNetworkObject, [{"id": "1"}], "hosts")
+
+
+class FakeFmc:
+    """Answers FMC GET calls from a resource map keyed by the url below the domain path."""
+
+    def __init__(self, resources: dict[str, Any]) -> None:
+        self.resources = resources
+        self.requested: list[str] = []
+
+    def get(self, url: str, **_: Any) -> FakeResponse:
+        resource = url.split("/fmc_config/v1/domain/", 1)[1]
+        self.requested.append(resource)
+        answer = self.resources.get(resource, [])
+        if isinstance(answer, dict):
+            return FakeResponse(body=answer)
+        return FakeResponse(body={"items": answer, "paging": {"count": len(answer)}})
+
+
+BRANCH_RESOURCES: dict[str, Any] = {
+    "b/object/hosts": [{"id": "h1", "name": "web", "type": "Host", "value": "10.0.0.1"}],
+    "b/object/protocolportobjects": [
+        {"id": "p1", "name": "HTTPS", "type": "ProtocolPortObject", "protocol": "TCP", "port": "443"}
+    ],
+    "b/object/securityzones": [{"id": "z1", "name": "inside", "type": "SecurityZone"}],
+    "b/devices/devicerecords": [
+        {"id": "d1", "name": "ftd-1", "accessPolicy": {"id": "pol-1", "name": "P1", "type": "AccessPolicy"}},
+        {"id": "d2", "name": "ftd-2", "accessPolicy": {"id": "pol-1", "name": "P1", "type": "AccessPolicy"}},
+        {"id": "d3", "name": "ftd-3"},
+    ],
+    "b/policy/accesspolicies/pol-1": {
+        "id": "pol-1",
+        "name": "P1",
+        "type": "AccessPolicy",
+        "metadata": {"domain": {"id": "g"}},
+    },
+    "b/policy/accesspolicies/pol-1/accessrules": [
+        {"id": "r2", "name": "second", "action": "BLOCK", "metadata": {"ruleIndex": 2}},
+        {"id": "r1", "name": "first", "action": "ALLOW", "metadata": {"ruleIndex": 1}},
+    ],
+}
+
+
+def test_fetch_single_domain() -> None:
+    fake_fmc = FakeFmc(BRANCH_RESOURCES)
+    client = make_client(MagicMock(get=fake_fmc.get))
+    management = make_management(
+        "branch", [{"name": "ftd-1"}, {"name": "ftd-2"}, {"name": "ftd-3"}], domain_name="Branch"
+    )
+
+    native_config = cifp_getter.fetch_native_config(
+        client, [FmcDomainRef("g", "Global"), FmcDomainRef("b", "Global/Branch")], management, False
+    )
+
+    assert not native_config.is_multi_domain
+    domain = native_config.domains[0]
+    assert (domain.domain_uid, [obj.id for obj in domain.network_objects]) == ("b", ["h1"])
+    assert [zone.name for zone in domain.security_zones] == ["inside"]
+    assert len(domain.access_policies) == 1
+    policy = domain.access_policies[0]
+    assert (policy.owner_domain_uid, [rule.id for rule in policy.rules]) == ("g", ["r1", "r2"])
+    assert fake_fmc.requested.count("b/policy/accesspolicies/pol-1") == 1
+
+
+def test_fetch_multi_domain_reads_global_objects_and_sub_domains() -> None:
+    fake_fmc = FakeFmc(
+        {**BRANCH_RESOURCES, "g/object/hosts": [{"id": "gh", "name": "g", "type": "Host", "value": "1.1.1.1"}]}
+    )
+    client = make_client(MagicMock(get=fake_fmc.get))
+    branch = make_management("branch", [{"name": "ftd-1"}], domain_name="Global/Branch")
+    fmc = make_management("fmc", [], is_super_manager=True, sub_managers=[branch])
+
+    native_config = cifp_getter.fetch_native_config(
+        client, [FmcDomainRef("g", "Global"), FmcDomainRef("b", "Global/Branch")], fmc, False
+    )
+
+    assert native_config.is_multi_domain
+    assert [domain.domain_uid for domain in native_config.domains] == ["g", "b"]
+    assert native_config.domains[0].devices == []
+    assert "g/devices/devicerecords" not in fake_fmc.requested
+
+
+def test_get_native_config_logs_out_after_failure(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+    session.get.return_value = FakeResponse(status_code=500, body={})
+    mocker.patch.object(cifp_getter.requests, "Session", return_value=session)
+
+    with pytest.raises(FwApiCallFailedError):
+        cifp_getter.get_native_config(make_management("branch", [], domain_name="Branch"), False)
+
+    assert session.verify is True
+    assert session.post.call_args.args[0].endswith("/auth/revokeaccess")

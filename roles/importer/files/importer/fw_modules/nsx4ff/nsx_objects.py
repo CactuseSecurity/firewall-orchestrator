@@ -46,7 +46,10 @@ class NsxObjectStore:
         self.service_objects[svc_obj.svc_uid] = svc_obj
 
     def resolve_network(self, item: str) -> tuple[str, str]:
-        """Return (uid, name) of a group path, 'ANY' or IP literal of a rule or group."""
+        """Return (uid, name) of a group path, 'ANY' (any case) or IP literal of a rule or group."""
+        item = item.strip()
+        if item.upper() == nsx_const.NSX_ANY:
+            item = nsx_const.NSX_ANY
         if item in self.group_names:
             return item, self.group_names[item]
         if item == nsx_const.NSX_ANY:
@@ -62,7 +65,9 @@ class NsxObjectStore:
         return item, self.network_objects[item].obj_name
 
     def resolve_service(self, item: str) -> tuple[str, str]:
-        """Return (uid, name) of a service path or 'ANY'."""
+        """Return (uid, name) of a service path or 'ANY' (any case)."""
+        if item.upper() == nsx_const.NSX_ANY:
+            item = nsx_const.NSX_ANY
         if item in self.service_names:
             return item, self.service_names[item]
         if item not in self.service_objects:

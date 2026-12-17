@@ -24,14 +24,6 @@ def get_vsys_name(device: dict[str, Any]) -> str:
     return device.get("local_rulebase_name") or PALO_DEFAULT_VSYS
 
 
-def get_gateway_uid(device: dict[str, Any]) -> str:
-    """The gateway uid is the device uid, which the import maps to the FWO device, its name if no uid is set."""
-    gateway_uid = device.get("uid") or device.get("name")
-    if not gateway_uid:
-        raise FwoImporterError(f"device {device.get('id')} has neither a uid nor a name.")
-    return str(gateway_uid)
-
-
 def get_importable_devices(devices: list[dict[str, Any]], force_import: bool) -> list[dict[str, Any]]:
     """Return the devices whose import is enabled, all devices on a forced import."""
     return [device for device in devices if force_import or not device.get("importDisabled")]

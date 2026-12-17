@@ -13,7 +13,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list
+from utils.vendor_normalization import dict_list, format_url_host
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -28,7 +28,7 @@ MAX_ERROR_TEXT_LENGTH = 500
 
 def build_api_url(hostname: str, port: int | None) -> str:
     port_suffix = f":{port}" if port else ""
-    return f"https://{hostname}{port_suffix}{nsx_const.NSX_POLICY_API_PATH}"
+    return f"https://{format_url_host(hostname)}{port_suffix}{nsx_const.NSX_POLICY_API_PATH}"
 
 
 def get_domain(mgm_details: Management) -> str:

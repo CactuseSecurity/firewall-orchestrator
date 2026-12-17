@@ -37,6 +37,8 @@ NSX_ALG_PROTOCOLS: dict[str, int] = {
     "TFTP": 17,
     "SUN_RPC_UDP": 17,
     "MS_RPC_UDP": 17,
+    "NBNS_BROADCAST": 17,
+    "NBDG_BROADCAST": 17,
 }
 
 # JUMP_TO_APPLICATION ends the evaluation of the environment category and continues with the application category,

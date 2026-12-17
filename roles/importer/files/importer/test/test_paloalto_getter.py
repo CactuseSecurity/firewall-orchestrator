@@ -278,3 +278,7 @@ def test_get_native_config_logs_in_and_dispatches(mocker: MockerFixture) -> None
     assert session.verify is True
     fetch_firewall.assert_called_once()
     fetch_panorama.assert_called_once()
+
+
+def test_build_base_url_brackets_ipv6_hosts() -> None:
+    assert palo_getter.build_base_url("fd00::1", 443) == "https://[fd00::1]:443"

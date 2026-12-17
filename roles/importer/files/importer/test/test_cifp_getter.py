@@ -355,3 +355,66 @@ def test_get_native_config_logs_out_after_failure(mocker: MockerFixture) -> None
 
     assert session.verify is True
     assert session.post.call_args.args[0].endswith("/auth/revokeaccess")
+
+
+def test_new_token_after_refreshes_are_used_up() -> None:
+    session = MagicMock()
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+    session.get.side_effect = [FakeResponse(status_code=401)] * 4 + [FakeResponse(body={"ok": True})]
+    client = FmcClient(session, API_URL + "/api")
+    client.login("api", "pw")
+
+    assert client.get_json(API_URL + "/x", {}) == {"ok": True}
+
+    posted_urls = [call.args[0] for call in session.post.call_args_list]
+    assert [url.rsplit("/", 1)[1] for url in posted_urls] == [
+        "generatetoken",
+        "refreshtoken",
+        "refreshtoken",
+        "refreshtoken",
+        "generatetoken",
+    ]
+    assert (client.login_count, client.refresh_count) == (2, 0)
+
+
+def test_new_tokens_are_limited() -> None:
+    session = MagicMock()
+    session.post.return_value = FakeResponse(status_code=204, headers=TOKEN_HEADERS)
+    session.get.return_value = FakeResponse(status_code=401)
+    client = FmcClient(session, API_URL + "/api")
+    client.login("api", "pw")
+
+    with pytest.raises(FwLoginFailedError, match="refreshed"):
+        client.get(API_URL + "/x", {})
+    assert client.login_count == 4
+
+
+def test_fetch_global_policies_reads_all_policies_of_the_global_domain() -> None:
+    fake_fmc = FakeFmc(
+        {
+            "g/policy/accesspolicies": [{"id": "pol-g", "name": "G"}, {"id": "pol-x", "name": "X"}, {"name": "no id"}],
+            "g/policy/accesspolicies/pol-g": {
+                "id": "pol-g",
+                "name": "G",
+                "type": "AccessPolicy",
+                "metadata": {"domain": {"id": "g"}},
+            },
+            "g/policy/accesspolicies/pol-x": {
+                "id": "pol-x",
+                "name": "X",
+                "type": "AccessPolicy",
+                "metadata": {"domain": {"id": "b"}},
+            },
+            "g/policy/accesspolicies/pol-g/accessrules": [{"id": "r1", "name": "r1", "action": "ALLOW"}],
+        }
+    )
+    domain_config = cifp_getter.FmcDomainConfig(domain_uid="g", domain_name="Global")
+
+    cifp_getter.fetch_global_policies(make_client(MagicMock(get=fake_fmc.get)), domain_config)
+
+    assert [(policy.id, len(policy.rules)) for policy in domain_config.access_policies] == [("pol-g", 1)]
+
+
+def test_build_api_url_brackets_ipv6_hosts() -> None:
+    assert cifp_getter.build_api_url("fd00::1", 443) == "https://[fd00::1]:443/api"
+    assert cifp_getter.build_api_url("[fd00::1]", None) == "https://[fd00::1]/api"

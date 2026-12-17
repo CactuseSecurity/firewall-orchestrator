@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import (
     FmcDomainRef,
     find_domain,
-    get_gateway_uid,
+    find_sub_manager_domains,
     get_global_domain,
     get_importable_devices,
     get_importable_sub_managers,
@@ -27,12 +27,12 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links
+from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid
 
 if TYPE_CHECKING:
     from typing import Any
 
-    from fw_modules.ciscofirepowerdomain7ff.cifp_models import FmcDomainConfig, FmcNativeConfig
+    from fw_modules.ciscofirepowerdomain7ff.cifp_models import FmcAccessPolicy, FmcDomainConfig, FmcNativeConfig
     from models.management import Management
 
 
@@ -86,6 +86,18 @@ def normalize_domain_objects(domain_config: FmcDomainConfig, store: FmcObjectSto
             store.resolve_zone(zone.name)
 
 
+def add_policy_rulebase(manager_config: FmcManagerConfig, policy: FmcAccessPolicy, is_global: bool) -> None:
+    """Add an access policy as rulebase of a manager, unless it is there already."""
+    if policy.id not in manager_config.rulebases:
+        manager_config.rulebases[policy.id] = Rulebase(
+            uid=policy.id,
+            name=policy.name,
+            mgm_uid=manager_config.management.uid,
+            is_global=is_global,
+            rules=normalize_policy_rules(policy, manager_config.store),
+        )
+
+
 def add_gateways(
     manager_config: FmcManagerConfig,
     domain_config: FmcDomainConfig,
@@ -106,14 +118,7 @@ def add_gateways(
             policy = policies[policy_id]
             is_global = global_config is not None and policy.owner_domain_uid == global_config.domain_uid
             target_config = global_config if is_global and global_config is not None else manager_config
-            if policy.id not in target_config.rulebases:
-                target_config.rulebases[policy.id] = Rulebase(
-                    uid=policy.id,
-                    name=policy.name,
-                    mgm_uid=target_config.management.uid,
-                    is_global=is_global,
-                    rules=normalize_policy_rules(policy, target_config.store),
-                )
+            add_policy_rulebase(target_config, policy, is_global)
             links.append((policy.id, is_global))
         else:
             FWOLogger.warning(f"no access policy found for FMC device '{fmc_device.name}'")
@@ -158,11 +163,16 @@ def normalize_multi_domain(
     global_domain = get_global_domain(domain_refs)
     global_store = FmcObjectStore()
     global_config = FmcManagerConfig(mgm_details, global_store, is_super_manager=True, domain_uid=global_domain.uid)
-    normalize_domain_objects(get_domain_config(native_config, global_domain), global_store, skip_owner=None)
+    global_domain_config = get_domain_config(native_config, global_domain)
+    normalize_domain_objects(global_domain_config, global_store, skip_owner=None)
+    # all policies of the Global domain, also those of paused sub-managers whose gateways keep linking to them
+    for policy in global_domain_config.access_policies:
+        add_policy_rulebase(global_config, policy, is_global=True)
 
     sub_configs: list[FmcManagerConfig] = []
-    for sub_manager in get_importable_sub_managers(mgm_details, force_import):
-        domain_config = get_domain_config(native_config, find_domain(domain_refs, sub_manager))
+    sub_managers = get_importable_sub_managers(mgm_details, force_import)
+    for sub_manager, domain in find_sub_manager_domains(domain_refs, sub_managers):
+        domain_config = get_domain_config(native_config, domain)
         sub_config = FmcManagerConfig(sub_manager, FmcObjectStore(parent=global_store), is_super_manager=False)
         normalize_domain_objects(domain_config, sub_config.store, skip_owner=global_domain.uid)
         add_gateways(

@@ -98,18 +98,19 @@ def test_firewall_services(firewall_config: FwConfigNormalized) -> None:
     assert web_ports.svc_typ == "group"
     assert web_ports.svc_comment == "web"
     assert str(web_ports.svc_member_refs).split("|") == [
-        "vsys1/web-ports_tcp_443",
-        "vsys1/web-ports_tcp_80",
-        "vsys1/web-ports_tcp_8000-8080",
+        "vsys1/web-ports:tcp:443",
+        "vsys1/web-ports:tcp:80",
+        "vsys1/web-ports:tcp:8000-8080",
     ]
     assert (
-        services["vsys1/web-ports_tcp_8000-8080"].svc_port,
-        services["vsys1/web-ports_tcp_8000-8080"].svc_port_end,
+        services["vsys1/web-ports:tcp:8000-8080"].svc_port,
+        services["vsys1/web-ports:tcp:8000-8080"].svc_port_end,
     ) == (
         8000,
         8080,
     )
     assert (services["vsys1/ssh"].svc_port, services["vsys1/ssh"].ip_proto) == (22, 6)
+    assert services["vsys1/ssh"].svc_comment == "source ports (not imported): 1024-65535"
     assert services["vsys1/admin-services"].svc_member_refs == "dns-udp|vsys1/ssh"
     assert services["service-https"].svc_port == 443
 
@@ -343,7 +344,7 @@ def test_service_http_predefined_is_a_group() -> None:
     PaloScopeObjects("vsys1", parent=shared).resolve_service("service-http")
 
     assert shared.service_objects["service-http"].svc_typ == "group"
-    assert shared.service_objects["service-http_tcp_8080"].svc_port == 8080
+    assert shared.service_objects["service-http:tcp:8080"].svc_port == 8080
 
 
 def test_create_port_service_objects_single_port() -> None:
@@ -366,3 +367,13 @@ def test_invalid_address_value_becomes_dynamic() -> None:
 
     assert scope_objects.network_objects["v/bad"].obj_typ == "dynamic_net_obj"
     assert scope_objects.network_objects["v/empty"].obj_typ == "dynamic_net_obj"
+
+
+def test_generated_member_uids_cannot_collide_with_service_names() -> None:
+
+    members_and_group = create_port_service_objects("web", "web", "tcp", "80,443", None)
+    same_named_service = create_port_service_objects("web_tcp_80", "web_tcp_80", "udp", "53", None)
+
+    generated_uids = {svc.svc_uid for svc in members_and_group}
+    assert generated_uids == {"web:tcp:80", "web:tcp:443", "web"}
+    assert same_named_service[0].svc_uid not in generated_uids

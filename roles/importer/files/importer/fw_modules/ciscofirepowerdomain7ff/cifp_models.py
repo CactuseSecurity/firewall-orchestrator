@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -94,6 +94,8 @@ class FmcObjectSelection(FmcBaseModel):
 
 class FmcApplicationSelection(FmcBaseModel):
     applications: list[FmcRef] = []
+    application_filters: list[FmcRef] = []
+    inline_application_filters: list[Any] = []
 
 
 class FmcAccessRule(FmcBaseModel):
@@ -108,6 +110,15 @@ class FmcAccessRule(FmcBaseModel):
     source_zones: FmcObjectSelection | None = None
     destination_zones: FmcObjectSelection | None = None
     applications: FmcApplicationSelection | None = None
+    source_dynamic_objects: FmcObjectSelection | None = None
+    destination_dynamic_objects: FmcObjectSelection | None = None
+    # criteria the normalized rule cannot express; they are named in the rule comment
+    users: Any = None
+    urls: Any = None
+    vlan_tags: Any = None
+    source_security_group_tags: Any = None
+    destination_security_group_tags: Any = None
+    time_range_objects: Any = None
     log_begin: bool = False
     log_end: bool = False
     description: str | None = None

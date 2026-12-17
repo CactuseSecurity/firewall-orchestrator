@@ -155,3 +155,7 @@ def test_get_native_config_uses_basic_auth(mocker: MockerFixture) -> None:
     assert session.auth == ("admin", "pw")
     assert session.verify is True
     fetch.assert_called_once_with(session, API_URL, "prod")
+
+
+def test_build_api_url_brackets_ipv6_hosts() -> None:
+    assert nsx_getter.build_api_url("fd00::1", 443) == "https://[fd00::1]:443/policy/api/v1"

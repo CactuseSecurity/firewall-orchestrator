@@ -9,7 +9,13 @@ import fwo_const
 from fw_modules.nsx4ff import nsx_const
 from fwo_log import FWOLogger
 from models.serviceobject import ServiceObject
-from utils.vendor_normalization import PORT_MAX, PORT_MIN, join_refs_and_names, parse_port_range
+from utils.vendor_normalization import (
+    PORT_MAX,
+    PORT_MIN,
+    add_source_port_note,
+    join_refs_and_names,
+    parse_port_range,
+)
 
 if TYPE_CHECKING:
     from fw_modules.nsx4ff.nsx_models import NsxService, NsxServiceEntry
@@ -23,6 +29,8 @@ class ServiceComponent:
     suffix: str
     ip_proto: int | None
     ports: tuple[int, int] | None
+    # source ports the entry is restricted to; the normalized model cannot hold them
+    source_ports: str | None = None
 
 
 def _port_components(entry: NsxServiceEntry, ip_proto: int) -> list[ServiceComponent]:
@@ -57,18 +65,26 @@ def get_entry_components(entry: NsxServiceEntry) -> list[ServiceComponent]:
 
     Entries without an IP protocol (e.g. ether types) become one component without protocol.
     """
-    if entry.source_ports:
-        FWOLogger.debug(f"ignoring the source ports of service entry '{entry.id}'")
     ip_proto, has_ports = _get_entry_protocol(entry)
     if ip_proto is None:
         FWOLogger.debug(f"service entry '{entry.id}' of type {entry.resource_type} has no IP protocol")
-        return [ServiceComponent(entry.id, None, None)]
-    if has_ports:
-        return _port_components(entry, ip_proto)
-    return [ServiceComponent(entry.id, ip_proto, None)]
+        components = [ServiceComponent(entry.id, None, None)]
+    elif has_ports:
+        components = _port_components(entry, ip_proto)
+    else:
+        components = [ServiceComponent(entry.id, ip_proto, None)]
+    if not entry.source_ports:
+        return components
+    source_ports = ",".join(entry.source_ports)
+    return [
+        ServiceComponent(component.suffix, component.ip_proto, component.ports, source_ports)
+        for component in components
+    ]
 
 
 def _component_service(uid: str, name: str, component: ServiceComponent, comment: str | None) -> ServiceObject:
+    if component.source_ports:
+        comment = add_source_port_note(comment, name, component.source_ports)
     return ServiceObject(
         svc_uid=uid,
         svc_name=name,
@@ -88,7 +104,8 @@ def normalize_service_entries(
     Normalize the entries of a service (or of a rule) into one service object.
 
     A single protocol and port range becomes a simple service. Several become a group named like the service that
-    holds a simple service '<uid>/<entry id>' per protocol and port range and the nested services.
+    holds the nested services and a simple service per protocol and port range: '<uid>/<entry id>', or
+    '<uid>/<entry id>_<ports>' if the entry has several destination port ranges.
     """
     nested_members = [
         store.resolve_service(entry.nested_service_path)

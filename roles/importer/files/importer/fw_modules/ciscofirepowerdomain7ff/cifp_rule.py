@@ -22,12 +22,20 @@ if TYPE_CHECKING:
     from fw_modules.ciscofirepowerdomain7ff.cifp_objects import FmcObjectStore
 
 
-def normalize_rule_networks(selection: FmcNetworkSelection | None, store: FmcObjectStore) -> tuple[str, str]:
-    """Return the (refs, names) of the source or destination networks of a rule, 'any' if none are set."""
+def normalize_rule_networks(
+    selection: FmcNetworkSelection | None, dynamic_objects: FmcObjectSelection | None, store: FmcObjectStore
+) -> tuple[str, str]:
+    """
+    Return the (refs, names) of the source or destination networks of a rule, 'any' if none are set.
+
+    Dynamic objects (their addresses change at runtime) count as networks and become dynamic objects.
+    """
     members: list[tuple[str, str]] = []
     if selection is not None:
         members += [store.resolve_network_ref(ref) for ref in selection.objects]
         members += [store.resolve_network_literal(literal) for literal in selection.literals]
+    if dynamic_objects is not None:
+        members += [store.resolve_network_ref(ref) for ref in dynamic_objects.objects]
     if not members:
         members.append(store.resolve_any_network())
     return join_refs_and_names(members)
@@ -38,16 +46,16 @@ def normalize_rule_services(rule: FmcAccessRule, store: FmcObjectStore) -> tuple
     Return the (refs, names) of the destination ports and applications of a rule, 'any' if neither is set.
 
     The FMC matches a rule if both a port and an application match. The normalized rule has only one service field,
-    so it lists the ports and applications. Source ports are not imported.
+    so it lists the ports, applications and application filters. Source ports are not imported (see
+    get_unimported_criteria).
     """
     members: list[tuple[str, str]] = []
     if rule.destination_ports is not None:
         members += [store.resolve_service_ref(ref) for ref in rule.destination_ports.objects]
         members += [resolve_port_literal(literal, store) for literal in rule.destination_ports.literals]
     if rule.applications is not None:
-        members += [store.resolve_application(application) for application in rule.applications.applications]
-    if rule.source_ports is not None and (rule.source_ports.objects or rule.source_ports.literals):
-        FWOLogger.debug(f"ignoring the source ports of rule '{rule.name}'")
+        applications = rule.applications.applications + rule.applications.application_filters
+        members += [store.resolve_application(application) for application in applications]
     if not members:
         members.append(store.resolve_any_service())
     return join_refs_and_names(members)
@@ -61,10 +69,38 @@ def normalize_rule_zones(selection: FmcObjectSelection | None, store: FmcObjectS
     return fwo_const.LIST_DELIMITER.join(sorted(store.resolve_zone(zone_name) for zone_name in zone_names))
 
 
+def get_unimported_criteria(rule: FmcAccessRule) -> list[str]:
+    """The criteria of a rule that the normalized rule cannot express, so that the rule matches less than it shows."""
+    source_ports = rule.source_ports
+    criteria = {
+        "source ports": source_ports is not None and bool(source_ports.objects or source_ports.literals),
+        "users": bool(rule.users),
+        "URLs": bool(rule.urls),
+        "VLAN tags": bool(rule.vlan_tags),
+        "security group tags": bool(rule.source_security_group_tags or rule.destination_security_group_tags),
+        "time ranges": bool(rule.time_range_objects),
+        "inline application filters": rule.applications is not None
+        and bool(rule.applications.inline_application_filters),
+    }
+    return [criterion for criterion, is_set in criteria.items() if is_set]
+
+
+def get_rule_comment(rule: FmcAccessRule) -> str | None:
+    """The rule description, followed by a note on the criteria that are not imported."""
+    unimported_criteria = get_unimported_criteria(rule)
+    if not unimported_criteria:
+        return rule.description
+    FWOLogger.warning(f"rule '{rule.name}' also matches on {', '.join(unimported_criteria)}, which are not imported")
+    note = cifp_const.FMC_UNIMPORTED_CRITERIA_NOTE + ", ".join(unimported_criteria)
+    return f"{rule.description}; {note}" if rule.description else note
+
+
 def normalize_rule(rule: FmcAccessRule, store: FmcObjectStore) -> RuleNormalized:
     """Normalize an access rule; the gateways' rulebase links decide where it is enforced, so it has no install-on."""
-    rule_src_refs, rule_src = normalize_rule_networks(rule.source_networks, store)
-    rule_dst_refs, rule_dst = normalize_rule_networks(rule.destination_networks, store)
+    rule_src_refs, rule_src = normalize_rule_networks(rule.source_networks, rule.source_dynamic_objects, store)
+    rule_dst_refs, rule_dst = normalize_rule_networks(
+        rule.destination_networks, rule.destination_dynamic_objects, store
+    )
     rule_svc_refs, rule_svc = normalize_rule_services(rule, store)
     return RuleNormalized(
         rule_num_numeric=0,  # set during import
@@ -84,7 +120,7 @@ def normalize_rule(rule: FmcAccessRule, store: FmcObjectStore) -> RuleNormalized
         rule_uid=rule.id,
         rule_implied=False,
         rule_type=RuleType.ACCESS,
-        rule_comment=rule.description,
+        rule_comment=get_rule_comment(rule),
         rule_src_zone=normalize_rule_zones(rule.source_zones, store),
         rule_dst_zone=normalize_rule_zones(rule.destination_zones, store),
     )

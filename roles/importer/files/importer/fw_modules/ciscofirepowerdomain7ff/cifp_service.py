@@ -82,7 +82,7 @@ def resolve_port_literal(literal: FmcPortLiteral, store: FmcObjectStore) -> tupl
         name = f"{cifp_const.FMC_ICMPV6_UID_PREFIX}/{literal.icmp_type or cifp_const.FMC_ANY}"
     else:
         protocol_name = PROTOCOL_NAMES.get(ip_proto, literal.protocol or "") if ip_proto is not None else ""
-        name = f"{protocol_name or literal.protocol}/{literal.port or cifp_const.FMC_ANY}"
+        name = f"{protocol_name or literal.protocol or cifp_const.FMC_ANY}/{literal.port or cifp_const.FMC_ANY}"
     if store.find_service(name) is None:
         store.add_service_object(build_port_service(name, name, ip_proto, ports, "port literal"))
     return name, name

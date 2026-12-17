@@ -7496,10 +7496,10 @@ INSERT INTO txt VALUES ('H5102', 'German',  'Folgende Firewallprodukte k&ouml;nn
                 <li>Check Point R8x - Multi Domain Server (MDS)</li>
                 <li>FortiGate stand-alone (via REST API)</li>
                 <li>FortiManager 5ff - FortiManager. F&uuml;r diesen Management-Typ kann die komplette Struktur (ADOM, FortiGateway Devices) mittels AutoDiscovery automatisch ausgelesen werden.</li>
-                <li>Palo Alto Firewall (virtuelle Systeme als Gateways) und Palo Alto Panorama (Device Groups als Sub-Managements; geschachtelte Device Groups werden ohne die Objekte und Regeln ihrer &uuml;bergeordneten Device Groups importiert)</li>
-                <li>VMware NSX (Distributed Firewall &uuml;ber die Policy API)</li>
+                <li>Palo Alto Firewall (virtuelle Systeme als Gateways) und Palo Alto Panorama (Device Groups als Sub-Managements; geschachtelte Device Groups werden ohne die Objekte und Regeln ihrer &uuml;bergeordneten Device Groups importiert). Regel-Targets (nur bestimmte Firewalls einer Device Group) werden nicht ber&uuml;cksichtigt, die impliziten Standardregeln (intrazone-default, interzone-default) nicht importiert. Eine von Panorama verwaltete Firewall zeigt beim direkten Import nur ihre lokalen Regeln; die von Panorama verteilten Regeln kommen &uuml;ber den Import des Panorama.</li>
+                <li>VMware NSX (Distributed Firewall &uuml;ber die Policy API; Applied-To und Richtung der Regeln werden nicht importiert)</li>
                 <li>Azure Firewall</li>
-                <li>Cisco Secure Firewall Management Center (FirePower, ab Version 7): Zugriffsregeln; im Multi-Domain-Betrieb ist das Management Center das Super-Management mit der Global-Domain und jede Domain ein Sub-Management. Prefilter- und NAT-Regeln werden nicht importiert, Regeln mit der Aktion Monitor werden &uuml;bersprungen.</li>
+                <li>Cisco Secure Firewall Management Center (FirePower, ab Version 7): Zugriffsregeln; im Multi-Domain-Betrieb ist das Management Center das Super-Management mit der Global-Domain und jede Domain ein Sub-Management. Prefilter- und NAT-Regeln, die Vererbung von Zugriffsrichtlinien (Basisrichtlinie) und die Standardaktion einer Richtlinie werden nicht importiert, Regeln mit der Aktion Monitor werden &uuml;bersprungen. Regelkriterien, die nicht importiert werden (z.B. Benutzer, URLs, Quellports), nennt der Regelkommentar.</li>
                 <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels werden als Netzwerkobjektgruppen ihrer IP-Adressen importiert, die Regeln je Abschnitt (Override Allow, Override Alert, Override Block, Allow, Alert, Block) und Ruleset in verkettete Regelwerke aufgeteilt.</li>
             </ul>
         </li>
@@ -7523,10 +7523,10 @@ INSERT INTO txt VALUES ('H5102', 'English', 'The following firewall products can
                 <li>Check Point R8x - MDS (Multi Domain Server)</li>
                 <li>FortiGate StandAlone (via REST API)</li>
                 <li>FortiManager 5ff - FortiManager - for this management type the complete infrastructure (ADOM, FortiGateway devices) can be auto discovered.</li>
-                <li>Palo Alto firewall (virtual systems as gateways) and Palo Alto Panorama (device groups as sub-managements; nested device groups are imported without the objects and rules of their parent device groups)</li>
-                <li>VMware NSX (distributed firewall via the policy API)</li>
+                <li>Palo Alto firewall (virtual systems as gateways) and Palo Alto Panorama (device groups as sub-managements; nested device groups are imported without the objects and rules of their parent device groups). Rule targets (only some firewalls of a device group) are not considered, and the implicit default rules (intrazone-default, interzone-default) are not imported. A firewall managed by Panorama shows only its local rules when imported directly; the rules pushed by Panorama come with the import of the Panorama.</li>
+                <li>VMware NSX (distributed firewall via the policy API; applied-to and direction of the rules are not imported)</li>
                 <li>Azure Firewall</li>
-                <li>Cisco Secure Firewall Management Center (FirePower, version 7 and later): access rules; in multi-domain mode the management center is the super management with the Global domain, and every domain is a sub-management. Prefilter and NAT rules are not imported, rules with the action Monitor are skipped.</li>
+                <li>Cisco Secure Firewall Management Center (FirePower, version 7 and later): access rules; in multi-domain mode the management center is the super management with the Global domain, and every domain is a sub-management. Prefilter and NAT rules, access policy inheritance (base policy) and the default action of a policy are not imported, rules with the action Monitor are skipped. The rule comment names rule criteria that are not imported (e.g. users, URLs, source ports).</li>
                 <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels are imported as network object groups of their IP addresses, the rules are split into chained rulebases per section (Override Allow, Override Alert, Override Block, Allow, Alert, Block) and ruleset.</li>
             </ul>
         </li>
@@ -7701,8 +7701,8 @@ INSERT INTO txt VALUES ('H5141', 'English', 'Admins can create and administrate 
     The clone button helps defining new gateways by copying the data from existing ones.
     Before saving at least one of the parameters Device Type, Management or Rulebase has to be different from the existing gateways if the Import Disabled flag is not set.
 ');
-INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways. F&uuml;r Azure: die Ressourcen-ID der Azure Firewall, wie sie die Autodiscovery eintr&auml;gt; ohne UID bricht der Import ab. F&uuml;r Cisco FirePower: die Id des Ger&auml;ts im Management Center (leer: der Gateway-Name muss dem Ger&auml;tenamen entsprechen).');
-INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway. For Azure: the resource id of the Azure Firewall, as entered by the autodiscovery; the import fails without a UID. For Cisco FirePower: the id of the device in the management center (empty: the gateway name must match the device name).');
+INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways. F&uuml;r Azure: die Ressourcen-ID der Azure Firewall, wie sie die Autodiscovery eintr&auml;gt; ohne UID bricht der Import ab. F&uuml;r Cisco FirePower: die Id des Ger&auml;ts im Management Center, oder ein beliebiger eindeutiger Wert, wenn der Gateway-Name dem Ger&auml;tenamen entspricht.');
+INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway. For Azure: the resource id of the Azure Firewall, as entered by the autodiscovery; the import fails without a UID. For Cisco FirePower: the id of the device in the management center, or any unique value if the gateway name equals the device name.');
 INSERT INTO txt VALUES ('H5151', 'German',  'Name*: Name des Gateways. F&uuml;r Legacy Fortinet (ssh) muss dies der reale Name des Firewallgateways sein wie in der Config definiert.');
 INSERT INTO txt VALUES ('H5151', 'English', 'Name*: Name of the Gateway. For legacy Fortinet (ssh) this must be the real name of the firewall gateway as defined in the config.');
 INSERT INTO txt VALUES ('H5152', 'German',  'Kommentar: Optionaler Kommentar zu diesem Gateway.');

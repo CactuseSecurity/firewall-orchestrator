@@ -9,12 +9,11 @@ from fw_modules.nsx4ff.nsx_network import normalize_groups
 from fw_modules.nsx4ff.nsx_objects import NsxObjectStore
 from fw_modules.nsx4ff.nsx_rule import normalize_policy_rules
 from fw_modules.nsx4ff.nsx_service import normalize_services
-from fwo_exceptions import FwoImporterError
 from fwo_log import FWOLogger
 from models.fwconfig_normalized import FwConfigNormalized
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links
+from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid
 
 if TYPE_CHECKING:
     from typing import Any
@@ -30,14 +29,6 @@ def policy_sort_key(policy: NsxSecurityPolicy) -> tuple[int, int, str]:
     else:
         category_index = len(nsx_const.NSX_CATEGORY_ORDER)
     return category_index, policy.sequence_number, policy.path
-
-
-def get_gateway_uid(device: dict[str, Any]) -> str:
-    """The gateway uid is the device uid, which the import maps to the FWO device, its name if no uid is set."""
-    gateway_uid = device.get("uid") or device.get("name")
-    if not gateway_uid:
-        raise FwoImporterError(f"device {device.get('id')} has neither a uid nor a name.")
-    return str(gateway_uid)
 
 
 def normalize_config(native_config: NsxNativeConfig, devices: list[dict[str, Any]], mgm_uid: str) -> FwConfigNormalized:

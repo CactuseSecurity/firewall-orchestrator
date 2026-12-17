@@ -11,12 +11,17 @@ from fw_modules.ciscofirepowerdomain7ff.cifp_models import (
     FmcDevice,
     FmcNativeConfig,
     FmcNetworkLiteral,
+    FmcPortLiteral,
     FmcPortObject,
     FmcRef,
 )
 from fw_modules.ciscofirepowerdomain7ff.cifp_objects import FmcObjectStore
 from fw_modules.ciscofirepowerdomain7ff.cifp_rule import normalize_policy_rules
-from fw_modules.ciscofirepowerdomain7ff.cifp_service import get_protocol_number, normalize_port_object
+from fw_modules.ciscofirepowerdomain7ff.cifp_service import (
+    get_protocol_number,
+    normalize_port_object,
+    resolve_port_literal,
+)
 from fwo_exceptions import FwoImporterError
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from model_controllers.management_controller import (
@@ -61,7 +66,7 @@ def make_management(
     )
 
 
-BRANCH_DEVICES = [{"name": "ftd-branch-1", "uid": "dev-uuid-1"}, {"name": "ftd-branch-2"}]
+BRANCH_DEVICES = [{"name": "ftd-branch-1", "uid": "dev-uuid-1"}, {"name": "ftd-branch-2", "uid": "ftd-branch-2"}]
 
 
 def normalize_multi_domain(sub_import_disabled: bool = False, force: bool = False) -> FwConfigManagerListController:
@@ -253,3 +258,73 @@ def test_unknown_port_reference_and_invalid_literal() -> None:
     assert (uid, name) == ("p9", "custom")
     assert store.service_objects["p9"].ip_proto is None
     assert store.network_objects[nw_uid].obj_typ == "dynamic_net_obj"
+
+
+def test_global_policies_stay_in_the_super_manager_while_their_sub_manager_is_paused() -> None:
+    native_config = load_native_config()
+    global_policy = native_config.domains[1].access_policies[1]
+    native_config.domains[0].access_policies = [global_policy]
+
+    super_manager = normalize_multi_domain(sub_import_disabled=True).ManagerSet[0]
+    assert super_manager.configs[0].rulebases == []
+
+    branch = make_management("branch-mgm", BRANCH_DEVICES, domain_name="Branch", import_disabled=True)
+    fmc = make_management("fmc-mgm", [], is_super_manager=True, sub_managers=[branch])
+    [super_manager] = cifp_normalizer.normalize_config(native_config, fmc, False).ManagerSet
+
+    [rulebase] = super_manager.configs[0].rulebases
+    assert (rulebase.uid, rulebase.is_global) == ("pol-global", True)
+
+
+@pytest.mark.parametrize(
+    ("sub_manager_domains", "message"),
+    [([None], "maps to the Global domain"), (["Branch", "Global/Branch"], "both map to FMC domain")],
+)
+def test_sub_managers_need_their_own_domain(sub_manager_domains: list[str | None], message: str) -> None:
+    sub_managers: list[Management] = [
+        make_management(f"sub-{index}", [], domain_name=domain_name)
+        for index, domain_name in enumerate(sub_manager_domains)
+    ]
+    fmc = make_management("fmc-mgm", [], is_super_manager=True, sub_managers=sub_managers)
+
+    with pytest.raises(FwoImporterError, match=message):
+        cifp_normalizer.normalize_config(load_native_config(), fmc, False)
+
+
+def test_rule_criteria_beyond_networks_and_ports() -> None:
+    rule = FmcAccessRule.model_validate(
+        {
+            "id": "r",
+            "name": "r",
+            "action": "ALLOW",
+            "description": "web",
+            "destinationDynamicObjects": {
+                "objects": [{"id": "dyn-1", "name": "cloud-servers", "type": "DynamicObject"}]
+            },
+            "applications": {
+                "applicationFilters": [{"id": "f1", "name": "risky", "type": "ApplicationFilter"}],
+                "inlineApplicationFilters": [{"risks": [{"id": "VERY_HIGH"}]}],
+            },
+            "users": {"objects": [{"name": "alice", "type": "RealmUser"}]},
+            "urls": {"urlCategoriesWithReputation": [{"category": {"name": "Gambling"}}]},
+            "sourcePorts": {"literals": [{"type": "PortLiteral", "protocol": "6", "port": "1024"}]},
+        }
+    )
+    store = FmcObjectStore()
+
+    [normalized_rule] = normalize_policy_rules(FmcAccessPolicy(id="p", name="p", rules=[rule]), store).values()
+
+    assert normalized_rule.rule_dst_refs == "dyn-1"
+    assert store.network_objects["dyn-1"].obj_typ == "dynamic_net_obj"
+    assert normalized_rule.rule_svc_refs == "application:risky"
+    assert normalized_rule.rule_comment == (
+        "web; criteria not imported: source ports, users, URLs, inline application filters"
+    )
+
+
+def test_port_literal_without_protocol_gets_a_readable_name() -> None:
+    store = FmcObjectStore()
+
+    uid, name = resolve_port_literal(FmcPortLiteral(type="PortLiteral", port="8080"), store)
+
+    assert (uid, name) == ("any/8080", "any/8080")

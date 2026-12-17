@@ -66,7 +66,10 @@ def get_rule_track(rule: PaloSecurityRule) -> RuleTrack:
 
 
 def get_rule_uid(rule: PaloSecurityRule, rulebase_uid: str) -> str:
-    """The rule uid is its uuid; PAN-OS before 9.0 has none, then the rule name, unique in its rulebase, is used."""
+    """
+    The rule uid is its uuid. Only as a fallback for an answer without uuid (PAN-OS has rule uuids from 9.0 on, which
+    the importer requires), the rule name, unique in its rulebase, is used.
+    """
     if rule.uuid:
         return rule.uuid
     FWOLogger.warning(f"rule '{rule.name}' has no uuid, using its name as uid")

@@ -13,6 +13,7 @@ from fw_modules.ciscofirepowerdomain7ff import cifp_const
 from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import (
     FmcDomainRef,
     find_domain,
+    find_sub_manager_domains,
     get_global_domain,
     get_importable_devices,
     get_importable_sub_managers,
@@ -35,7 +36,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list
+from utils.vendor_normalization import dict_list, format_url_host
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -52,7 +53,7 @@ MAX_ERROR_TEXT_LENGTH = 500
 
 def build_api_url(hostname: str, port: int | None) -> str:
     port_suffix = f":{port}" if port else ""
-    return f"https://{hostname}{port_suffix}{cifp_const.FMC_API_PATH}"
+    return f"https://{format_url_host(hostname)}{port_suffix}{cifp_const.FMC_API_PATH}"
 
 
 def parse_domains_header(domains_header: str | None) -> list[FmcDomainRef]:
@@ -95,6 +96,9 @@ class FmcClient:
         self.access_token = ""
         self.refresh_token = ""
         self.refresh_count = 0
+        self.login_count = 0
+        # kept to generate a new token once the refreshes of the current one are used up
+        self._credentials: tuple[str, str] | None = None
 
     def _post(self, resource: str, headers: dict[str, str], auth: tuple[str, str] | None = None) -> requests.Response:
         # tokens and credentials must only reach the configured FMC, so redirects are not followed
@@ -120,6 +124,9 @@ class FmcClient:
             list[FmcDomainRef]: The domains the user can access.
 
         """
+        self._credentials = (user, password)
+        self.login_count += 1
+        self.refresh_count = 0
         try:
             response = self._post(cifp_const.FMC_TOKEN_RESOURCE, headers={}, auth=(user, password))
         except requests.exceptions.RequestException as request_error:
@@ -130,8 +137,12 @@ class FmcClient:
         return parse_domains_header(response.headers.get(cifp_const.FMC_DOMAINS_HEADER))
 
     def _refresh(self) -> None:
+        """Refresh the expired access token, or generate a new one once the refreshes are used up."""
         if self.refresh_count >= cifp_const.FMC_MAX_TOKEN_REFRESHES or not self.refresh_token:
-            raise FwLoginFailedError("FMC access token expired and cannot be refreshed any more")
+            if self._credentials is None or self.login_count >= cifp_const.FMC_MAX_LOGINS:
+                raise FwLoginFailedError("FMC access token expired and cannot be refreshed any more")
+            self.login(*self._credentials)
+            return
         self.refresh_count += 1
         try:
             response = self._post(
@@ -285,13 +296,26 @@ def fetch_access_policy(client: FmcClient, domain_uid: str, policy_id: str) -> F
     return FmcAccessPolicy(id=policy.id, name=policy.name, owner_domain_uid=policy.owner_domain_uid, rules=rules)
 
 
-def fetch_domain(
-    client: FmcClient, domain: FmcDomainRef, devices: list[dict[str, Any]], with_objects: bool = True
-) -> FmcDomainConfig:
+def fetch_global_policies(client: FmcClient, domain_config: FmcDomainConfig) -> None:
+    """
+    Read all access policies of the Global domain: they are rulebases of the super manager, also those whose devices
+    are paused or disabled, as their gateways keep linking to them.
+    """
+    policy_refs = parse_items(
+        FmcRef, client.get_all(domain_config.domain_uid, cifp_const.FMC_ACCESS_POLICY_RESOURCE), "access policies"
+    )
+    for policy_ref in policy_refs:
+        if not policy_ref.id:
+            continue
+        policy = fetch_access_policy(client, domain_config.domain_uid, policy_ref.id)
+        if policy.owner_domain_uid in (None, domain_config.domain_uid):
+            domain_config.access_policies.append(policy)
+
+
+def fetch_domain(client: FmcClient, domain: FmcDomainRef, devices: list[dict[str, Any]]) -> FmcDomainConfig:
     """Read the objects of a domain, its devices and the access policies assigned to the given FWO devices."""
     domain_config = FmcDomainConfig(domain_uid=domain.uid, domain_name=domain.name)
-    if with_objects:
-        fetch_objects(client, domain_config)
+    fetch_objects(client, domain_config)
     if not devices:
         return domain_config
     domain_config.devices = parse_items(
@@ -316,10 +340,13 @@ def fetch_native_config(
         devices = get_importable_devices(mgm_details.devices, force_import)
         return FmcNativeConfig(is_multi_domain=False, domains=[fetch_domain(client, domain, devices)])
     native_config = FmcNativeConfig(is_multi_domain=True)
-    native_config.domains.append(fetch_domain(client, get_global_domain(domains), []))
-    for sub_manager in get_importable_sub_managers(mgm_details, force_import):
+    global_domain_config = fetch_domain(client, get_global_domain(domains), [])
+    fetch_global_policies(client, global_domain_config)
+    native_config.domains.append(global_domain_config)
+    sub_managers = get_importable_sub_managers(mgm_details, force_import)
+    for sub_manager, domain in find_sub_manager_domains(domains, sub_managers):
         devices = get_importable_devices(sub_manager.devices, force_import)
-        native_config.domains.append(fetch_domain(client, find_domain(domains, sub_manager), devices))
+        native_config.domains.append(fetch_domain(client, domain, devices))
     return native_config
 
 

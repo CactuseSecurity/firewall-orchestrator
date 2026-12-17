@@ -10,6 +10,7 @@ from fw_modules.paloaltomanagement2023ff.palo_models import members_of
 from fwo_log import FWOLogger
 from models.serviceobject import ServiceObject
 from utils.vendor_normalization import (
+    add_source_port_note,
     create_named_service_object,
     create_service_group,
     join_refs_and_names,
@@ -28,7 +29,8 @@ def create_port_service_objects(
     Create the service objects of a protocol with a comma separated list of ports and port ranges.
 
     A single port (range) becomes one simple service. Several become one simple service per port (range), named
-    '<name>_<protocol>_<ports>', and a group named like the service that holds them.
+    '<name>_<protocol>_<ports>' with the uid '<uid>:<protocol>:<ports>' (no PAN-OS object can have it), and a group
+    named like the service that holds them.
 
     Returns:
         list[ServiceObject]: The service objects, the one with the given uid last.
@@ -43,7 +45,13 @@ def create_port_service_objects(
     for port_text in port_texts:
         member_name = f"{name}_{protocol}_{port_text}"
         members.append(
-            _port_service(f"{uid}_{protocol}_{port_text}", member_name, ip_proto, parse_port_range(port_text), None)
+            _port_service(
+                palo_const.PALO_GENERATED_UID_SEPARATOR.join([uid, protocol, port_text]),
+                member_name,
+                ip_proto,
+                parse_port_range(port_text),
+                None,
+            )
         )
     group = create_service_group(uid, name, [member.svc_uid for member in members], comment)
     return [*members, group]
@@ -71,9 +79,10 @@ def normalize_service(service: PaloService, scope_objects: PaloScopeObjects) -> 
     for protocol in palo_const.PALO_IP_PROTOCOL_NUMBERS:
         port_spec = getattr(protocols, protocol, None) if protocols is not None else None
         if port_spec is not None:
+            comment = service.description
             if port_spec.source_port:
-                FWOLogger.debug(f"ignoring the source ports of service '{service.name}'")
-            return create_port_service_objects(uid, service.name, protocol, port_spec.port, service.description)
+                comment = add_source_port_note(comment, service.name, port_spec.source_port)
+            return create_port_service_objects(uid, service.name, protocol, port_spec.port, comment)
     FWOLogger.warning(f"service '{service.name}' has no supported protocol, importing it without ports")
     return [create_named_service_object(uid, service.name, service.description)]
 

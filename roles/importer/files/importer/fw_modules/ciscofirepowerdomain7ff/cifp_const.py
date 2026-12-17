@@ -17,6 +17,8 @@ FMC_PAGE_SIZE = 1000
 FMC_MAX_PAGES = 1000
 # the FMC allows three refreshes of an access token (valid 30 minutes each)
 FMC_MAX_TOKEN_REFRESHES = 3
+# a new token is generated when the refreshes of a token are used up, so a long import is not cut off
+FMC_MAX_LOGINS = 4
 # the FMC allows 120 calls per minute, calls beyond are answered with HTTP 429
 FMC_MAX_RATE_LIMIT_RETRIES = 5
 FMC_DEFAULT_RETRY_SECONDS = 5
@@ -37,6 +39,7 @@ FMC_DEVICE_RESOURCE = "devices/devicerecords"
 FMC_ACCESS_POLICY_RESOURCE = "policy/accesspolicies"
 
 FMC_ANY = "any"
+FMC_UNIMPORTED_CRITERIA_NOTE = "criteria not imported: "
 FMC_APPLICATION_UID_PREFIX = "application:"
 FMC_ICMP_UID_PREFIX = "icmp"
 FMC_ICMPV6_UID_PREFIX = "icmp6"

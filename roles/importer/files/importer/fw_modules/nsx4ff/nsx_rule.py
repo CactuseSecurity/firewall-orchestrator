@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 
 
 def _items_or_any(items: list[str]) -> list[str]:
-    if not items or nsx_const.NSX_ANY in items:
+    """'ANY' (the API compares it case-insensitively) or no item at all means any."""
+    if not items or any(item.strip().upper() == nsx_const.NSX_ANY for item in items):
         return [nsx_const.NSX_ANY]
     return items
 
@@ -41,7 +42,7 @@ def normalize_rule_services(rule: NsxRule, store: NsxObjectStore) -> tuple[str, 
         )
         store.add_service_object(inline_service)
         refs_and_names.append((inline_service.svc_uid, inline_service.svc_name))
-        services = [service for service in services if service != nsx_const.NSX_ANY]
+        services = [service for service in services if service.strip().upper() != nsx_const.NSX_ANY]
     refs_and_names += [store.resolve_service(service) for service in services]
     return join_refs_and_names(refs_and_names)
 
@@ -74,7 +75,7 @@ def normalize_rule(rule: NsxRule, store: NsxObjectStore) -> RuleNormalized:
         rule_uid=rule.unique_id or rule.path,
         rule_implied=False,
         rule_type=RuleType.ACCESS,
-        rule_comment=rule.notes or rule.description,
+        rule_comment=rule.description or rule.notes,
     )
 
 

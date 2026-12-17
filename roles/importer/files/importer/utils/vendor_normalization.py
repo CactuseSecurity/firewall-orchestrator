@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import fwo_const
 from fwo_exceptions import FwoImporterError
+from fwo_log import FWOLogger
 from models.networkobject import NetworkObject
 from models.rulebase_link import RulebaseLinkUidBased
 from models.serviceobject import ServiceObject
@@ -18,6 +19,7 @@ PORT_MIN = 0
 PORT_MAX = 65535
 IP_RANGE_SEPARATOR = "-"
 CREATED_OBJECT_COMMENT = "object created by FWO importer"
+SOURCE_PORT_NOTE_PREFIX = "source ports (not imported): "
 
 
 def host_network(address: IPAddress) -> IPNetwork:
@@ -156,6 +158,16 @@ def create_service_group(uid: str, name: str, member_refs: list[str], comment: s
     )
 
 
+def add_source_port_note(comment: str | None, service_name: str, source_ports: str) -> str:
+    """
+    Note source ports in the comment of a service: the normalized model has no source ports, so the service
+    matches more traffic than configured, which the comment and a warning make visible.
+    """
+    FWOLogger.warning(f"service '{service_name}' is restricted to source ports {source_ports}, which are not imported")
+    note = f"{SOURCE_PORT_NOTE_PREFIX}{source_ports}"
+    return f"{comment}; {note}" if comment else note
+
+
 def parse_port_range(port_text: str) -> tuple[int, int]:
     """
     Parse a port or port range ('80', '1000-2000').
@@ -221,6 +233,29 @@ def join_refs_and_names(refs_and_names: list[tuple[str, str]]) -> tuple[str, str
     refs = fwo_const.LIST_DELIMITER.join(uid for uid, _ in sorted_pairs)
     names = fwo_const.LIST_DELIMITER.join(name for _, name in sorted_pairs)
     return refs, names
+
+
+def format_url_host(hostname: str) -> str:
+    """The host part of a URL: an IPv6 address literal needs brackets."""
+    if ":" in hostname and not hostname.startswith("["):
+        return f"[{hostname}]"
+    return hostname
+
+
+def get_gateway_uid(device: dict[str, Any]) -> str:
+    """
+    The gateway uid is the uid of the FWO device: the import maps gateways to devices by it.
+
+    Raises:
+        FwoImporterError: If the device has no uid.
+
+    """
+    gateway_uid = str(device.get("uid") or "").strip()
+    if not gateway_uid:
+        raise FwoImporterError(
+            f"gateway '{device.get('name')}' has no uid; set the uid of the gateway, the import maps gateways by it"
+        )
+    return gateway_uid
 
 
 def dict_list(value: object) -> list[dict[str, Any]]:

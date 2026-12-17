@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 from fw_modules.nsx4ff import nsx_normalizer
-from fw_modules.nsx4ff.nsx_models import NsxNativeConfig, NsxRule, NsxSecurityPolicy
+from fw_modules.nsx4ff.nsx_models import NsxNativeConfig, NsxRule, NsxSecurityPolicy, NsxServiceEntry
 from fw_modules.nsx4ff.nsx_objects import NsxObjectStore, name_from_path
 from fw_modules.nsx4ff.nsx_rule import normalize_policy_rules
+from fw_modules.nsx4ff.nsx_service import get_entry_components
 from fwo_exceptions import FwoImporterError
 from models.fwconfig_normalized import FwConfigNormalized
 from models.rule import RuleAction, RuleTrack
@@ -162,3 +163,58 @@ def test_duplicate_rule_uid_fails() -> None:
 def test_name_from_path() -> None:
     assert name_from_path("/infra/segments/seg-1/") == "seg-1"
     assert name_from_path("plain") == "plain"
+
+
+def test_group_member_refs_resolve(normalized: FwConfigNormalized) -> None:
+    for nw_obj in normalized.network_objects.values():
+        for ref in str(nw_obj.obj_member_refs).split("|") if nw_obj.obj_member_refs else []:
+            assert ref in normalized.network_objects
+
+
+def test_source_ports_are_noted_in_the_service_comment(normalized: FwConfigNormalized) -> None:
+    tcp_80 = normalized.service_objects["/infra/services/web/tcp-web_80"]
+
+    assert tcp_80.svc_comment == "source ports (not imported): 1024-65535"
+    assert normalized.service_objects["/infra/services/web/ping"].svc_comment is None
+
+
+def test_netbios_alg_entries_keep_protocol_and_port() -> None:
+
+    entry = NsxServiceEntry.model_validate(
+        {"id": "nbns", "resource_type": "ALGTypeServiceEntry", "alg": "NBNS_BROADCAST", "destination_ports": ["137"]}
+    )
+
+    [component] = get_entry_components(entry)
+    assert (component.ip_proto, component.ports) == (17, (137, 137))
+
+
+def test_any_is_case_insensitive_and_literals_are_stripped() -> None:
+    store = NsxObjectStore()
+
+    assert store.resolve_network("any") == ("ANY", "ANY")
+    assert store.resolve_service("Any") == ("ANY", "ANY")
+    assert store.resolve_network(" 10.7.7.7 ") == ("10.7.7.7", "10.7.7.7")
+    rule = NsxRule.model_validate(
+        {"id": "r", "path": "/p/r", "display_name": "r", "source_groups": ["any"], "action": "ALLOW"}
+    )
+    policy = NsxSecurityPolicy(id="p", path="/p", display_name="p", rules=[rule])
+    [normalized_rule] = normalize_policy_rules(policy, store).values()
+    assert normalized_rule.rule_src_refs == "ANY"
+
+
+def test_rule_comment_prefers_description() -> None:
+    rule = NsxRule.model_validate(
+        {
+            "id": "r",
+            "path": "/p/r",
+            "display_name": "r",
+            "action": "ALLOW",
+            "description": "purpose",
+            "notes": "changed by bob",
+        }
+    )
+    policy = NsxSecurityPolicy(id="p", path="/p", display_name="p", rules=[rule])
+
+    [normalized_rule] = normalize_policy_rules(policy, NsxObjectStore()).values()
+
+    assert normalized_rule.rule_comment == "purpose"

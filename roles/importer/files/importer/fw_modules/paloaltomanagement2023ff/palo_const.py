@@ -41,6 +41,8 @@ PALO_NO = "no"
 PALO_APPLICATION_UID_PREFIX = "application:"
 PALO_PORT_LIST_SEPARATOR = ","
 PALO_SCOPE_UID_SEPARATOR = "/"
+# separates the parts of generated uids, e.g. "<service uid>:tcp:80"; PAN-OS object names cannot contain it
+PALO_GENERATED_UID_SEPARATOR = ":"
 
 PALO_IP_PROTOCOL_NUMBERS: dict[str, int] = {"tcp": 6, "udp": 17, "sctp": 132}
 # predefined services of PAN-OS: name -> (protocol, ports)

@@ -405,7 +405,7 @@ def get_config_from_api(
 
 
 # transform device name and type to correct package name
-def get_module_package_name(import_state: ImportState):
+def get_module_package_name(import_state: ImportState) -> str:
     shared_package_name = SHARED_PACKAGE_DEVICE_TYPES.get(
         (import_state.mgm_details.device_type_name, import_state.mgm_details.device_type_version)
     )

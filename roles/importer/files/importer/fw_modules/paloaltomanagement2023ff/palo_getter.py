@@ -29,7 +29,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import dict_list
+from utils.vendor_normalization import dict_list, format_url_host
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -43,7 +43,7 @@ SW_VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)")
 
 def build_base_url(hostname: str, port: int | None) -> str:
     port_suffix = f":{port}" if port else ""
-    return f"https://{hostname}{port_suffix}"
+    return f"https://{format_url_host(hostname)}{port_suffix}"
 
 
 def _shorten(text: str) -> str:
@@ -57,7 +57,9 @@ def _parse_xml_answer(response: requests.Response, context: str) -> ET.Element:
     if len(response.content) > palo_const.PALO_MAX_XML_RESPONSE_BYTES:
         raise FwApiCallFailedError(f"Palo Alto {context} returned an oversized answer")
     try:
-        root = ET.fromstring(response.content)  # noqa: S314 - see import
+        # S314: the stdlib parser resolves no external entities (no XXE), the expat of the supported platforms
+        # (2.4.1 and later) limits entity expansion, and the answer is capped at PALO_MAX_XML_RESPONSE_BYTES above
+        root = ET.fromstring(response.content)  # noqa: S314
     except ET.ParseError:
         raise FwApiCallFailedError(f"Palo Alto {context} returned no valid XML") from None
     if root.get("status") != palo_const.PALO_XML_STATUS_SUCCESS:

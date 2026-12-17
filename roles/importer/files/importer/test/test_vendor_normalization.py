@@ -1,5 +1,6 @@
 import fwo_const
 import pytest
+from fw_modules.paloaltomanagement2023ff.palo_mapping import get_vsys_name
 from fwo_exceptions import FwoImporterError
 from netaddr import IPNetwork
 from utils.vendor_normalization import (
@@ -10,6 +11,7 @@ from utils.vendor_normalization import (
     create_named_service_object,
     create_service_group,
     dict_list,
+    get_gateway_uid,
     join_refs_and_names,
     network_object_from_ip_literal,
     parse_port_range,
@@ -128,3 +130,11 @@ def test_dict_list() -> None:
     assert dict_list({"a": 1}) == [{"a": 1}]
     assert dict_list(None) == []
     assert dict_list("text") == []
+
+
+def test_get_gateway_uid_requires_the_device_uid() -> None:
+
+    assert get_gateway_uid({"uid": " fw-1 ", "name": "fw"}) == "fw-1"
+    assert get_vsys_name({"local_rulebase_name": None}) == "vsys1"
+    with pytest.raises(FwoImporterError, match="gateway 'fw' has no uid"):
+        get_gateway_uid({"uid": "", "name": "fw"})

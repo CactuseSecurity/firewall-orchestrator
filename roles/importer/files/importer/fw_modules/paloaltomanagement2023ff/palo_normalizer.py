@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from fw_modules.paloaltomanagement2023ff import palo_const
 from fw_modules.paloaltomanagement2023ff.palo_mapping import (
     get_device_group_name,
-    get_gateway_uid,
     get_importable_devices,
     get_importable_sub_managers,
     get_vsys_name,
@@ -23,7 +22,7 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links
+from utils.vendor_normalization import build_ordered_rulebase_links, get_gateway_uid
 
 if TYPE_CHECKING:
     from typing import Any

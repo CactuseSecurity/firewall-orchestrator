@@ -587,16 +587,24 @@ INSERT INTO txt VALUES ('ai_new_chat',          'German', 	'Neuer Chat');
 INSERT INTO txt VALUES ('ai_new_chat',          'English', 	'New Chat');
 INSERT INTO txt VALUES ('ai_send',              'German', 	'Senden');
 INSERT INTO txt VALUES ('ai_send',              'English', 	'Send');
-INSERT INTO txt VALUES ('ai_chat_input',        'German', 	'Nachricht an die KI (Strg+Enter sendet)');
-INSERT INTO txt VALUES ('ai_chat_input',        'English', 	'Message to the AI (Ctrl+Enter sends)');
-INSERT INTO txt VALUES ('ai_answering',         'German', 	'KI antwortet...');
-INSERT INTO txt VALUES ('ai_answering',         'English', 	'AI is answering...');
-INSERT INTO txt VALUES ('ai_new_answer',        'German', 	'Neue Antwort der KI');
-INSERT INTO txt VALUES ('ai_new_answer',        'English', 	'New answer of the AI');
-INSERT INTO txt VALUES ('ai_approval_pending',  'German', 	'Die KI wartet auf Ihre Freigabe');
-INSERT INTO txt VALUES ('ai_approval_pending',  'English', 	'The AI is waiting for your approval');
-INSERT INTO txt VALUES ('ai_approval_request',  'German', 	'Die KI m&ouml;chte eine Aktion ausf&uuml;hren, die Daten &auml;ndert:');
-INSERT INTO txt VALUES ('ai_approval_request',  'English', 	'The AI wants to run an action that changes data:');
+INSERT INTO txt VALUES ('ai_assistant_name',    'German', 	'BeO');
+INSERT INTO txt VALUES ('ai_assistant_name',    'English', 	'BeO');
+INSERT INTO txt VALUES ('ai_suggestion_page',   'German', 	'Was kann ich auf dieser Seite tun?');
+INSERT INTO txt VALUES ('ai_suggestion_page',   'English', 	'What can I do on this page?');
+INSERT INTO txt VALUES ('ai_suggestion_report_filter', 'German', 'Wie filtere ich einen Regelbericht?');
+INSERT INTO txt VALUES ('ai_suggestion_report_filter', 'English', 'How do I filter a rule report?');
+INSERT INTO txt VALUES ('ai_suggestion_roles',  'German', 	'Welche Rollen habe ich?');
+INSERT INTO txt VALUES ('ai_suggestion_roles',  'English', 	'Which roles do I have?');
+INSERT INTO txt VALUES ('ai_chat_input',        'German', 	'Nachricht an BeO (Strg+Enter sendet)');
+INSERT INTO txt VALUES ('ai_chat_input',        'English', 	'Message to BeO (Ctrl+Enter sends)');
+INSERT INTO txt VALUES ('ai_answering',         'German', 	'BeO antwortet...');
+INSERT INTO txt VALUES ('ai_answering',         'English', 	'BeO is answering...');
+INSERT INTO txt VALUES ('ai_new_answer',        'German', 	'Neue Antwort von BeO');
+INSERT INTO txt VALUES ('ai_new_answer',        'English', 	'New answer from BeO');
+INSERT INTO txt VALUES ('ai_approval_pending',  'German', 	'BeO wartet auf Ihre Freigabe');
+INSERT INTO txt VALUES ('ai_approval_pending',  'English', 	'BeO is waiting for your approval');
+INSERT INTO txt VALUES ('ai_approval_request',  'German', 	'BeO m&ouml;chte eine Aktion ausf&uuml;hren, die Daten &auml;ndert:');
+INSERT INTO txt VALUES ('ai_approval_request',  'English', 	'BeO wants to run an action that changes data:');
 INSERT INTO txt VALUES ('ai_run_cancelled',     'German', 	'Abgebrochen');
 INSERT INTO txt VALUES ('ai_run_cancelled',     'English', 	'Cancelled');
 
@@ -688,7 +696,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Pers&ouml;nliche Zeitzonen und Datumsformate gelten f&uuml;r Monitoring und Reports. Geplante Aufgaben verwenden die Zeitzone der Installation. API-Zeitstempel enthalten nun einen Offset.</li>
     <li>Workflow-REST-API: <code>createTicket</code> &auml;ndert mit dem Pr&auml;dikat <code>modify</code> die Mitglieder einer vorhandenen Adress- oder Servicegruppe der Flow DB. Der Request nennt nur die &Auml;nderung: <code>addMemberIds</code> f&uuml;gt Mitglieder hinzu, <code>removeMemberIds</code> entfernt sie. Hinzugef&uuml;gte Mitglieder sind vorhandene Flow-Objekte (positive Id) oder im selben Request beschriebene neue Objekte (negative Id). Ein Ticket, das nur Gruppen &auml;ndert, braucht keine Regel. In der Flow DB erhalten alle Zugriffe, die die Gruppe verwenden, eine neue Version mit der ge&auml;nderten Gruppe.</li>
     <li>KI-MCP-Server: Zwei neue, nur lesende Werkzeuge f&uuml;r alle Benutzerrollen listen die Seiten der Online-Hilfe auf und liefern eine Seite in der gew&uuml;nschten Sprache, einschlie&szlig;lich angepasster Texte.</li>
-    <li>KI-Chat: Die KI beantwortet Fragen zur Bedienung anhand der Online-Hilfe, kennt die Seite, auf der sich der Benutzer gerade befindet (z.B. f&uuml;r Fragen zu &quot;dieser Seite&quot;), und antwortet in der im UI gew&auml;hlten Sprache, sofern der Benutzer nicht in einer anderen Sprache schreibt.</li>
+    <li>KI-Chat: Der KI-Assistent BeO beantwortet Fragen zur Bedienung anhand der Online-Hilfe, kennt die Seite, auf der sich der Benutzer gerade befindet (z.B. f&uuml;r Fragen zu &quot;dieser Seite&quot;), und antwortet in der im UI gew&auml;hlten Sprache, sofern der Benutzer nicht in einer anderen Sprache schreibt. Antworten erscheinen formatiert (&Uuml;berschriften, Listen, Tabellen, Code); nur Links auf Seiten von Firewall Orchestrator sind anklickbar.</li>
+    <li>KI-Chat: Admins k&ouml;nnen unter Einstellungen - KI-Einstellungen vertrauensw&uuml;rdige externe MCP-Server einrichten und einzeln aktivieren, deren Werkzeuge der Chat dann zus&auml;tzlich verwendet. OAuth Client Credentials unterst&uuml;tzt Discovery und eine manuelle Token-URL. F&uuml;r interne und externe Schreibaufrufe gilt dieselbe einmalige Best&auml;tigung.</li>
     <li>Oberfl&auml;che: Neues, einheitliches Erscheinungsbild mit zentralem Theme. Bedeutung der Button-Farben, Schriftgr&ouml;&szlig;e und angezeigte Daten bleiben unver&auml;ndert.</li>
     <li>Oberfl&auml;che: Administratoren w&auml;hlen unter Einstellungen &gt; Standards eines von sechs Themes (darunter zwei dunkle) und passen Prim&auml;rfarbe, Navigation, &Uuml;berschriften, Seitenhintergrund sowie Tabellenk&ouml;pfe und Leisten an das eigene Corporate Design an, mit Live-Vorschau und Lesbarkeitspr&uuml;fung. Ein Schalter zeigt die Statusfarben von Buttons, Badges und markierten Tabellenzeilen augenfreundlich als get&ouml;nte Fl&auml;che statt voll gef&uuml;llt. Das Theme gilt f&uuml;r alle Nutzer und ersetzt das bisherige Farbschema der Kopfleiste; ein gr&uuml;nes, rotes oder violettes Farbschema wird beim Upgrade zum Standard-Theme.</li>
     <li>Flow-Daten: Unter Einstellungen &gt; Flow (Netzwerk-, Service- und Zeitobjekte) listet eine Tabelle die Objekte, die der Flow-Sync nicht automatisch zuordnen kann, sortiert nach der Zahl blockierter Regeln, auch zuordenbare, die noch keine Regel verwendet. Sie lassen sich einem vorhandenen benutzerdefinierten Objekt zuordnen oder in ein neues &uuml;bernehmen, mit gleichnamigen Objekten anderer Managements vorausgew&auml;hlt. Eine Liste der benutzerdefinierten Objekte zeigt die zugeordneten Objekte je Management; dort l&auml;sst sich das f&uuml;hrende Objekt w&auml;hlen und eine Zuordnung entfernen; im Katalog aller Flow-Objekte und Flow-Gruppen l&auml;sst sich das f&uuml;hrende Objekt bzw. die f&uuml;hrende Gruppe ebenfalls w&auml;hlen, und er zeigt, in welchen Managements ein Flow-Objekt fehlt. Nach Zuordnungen werden die betroffenen Managements kurz darauf neu synchronisiert, ohne auf die n&auml;chste Firewall-&Auml;nderung zu warten; die Seite zeigt, wann die Aktualisierung l&auml;uft und fertig ist. Je Management meldet ein Alarm, wie viele Regeln blockiert sind.</li>
@@ -707,7 +716,8 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Personal time zones and date formats apply to monitoring and reports. Scheduled jobs follow the installation time zone. API timestamps now include an offset.</li>
     <li>Workflow REST API: with the predicate <code>modify</code>, <code>createTicket</code> changes the members of an existing address or service group of the Flow DB. The request names only the change: <code>addMemberIds</code> adds members, <code>removeMemberIds</code> removes them. Added members are existing Flow objects (positive id) or new objects described in the same request (negative id). A ticket that only changes groups needs no rule. In the Flow DB, every access that uses the group gets a new version with the changed group.</li>
     <li>AI MCP server: two new read-only tools for every user role list the pages of the online help and return a page in the requested language, including customized texts.</li>
-    <li>AI chat: the AI answers questions on how to use Firewall Orchestrator based on the online help, knows the page the user is on (e.g. for questions about &quot;this page&quot;) and answers in the language selected in the UI unless the user writes in another language.</li>
+    <li>AI chat: the AI assistant BeO answers questions on how to use Firewall Orchestrator based on the online help, knows the page the user is on (e.g. for questions about &quot;this page&quot;) and answers in the language selected in the UI unless the user writes in another language. Answers are formatted (headings, lists, tables, code); only links to pages of Firewall Orchestrator can be clicked.</li>
+    <li>AI chat: under Settings - AI Settings, admins can configure trusted external MCP servers and enable them individually; the chat then also uses their tools. OAuth client credentials supports discovery and a manual token URL. The same single-use confirmation applies to internal and external write calls.</li>
     <li>User interface: new, consistent look based on a central theme. Button colour meanings, font size and displayed data are unchanged.</li>
     <li>User interface: administrators choose one of six themes (two of them dark) under Settings &gt; Defaults and adapt the primary colour, navigation, headings, page background, and table headers and bars to their corporate design, with live preview and readability check. A switch shows the status colors of buttons, badges and marked table rows in an eye-friendly way as a tinted area instead of a full fill. The theme applies to all users and replaces the former colour scheme of the header bar; a green, red or purple scheme becomes the default theme on upgrade.</li>
     <li>Flow data: under Settings &gt; Flow (network, service and time objects) a table lists the objects the flow sync cannot map automatically, ordered by the number of blocked rules, also those that can be mapped and that no rule uses yet. They can be assigned to an existing custom object or taken into a new one, with objects of the same name in other managements preselected. A list of the custom objects shows their mapped objects per management, where the leading object can be chosen and a mapping removed; the leading object or group can also be chosen in the catalog of all flow objects and flow groups, which also shows in which managements a flow object is missing. After mappings, the affected managements are synchronized again shortly, without waiting for the next firewall change; the page shows when the update runs and when it finished. Per management, an alert says how many rules are blocked.</li>
@@ -2541,6 +2551,32 @@ INSERT INTO txt VALUES ('ai_auth_api_key',      'German', 	'API-Schl&uuml;ssel')
 INSERT INTO txt VALUES ('ai_auth_api_key',      'English', 	'API key');
 INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'German', 'OAuth 2.0 (Client Credentials)');
 INSERT INTO txt VALUES ('ai_auth_oauth2_client_credentials', 'English', 'OAuth 2.0 (client credentials)');
+INSERT INTO txt VALUES ('ai_external_mcp_servers', 'German', 'Externe MCP-Server');
+INSERT INTO txt VALUES ('ai_external_mcp_servers', 'English', 'External MCP servers');
+INSERT INTO txt VALUES ('ai_external_mcp_no_auth', 'German', 'Ohne Anmeldung');
+INSERT INTO txt VALUES ('ai_external_mcp_no_auth', 'English', 'No authentication');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_discovery', 'German', 'OAuth Client Credentials (Discovery)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_discovery', 'English', 'OAuth client credentials (discovery)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_manual', 'German', 'OAuth Client Credentials (manuell)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_manual', 'English', 'OAuth client credentials (manual)');
+INSERT INTO txt VALUES ('ai_external_mcp_token_endpoint_mode', 'German', 'Token-Endpunkt ermitteln');
+INSERT INTO txt VALUES ('ai_external_mcp_token_endpoint_mode', 'English', 'Token endpoint selection');
+INSERT INTO txt VALUES ('ai_external_mcp_token_discovery', 'German', 'Automatisch per MCP-Discovery');
+INSERT INTO txt VALUES ('ai_external_mcp_token_discovery', 'English', 'Automatically via MCP discovery');
+INSERT INTO txt VALUES ('ai_external_mcp_token_manual', 'German', 'Manuell');
+INSERT INTO txt VALUES ('ai_external_mcp_token_manual', 'English', 'Manual');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_issuer', 'German', 'Erwarteter OAuth-Issuer');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_issuer', 'English', 'Expected OAuth issuer');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_scope', 'German', 'OAuth-Scope (optional)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_scope', 'English', 'OAuth scope (optional)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_resource', 'German', 'OAuth-Ressourcenkennung (optional)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_resource', 'English', 'OAuth resource identifier (optional)');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_basic', 'German', 'HTTP Basic am Token-Endpunkt verwenden');
+INSERT INTO txt VALUES ('ai_external_mcp_oauth_basic', 'English', 'Use HTTP Basic at the token endpoint');
+INSERT INTO txt VALUES ('ai_external_mcp_invalid', 'German', 'Name, HTTPS-Endpunkt und die Angaben zur gew&auml;hlten Authentifizierung pr&uuml;fen.');
+INSERT INTO txt VALUES ('ai_external_mcp_invalid', 'English', 'Check the name, HTTPS endpoint and the fields for the selected authentication method.');
+INSERT INTO txt VALUES ('ai_external_mcp_concurrent_change', 'German', 'Der Server wurde inzwischen ge&auml;ndert. &Ouml;ffne den aktuellen Eintrag erneut.');
+INSERT INTO txt VALUES ('ai_external_mcp_concurrent_change', 'English', 'The server was changed in the meantime. Reopen the current entry.');
 INSERT INTO txt VALUES ('ai_token_url',         'German', 	'Token-URL');
 INSERT INTO txt VALUES ('ai_token_url',         'English', 	'Token URL');
 INSERT INTO txt VALUES ('ai_credential',        'German', 	'Zugangsdaten');
@@ -5014,10 +5050,10 @@ INSERT INTO txt VALUES ('U0015', 'German',  'Das L&ouml;schen des Elements wurde
 INSERT INTO txt VALUES ('U0015', 'English', 'The deletion of the element has been completed successfully.');
 INSERT INTO txt VALUES ('U0016', 'German',  'Das Fenster kann geschlossen werden.');
 INSERT INTO txt VALUES ('U0016', 'English', 'Window can be closed.');
-INSERT INTO txt VALUES ('U0017', 'German',  'Stellen Sie der KI Fragen zu den Daten von Firewall Orchestrator. Die KI arbeitet mit Ihren Rollen und sieht nur, was Sie sehen d&uuml;rfen.');
-INSERT INTO txt VALUES ('U0017', 'English', 'Ask the AI about the data of Firewall Orchestrator. The AI works with your roles and only sees what you are permitted to see.');
-INSERT INTO txt VALUES ('U0018', 'German',  'Antworten der KI k&ouml;nnen falsch sein.');
-INSERT INTO txt VALUES ('U0018', 'English', 'Answers of the AI may be wrong.');
+INSERT INTO txt VALUES ('U0017', 'German',  'Stellen Sie BeO, dem KI-Assistenten, Fragen zu Firewall Orchestrator.');
+INSERT INTO txt VALUES ('U0017', 'English', 'Ask BeO, the AI assistant, about Firewall Orchestrator.');
+INSERT INTO txt VALUES ('U0018', 'German',  'BeO ist eine KI. Antworten k&ouml;nnen falsch sein.');
+INSERT INTO txt VALUES ('U0018', 'English', 'BeO is an AI. Answers may be wrong.');
 
 INSERT INTO txt VALUES ('U1001', 'German',  'Filter (nur Verbindungen)');
 INSERT INTO txt VALUES ('U1001', 'English', 'Filter (connections only)');
@@ -6232,55 +6268,63 @@ INSERT INTO txt VALUES ('H0001', 'English', 'Firewall Orchestrator is an applica
     The reports can be exported in different output formats. Additionally a recertification workflow is supported.
     Firewall Orchestrator has an internal user management, but is also able to connect to external user management systems.
 ');
-INSERT INTO txt VALUES ('H0002', 'German',  'Im KI-Chat stellen Sie der KI Fragen, die sie mit dem Wissen des konfigurierten KI-Modells beantwortet. Von den Daten von Firewall Orchestrator kann sie bisher nur lesen,
-    wer Sie sind (Benutzername und Rollen). Fragen zur Bedienung beantwortet sie anhand dieser Online-Hilfe, die sie in Ihrer Sprache nachschl&auml;gt.
-    Regeln, Objekte, Modellierung oder Antr&auml;ge kann sie noch nicht lesen; Antworten dazu beruhen also nicht auf Ihren Daten.
-    Ein Administrator schaltet ihn in den <a href="/help/settings/ai">KI-Einstellungen</a> ein; er ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.
-    Dann erscheint in der Navigationsleiste die Schaltfl&auml;che "KI-Chat". Die KI arbeitet mit Ihren Rollen und Berechtigungen: sie sieht nur die Daten, die Sie auch in der Oberfl&auml;che sehen.
+INSERT INTO txt VALUES ('H0002', 'German',  'Im KI-Chat stellen Sie BeO, dem KI-Assistenten, Fragen, die er mit dem Wissen des konfigurierten KI-Modells beantwortet. Von den Daten von Firewall Orchestrator kann er bisher nur lesen,
+    wer Sie sind (Benutzername und Rollen). Fragen zur Bedienung beantwortet er anhand dieser Online-Hilfe, die er in Ihrer Sprache nachschl&auml;gt.
+    Regeln, Objekte, Modellierung oder Antr&auml;ge kann er noch nicht lesen; Antworten dazu beruhen also nicht auf Ihren Daten.
+    Ein Administrator schaltet den Chat in den <a href="/help/settings/ai">KI-Einstellungen</a> ein; er ben&ouml;tigt den KI-Server mit einem konfigurierten KI-Anbieter.
+    Dann erscheint in der Navigationsleiste die Schaltfl&auml;che "BeO". BeO arbeitet mit Ihren Rollen und Berechtigungen: er sieht nur die Daten, die Sie auch in der Oberfl&auml;che sehen.
 ');
-INSERT INTO txt VALUES ('H0002', 'English', 'In the AI chat you ask the AI questions, which it answers with the knowledge of the configured AI model. Of the data of Firewall Orchestrator it can so far only read
+INSERT INTO txt VALUES ('H0002', 'English', 'In the AI chat you ask BeO, the AI assistant, questions, which it answers with the knowledge of the configured AI model. Of the data of Firewall Orchestrator it can so far only read
     who you are (user name and roles). It answers questions on how to use Firewall Orchestrator based on this online help, which it looks up in your language.
     It cannot read rules, objects, modelling or requests yet, so answers about them are not based on your data.
-    An administrator switches it on in the <a href="/help/settings/ai">AI settings</a>; it needs the AI server with a configured AI provider.
-    Then the button "AI chat" appears in the navigation bar. The AI works with your roles and permissions: it only sees the data you also see in the user interface.
+    An administrator switches the chat on in the <a href="/help/settings/ai">AI settings</a>; it needs the AI server with a configured AI provider.
+    Then the button "BeO" appears in the navigation bar. BeO works with your roles and permissions: it only sees the data you also see in the user interface.
 ');
-INSERT INTO txt VALUES ('H0003', 'German',  'Fenster: Die Schaltfl&auml;che "KI-Chat" &ouml;ffnet den Chat rechts &uuml;ber der Seite und minimiert ihn wieder, ebenso die Schaltfl&auml;che "Minimieren" im Chat.
+INSERT INTO txt VALUES ('H0003', 'German',  'Fenster: Die Schaltfl&auml;che "BeO" &ouml;ffnet den Chat rechts &uuml;ber der Seite und minimiert ihn wieder, ebenso die Schaltfl&auml;che "Minimieren" im Chat.
     Die Breite l&auml;sst sich durch Ziehen am linken Rand &auml;ndern. Solange der Chat offen ist, erscheinen die Meldungen am unteren Rand links davon.
 ');
-INSERT INTO txt VALUES ('H0003', 'English', 'Window: The button "AI chat" opens the chat on the right over the page and minimizes it again, as does the button "Minimize" in the chat.
+INSERT INTO txt VALUES ('H0003', 'English', 'Window: The button "BeO" opens the chat on the right over the page and minimizes it again, as does the button "Minimize" in the chat.
     Its width can be changed by dragging its left edge. While the chat is open, the messages at the bottom are shown to the left of it.
 ');
-INSERT INTO txt VALUES ('H0004', 'German',  'Nachrichten: Geben Sie Ihre Frage ein und senden Sie sie mit "Senden" oder Strg+Enter. Die Antwort erscheint, w&auml;hrend die KI sie schreibt, und kann mit "Abbrechen" abgebrochen werden.
-    Mit jeder Nachricht erf&auml;hrt die KI, auf welcher Seite von Firewall Orchestrator Sie sich gerade befinden, so dass Sie z.B. nach "dieser Seite" fragen k&ouml;nnen,
-    und welche Sprache Sie in Firewall Orchestrator eingestellt haben. Sie antwortet in dieser Sprache, solange Sie nicht in einer anderen schreiben.
-    "Abbrechen" stoppt nur, was die KI gerade tut: Der bisher geschriebene Text bleibt sichtbar, die KI setzt ihn aber nicht fort und kennt ihn sp&auml;ter nicht. Ihre Frage und bereits ausgef&uuml;hrte Aktionen bleiben Teil des Gespr&auml;chs. Eine laufende Aktion erh&auml;lt einige Sekunden, um fertig zu werden; sonst wird sie abgebrochen und wurde m&ouml;glicherweise teilweise ausgef&uuml;hrt.
-    Eine Antwort l&auml;uft auch bei minimiertem Chat weiter. Ein Symbol an der Schaltfl&auml;che "KI-Chat" zeigt, dass die KI antwortet, dass eine neue Antwort vorliegt oder dass die KI auf Ihre Freigabe wartet.
+INSERT INTO txt VALUES ('H0004', 'German',  'Nachrichten: Geben Sie Ihre Frage ein und senden Sie sie mit "Senden" oder Strg+Enter. Die Antwort erscheint, w&auml;hrend BeO sie schreibt, und kann mit "Abbrechen" abgebrochen werden.
+    Im leeren Chat schlagen Schaltfl&auml;chen Beispielfragen vor; ein Klick &uuml;bernimmt die Frage ins Eingabefeld, wo Sie sie vor dem Senden &auml;ndern k&ouml;nnen.
+    Mit jeder Nachricht erf&auml;hrt BeO, auf welcher Seite von Firewall Orchestrator Sie sich gerade befinden, so dass Sie z.B. nach "dieser Seite" fragen k&ouml;nnen,
+    und welche Sprache Sie in Firewall Orchestrator eingestellt haben. Er antwortet in dieser Sprache, solange Sie nicht in einer anderen schreiben.
+    "Abbrechen" stoppt nur, was BeO gerade tut: Der bisher geschriebene Text bleibt sichtbar, BeO setzt ihn aber nicht fort und kennt ihn sp&auml;ter nicht. Ihre Frage und bereits ausgef&uuml;hrte Aktionen bleiben Teil des Gespr&auml;chs. Eine laufende Aktion erh&auml;lt einige Sekunden, um fertig zu werden; sonst wird sie abgebrochen und wurde m&ouml;glicherweise teilweise ausgef&uuml;hrt.
+    Eine Antwort l&auml;uft auch bei minimiertem Chat weiter. Ein Symbol an der Schaltfl&auml;che "BeO" zeigt, dass BeO antwortet, dass eine neue Antwort vorliegt oder dass BeO auf Ihre Freigabe wartet.
 ');
-INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and send it with "Send" or Ctrl+Enter. The answer appears while the AI writes it and can be stopped with "Cancel".
-    With each message the AI learns on which page of Firewall Orchestrator you currently are, so you can ask e.g. about "this page",
+INSERT INTO txt VALUES ('H0004', 'English', 'Messages: Enter your question and send it with "Send" or Ctrl+Enter. The answer appears while BeO writes it and can be stopped with "Cancel".
+    In an empty chat, buttons suggest example questions; a click puts the question into the input, where you can change it before sending it.
+    With each message BeO learns on which page of Firewall Orchestrator you currently are, so you can ask e.g. about "this page",
     and which language you have set in Firewall Orchestrator. It answers in this language as long as you do not write in another one.
-    "Cancel" only stops what the AI is doing at that moment: the text written so far stays visible, but the AI does not continue it and does not know it later. Your question and the actions already run stay part of the conversation. An action that is running gets a few seconds to finish; otherwise it is cancelled and may have been carried out in part.
-    An answer goes on while the chat is minimized. A symbol at the button "AI chat" shows that the AI is answering, that a new answer has arrived, or that the AI is waiting for your approval.
+    "Cancel" only stops what BeO is doing at that moment: the text written so far stays visible, but BeO does not continue it and does not know it later. Your question and the actions already run stay part of the conversation. An action that is running gets a few seconds to finish; otherwise it is cancelled and may have been carried out in part.
+    An answer goes on while the chat is minimized. A symbol at the button "BeO" shows that BeO is answering, that a new answer has arrived, or that BeO is waiting for your approval.
 ');
-INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor die KI eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt sie die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.
-    Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet die KI weiter; bis dahin kann keine neue Nachricht gesendet werden.
+INSERT INTO txt VALUES ('H0004a', 'German',  'Darstellung: BeO kann seine Antworten mit &Uuml;berschriften, Listen, Tabellen und Code formatieren. Links auf Seiten von Firewall Orchestrator lassen sich anklicken, Seiten der Online-Hilfe &ouml;ffnen sich in einem neuen Tab.
+    Andere Links und Bilder zeigt der Chat als Text mit ihrer Adresse, damit eine Antwort Sie nicht mit einem Klick auf eine fremde Seite f&uuml;hrt oder Inhalte von dort l&auml;dt.
+');
+INSERT INTO txt VALUES ('H0004a', 'English', 'Display: BeO can format its answers with headings, lists, tables and code. Links to pages of Firewall Orchestrator can be clicked, pages of the online help open in a new tab.
+    Other links and images are shown as text with their address, so that an answer cannot lead you to another site with a single click or load content from there.
+');
+INSERT INTO txt VALUES ('H0005', 'German',  'Freigaben: Bevor BeO eine Aktion ausf&uuml;hrt, die Daten &auml;ndert, zeigt er die Aktion mit ihren Parametern an. Sie wird nur ausgef&uuml;hrt, wenn Sie sie genehmigen.
+    Erst wenn alle angezeigten Aktionen genehmigt oder abgelehnt sind, arbeitet BeO weiter; bis dahin kann keine neue Nachricht gesendet werden.
     Ist der KI-Server beim Senden der Antworten nicht erreichbar oder lehnt er sie ab, weil er ausgelastet ist, einen Fehler meldet oder Ihre Anmeldung abgelaufen ist,
     wurde keine Aktion ausgef&uuml;hrt: Die Aktionen warten dann erneut auf Ihre Freigabe.
     Bricht die Verbindung zum KI-Server ab, nachdem die Antworten gesendet wurden, z.B. weil er neu gestartet wurde, kann eine genehmigte Aktion
-    bereits ausgef&uuml;hrt worden sein: Die Aktionen warten dann nicht erneut auf Ihre Freigabe. Pr&uuml;fen Sie die Daten, bevor Sie die KI die Aktion wiederholen lassen.
+    bereits ausgef&uuml;hrt worden sein: Die Aktionen warten dann nicht erneut auf Ihre Freigabe. Pr&uuml;fen Sie die Daten, bevor Sie BeO die Aktion wiederholen lassen.
 ');
-INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before the AI runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
-    The AI goes on once all actions shown are approved or rejected; until then no new message can be sent.
+INSERT INTO txt VALUES ('H0005', 'English', 'Approvals: Before BeO runs an action that changes data, it shows the action with its parameters. The action only runs if you approve it.
+    BeO goes on once all actions shown are approved or rejected; until then no new message can be sent.
     If the AI server cannot be reached when the answers are sent, or refuses them because it is busy, reports an error or your login has expired,
     no action has run: the actions then wait for your approval again.
     If the connection to the AI server breaks off after the answers were sent, e.g. as it was restarted, an approved action may have run already:
-    the actions then do not wait for your approval again. Check the data before you let the AI repeat the action.
+    the actions then do not wait for your approval again. Check the data before you let BeO repeat the action.
 ');
 INSERT INTO txt VALUES ('H0006', 'German',  'Verlauf: Das Gespr&auml;ch bleibt erhalten, solange der Browser-Tab offen ist, auch beim Wechsel zwischen den Seiten. Es wird nicht gespeichert:
-    Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. Die KI kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten der KI k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
+    Neuladen der Seite, Abmelden oder "Neuer Chat" beenden es. BeO kennt die vorherigen Nachrichten des Gespr&auml;chs. Antworten von BeO k&ouml;nnen falsch sein, pr&uuml;fen Sie sie vor einer Entscheidung.
 ');
 INSERT INTO txt VALUES ('H0006', 'English', 'History: The conversation is kept while the browser tab is open, also when changing between pages. It is not stored:
-    reloading the page, logging out or "New Chat" end it. The AI knows the previous messages of the conversation. Answers of the AI may be wrong, check them before taking a decision.
+    reloading the page, logging out or "New Chat" end it. BeO knows the previous messages of the conversation. Answers of BeO may be wrong, check them before taking a decision.
 ');
 INSERT INTO txt VALUES ('H0007', 'German',  'In einigen Funktionen von Firewall Orchestrator hilft ein KI-Assistent. Er l&auml;uft auf dem KI-Server neben der Middleware und nutzt den KI-Anbieter,
     den ein Administrator in den KI-Einstellungen festlegt, z.B. einen lokalen Ollama-Server oder einen Cloud-Anbieter. Der Assistent arbeitet mit den Rollen und Berechtigungen
@@ -8182,6 +8226,12 @@ INSERT INTO txt VALUES ('H5390', 'English', 'Reasoning effort: how long the mode
     makes every request fail, the log of the AI assistant names the reason; then choose another value or &quot;Provider default&quot;.
     Some models behind an OpenAI compatible endpoint (e.g. an API gateway) support the tools of the chat only without thinking; if the chat fails with an error of the provider
     about reasoning_effort in the log of the AI assistant, &quot;None (none)&quot; or the provider OpenAI (Responses) helps.');
+INSERT INTO txt VALUES ('H5391', 'German', 'Aktiviere nur vertrauensw&uuml;rdige MCP-Server. Ihre Werkzeuge stehen allen Nutzern mit Chatberechtigung zur Verf&uuml;gung und k&ouml;nnen Daten aus dem Chat und aus FWO erhalten. Neue Eintr&auml;ge sind ausgeschaltet.');
+INSERT INTO txt VALUES ('H5391', 'English', 'Enable trusted MCP servers only. Their tools are available to everyone with chat access and can receive data from the chat and FWO. New entries start disabled.');
+INSERT INTO txt VALUES ('H5392', 'German', 'Externe MCP-Server verwenden Streamable HTTP &uuml;ber HTTPS. F&uuml;r OAuth Client Credentials stehen Discovery mit erwartetem Issuer und die manuelle Token-URL zur Wahl. Die Client-ID steht als Benutzername in den FWO-Zugangsdaten. Scope und Ressourcenkennung sind optional. Standardm&auml;&szlig;ig ist die Ressourcenkennung die MCP-Endpunkt-URL.');
+INSERT INTO txt VALUES ('H5392', 'English', 'External MCP servers use Streamable HTTP over HTTPS. OAuth client credentials supports discovery with an expected issuer or a manual token URL. Store the client ID as the username in FWO Credentials. Scope and resource identifier are optional. The resource identifier defaults to the MCP endpoint URL.');
+INSERT INTO txt VALUES ('H5393', 'German', 'Lesende Werkzeuge d&uuml;rfen direkt laufen. F&uuml;r andere Aufrufe fragt der Chat nach Best&auml;tigung. Beim Ausschalten stoppt der KI-Server neue Aufrufe und verwirft offene Best&auml;tigungen.');
+INSERT INTO txt VALUES ('H5393', 'English', 'Read-only tools can run directly. The chat asks for confirmation for other calls. Disabling a server prevents new calls and invalidates pending confirmations.');
 INSERT INTO txt VALUES ('H5401', 'German',  'Der Admin kann verschiedene Standardwerte definieren, die dann f&uuml;r alle Nutzer gelten.<br>
     Manche von ihnen k&ouml;nnen in den individuellen Nutzereinstellungen &uuml;berschrieben werden.
 ');

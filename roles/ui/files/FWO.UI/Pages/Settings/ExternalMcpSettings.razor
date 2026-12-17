@@ -1,0 +1,148 @@
+@using FWO.Data.Ai
+
+<section class="mt-4">
+    <h5>@(userConfig.GetText("ai_external_mcp_servers"))</h5>
+    <p>@(userConfig.GetText("H5391"))</p>
+    <ExecutionModeAuthorizeView Roles="@Roles.Admin">
+        <Authorized>
+            <button type="button" class="btn btn-sm btn-success mb-2" disabled="@(!loaded || busy)"
+                    @onclick="AddServer">@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
+        </Authorized>
+    </ExecutionModeAuthorizeView>
+    @if (servers.Count > 0)
+    {
+        <Table TableItem="ExternalMcpServerSettings" Items="servers" PageSize="0" class="table table-bordered th-bg-secondary">
+            <Column TableItem="ExternalMcpServerSettings" Title="@(userConfig.GetText("name"))" Field="@(server => server.Name)" />
+            <Column TableItem="ExternalMcpServerSettings" Title="@(userConfig.GetText("ai_endpoint"))" Field="@(server => server.Endpoint)" />
+            <Column TableItem="ExternalMcpServerSettings" Title="@(userConfig.GetText("ai_auth_method"))" Field="@(server => server.AuthMode)">
+                <Template>@GetAuthModeName(context.AuthMode)</Template>
+            </Column>
+            <Column TableItem="ExternalMcpServerSettings" Title="@(userConfig.GetText("active"))" Field="@(server => server.Enabled)">
+                <Template>
+                    <ExecutionModeAuthorizeView Roles="@Roles.Admin" Context="execution">
+                        <Authorized Context="authorized">
+                            <input type="checkbox" class="form-check-input" checked="@context.Enabled" disabled="@(busy || (!context.Enabled && !context.IsValid()))"
+                                   aria-label="@(userConfig.GetText("active"))" @onchange="() => ToggleAsync(context)" />
+                        </Authorized>
+                        <NotAuthorized Context="unauthorized">
+                            @(userConfig.GetText(context.Enabled ? "yes" : "no"))
+                        </NotAuthorized>
+                    </ExecutionModeAuthorizeView>
+                </Template>
+            </Column>
+            <Column TableItem="ExternalMcpServerSettings" Title="@(userConfig.GetText("action"))" Field="@(server => server.Id)">
+                <Template>
+                    <ExecutionModeAuthorizeView Roles="@Roles.Admin" Context="execution">
+                        <Authorized Context="authorized">
+                            <button type="button" class="btn btn-sm btn-warning" disabled="@busy" @onclick="() => OpenServer(context, true)">
+                                @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" disabled="@busy" @onclick="() => pendingDelete = context">
+                                @(DisplayService.DisplayButton(userConfig, "delete", Icons.Delete))
+                            </button>
+                        </Authorized>
+                        <NotAuthorized Context="unauthorized">
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenServer(context, false)">
+                                @(userConfig.GetText("details"))
+                            </button>
+                        </NotAuthorized>
+                    </ExecutionModeAuthorizeView>
+                </Template>
+            </Column>
+        </Table>
+    }
+</section>
+
+<PopUp Title="@(userConfig.GetText("ai_external_mcp_servers"))" Show="@(edited != null)" Size="PopupSize.Large" OnClose="CloseEditor">
+    <Body>
+        @if (edited is { } server)
+        {
+            <fieldset disabled="@(!canEdit || busy)" @key="server.Id">
+                <div class="mb-2">
+                    <label class="form-label" for="externalMcpName">@(userConfig.GetText("name"))</label>
+                    <input id="externalMcpName" type="text" class="form-control form-control-sm"
+                           maxlength="@ExternalMcpServerSettings.kMaxNameLength" @bind="server.Name" />
+                </div>
+                <div class="mb-2">
+                    <label class="form-label" for="externalMcpEndpoint">@(userConfig.GetText("ai_endpoint"))</label>
+                    <input id="externalMcpEndpoint" type="url" class="form-control form-control-sm"
+                           maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.Endpoint" />
+                </div>
+                <div class="form-check mb-2">
+                    <input id="externalMcpActive" type="checkbox" class="form-check-input" @bind="server.Enabled" />
+                    <label for="externalMcpActive" class="form-check-label">@(userConfig.GetText("active"))</label>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label" for="dropdown-input-externalMcpAuth">@(userConfig.GetText("ai_auth_method"))</label>
+                    <Dropdown Id="externalMcpAuth" ElementType="string" Elements="kAuthenticationMethods" ElementToString="GetAuthenticationName"
+                              @bind-SelectedElement="AuthenticationMethod">
+                        <ElementTemplate Context="mode">@GetAuthenticationName(mode)</ElementTemplate>
+                    </Dropdown>
+                </div>
+                @if (server.UsesOAuth)
+                {
+                    <div class="mb-2">
+                        <label class="form-label" for="dropdown-input-externalMcpEndpointMode">@(userConfig.GetText("ai_external_mcp_token_endpoint_mode"))</label>
+                        <Dropdown Id="externalMcpEndpointMode" ElementType="string" Elements="kTokenEndpointModes" ElementToString="GetTokenEndpointModeName"
+                                  @bind-SelectedElement="server.AuthMode">
+                            <ElementTemplate Context="mode">@GetTokenEndpointModeName(mode)</ElementTemplate>
+                        </Dropdown>
+                    </div>
+                    if (server.AuthMode == ExternalMcpServerSettings.kOAuthDiscovery)
+                    {
+                        <div class="mb-2">
+                            <label class="form-label" for="externalMcpIssuer">@(userConfig.GetText("ai_external_mcp_oauth_issuer"))</label>
+                            <input id="externalMcpIssuer" type="url" class="form-control form-control-sm"
+                                   maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.OAuthIssuer" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-2">
+                            <label class="form-label" for="externalMcpTokenEndpoint">@(userConfig.GetText("ai_token_url"))</label>
+                            <input id="externalMcpTokenEndpoint" type="url" class="form-control form-control-sm"
+                                   maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.TokenEndpoint" />
+                        </div>
+                        <div class="form-check mb-2">
+                            <input id="externalMcpOAuthBasic" type="checkbox" class="form-check-input" @bind="server.OAuthUseBasic" />
+                            <label for="externalMcpOAuthBasic" class="form-check-label">@(userConfig.GetText("ai_external_mcp_oauth_basic"))</label>
+                        </div>
+                    }
+                    <div class="mb-2">
+                        <label class="form-label" for="dropdown-input-externalMcpCredential">@(userConfig.GetText("ai_credential"))</label>
+                        <Dropdown Id="externalMcpCredential" ElementType="Credential" Elements="credentials"
+                                  SelectedElement="SelectedCredential" SelectedElementChanged="SelectCredential"
+                                  ElementToString="@(credential => credential.Name)" Nullable="true" NoneSelectedText="@(userConfig.GetText("none"))">
+                            <ElementTemplate Context="credential">@credential.Name</ElementTemplate>
+                        </Dropdown>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="externalMcpScope">@(userConfig.GetText("ai_external_mcp_oauth_scope"))</label>
+                        <input id="externalMcpScope" type="text" class="form-control form-control-sm"
+                               maxlength="@ExternalMcpServerSettings.kMaxScopeLength" @bind="server.OAuthScope" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="externalMcpResource">@(userConfig.GetText("ai_external_mcp_oauth_resource"))</label>
+                        <input id="externalMcpResource" type="url" class="form-control form-control-sm"
+                               maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.OAuthResource" />
+                    </div>
+                }
+            </fieldset>
+        }
+    </Body>
+    <Footer>
+        @if (canEdit)
+        {
+            <button type="button" class="btn btn-sm btn-primary me-2" @onclick="SaveAsync" disabled="@busy">
+                @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
+            </button>
+        }
+        <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseEditor" disabled="@busy">
+            @(DisplayService.DisplayButton(userConfig, "close", Icons.Close))
+        </button>
+    </Footer>
+</PopUp>
+
+<ConfirmDelete Display="@(pendingDelete != null)" DisplayChanged="CancelDelete" PerformAction="DeleteAsync"
+               Title="@(userConfig.GetText("ai_external_mcp_servers"))" DeleteMessage="@(pendingDelete?.Name ?? "")" />
+<InProgress Display="busy" />

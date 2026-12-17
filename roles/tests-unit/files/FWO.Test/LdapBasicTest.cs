@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Encryption;
@@ -49,6 +50,13 @@ namespace FWO.Test
             string escaped = Ldap.EscapeFilterValue("a\\b*(c)\0");
 
             Assert.That(escaped, Is.EqualTo(@"a\5cb\2a\28c\29\00"));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public void EscapeFilterValue_ReturnsEmptyForMissingInput(string? input)
+        {
+            Assert.That(Ldap.EscapeFilterValue(input), Is.Empty);
         }
 
         [Test]
@@ -364,6 +372,25 @@ namespace FWO.Test
             Assert.That(connection.SearchCalls, Has.Count.EqualTo(1));
         }
 
+        [TestCase((int)LdapType.ActiveDirectory, "sAMAccountName")]
+        [TestCase((int)LdapType.OpenLdap, "uid")]
+        [TestCase((int)LdapType.Default, "userPrincipalName")]
+        public async Task GetAllUsers_BuildsTheConfiguredDirectoryFilter(int ldapType, string expectedFilterPart)
+        {
+            RecordingLdapClient connection = new() { SearchResults = LdapTestSupport.CreateSearchResults() };
+            TestableLdap ldap = new(connection)
+            {
+                Type = ldapType,
+                SearchUser = kSearchUser,
+                SearchUserPwd = kSearchPassword,
+                UserSearchPath = "ou=users,dc=example,dc=com"
+            };
+
+            await ldap.GetAllUsers("x");
+
+            Assert.That(connection.SearchCalls.Single().Filter, Does.Contain(expectedFilterPart));
+        }
+
         [Test]
         public async Task GetAllRoles_ReturnsRoleObjectsFromSearchResults()
         {
@@ -474,6 +501,22 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DeleteUser_DeletesWhenTheBoundEntryHasTheSameDirectoryObjectId()
+        {
+            const string objectId = "entryUUID:6f1b6c2e-0c5b-4a55-9e5a-5d3e2c1b0a99";
+            RecordingLdapClient client = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(kUserDn, new LdapAttribute("entryUUID", objectId.Split(':')[1]))
+            };
+            TestableLdap ldap = new(client) { WriteUser = "cn=write,dc=example,dc=com", WriteUserPwd = "writepwd" };
+
+            LdapUserDeletion deletion = await ldap.DeleteUser(kUserDn, objectId);
+
+            Assert.That(deletion, Is.EqualTo(LdapUserDeletion.Deleted));
+            Assert.That(client.DeletedDns, Is.EqualTo(new List<string> { kUserDn }));
+        }
+
+        [Test]
         public async Task AddUpdateAndDeleteGroupReturnExpectedValues()
         {
             RecordingLdapClient addClient = new();
@@ -576,6 +619,29 @@ namespace FWO.Test
         }
 
         [Test]
+        public void TestConnection_RejectsFailedSearchAndWriteBinds()
+        {
+            TestableLdap searchLdap = new(new FakeLdapConnection { BindResult = false })
+            {
+                Addresses = ["example.test"],
+                SearchUser = kSearchUser,
+                SearchUserPwd = kSearchPassword
+            };
+            TestableLdap writeLdap = new(new FakeLdapConnection { BindResult = false })
+            {
+                Addresses = ["example.test"],
+                WriteUser = "cn=write,dc=example,dc=com",
+                WriteUserPwd = "writepwd"
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(async () => await searchLdap.TestConnection(), Throws.TypeOf<LdapConnectionException>());
+                Assert.That(async () => await writeLdap.TestConnection(), Throws.TypeOf<LdapConnectionException>());
+            });
+        }
+
+        [Test]
         public async Task TestConnection_DoesNotDecryptAStoredSecret()
         {
             // the connection test reaches a server chosen by the caller, so a stored credential
@@ -627,6 +693,151 @@ namespace FWO.Test
             Assert.That(connection.BindCalls, Is.EqualTo(1));
         }
 
+        [Test]
+        public async Task ReadEntryIfExists_ReturnsNullForMissingDirectoryEntry()
+        {
+            RecordingLdapClient client = new()
+            {
+                ReadException = new LdapException("no such object", LdapException.NoSuchObject, null)
+            };
+            TestableLdap ldap = new(client)
+            {
+                SearchUser = kSearchUser,
+                SearchUserPwd = kSearchPassword
+            };
+
+            LdapEntry? result = await ldap.ReadEntryIfExists(kUserDn);
+
+            Assert.That(result, Is.Null);
+        }
+
+        [Test]
+        public async Task GetLdapEntry_ReturnsNullForFailedCredentialBinds()
+        {
+            LdapEntry user = Entry(kUserDn, ("cn", ["user"]), ("uid", ["user"]));
+            RecordingLdapClient failedClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(user),
+                BindSucceeds = false
+            };
+            RecordingLdapClient invalidClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(user),
+                BindException = new LdapException("invalid credentials", 49, null)
+            };
+
+            TestableLdap failedLdap = CreateLoginLdap(failedClient);
+            TestableLdap invalidLdap = CreateLoginLdap(invalidClient);
+            UiUser login = new() { Name = "user", Password = kSearchPassword };
+
+            Assert.That(await failedLdap.GetLdapEntry(login, true), Is.Null);
+            Assert.That(await invalidLdap.GetLdapEntry(login, true), Is.Null);
+        }
+
+        [Test]
+        public void TestConnection_RejectsAnEmptyServerList()
+        {
+            TestableLdap ldap = new(new RecordingLdapClient());
+
+            Assert.That(async () => await ldap.TestConnection(), Throws.TypeOf<LdapConnectionException>());
+        }
+
+        [Test]
+        public async Task GetUserDetailsFromLdap_ReturnsNullWhenTheDirectoryFails()
+        {
+            RecordingLdapClient client = new() { ReadException = new InvalidOperationException("read failed") };
+            TestableLdap ldap = new(client)
+            {
+                SearchUser = "cn=search,dc=example,dc=com",
+                SearchUserPwd = kSearchPassword
+            };
+
+            LdapEntry? result = await ldap.GetUserDetailsFromLdap(kUserDn);
+
+            Assert.That(result, Is.Null);
+        }
+
+        [Test]
+        public async Task GetUserDetailsFromLdap_ReturnsNullForLdapReadErrors()
+        {
+            RecordingLdapClient client = new() { ReadException = new LdapException("read failed", LdapException.OperationsError, null) };
+            TestableLdap ldap = new(client)
+            {
+                SearchUser = "cn=search,dc=example,dc=com",
+                SearchUserPwd = kSearchPassword
+            };
+
+            Assert.That(await ldap.GetUserDetailsFromLdap(kUserDn), Is.Null);
+        }
+
+        [Test]
+        public async Task ChangeAndSetPassword_ReturnAuthenticationErrors()
+        {
+            RecordingLdapClient changeClient = new() { BindSucceeds = false };
+            TestableLdap changeLdap = new(changeClient);
+            RecordingLdapClient setClient = new() { BindSucceeds = false };
+            TestableLdap setLdap = new(setClient)
+            {
+                WriteUser = "cn=write,dc=example,dc=com",
+                WriteUserPwd = "writepwd"
+            };
+
+            string changeResult = await changeLdap.ChangePassword(kUserDn, "old", "new");
+            string setResult = await setLdap.SetPassword(kUserDn, "new");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changeResult, Is.EqualTo("wrong old password"));
+                Assert.That(setResult, Is.EqualTo("error in write user authentication"));
+            });
+        }
+
+        [Test]
+        public async Task UserMutations_ReturnFalseWhenTheDirectoryRejectsTheOperation()
+        {
+            RecordingLdapClient addClient = new() { ThrowOnAdd = true };
+            TestableLdap addLdap = new(addClient) { WriteUser = "cn=write", WriteUserPwd = "password" };
+            RecordingLdapClient updateClient = new() { ThrowOnModify = true };
+            TestableLdap updateLdap = new(updateClient) { WriteUser = "cn=write", WriteUserPwd = "password" };
+            RecordingLdapClient deleteClient = new() { ThrowOnDelete = true };
+            TestableLdap deleteLdap = new(deleteClient) { WriteUser = "cn=write", WriteUserPwd = "password" };
+
+            bool added = await addLdap.AddUser(kUserDn, "password", "user@example.test");
+            bool updated = await updateLdap.UpdateUser(kUserDn, "user@example.test");
+            LdapUserDeletion deleted = await deleteLdap.DeleteUser(kUserDn, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(added, Is.False);
+                Assert.That(updated, Is.False);
+                Assert.That(deleted, Is.EqualTo(LdapUserDeletion.Failed));
+            });
+        }
+
+        [Test]
+        public async Task MembershipMutations_HandleMissingAndIdempotentEntries()
+        {
+            RecordingLdapClient missingClient = new();
+            TestableLdap missingLdap = new(missingClient) { WriteUser = "cn=write", WriteUserPwd = "password" };
+            RecordingLdapClient existingClient = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry("cn=group", new LdapAttribute("uniqueMember", kUserDn))
+            };
+            TestableLdap existingLdap = new(existingClient) { WriteUser = "cn=write", WriteUserPwd = "password" };
+
+            bool missing = await missingLdap.AddUserToEntry(kUserDn, "cn=missing");
+            bool duplicate = await existingLdap.AddUserToEntry(kUserDn, "cn=group");
+            bool absent = await existingLdap.RemoveUserFromEntry("uid=other,ou=users,dc=example,dc=com", "cn=group");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(missing, Is.False);
+                Assert.That(duplicate, Is.True);
+                Assert.That(absent, Is.True);
+                Assert.That(existingClient.ModifyCalls, Is.Empty);
+            });
+        }
+
         private static Ldap FailingLdap()
         {
             return new Ldap
@@ -641,6 +852,17 @@ namespace FWO.Test
                 RoleSearchPath = "ou=roles,dc=example,dc=com",
                 GroupSearchPath = "ou=groups,dc=example,dc=com",
                 GroupWritePath = "ou=groups,dc=example,dc=com"
+            };
+        }
+
+        private static TestableLdap CreateLoginLdap(RecordingLdapClient connection)
+        {
+            return new TestableLdap(connection)
+            {
+                SearchUser = kSearchUser,
+                SearchUserPwd = kSearchPassword,
+                UserSearchPath = "ou=users,dc=example,dc=com",
+                Type = (int)LdapType.OpenLdap
             };
         }
 
@@ -684,13 +906,14 @@ namespace FWO.Test
             public LdapConstraints SearchConstraints { get; } = new();
             public LdapConstraints Constraints { get; set; } = new();
             public LdapEntry? ReadResult { get; set; }
+            public bool BindResult { get; set; } = true;
 
             public Task BindAsync(string user, string password)
             {
                 BindCalls++;
                 LastBoundUsers.Add(user);
                 LastBoundPasswords.Add(password);
-                Bound = true;
+                Bound = BindResult;
                 return Task.CompletedTask;
             }
 

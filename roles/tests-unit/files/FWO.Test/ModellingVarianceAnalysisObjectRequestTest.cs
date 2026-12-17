@@ -1,4 +1,5 @@
 using System.Reflection;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -27,10 +28,13 @@ namespace FWO.Test
         private static readonly FwoOwner Application = new() { Id = 1, Name = "App1" };
         private static readonly ModellingTimeObject TimeObject = new() { Id = 7, Name = kTimeName, EndDate = new DateOnly(2030, 12, 31) };
         private static readonly ModellingService Web = new() { Id = 5, Name = "Web8080", Port = 8080, ProtoId = 6, AppId = 1, Protocol = new() { Id = 6, Name = "TCP" } };
+        private static readonly ModellingService WebAgain = new() { Id = 8, Name = "Proxy8080", Port = 8080, ProtoId = 6, AppId = 1, Protocol = new() { Id = 6, Name = "TCP" } };
         private static readonly ModellingService Esp = new() { Id = 6, Name = "IPsec", ProtoId = 50, IsGlobal = true, Protocol = new() { Id = 50, Name = "ESP" } };
         private static readonly ModellingAppServer Server = new() { Id = 13, Name = "AppServerUnchanged", Ip = "1.2.3.4/32", IpEnd = "1.2.3.4/32" };
         private static readonly List<string> kGeneratedNames = ["tcp_8080", "esp_all"];
         private static readonly List<string> kModelledNames = ["Web8080", "IPsec"];
+        private static readonly List<string?> kOneGeneratedName = ["tcp_8080"];
+        private static readonly List<string?> kTwoModelledNames = ["Web8080", "Proxy8080"];
         private static readonly List<string> kOnlyAccess = [WfTaskType.access.ToString()];
         private static readonly List<(string?, string)> kGroupChanges = [("tcp_8080", "create"), ("tcp_22", "delete")];
         private static readonly List<(string?, string)> kOwnRemovedForeignKept = [("20291231", "delete"), ("Weekend", "unchanged")];
@@ -351,5 +355,41 @@ namespace FWO.Test
                     CheckPointManagement), Is.False);
             });
         }
+
+        [Test]
+        public void ServiceFragment_LoadsTheAppOfTheService()
+        {
+            Assert.That(ModellingQueries.serviceDetailsFragment, Does.Contain("app_id"),
+                "without the app the variance analysis finds no own services and requests none of them as objects");
+        }
+
+        [Test]
+        public async Task ServicesWithTheSameValues_AreRequestedOnce()
+        {
+            ModellingConnection connection = Connection(false);
+            connection.Services = [new() { Content = Web }, new() { Content = WebAgain }];
+            ModellingServiceGroup group = new() { Id = 4, Name = "Web", IdString = "SG001", AppId = 1, Services = [new() { Content = Web }, new() { Content = WebAgain }] };
+            ModellingConnection withGroup = Connection(false);
+            withGroup.Services = [];
+            withGroup.ServiceGroups = [new() { Content = group }];
+            ModellingVarianceAnalysisTestApiConn groupsWritten = CheckPoint();
+            groupsWritten.Settings.SetValue(1, DeviceSpecificSettingKeys.ResolveServiceGroups, false);
+
+            List<WfReqTask> tasks = await Request(CheckPoint(), Config(false), connection);
+            List<WfReqTask> withoutSwitch = await Request(CheckPoint(), Config(false, servicesAsObjects: false), connection);
+            List<WfReqTask> groupTasks = await Request(groupsWritten, Config(false), withGroup);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasks.Count(task => task.TaskType == WfTaskType.object_create.ToString()), Is.EqualTo(1));
+                Assert.That(ServiceNames(tasks.Single(task => task.TaskType == WfTaskType.access.ToString())), Is.EqualTo(kOneGeneratedName));
+                Assert.That(ServiceNames(withoutSwitch.Single()), Is.EquivalentTo(kTwoModelledNames), "different names are different objects on the firewall");
+                Assert.That(groupTasks.Single(task => task.TaskType == WfTaskType.group_create.ToString()).Elements.Select(element => element.Name),
+                    Is.EqualTo(kOneGeneratedName));
+            });
+        }
+
+        private static List<string?> ServiceNames(WfReqTask task) =>
+            [.. task.Elements.Where(element => element.Field == ElemFieldType.service.ToString()).Select(element => element.Name)];
     }
 }

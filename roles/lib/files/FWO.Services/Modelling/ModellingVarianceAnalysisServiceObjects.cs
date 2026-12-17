@@ -153,6 +153,20 @@ namespace FWO.Services.Modelling
             }
         }
 
+        /// <summary>
+        /// The elements with each service of a rule only once: services with the same values get the same generated name
+        /// and are one object on the firewall. Services with different names or values stay, also with the same values.
+        /// </summary>
+        private static List<WfReqElement> DistinctServiceElements(List<WfReqElement> elements)
+        {
+            HashSet<(string, int?, int?, int?)> services = [];
+            return [.. elements.Where(element => element.Field != ElemFieldType.service.ToString() || element.GroupName != null || services.Add(ServiceKey(element)))];
+        }
+
+        /// <summary>Name and values of a service element; two elements with the same key are the same object on the firewall.</summary>
+        private static (string, int?, int?, int?) ServiceKey(WfReqElement element) =>
+            ((element.Name ?? "").ToLowerInvariant(), element.ProtoId, element.Port, element.PortEnd ?? element.Port);
+
         /// <summary>A service element with its request name on the management and its values, as member of the group if a group name is given.</summary>
         private WfReqElement ServiceElement(ModellingService service, RequestAction action, string? groupName, Management mgt) => new()
         {
@@ -187,7 +201,8 @@ namespace FWO.Services.Modelling
             HashSet<string> modelledMembers = new(members.Select(member => ServiceRequestName(member, mgt)), StringComparer.OrdinalIgnoreCase);
             List<WfReqElement> changes =
             [
-                .. members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))).Select(member => ServiceElement(member, RequestAction.create, groupName, mgt)),
+                .. members.Where(member => !prodMembers.Contains(ServiceRequestName(member, mgt))).Select(member => ServiceElement(member, RequestAction.create, groupName, mgt))
+                    .DistinctBy(ServiceKey),
                 .. prodMembers.Where(name => !modelledMembers.Contains(name)).Select(name => new WfReqElement
                 {
                     RequestAction = RequestAction.delete.ToString(),

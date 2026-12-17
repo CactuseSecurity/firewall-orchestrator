@@ -31,6 +31,7 @@ namespace FWO.Services.Modelling
             AnalyseRules(conn);
             if (varianceResult.ConnsNotImplemented.Count > 0 || IsMissingOnLabelWriter(mgt, conn))
             {
+                ReqElements = DistinctServiceElements(ReqElements);
                 RequestMissingServiceObjects(conn, mgt, ReqElements);
                 AddAccessTaskList.Add(ConstructCreateTask(mgt, conn));
             }
@@ -40,7 +41,7 @@ namespace FWO.Services.Modelling
                 // a management that writes labels writes all rules of the connection with one task, see LabelRuleStepPlanner
                 foreach (var rule in WritesLabels(mgt) ? differingRules.Take(1) : differingRules)
                 {
-                    List<WfReqElement> ruleElements = KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule, mgt, conn);
+                    List<WfReqElement> ruleElements = DistinctServiceElements(KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule, mgt, conn));
                     RequestMissingServiceObjects(conn, mgt, ruleElements);
                     ChangeAccessTaskList.Add(ConstructRuleTask(mgt, rule, conn, false, ruleElements));
                 }
@@ -707,7 +708,7 @@ namespace FWO.Services.Modelling
         private void RequestNewServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
             List<WfReqElement> groupMembers = [.. ModellingServiceWrapper.Resolve(svcGrp.Services)
-                .Select(svc => ServiceElement(svc, RequestAction.create, svcGrp.FirewallName(), mgt))];
+                .Select(svc => ServiceElement(svc, RequestAction.create, svcGrp.FirewallName(), mgt)).DistinctBy(ServiceKey)];
             Dictionary<string, string> addInfo = ServiceGroupAddInfo(svcGrp);
             TaskList.Add(new()
             {

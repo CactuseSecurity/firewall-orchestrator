@@ -497,6 +497,57 @@ namespace FWO.Test
         }
 
         [Test]
+        public void DisplayTaskDetails_ShowsTimeObjectsAndTheObjectsOfObjectTasks()
+        {
+            RequestFwChangePopupTestApiConn apiConn = new();
+            SimulatedUserConfig userConfig = CreateUserConfig();
+
+            using BunitContext context = new();
+            IRenderedComponent<RequestFwChangePopup> component = RenderPopup(context, apiConn, userConfig, new() { Id = 7, Name = "App" }, [CreateConnection(41)]);
+            SetPrivateField(component.Instance, "ipProtos", new List<IpProtocol> { new() { Id = 6, Name = "tcp" } });
+
+            WfReqTask ruleModifyTask = new()
+            {
+                TaskType = WfTaskType.rule_modify.ToString(),
+                Elements =
+                [
+                    new WfReqElement { Field = ElemFieldType.rule.ToString(), RuleUid = "ru-1", RequestAction = RequestAction.modify.ToString() },
+                    new WfReqElement { Field = ElemFieldType.time.ToString(), Name = "<b>new</b>", RequestAction = RequestAction.create.ToString() },
+                    new WfReqElement { Field = ElemFieldType.time.ToString(), Name = "old", RequestAction = RequestAction.delete.ToString() }
+                ]
+            };
+            WfReqTask serviceTask = new()
+            {
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements = [new WfReqElement { Field = ElemFieldType.service.ToString(), Name = "tcp_800", Port = 800, ProtoId = 6, RequestAction = RequestAction.create.ToString() }]
+            };
+            WfReqTask timeTask = new()
+            {
+                TaskType = WfTaskType.object_create.ToString(),
+                Elements =
+                [
+                    new WfReqElement
+                    {
+                        Field = ElemFieldType.time.ToString(), Name = "mod20261218", EndTime = new DateTime(2026, 12, 18, 22, 59, 0, DateTimeKind.Utc),
+                        RequestAction = RequestAction.create.ToString()
+                    }
+                ]
+            };
+
+            string ruleDetails = (string)InvokePrivate(component.Instance, "DisplayTaskDetails", ruleModifyTask)!;
+            string serviceDetails = (string)InvokePrivate(component.Instance, "DisplayTaskDetails", serviceTask)!;
+            string timeDetails = (string)InvokePrivate(component.Instance, "DisplayTaskDetails", timeTask)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ruleDetails, Does.Contain("time_object: &lt;b&gt;new&lt;/b&gt;, old (removed)"));
+                Assert.That(ruleDetails, Does.Not.Contain("<b>new</b>"));
+                Assert.That(serviceDetails, Is.EqualTo("service: tcp_800 (800/tcp)"));
+                Assert.That(timeDetails, Does.StartWith("time_object: mod20261218 (immediately - "));
+            });
+        }
+
+        [Test]
         public void DisplayTaskDetails_ForGroupMembers_DoesNotDropUnknownRequestAction()
         {
             RequestFwChangePopupTestApiConn apiConn = new();

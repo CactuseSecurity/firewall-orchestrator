@@ -52,6 +52,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public void GroupCreate_CreatesAMemberSharedByTwoModelledServicesOnce()
+        {
+            WfImplTask task = Task(WfTaskType.group_create, Member(Service("tcp_22", kTcp, 22)), Member(Service("tcp_22", kTcp, 22)));
+
+            List<FirewallWriteStep> steps = Plan(task);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(steps.Count(step => step.Operation == FirewallWriteOperation.ServiceCreate), Is.EqualTo(1));
+                Assert.That(Value(steps[^1], FirewallWritePlaceholders.Members), Is.EqualTo("[\"tcp_22\"]"));
+            });
+        }
+
+        [Test]
         public void GroupCreate_CreatesNewMemberServicesFirst()
         {
             WfImplElement existing = Member(Service("ssh", kTcp, 22));

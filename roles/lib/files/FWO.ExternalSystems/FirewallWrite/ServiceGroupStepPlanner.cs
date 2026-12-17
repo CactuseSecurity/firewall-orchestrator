@@ -63,8 +63,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         private static List<FirewallWriteStep> MemberServiceSteps(WfImplTask implTask, List<WfImplElement> members, FirewallVendorProfile profile)
         {
+            // modelled services with the same values share a generated name, the firewall gets the object once
             return [.. members
                 .Where(element => element.ImplAction == nameof(RequestAction.create) && element.ServiceId == null && element.ProtoId != null)
+                .DistinctBy(element => FirewallElementValues.ServiceName(element), StringComparer.OrdinalIgnoreCase)
                 .Select(element => FirewallElementValues.ServiceStep(element, nameof(RequestAction.create), profile, ImplTaskStepPlanner.Comment(implTask)))];
         }
 

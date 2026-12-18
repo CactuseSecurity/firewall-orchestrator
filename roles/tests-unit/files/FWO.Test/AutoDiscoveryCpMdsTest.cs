@@ -347,10 +347,9 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Run_FailedMdsUidLookupPreservesStoredUidAndDiscoversDomains()
+        public async Task Run_FailedMdsUidLookupWritesNoUidAndDiscoversDomains()
         {
             Management management = CreateManagement();
-            management.Uid = "stored-uid";
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
             handler.Responses.Enqueue((HttpStatusCode.Forbidden, "{}"));
@@ -366,7 +365,7 @@ namespace FWO.Test
             List<Management> changes = await discovery.Run();
             Assert.Multiple(() =>
             {
-                Assert.That(management.Uid, Is.EqualTo("stored-uid"));
+                Assert.That(management.Uid, Is.Null.Or.Empty);
                 Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.updateManagementUids));
                 Assert.That(changes.Single().Name, Is.EqualTo("mds__domain-1"));
                 Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
@@ -409,6 +408,63 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{\"objects\":[]}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+        }
+
+        [Test]
+        public async Task Run_RepeatedMdsRunsWithoutDomainUidLookUpAndWriteUidOnlyOnce()
+        {
+            Management management = CreateManagement();
+            DiscoveryApi api = new();
+            DiscoveryHttpHandler handler = new();
+            EnqueueSuccessfulMdsResponses(handler);
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            TestDiscovery discovery = CreateDiscovery(management, api, handler);
+
+            await discovery.Run();
+            await discovery.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(management.Uid, Is.EqualTo("mds-uid"));
+                Assert.That(management.DomainUid, Is.Null.Or.Empty);
+                Assert.That(api.Queries.Count(query => query == DeviceQueries.updateManagementUids), Is.EqualTo(1));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/show-mdss"), Is.EqualTo(1));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/show-domains"), Is.EqualTo(2));
+                Assert.That(handler.Responses, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Run_MdsWithStoredUidAndEmptyDomainUidSkipsUidLookup()
+        {
+            Management management = CreateManagement();
+            management.Uid = "stored-uid";
+            DiscoveryApi api = new();
+            DiscoveryHttpHandler handler = new();
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"main"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"objects":[{"name":"domain-1","uid":"domain-uid"}]}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, """{"sid":"domain"}"""));
+            handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
+            handler.Responses.Enqueue((HttpStatusCode.OK, kDevices));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+            handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
+
+            List<Management> changes = await CreateDiscovery(management, api, handler).Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changes.Single().Name, Is.EqualTo("mds__domain-1"));
+                Assert.That(management.Uid, Is.EqualTo("stored-uid"));
+                Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.updateManagementUids));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/show-mdss"), Is.EqualTo(0));
+                Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
+            });
         }
 
         [Test]

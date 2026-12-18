@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import fwo_const
 import fwo_globals
 from fw_modules.checkpointR8x import (
+    cp_change_detection,
     cp_const,
     cp_gateway,
     cp_getter,
@@ -40,25 +41,20 @@ class CheckpointR8xCommon(FwCommon):
         import_state: ImportStateController,
         force: bool = False,
     ) -> bool:
-        if full_config:  # a config was passed in (read from file), so we assume that an import has to be done (simulating changes here)
+        """
+        Return whether the management has to be imported; see cp_change_detection for the conditions.
+
+        A config passed in (read from a file) and a forced import are always imported.
+        """
+        if not full_config.has_empty_config() or force:
             return True
 
-        with cp_getter.api_session(import_state.mgm_details) as session_id:
-            if import_state.last_successful_import is None or import_state.last_successful_import == "" or force:
-                # if no last import time found or given or if force flag is set, do full import
-                result = True
-            else:  # otherwise search for any changes since last import
-                result = (
-                    cp_getter.get_changes(
-                        session_id,
-                        import_state.mgm_details.hostname,
-                        str(import_state.mgm_details.port),
-                        import_state.last_successful_import,
-                    )
-                    != 0
-                )
-
-        return result > 0
+        managers_to_import = [
+            manager_details
+            for manager_details in create_ordered_manager_list(import_state.state)
+            if not manager_details.import_disabled
+        ]
+        return cp_change_detection.has_changes_since_last_import(managers_to_import, import_state.api_call)
 
     def get_config(
         self,
@@ -299,6 +295,11 @@ def get_rules(native_config: dict[str, Any], import_state: ImportState) -> int:
                     cp_manager_api_base_url,
                     show_params_policy_structure,
                 )
+                if len(manager_details.devices) == 0:
+                    # the multi-domain server has no gateways of its own: its policies are the global ones,
+                    # which were already fetched, so neither they nor its gateways are fetched a second time
+                    native_config["domains"][manager_index].update({"policies": global_policy_structure or []})
+                    continue
 
             with cp_getter.api_session(manager_details) as sid:
                 policy_structure: list[dict[str, Any]] = []
@@ -352,13 +353,16 @@ def handle_super_manager(
     manager_details: ManagementController,
     cp_manager_api_base_url: str,
     show_params_policy_structure: dict[str, Any],
-) -> tuple[list[Any], list[dict[str, Any]] | None, Any | None, str]:
+) -> tuple[list[Any], list[dict[str, Any]], Any | None, str]:
     # global assignments are fetched from mds domain
     with cp_getter.api_session(manager_details) as mds_sid:
         global_assignments = cp_getter.get_global_assignments(
             cp_manager_api_base_url, mds_sid, show_params_policy_structure
         )
-    global_policy_structure: list[dict[str, Any]] | None = None
+    # without global assignments the domains have no global policies, only their local ones: an empty structure,
+    # not None, which handle_global_rulebase_links rejects as missing data
+    # (get_policy_structure fills the list it is given)
+    global_policy_structure: list[dict[str, Any]] = []
     global_domain = None
     global_sid = ""
     # import global policies if at least one global assignment exists
@@ -371,8 +375,6 @@ def handle_super_manager(
             manager_details.domain_uid = global_domain
             # stays open for the sub-managers; the caller logs it out, or this function does when it fails
             global_sid: str = cp_getter.login(manager_details)
-            # get_policy_structure fills the list it is given; passing None would discard the fetched structure
-            global_policy_structure = []
             try:
                 cp_getter.get_policy_structure(
                     cp_manager_api_base_url,
@@ -521,45 +523,61 @@ def handle_global_rulebase_links(
     if global_policy_structure is None:
         raise FwoImporterError("Global policy structure is None in handle_global_rulebase_links")
 
-    for global_assignment in global_assignments:
-        if global_assignment["dependent-domain"]["uid"] != manager_details.get_domain_string():
+    assigned_global_policies = get_assigned_global_access_policies(
+        global_assignments, global_policy_structure, manager_details.get_domain_string()
+    )
+    for global_policy in assigned_global_policies:
+        global_ordered_layer_uids = get_ordered_layer_uids(global_policy, device_config, global_domain)
+
+        if len(global_ordered_layer_uids) <= 1:
+            FWOLogger.warning(f"No access layer for global policy: {global_policy['name']}")
             continue
-        for global_policy in global_policy_structure:
-            if global_policy["name"] == global_assignment["global-access-policy"]:
-                global_ordered_layer_uids = get_ordered_layer_uids(global_policy, device_config, global_domain)
 
-                if len(global_ordered_layer_uids) <= 1:
-                    FWOLogger.warning(f"No access layer for global policy: {global_policy['name']}")
-                    break
+        define_initial_rulebase_links(
+            device_config,
+            global_policy,
+            is_global=True,
+            native_config_domain=native_config_global_domain,
+        )
 
-                define_initial_rulebase_links(
-                    device_config,
-                    global_policy,
-                    is_global=True,
-                    native_config_domain=native_config_global_domain,
-                )
+        global_ordered_layer_count = len(global_ordered_layer_uids)
+        global_policy_rulebases_uid_list = add_ordered_layers_to_native_config(
+            global_ordered_layer_uids,
+            get_rules_params(import_state),
+            cp_manager_api_base_url,
+            global_sid,
+            native_config_global_domain,
+            device_config,
+            is_global=True,
+            global_ordered_layer_count=global_ordered_layer_count,
+        )
+        define_global_rulebase_link(
+            device_config,
+            ordered_layer_uids,
+            native_config_global_domain,
+            global_policy_rulebases_uid_list,
+        )
 
-                global_ordered_layer_count = len(global_ordered_layer_uids)
-                global_policy_rulebases_uid_list = add_ordered_layers_to_native_config(
-                    global_ordered_layer_uids,
-                    get_rules_params(import_state),
-                    cp_manager_api_base_url,
-                    global_sid,
-                    native_config_global_domain,
-                    device_config,
-                    is_global=True,
-                    global_ordered_layer_count=global_ordered_layer_count,
-                )
-                define_global_rulebase_link(
-                    device_config,
-                    ordered_layer_uids,
-                    native_config_global_domain,
-                    global_policy_rulebases_uid_list,
-                )
-
-                return global_ordered_layer_count
+        return global_ordered_layer_count
 
     return 0
+
+
+def get_assigned_global_access_policies(
+    global_assignments: list[Any], global_policy_structure: list[dict[str, Any]], domain_uid: str | None
+) -> list[dict[str, Any]]:
+    """
+    Return the global policies whose access policy is assigned to the domain, in the order of the assignments.
+
+    An assignment without global access policy only assigns a global threat prevention policy, which is not imported.
+    """
+    assigned_policies: list[dict[str, Any]] = []
+    for global_assignment in global_assignments:
+        global_access_policy = global_assignment["global-access-policy"]
+        if global_assignment["dependent-domain"]["uid"] != domain_uid or global_access_policy is None:
+            continue
+        assigned_policies.extend(policy for policy in global_policy_structure if policy["name"] == global_access_policy)
+    return assigned_policies
 
 
 def define_global_rulebase_link(
@@ -748,15 +766,17 @@ def get_ordered_layer_uids(policy: dict[str, Any], device_config: dict[str, Any]
 def get_objects(native_config_dict: dict[str, Any], import_state: ImportState) -> int:
     show_params_objs = {"limit": import_state.fwo_config.api_fetch_size}
     manager_details_list = create_ordered_manager_list(import_state)
+    # the special objects are the same in every domain, so they are fetched only once per import
+    special_objects: dict[str, dict[str, Any]] = {}
 
-    # loop over sub-managers in case of mds
-    manager_index = 0
-    for manager_details in manager_details_list:
+    # loop over sub-managers in case of mds; the index of a manager is the index of its native config domain,
+    # also when managers before it are skipped
+    for manager_index, manager_details in enumerate(manager_details_list):
         if manager_details.import_disabled and not import_state.force_import:
             continue
 
         is_stand_alone_manager = len(manager_details_list) == 1
-        if manager_details.is_super_manager or is_stand_alone_manager:
+        if is_stand_alone_manager and not manager_details.is_super_manager:
             obj_type_array = cp_const.api_obj_types
         else:
             obj_type_array = cp_const.local_api_obj_types
@@ -772,17 +792,20 @@ def get_objects(native_config_dict: dict[str, Any], import_state: ImportState) -
                 native_config_dict["domains"][0],
                 obj_type_array,
                 show_params_objs,
+                special_objects,
                 is_stand_alone_manager=is_stand_alone_manager,
             )
 
-            # global domain containing the manually added global objects
+            # global domain containing the manually added global objects; the global object types (e.g. updatable
+            # objects) are visible here as well, so they are fetched in this domain only and not once per domain
             manager_details.domain_name = "Global"
             manager_details.domain_uid = "Global"
             get_objects_per_domain(
                 manager_details,
                 native_config_dict["domains"][0],
-                obj_type_array,
+                cp_const.api_obj_types,
                 show_params_objs,
+                special_objects,
                 is_stand_alone_manager=is_stand_alone_manager,
             )
         else:
@@ -791,10 +814,10 @@ def get_objects(native_config_dict: dict[str, Any], import_state: ImportState) -
                 native_config_dict["domains"][manager_index],
                 obj_type_array,
                 show_params_objs,
+                special_objects,
                 is_stand_alone_manager=is_stand_alone_manager,
             )
 
-        manager_index += 1
     return 0
 
 
@@ -803,19 +826,24 @@ def get_objects_per_domain(
     native_domain: dict[str, Any],
     obj_type_array: list[str],
     show_params_objs: dict[str, Any],
+    special_objects: dict[str, dict[str, Any]],
     is_stand_alone_manager: bool = True,
 ) -> None:
     cp_url = manager_details.build_fw_api_string()
     with cp_getter.api_session(manager_details) as sid:
         for obj_type in obj_type_array:
             object_table = get_objects_per_type(obj_type, show_params_objs, sid, cp_url)
-            add_special_objects_to_global_domain(object_table, obj_type, sid, cp_api_url=cp_url)
+            add_special_objects_to_global_domain(object_table, obj_type, sid, cp_url, special_objects)
             if not is_stand_alone_manager and not manager_details.is_super_manager:
                 remove_predefined_objects_for_domains(object_table)
             native_domain["objects"].append(object_table)
 
 
 def remove_predefined_objects_for_domains(object_table: dict[str, Any]) -> None:
+    """
+    Removes the objects that do not belong to the domain itself (predefined and global objects) from an object table
+    of a domain. These objects are part of the config of the super manager, which the domain configs refer to.
+    """
     if (
         "chunks" in object_table
         and "type" in object_table
@@ -825,10 +853,10 @@ def remove_predefined_objects_for_domains(object_table: dict[str, Any]) -> None:
 
     for chunk in object_table["chunks"]:
         if "objects" in chunk:
-            for obj in chunk["objects"]:
-                domain_type = obj.get("domain", {}).get("domain-type", "")
-                if domain_type != "domain":
-                    chunk["objects"].remove(obj)
+            # a new list, as removing elements from the list that is iterated skips the element after each removal
+            chunk["objects"] = [
+                obj for obj in chunk["objects"] if obj.get("domain", {}).get("domain-type", "") == "domain"
+            ]
 
 
 def get_objects_per_type(
@@ -867,25 +895,22 @@ def get_objects_per_type(
 
 
 def add_special_objects_to_global_domain(
-    object_table: dict[str, Any], obj_type: str, sid: str, cp_api_url: str
+    object_table: dict[str, Any],
+    obj_type: str,
+    sid: str,
+    cp_api_url: str,
+    special_objects: dict[str, dict[str, Any]],
 ) -> None:
     """
-    Appends special objects Original, Any, None and Internet to global domain
-    """
-    # getting Original (NAT) object (both for networks and services)
-    orig_obj = cp_getter.get_object_details_from_api(cp_const.original_obj_uid, sid=sid, apiurl=cp_api_url)["chunks"][0]
-    any_obj = cp_getter.get_object_details_from_api(cp_const.any_obj_uid, sid=sid, apiurl=cp_api_url)["chunks"][0]
-    none_obj = cp_getter.get_object_details_from_api(cp_const.none_obj_uid, sid=sid, apiurl=cp_api_url)["chunks"][0]
-    internet_obj = cp_getter.get_object_details_from_api(cp_const.internet_obj_uid, sid=sid, apiurl=cp_api_url)[
-        "chunks"
-    ][0]
+    Appends special objects Original, Any, None and Internet to the network and services-other object tables.
 
-    if obj_type == "networks":
-        object_table["chunks"].append(orig_obj)
-        object_table["chunks"].append(any_obj)
-        object_table["chunks"].append(none_obj)
-        object_table["chunks"].append(internet_obj)
-    if obj_type == "services-other":
-        object_table["chunks"].append(orig_obj)
-        object_table["chunks"].append(any_obj)
-        object_table["chunks"].append(none_obj)
+    The objects are only fetched for these two tables and only once per import: special_objects keeps the fetched
+    objects by uid. Each table gets its own copy, as the normalization changes the objects.
+    """
+    special_obj_uids = cp_const.special_obj_uids_per_obj_type.get(obj_type, [])
+    for special_obj_uid in special_obj_uids:
+        if special_obj_uid not in special_objects:
+            special_objects[special_obj_uid] = cp_getter.get_object_details_from_api(
+                special_obj_uid, sid=sid, apiurl=cp_api_url
+            )["chunks"][0]
+        object_table["chunks"].append(deepcopy(special_objects[special_obj_uid]))

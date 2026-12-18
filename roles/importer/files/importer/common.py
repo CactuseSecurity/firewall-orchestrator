@@ -191,8 +191,9 @@ def _import_management(
         # get config
         config_changed_since_last_import, config_normalized = get_config_top_level(import_state, file, gateways)
 
-        # write normalized config to file
-        config_normalized.store_full_normalized_config_to_file(import_state.state)
+        # write normalized config to file; a run without changes fetched no config, the last dump is kept
+        if config_changed_since_last_import or import_state.state.force_import:
+            config_normalized.store_full_normalized_config_to_file(import_state.state)
         FWOLogger.debug(
             "import_management - getting config total duration "
             + str(int(time.time()) - import_state.state.start_time)
@@ -375,7 +376,9 @@ def get_config_from_api(
     if config_in.native_config is None:
         raise FwoImporterError("import_management: get_config returned no config")
 
-    write_native_config_to_file(import_state.state, config_in.native_config)
+    # a run without changes fetched no config, the dump of the last fetched config is kept
+    if config_changed_since_last_import or import_state.state.force_import:
+        write_native_config_to_file(import_state.state, config_in.native_config)
 
     FWOLogger.debug(
         "import_management: get_config completed (including normalization), duration: "

@@ -14,6 +14,12 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+- importer Check Point MDS (#3220, #3389, #6077)
+  - the import loop imports a multi-domain server again, together with its domains whose import is enabled (since 10.0.0 it left the MDS out, so neither it nor its domains were imported on schedule)
+  - global-only object types (e.g. updatable objects) are fetched once in the Global domain, and the special objects (Original, Any, None, Internet) once per import, instead of once per domain
+  - fixed: objects of a domain after a disabled domain went to the wrong domain, predefined objects were only removed in part, an MDS without global assignments failed the import of its domain gateways, threat-prevention-only global assignments failed the import, the MDS was not imported before its domains, and policy packages and global assignments were fetched endlessly when there was more than one page; a page that does not advance now fails the import
+  - auto discovery looks up and writes the UID of an MDS only when it is missing, not on every run
+- importer Check Point: change detection skips the import when nothing changed since the last import that fetched the config: on the MDS level, in the Global domain and in every enabled domain (`show-changes`, from the start of that import minus 10 minutes). It imports when there is no such import, when a gateway was added, enabled or disabled in FWO, when the last import is older than 24 hours, and whenever the check fails or gets an incomplete answer; a shutdown during the check ends the import without fetching the config. An import from a file removes the latest config of the management, so the next import fetches the config. Runs without changes keep the debug dumps of the last fetched config
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

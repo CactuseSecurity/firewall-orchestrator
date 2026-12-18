@@ -22,6 +22,12 @@ namespace FWO.Test
         private static readonly int[] kExpectedExpandedManagementIds = [10, 11, 2];
         private static readonly object?[] kMissingReportArgument = [null];
         private static readonly string[] kExpectedNotificationClients = [nameof(NotificationClient.ImportChange), nameof(NotificationClient.ImportNatChange)];
+        private const int kReportManagementId = 1;
+        private const string kReportManagementName = "mgmt-a";
+        private const long kImportBeforePeriod = 10L;
+        private const long kImportInPeriod = 11L;
+        private const int kRuleNotificationId = 1;
+        private const int kNatNotificationId = 2;
 
         [Test]
         public async Task Run_ReturnsWithoutSendingWhenNoNewImportsFound()
@@ -46,7 +52,7 @@ namespace FWO.Test
         {
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 3)]
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 3)]
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
 
@@ -65,7 +71,7 @@ namespace FWO.Test
         {
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 0)],
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 0)],
                 Notifications = [new FwoNotification { Id = 1, Layout = NotificationLayout.HtmlInBody }]
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig { ImpChangeIncludeObjectChanges = false });
@@ -98,7 +104,7 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new();
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 3)],
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 3)],
                 Notifications = []
             };
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
@@ -133,7 +139,7 @@ namespace FWO.Test
             using CancellationTokenSource cancellationTokenSource = new();
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 3)],
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 3)],
                 Notifications = [new FwoNotification { Id = 1, Layout = NotificationLayout.SimpleText }],
                 OnNotificationQuery = cancellationTokenSource.Cancel
             };
@@ -151,7 +157,7 @@ namespace FWO.Test
             using CancellationTokenSource cancellationTokenSource = new();
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 3)],
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 3)],
                 Notifications = [new FwoNotification { Id = 1, Layout = NotificationLayout.HtmlInBody }],
                 OnDevicesQuery = () =>
                 {
@@ -203,9 +209,9 @@ namespace FWO.Test
             {
                 ImportsToNotify =
                 [
-                    CreateImport(11L, 3, "mgmt-c", new DateTime(2026, 7, 14, 8, 0, 0), 2),
-                    CreateImport(12L, 3, "mgmt-c", new DateTime(2026, 7, 14, 8, 5, 0), 5),
-                    CreateImport(13L, 5, "mgmt-e", new DateTime(2026, 7, 14, 8, 10, 0), 1)
+                    CreateImport(11L, 3, "mgmt-c", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 2),
+                    CreateImport(12L, 3, "mgmt-c", new DateTime(2026, 7, 14, 8, 5, 0, DateTimeKind.Utc), 5),
+                    CreateImport(13L, 5, "mgmt-e", new DateTime(2026, 7, 14, 8, 10, 0, DateTimeKind.Utc), 1)
                 ]
             };
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
@@ -226,7 +232,7 @@ namespace FWO.Test
             };
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(21L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0), 4)]
+                ImportsToNotify = [CreateImport(21L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0, DateTimeKind.Utc), 4)]
             };
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
 
@@ -244,7 +250,7 @@ namespace FWO.Test
         {
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(21L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0), 0)]
+                ImportsToNotify = [CreateImport(21L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0, DateTimeKind.Utc), 0)]
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig { ImpChangeIncludeObjectChanges = false });
 
@@ -261,7 +267,7 @@ namespace FWO.Test
         {
             ImportChangeNotifier notifier = new(new ImportChangeNotifierTestApiConn(), new SimulatedGlobalConfig { ImpChangeIncludeObjectChanges = includeObjectChanges });
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(22L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0), relevantChanges)));
+                CreateImport(22L, 7, "mgmt-g", new DateTime(2026, 7, 14, 9, 0, 0, DateTimeKind.Utc), relevantChanges)));
 
             Assert.That(InvokePrivate<bool>(notifier, "HasRuleChangesToNotify"), Is.EqualTo(expected));
         }
@@ -273,9 +279,9 @@ namespace FWO.Test
             ImportChangeNotifierTestApiConn apiConnection = new();
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(31L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 0, 0), 4),
-                CreateImport(32L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 5, 0), 1),
-                CreateImport(33L, 5, "Beta", new DateTime(2026, 7, 14, 10, 10, 0), 3)));
+                CreateImport(31L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 0, 0, DateTimeKind.Utc), 4),
+                CreateImport(32L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 5, 0, DateTimeKind.Utc), 1),
+                CreateImport(33L, 5, "Beta", new DateTime(2026, 7, 14, 10, 10, 0, DateTimeKind.Utc), 3)));
             SetPrivateField(notifier, "importedManagements", new List<int> { 2, 5 });
 
             string body = InvokePrivate<string>(notifier, "CreateBody");
@@ -291,8 +297,8 @@ namespace FWO.Test
         {
             ImportChangeNotifier notifier = new(new ImportChangeNotifierTestApiConn(), new SimulatedGlobalConfig { ImpChangeIncludeObjectChanges = includeObjectChanges });
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(34L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 0, 0), 4),
-                CreateImport(35L, 5, "ObjectsOnly", new DateTime(2026, 7, 14, 10, 5, 0), 0)));
+                CreateImport(34L, 2, "Alpha", new DateTime(2026, 7, 14, 10, 0, 0, DateTimeKind.Utc), 4),
+                CreateImport(35L, 5, "ObjectsOnly", new DateTime(2026, 7, 14, 10, 5, 0, DateTimeKind.Utc), 0)));
             SetPrivateField(notifier, "importedManagements", new List<int> { 2, 5 });
 
             string body = InvokePrivate<string>(notifier, "CreateBody");
@@ -337,8 +343,8 @@ namespace FWO.Test
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
             SetPrivateField(notifier, "importedManagements", new List<int> { 1, 2 });
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(41L, 1, "Super", new DateTime(2026, 7, 14, 11, 0, 0), 2),
-                CreateImport(42L, 2, "Direct", new DateTime(2026, 7, 14, 11, 10, 0), 3)));
+                CreateImport(41L, 1, "Super", new DateTime(2026, 7, 14, 11, 0, 0, DateTimeKind.Utc), 2),
+                CreateImport(42L, 2, "Direct", new DateTime(2026, 7, 14, 11, 10, 0, DateTimeKind.Utc), 3)));
 
             ReportParams reportParams = await InvokePrivateAsync<ReportParams>(notifier, "SetFilters", ReportType.Changes);
 
@@ -363,7 +369,7 @@ namespace FWO.Test
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
             SetPrivateField(notifier, "importedManagements", new List<int> { 2 });
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(42L, 2, "Direct", new DateTime(2026, 7, 14, 11, 10, 0), 3)));
+                CreateImport(42L, 2, "Direct", new DateTime(2026, 7, 14, 11, 10, 0, DateTimeKind.Utc), 3)));
 
             ReportParams reportParams = await InvokePrivateAsync<ReportParams>(notifier, "SetFilters", ReportType.NatChanges);
 
@@ -416,7 +422,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void UseNatChangesReportForRuleChanges_OnlyWhenImportsContainNothingButNatRuleChanges()
+        public void ImportsContainOnlyNatChanges_OnlyWhenImportsContainNothingButNatRuleChanges()
         {
             ReportChanges emptyRuleChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [] });
             ReportChanges ruleChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [new RuleChange()] });
@@ -428,13 +434,266 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", emptyRuleChanges, natChanges), Is.True);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", ruleChanges, natChanges), Is.False);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", objectChangesOnly, natChanges), Is.False, "object changes keep the rule changes report");
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", emptyRuleChanges, emptyNatChanges), Is.False);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", noChangeReport), Is.False, "simple text notifications or failed generation");
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", noNatReport), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", emptyRuleChanges, natChanges), Is.True);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", ruleChanges, natChanges), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", objectChangesOnly, natChanges), Is.False, "object changes keep the rule changes report");
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", emptyRuleChanges, emptyNatChanges), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", noChangeReport), Is.False, "failed generation");
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", noNatReport), Is.False);
             });
+        }
+
+        /// <summary>
+        /// Imports with NAT rule changes only must not be reported by both the rule change and the NAT rule change notifications.
+        /// </summary>
+        [TestCase(false, false, true, "RuleChanges")]
+        [TestCase(false, false, false, "RuleChanges")]
+        [TestCase(true, false, true, "RuleChanges")]
+        [TestCase(true, false, false, "RuleChanges")]
+        [TestCase(true, true, false, "NatChanges")]
+        [TestCase(true, true, true, "None")]
+        public void ChooseRuleChangeNotificationContent_ReportsNatOnlyChangesOnce(bool ruleChangesReportEmpty, bool natReportHasChanges,
+            bool natChangeNotificationsConfigured, string expectedContent)
+        {
+            ReportChanges changeReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = ruleChangesReportEmpty ? [] : [new RuleChange()] });
+            ReportChanges natReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = natReportHasChanges ? [new RuleChange()] : [] });
+
+            object content = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", changeReport, natReport, natChangeNotificationsConfigured);
+
+            Assert.That(content.ToString(), Is.EqualTo(expectedContent));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ChooseRuleChangeNotificationContent_MissingReport_KeepsRuleChanges(bool natChangeNotificationsConfigured)
+        {
+            ReportChanges emptyReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [] });
+            ReportChanges natChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [new RuleChange()] });
+
+            object missingChangeReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", null, natChanges, natChangeNotificationsConfigured);
+            object missingNatReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", emptyReport, null, natChangeNotificationsConfigured);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(missingChangeReport.ToString(), Is.EqualTo("RuleChanges"), "NAT-only changes cannot be recognized without rule changes report");
+                Assert.That(missingNatReport.ToString(), Is.EqualTo("RuleChanges"), "NAT-only changes cannot be recognized without NAT changes report");
+            });
+        }
+
+        /// <summary>
+        /// With NAT rule change notifications configured, the rule changes report is needed to recognize imports with NAT
+        /// rule changes only, even if all rule change notifications are simple texts without report.
+        /// </summary>
+        [Test]
+        public void Run_SimpleTextRuleNotificationsWithNatNotifications_GeneratesBothReports()
+        {
+            using CancellationTokenSource cancellationTokenSource = new();
+            int reportGenerations = 0;
+            ImportChangeNotifierTestApiConn apiConnection = new()
+            {
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 2)],
+                Notifications = [new FwoNotification { Id = 1, Layout = NotificationLayout.SimpleText }],
+                NatNotifications = [new FwoNotification { Id = 2, Layout = NotificationLayout.SimpleText }],
+                OnDevicesQuery = () =>
+                {
+                    // stop at the second report generation, before any notification is sent
+                    if (++reportGenerations == 2)
+                    {
+                        cancellationTokenSource.Cancel();
+                        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                    }
+                }
+            };
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.DevicesQueryCalls, Is.EqualTo(2), "rule changes and NAT changes reports are generated");
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(0));
+            });
+        }
+
+        /// <summary>
+        /// Imports with NAT rule changes only are reported by the NAT rule change notifications only, not by both.
+        /// </summary>
+        [Test]
+        public async Task Run_NatOnlyChangesWithNatNotifications_SendsOnlyNatChangeNotifications()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
+                [CreateNotification(kNatNotificationId, NotificationLayout.HtmlInBody)],
+                ruleChanges: 0, natRuleChanges: 1);
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NatChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId }), "NAT-only changes are notified once");
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// Without NAT rule change notifications, imports with NAT rule changes only are reported by the rule change notifications.
+        /// </summary>
+        [Test]
+        public async Task Run_NatOnlyChangesWithoutNatNotifications_RuleChangeNotificationsAreSent()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)], [], ruleChanges: 0, natRuleChanges: 1);
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NatChangesReportQueries, Is.EqualTo(1), "the NAT changes report replaces the empty rule changes report");
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId }));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        [TestCase(true, true, 1, 1, new[] { kRuleNotificationId, kNatNotificationId }, TestName = "Run_RuleAndNatChanges_SendsBothNotifications")]
+        [TestCase(true, true, 1, 0, new[] { kRuleNotificationId }, TestName = "Run_NoNatChanges_SendsOnlyRuleChangeNotifications")]
+        [TestCase(false, true, 1, 1, new[] { kNatNotificationId }, TestName = "Run_OnlyNatNotificationsConfigured_SendsNatChangeNotifications")]
+        [TestCase(true, false, 1, 1, new[] { kRuleNotificationId }, TestName = "Run_OnlyRuleNotificationsConfigured_SendsRuleChangeNotifications")]
+        public async Task Run_SendsNotificationsForChangesFound(bool ruleNotificationsConfigured, bool natNotificationsConfigured, int ruleChanges,
+            int natRuleChanges, int[] expectedNotificationIds)
+        {
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                ruleNotificationsConfigured ? [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)] : [],
+                natNotificationsConfigured ? [CreateNotification(kNatNotificationId, NotificationLayout.HtmlInBody)] : [],
+                ruleChanges, natRuleChanges);
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(expectedNotificationIds));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// If the reports cannot be generated, NAT rule changes cannot be ruled out: both notifications are sent without report.
+        /// </summary>
+        [Test]
+        public async Task Run_ReportGenerationFails_SendsNotificationsWithoutReport()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = new()
+            {
+                ImportsToNotify = [CreateImport(kImportInPeriod, kReportManagementId, kReportManagementName, new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 1)],
+                Notifications = [CreateNotification(kRuleNotificationId, NotificationLayout.SimpleText)],
+                NatNotifications = [CreateNotification(kNatNotificationId, NotificationLayout.SimpleText)],
+                OnDevicesQuery = () => throw new InvalidOperationException("Device query failed.")
+            };
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.DevicesQueryCalls, Is.EqualTo(2), "generation of both reports is attempted");
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// A timeout of the rule changes report query must not let a mixed import look like an import with NAT rule
+        /// changes only, which would suppress the rule change notifications.
+        /// </summary>
+        [Test]
+        public async Task Run_ChangesReportQueryTimesOut_SendsBothNotifications()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = new()
+            {
+                ImportsToNotify = [CreateImport(kImportInPeriod, kReportManagementId, kReportManagementName, new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 1)],
+                Notifications = [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
+                NatNotifications = [CreateNotification(kNatNotificationId, NotificationLayout.HtmlInBody)],
+                Managements = [new ManagementSelect { Id = kReportManagementId, Name = kReportManagementName }],
+                RuleChangesInChangesReport = 1,
+                RuleChangesInNatChangesReport = 1,
+                ChangesReportQueryTimesOut = true
+            };
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task SendNotifications_WithoutNotifications_DoesNotUpdateLastSent()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = new();
+            SimulatedGlobalConfig globalConfig = new();
+            NotificationService notificationService = await NotificationService.CreateAsync(NotificationClient.ImportChange, globalConfig, apiConnection);
+
+            await InvokePrivateStatic<Task>("SendNotifications", notificationService, "body", null);
+
+            Assert.That(apiConnection.UpdateNotificationsLastSentCalls, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void Dispose_CanBeCalledTwice_AndStopsFurtherRuns()
+        {
+            ImportChangeNotifier notifier = new(new ImportChangeNotifierTestApiConn(), new SimulatedGlobalConfig());
+
+            notifier.Dispose();
+
+            Assert.Multiple(() =>
+            {
+                Assert.DoesNotThrow(notifier.Dispose);
+                Assert.ThrowsAsync<ObjectDisposedException>(async () => await notifier.Run());
+            });
+        }
+
+        [Test]
+        public void MissingChangeArrays_CountAsNoChanges()
+        {
+            ImportChangeNotifier notifier = new(new ImportChangeNotifierTestApiConn(), new SimulatedGlobalConfig());
+            ReportChanges reportWithoutArrays = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = null, ObjectChanges = null, ServiceChanges = null, UserChanges = null });
+            ReportChanges objectChangesOnly = CreateNatChangesReport(new ManagementReport { Id = 2, Name = "Alpha", RuleChanges = null, ObjectChanges = [new ObjectChange()] });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(InvokePrivateStatic<bool>("HasNatChangesToNotify", reportWithoutArrays), Is.False);
+                Assert.That(InvokePrivate<string>(notifier, "CreateNatChangesBody", reportWithoutArrays), Is.Empty);
+                Assert.That(InvokePrivate<string>(notifier, "CreateNatChangesBody", objectChangesOnly),
+                    Is.EqualTo($"Alpha (id=2): 0 {GlobalConst.kUndefinedText}, 1 {GlobalConst.kUndefinedText}"));
+            });
+        }
+
+        private static ImportChangeNotifierTestApiConn CreateApiConnectionWithReports(List<FwoNotification> ruleNotifications,
+            List<FwoNotification> natNotifications, int ruleChanges, int natRuleChanges)
+        {
+            return new()
+            {
+                ImportsToNotify = [CreateImport(kImportInPeriod, kReportManagementId, kReportManagementName, new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 1)],
+                Notifications = ruleNotifications,
+                NatNotifications = natNotifications,
+                Managements = [new ManagementSelect { Id = kReportManagementId, Name = kReportManagementName }],
+                RuleChangesInChangesReport = ruleChanges,
+                RuleChangesInNatChangesReport = natRuleChanges
+            };
+        }
+
+        private static FwoNotification CreateNotification(int id, NotificationLayout layout)
+        {
+            return new FwoNotification { Id = id, Layout = layout, EmailSubject = $"notification {id}" };
         }
 
         [Test]
@@ -442,7 +701,7 @@ namespace FWO.Test
         {
             ImportChangeNotifierTestApiConn apiConnection = new()
             {
-                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 3)]
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 3)]
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
 
@@ -479,7 +738,7 @@ namespace FWO.Test
             };
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
             SetPrivateField(notifier, "importsToNotify", CreateImportList(
-                CreateImport(51L, 2, "Alpha", new DateTime(2026, 7, 14, 12, 0, 0), 4)));
+                CreateImport(51L, 2, "Alpha", new DateTime(2026, 7, 14, 12, 0, 0, DateTimeKind.Utc), 4)));
 
             await InvokePrivate(notifier, "SetImportsNotified");
 
@@ -578,11 +837,27 @@ namespace FWO.Test
             public int ImportQueryCalls { get; private set; }
             public int DevicesQueryCalls { get; private set; }
             public int UpdateNotificationsLastSentCalls { get; private set; }
+            public int RuleChangesInChangesReport { get; init; }
+            public int RuleChangesInNatChangesReport { get; init; }
+            public bool ChangesReportQueryTimesOut { get; init; }
+            public int ChangesReportQueries { get; private set; }
+            public int NatChangesReportQueries { get; private set; }
+            public List<int> NotificationIdsMarkedSent { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
                 LastQuery = query;
                 LastVariables = variables;
+
+                if (TryAnswerReportQuery(query, out object? reportResponse))
+                {
+                    return Task.FromResult((QueryResponseType)reportResponse!);
+                }
+
+                if (TryAnswerRecipientQuery(query, out object? recipientResponse))
+                {
+                    return Task.FromResult((QueryResponseType)recipientResponse!);
+                }
 
                 if (query == ReportQueries.getImportsToNotifyForAnyChanges || query == ReportQueries.getImportsToNotifyForRuleChanges)
                 {
@@ -592,7 +867,7 @@ namespace FWO.Test
                         throw new InvalidOperationException("Import query failed.");
                     }
 
-                    return Task.FromResult((QueryResponseType)CreateImportList());
+                    return Task.FromResult((QueryResponseType)CreateImportResponse());
                 }
 
                 if (query == NotificationQueries.getNotifications)
@@ -614,6 +889,7 @@ namespace FWO.Test
                 if (query == NotificationQueries.updateNotificationsLastSent)
                 {
                     ++UpdateNotificationsLastSentCalls;
+                    NotificationIdsMarkedSent.AddRange(ExtractIds(variables));
                     return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 0 });
                 }
 
@@ -643,7 +919,63 @@ namespace FWO.Test
                 throw new NotImplementedException();
             }
 
-            private object CreateImportList()
+            /// <summary>
+            /// Answers the queries of the changes and NAT changes report generation: one import before and one within the
+            /// report period of the management, and the configured number of rule changes between them.
+            /// </summary>
+            private bool TryAnswerReportQuery(string query, out object? response)
+            {
+                response = null;
+                if (query == ReportQueries.getRelevantImportIdsAtTime)
+                {
+                    ManagementReport management = new() { Id = kReportManagementId, Name = kReportManagementName };
+                    management.Import.ImportAggregate.ImportAggregateMax.RelevantImportId = kImportBeforePeriod;
+                    response = new List<ManagementReport> { management };
+                }
+                else if (query == ReportQueries.getRelevantImportIdsInTimeRange)
+                {
+                    response = new List<ManagementReport> { new() { Id = kReportManagementId, ImportControls = [new ImportControl { ControlId = kImportInPeriod }] } };
+                }
+                else if (query.Contains("query changeReport("))
+                {
+                    bool natChanges = query.Contains("natRule");
+                    int ruleChanges = natChanges ? RuleChangesInNatChangesReport : RuleChangesInChangesReport;
+                    _ = natChanges ? ++NatChangesReportQueries : ++ChangesReportQueries;
+                    if (!natChanges && ChangesReportQueryTimesOut)
+                    {
+                        throw new TaskCanceledException("The changes report query timed out.");
+                    }
+                    response = new List<ManagementReport>
+                    {
+                        new()
+                        {
+                            Id = kReportManagementId,
+                            Name = kReportManagementName,
+                            RuleChanges = [.. Enumerable.Range(0, ruleChanges).Select(index => new RuleChange { ChangeAction = 'I', NewRule = new Rule { Id = index + 1 } })]
+                        }
+                    };
+                }
+                return response != null;
+            }
+
+            /// <summary>
+            /// Answers the queries of the recipient resolution with no recipients, so that no email is sent.
+            /// </summary>
+            private static bool TryAnswerRecipientQuery(string query, out object? response)
+            {
+                response = null;
+                if (query == OwnerQueries.getOwnerResponsibleTypes)
+                {
+                    response = new List<OwnerResponsibleType>();
+                }
+                else if (query == AuthQueries.getUserEmails)
+                {
+                    response = new List<UiUser>();
+                }
+                return response != null;
+            }
+
+            private object CreateImportResponse()
             {
                 return ImportChangeNotifierTest.CreateImportList(ImportsToNotify.ToArray());
             }

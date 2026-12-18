@@ -332,6 +332,29 @@ namespace FWO.Test
             Assert.That(report!.ReportData.ManagementData, Is.Empty);
         }
 
+        /// <summary>
+        /// A query timeout is no cancellation by the caller: an incomplete report must not look like a report without data.
+        /// </summary>
+        [Test]
+        public async Task GenerateFromTemplate_QueryTimeoutWithoutCallerCancellation_ReturnsNull()
+        {
+            ReportTemplate template = BuildTemplate(ReportType.Statistics);
+            using CancellationTokenSource cancellation = new();
+
+            ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, new TimingOutApiConnection(), new SimulatedUserConfig(),
+                DisplayNothing, cancellation.Token);
+
+            Assert.That(report, Is.Null);
+        }
+
+        private sealed class TimingOutApiConnection : SimulatedApiConnection
+        {
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                throw new TaskCanceledException("The query timed out.");
+            }
+        }
+
         [Test]
         public async Task GenerateFromTemplate_ReturnsNullForUnsupportedReportType()
         {

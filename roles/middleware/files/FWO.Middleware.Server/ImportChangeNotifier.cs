@@ -73,6 +73,19 @@ namespace FWO.Middleware.Server
             public string MgmtName { get; set; }
         }
 
+        /// <summary>
+        /// Content of the rule change notifications.
+        /// </summary>
+        private enum RuleChangeNotificationContent
+        {
+            /// <summary>Rule changes report.</summary>
+            RuleChanges,
+            /// <summary>NAT changes report, as the imports only contain NAT rule changes and no NAT rule change notification is configured.</summary>
+            NatChanges,
+            /// <summary>No rule change notification, as the imports only contain NAT rule changes, which the NAT rule change notifications report.</summary>
+            None
+        }
+
         private List<ImportToNotify> importsToNotify = [];
 
         private bool WorkInProgress = false;
@@ -153,8 +166,9 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Sends the rule change notifications and the NAT rule change notifications for the imports found and marks the imports as notified.
         /// NAT rule change notifications are only sent if the NAT changes report contains changes of NAT rules or of the objects
-        /// used in them (or could not be generated). If the rule changes report is empty because the imports only contain
-        /// NAT rule changes, the rule change notifications carry the NAT changes report instead.
+        /// used in them (or could not be generated). If the imports only contain NAT rule changes, these are reported by the
+        /// NAT rule change notifications only; without NAT rule change notifications, the rule change notifications carry
+        /// the NAT changes report instead of the empty rule changes report.
         /// </summary>
         /// <param name="ruleChangeNotificationService">Notification service holding the rule change notifications.</param>
         /// <param name="natChangeNotificationService">Notification service holding the NAT rule change notifications.</param>
@@ -162,15 +176,18 @@ namespace FWO.Middleware.Server
         private async Task NotifyImportChanges(NotificationService ruleChangeNotificationService, NotificationService natChangeNotificationService,
             CancellationToken cancellationToken)
         {
+            bool natChangeNotificationsConfigured = natChangeNotificationService.Notifications.Count > 0;
             bool notifyRuleChanges = ruleChangeNotificationService.Notifications.Count > 0 && HasRuleChangesToNotify();
             changeReport = null;
             natChangeReport = null;
-            if (notifyRuleChanges && ruleChangeNotificationService.Notifications.Any(notification => notification.Layout != NotificationLayout.SimpleText))
+            // with NAT rule change notifications configured, the rule changes report is also needed to recognize imports with NAT rule changes only
+            if (notifyRuleChanges && (natChangeNotificationsConfigured
+                || ruleChangeNotificationService.Notifications.Any(notification => notification.Layout != NotificationLayout.SimpleText)))
             {
                 changeReport = await GenerateChangeReport(ReportType.Changes, cancellationToken);
             }
             bool onlyNatChangesPossible = changeReport != null && !HasAnyChanges(changeReport);
-            if (natChangeNotificationService.Notifications.Count > 0 || onlyNatChangesPossible)
+            if (natChangeNotificationsConfigured || onlyNatChangesPossible)
             {
                 // the NAT changes report is needed to decide whether there are any NAT rule changes to notify about
                 natChangeReport = await GenerateChangeReport(ReportType.NatChanges, cancellationToken);
@@ -179,16 +196,9 @@ namespace FWO.Middleware.Server
             cancellationToken.ThrowIfCancellationRequested();
             if (notifyRuleChanges)
             {
-                if (natChangeReport != null && UseNatChangesReportForRuleChanges(changeReport, natChangeReport))
-                {
-                    await SendNotifications(ruleChangeNotificationService, CreateNatChangesBody(natChangeReport), natChangeReport);
-                }
-                else
-                {
-                    await SendNotifications(ruleChangeNotificationService, CreateBody(), changeReport);
-                }
+                await SendRuleChangeNotifications(ruleChangeNotificationService, natChangeNotificationsConfigured);
             }
-            if (natChangeNotificationService.Notifications.Count > 0 && HasNatChangesToNotify(natChangeReport))
+            if (natChangeNotificationsConfigured && HasNatChangesToNotify(natChangeReport))
             {
                 string natBody = natChangeReport != null ? CreateNatChangesBody(natChangeReport) : CreateBody();
                 await SendNotifications(natChangeNotificationService, natBody, natChangeReport);
@@ -220,12 +230,53 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// An empty rule changes report is replaced by the NAT changes report if the imports only contain NAT rule changes.
+        /// Sends the rule change notifications with the content chosen by <see cref="ChooseRuleChangeNotificationContent"/>.
+        /// </summary>
+        /// <param name="ruleChangeNotificationService">Notification service holding the rule change notifications.</param>
+        /// <param name="natChangeNotificationsConfigured">True if NAT rule change notifications are configured.</param>
+        private async Task SendRuleChangeNotifications(NotificationService ruleChangeNotificationService, bool natChangeNotificationsConfigured)
+        {
+            switch (ChooseRuleChangeNotificationContent(changeReport, natChangeReport, natChangeNotificationsConfigured))
+            {
+                case RuleChangeNotificationContent.NatChanges when natChangeReport != null:
+                    await SendNotifications(ruleChangeNotificationService, CreateNatChangesBody(natChangeReport), natChangeReport);
+                    break;
+                case RuleChangeNotificationContent.None:
+                    Log.WriteDebug(LogMessageTitle, "Imports only contain NAT rule changes, which are reported by the NAT rule change notifications.");
+                    break;
+                default:
+                    await SendNotifications(ruleChangeNotificationService, CreateBody(), changeReport);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Chooses the content of the rule change notifications. Imports with NAT rule changes only are reported by the
+        /// NAT rule change notifications, so that they are not notified twice. Without NAT rule change notifications,
+        /// the empty rule changes report is replaced by the NAT changes report.
         /// </summary>
         /// <param name="changeReport">Generated rule changes report or null if it was not needed or its generation failed.</param>
         /// <param name="natReport">Generated NAT changes report or null if it was not needed or its generation failed.</param>
-        /// <returns>True if the rule change notifications have to carry the NAT changes report.</returns>
-        private static bool UseNatChangesReportForRuleChanges(ReportBase? changeReport, ReportBase? natReport)
+        /// <param name="natChangeNotificationsConfigured">True if NAT rule change notifications are configured.</param>
+        /// <returns>Content of the rule change notifications.</returns>
+        private static RuleChangeNotificationContent ChooseRuleChangeNotificationContent(ReportBase? changeReport, ReportBase? natReport,
+            bool natChangeNotificationsConfigured)
+        {
+            if (!ImportsContainOnlyNatChanges(changeReport, natReport))
+            {
+                return RuleChangeNotificationContent.RuleChanges;
+            }
+            return natChangeNotificationsConfigured ? RuleChangeNotificationContent.None : RuleChangeNotificationContent.NatChanges;
+        }
+
+        /// <summary>
+        /// The imports only contain NAT rule changes (or changes of objects used in NAT rules) if the rule changes report is
+        /// empty while the NAT changes report is not.
+        /// </summary>
+        /// <param name="changeReport">Generated rule changes report or null if it was not needed or its generation failed.</param>
+        /// <param name="natReport">Generated NAT changes report or null if it was not needed or its generation failed.</param>
+        /// <returns>True if both reports exist and only the NAT changes report contains changes.</returns>
+        private static bool ImportsContainOnlyNatChanges(ReportBase? changeReport, ReportBase? natReport)
         {
             return changeReport != null && !HasAnyChanges(changeReport) && natReport != null && HasAnyChanges(natReport);
         }

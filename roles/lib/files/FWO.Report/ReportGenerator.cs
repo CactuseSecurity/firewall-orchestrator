@@ -29,6 +29,7 @@ namespace FWO.Report
         /// <remarks>
         /// When <paramref name="token"/> is canceled, the partially generated report is returned (the UI shows it
         /// after the user stops a generation). Callers that persist or send the report must check the token afterwards.
+        /// Any other cancellation, such as a query timeout, fails the generation and returns null.
         /// </remarks>
         public static async Task<ReportBase?> GenerateFromTemplate(ReportTemplate reportTemplate, ApiConnection apiConnection, UserConfig userConfig, Action<Exception?, string, string, bool> displayMessageInUi, CancellationToken? token = null, IRuleTreeBuilder? ruleTreeBuilder = null)
         {
@@ -77,7 +78,9 @@ namespace FWO.Report
                     }
                 }
             }
-            catch (OperationCanceledException e)
+            // only a cancellation by the caller leaves a partial report; any other cancellation (e.g. a query timeout)
+            // is a failed generation, as an incomplete report would look like a report without data
+            catch (OperationCanceledException e) when (token.IsCancellationRequested)
             {
                 Log.WriteDebug("Generate Report", $"Cancelled: {e.Message}");
             }

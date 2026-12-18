@@ -1,0 +1,105 @@
+@using FWO.Data.Flow
+@using FWO.Services.Flow
+
+@inject ApiConnection apiConnection
+@inject UserConfig userConfig
+
+<Confirm @bind-Display="confirmMode" PerformAction="RenameConfirmed" Title="@(userConfig.GetText("rename_flow_object"))" Message="@confirmMessage" />
+
+@code
+{
+    /// <summary>
+    /// Updates the name of a flow object after its leading object changed ("Make leading", duplicate resolver): a name
+    /// taken from a mapped object follows right away, a name chosen by hand only after the user confirmed it.
+    /// </summary>
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>Kind of the flow objects of the page.</summary>
+    [Parameter]
+    public FlowNamingKind Kind { get; set; }
+
+    /// <summary>Called after a name was written, so the page can show it.</summary>
+    [Parameter]
+    public EventCallback<FlowRenameChange> OnRenamed { get; set; }
+
+    private const string kTrigger = "Make leading";
+
+    private bool confirmMode = false;
+    private string confirmMessage = "";
+    private FlowRenameChange? pendingChange;
+
+    /// <summary>
+    /// Renames the flow object if the management whose leading object changed gives its name, or asks first if the
+    /// current name was chosen by hand.
+    /// </summary>
+    /// <param name="flowObjectId">Id of the flow object.</param>
+    /// <param name="managementId">Management whose leading object changed.</param>
+    public async Task AfterLeadingChangeAsync(long flowObjectId, int managementId)
+    {
+        FlowLeadingRenameResult result = await new FlowNaming(apiConnection).RenameAfterLeadingChangeAsync(Kind, flowObjectId, managementId,
+            FlowNamingHelper.ParseManagementRanking(userConfig.FlowNamingSourceManagementRanking), CreateAudit());
+        if (result.Change == null)
+        {
+            return;
+        }
+
+        if (result.Outcome == FlowLeadingRenameOutcome.NeedsConfirmation)
+        {
+            pendingChange = result.Change;
+            confirmMessage = FillNames("U5340", result.Change);
+            confirmMode = true;
+            StateHasChanged();
+            return;
+        }
+
+        await ReportRenamed(result.Change);
+    }
+
+    private async Task RenameConfirmed()
+    {
+        try
+        {
+            FlowRenameChange? change = pendingChange;
+            pendingChange = null;
+            if (change == null)
+            {
+                return;
+            }
+
+            if (await new FlowNaming(apiConnection).RenameAsync(change, CreateAudit()))
+            {
+                await ReportRenamed(change);
+            }
+            else
+            {
+                DisplayMessageInUi(null, userConfig.GetText("rename_flow_object"), userConfig.GetText("E5299"), true);
+            }
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("rename_flow_object"), "", true);
+        }
+    }
+
+    private async Task ReportRenamed(FlowRenameChange change)
+    {
+        await OnRenamed.InvokeAsync(change);
+        if (change.Reason != FlowRenameReason.MissingName)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("rename_flow_object"), FillNames("U5339", change), false);
+        }
+    }
+
+    private string FillNames(string textKey, FlowRenameChange change)
+    {
+        return userConfig.GetText(textKey)
+            .Replace("@@OLD@@", change.OldName ?? "")
+            .Replace("@@NEW@@", change.NewName);
+    }
+
+    private FlowRenameAudit CreateAudit()
+    {
+        return new FlowRenameAudit(kTrigger, userConfig.User.Name, userConfig.User.Dn);
+    }
+}

@@ -202,6 +202,13 @@ Create unique index if not exists service_flow_svcgrp_id_active_only_one_per_mgm
 Create unique index if not exists time_object_flow_timeobj_id_active_only_one_per_mgm on firewall.time_object (mgm_id, flow_timeobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwobj_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwgrp_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwgrp_id) where flow_active = true;
+-- Looking up the objects mapped to a flow object (flow naming, flow catalogs) starts from the flow object id;
+-- the unique indices above lead with mgm_id and only cover leading objects.
+Create index if not exists idx_object_flow_nwobj_id on firewall.nw_object (flow_nwobj_id);
+Create index if not exists idx_object_flow_nwgrp_id on firewall.nw_object (flow_nwgrp_id);
+Create index if not exists idx_service_flow_svcobj_id on firewall.nw_service (flow_svcobj_id);
+Create index if not exists idx_service_flow_svcgrp_id on firewall.nw_service (flow_svcgrp_id);
+Create index if not exists idx_time_object_flow_timeobj_id on firewall.time_object (flow_timeobj_id);
 
 -- Central change history. The table is insert heavy and read rarely, so the index set is kept
 -- minimal and the two per-object indices are partial: a workflow row has no app_id and a

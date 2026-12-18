@@ -8,6 +8,17 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+- flow sync fix (naming): flow objects get their names in one step after all managements of a flow sync are synchronized, from the leading object of the highest-ranked management that has an object mapped to them; so far the management synchronized first named them, and a sub-management ranked above its super-management never named their shared global objects (#5924)
+  - without a saved ranking the managements rank by id, also on Settings > Flow > General; so far new flow objects stayed unnamed until the ranking was saved (#5889)
+  - blank names count as missing; flow objects with a blank name and unnamed flow objects that cannot be named are logged as warnings
+  - "Save" on Settings > Flow > General uses the same naming and reports how many names changed
+  - the Hasura role `middleware-server` may update the name of flow objects; the naming loads only unnamed flow objects and writes in batches of 500
+  - the flow sync classes moved to the namespace `FWO.Services.Flow`
+- flow naming feature: existing flow objects can be renamed after a ranking or leading-object change (#5902)
+  - "Rename flow objects" on Settings > Flow > General (replaces "Recalculate flow names") lists the name changes of the ranking shown, with the count per mode: soft renames only flow objects whose name equals the name of a mapped object, hard also names chosen by hand and asks first; after saving a changed ranking the dialog opens by itself if names would change
+  - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
+  - a name is only written if the flow object still has the old name, and renaming named flow objects writes one audit log line (old and new name for a single object, otherwise a summary with the counts per kind); the flow sync still only fills missing names
+  - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

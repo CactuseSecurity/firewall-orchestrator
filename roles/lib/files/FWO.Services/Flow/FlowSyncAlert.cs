@@ -4,7 +4,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Logging;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Keeps one alert per management (code <see cref="AlertCode.FlowSyncSkippedRules"/>) that says how many rules

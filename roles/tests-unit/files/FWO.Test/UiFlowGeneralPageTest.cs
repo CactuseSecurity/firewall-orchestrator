@@ -5,6 +5,7 @@ using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Services.Flow;
 using FWO.Ui.Pages.Settings;
 using NUnit.Framework;
 using System.Linq;
@@ -15,45 +16,32 @@ namespace FWO.Test
     internal partial class UiFlowSettingsPagesTest
     {
         [Test]
-        public async Task FlowGeneralPage_BackfillAndRecalculateNames_UpdateEveryCatalog()
+        public async Task FlowGeneralPage_SaveAndRename_NameEveryKindThroughTheSharedNaming()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
             IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
-
-            List<FlowNwObject> networkObjects = [new() { Id = 501, Name = "", IpStart = "192.0.2.1", IpEnd = "192.0.2.2" }];
-            List<FlowNwGroup> networkGroups = [new() { Id = 502, Name = "" }];
-            List<FlowSvcObject> serviceObjects = [new() { Id = 503, Name = "", ProtoId = 6, PortStart = 80, PortEnd = 80 }];
-            List<FlowSvcGroup> serviceGroups = [new() { Id = 504, Name = "" }];
-            List<FlowTimeObject> timeObjects = [new() { Id = 505, Name = "" }];
-            Management management = new()
+            List<string> namingQueries =
+            [
+                FlowQueries.getFlowNwObjectNamingCandidates,
+                FlowQueries.getFlowNwGroupNamingCandidates,
+                FlowQueries.getFlowSvcObjectNamingCandidates,
+                FlowQueries.getFlowSvcGroupNamingCandidates,
+                FlowQueries.getFlowTimeObjectNamingCandidates
+            ];
+            for (int index = 0; index < namingQueries.Count; index++)
             {
-                Id = 10,
-                Name = "Ranking source",
-                Objects =
+                apiConnection.NamingCandidatesByQuery[namingQueries[index]] =
                 [
-                    new NetworkObject { Id = 1, Name = "Network name", FlowNetworkObjectId = 501 },
-                    new NetworkObject { Id = 2, Name = "Network group name", FlowNetworkGroupId = 502 }
-                ],
-                Services =
-                [
-                    new NetworkService { Id = 3, Name = "Service name", FlowServiceObjectId = 503 },
-                    new NetworkService { Id = 4, Name = "Service group name", FlowServiceGroupId = 504 }
-                ],
-                TimeObjects = [new TimeObject { Id = 5, Name = "Time name", FlowTimeObjectId = 505 }]
-            };
+                    new FlowNamingCandidate
+                    {
+                        Id = 501 + index,
+                        Name = null,
+                        Mappings = [new() { ManagementId = 10, Name = kExpectedFlowObjectNames[index], FlowActive = true }]
+                    }
+                ];
+            }
 
-            SetMember(component.Instance, "flowNwObjects", networkObjects);
-            SetMember(component.Instance, "flowNwGroups", networkGroups);
-            SetMember(component.Instance, "flowSvcObjects", serviceObjects);
-            SetMember(component.Instance, "flowSvcGroups", serviceGroups);
-            SetMember(component.Instance, "flowTimeObjects", timeObjects);
-            SetMember(component.Instance, "namingNetworkObjectManagements", new List<Management> { management });
-            SetMember(component.Instance, "namingNetworkGroupManagements", new List<Management> { management });
-            SetMember(component.Instance, "namingServiceManagements", new List<Management> { management });
-            SetMember(component.Instance, "namingTimeManagements", new List<Management> { management });
-
-            List<int> ranking = [10];
-            await InvokePageMethod(component, "BackfillMissingNamesAsync", ranking);
+            await InvokePageMethod(component, "SaveNamingSource");
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowNwObjects));
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowNwGroups));
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowSvcObjects));
@@ -61,25 +49,13 @@ namespace FWO.Test
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowTimeObjects));
             Assert.That(apiConnection.UpdatedFlowObjectNames, Is.EquivalentTo(kExpectedFlowObjectNames));
 
-            management.Objects[0].Name = "Renamed network";
-            management.Objects[1].Name = "Renamed network group";
-            management.Services[0].Name = "Renamed service";
-            management.Services[1].Name = "Renamed service group";
-            management.TimeObjects[0].Name = "Renamed time";
-            await InvokePageMethod(component, "RecalculateNamesAsync", ranking);
-            Assert.That(apiConnection.UpdatedFlowObjectNames, Does.Contain("Renamed time"));
-            Assert.That(((List<FlowNwObject>)GetMember(component.Instance, "flowNwObjects")!)[0].Name, Is.EqualTo("Renamed network"));
-            Assert.That(((List<FlowSvcGroup>)GetMember(component.Instance, "flowSvcGroups")!)[0].Name, Is.EqualTo("Renamed service group"));
-
-            int previousUpdates = apiConnection.UpdatedFlowObjectNames.Count;
-            await InvokePageMethod(component, "BackfillMissingNamesAsync", ranking);
-            await InvokePageMethod(component, "RecalculateNamesAsync", ranking);
-            Assert.That(apiConnection.UpdatedFlowObjectNames, Has.Count.EqualTo(previousUpdates));
-
-            networkObjects = (List<FlowNwObject>)GetMember(component.Instance, "flowNwObjects")!;
-            networkObjects[0].Name = "";
-            apiConnection.BatchAffectedRowsOverride = 0;
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await InvokePageMethod(component, "BackfillMissingNamesAsync", ranking));
+            // the time object now carries a name chosen by hand, which only a hard rename replaces
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowTimeObjectNamingCandidates][0].Name = "Chosen by hand";
+            await InvokePageMethod(component, "OpenRenamePreview");
+            await InvokePageMethod(component, "SelectRenameMode", FlowRenameMode.Hard);
+            await InvokePageMethod(component, "ApplyRenames");
+            Assert.That(apiConnection.UpdatedFlowObjectNames.Count(name => name == "Time name"), Is.EqualTo(2));
+            Assert.That(GetMember(component.Instance, "renamePlan"), Is.Null);
         }
 
         [Test]
@@ -95,11 +71,13 @@ namespace FWO.Test
             await InvokePageMethod(component, "MoveNamingManagement", ranking[0], -1);
             Assert.That(ranking[0].Id, Is.EqualTo(20));
 
-            await InvokePageMethod(component, "OpenRecalculateConfirm");
+            await InvokePageMethod(component, "OpenRenamePreview");
+            await InvokePageMethod(component, "SelectRenameMode", FlowRenameMode.Hard);
+            await InvokePageMethod(component, "RequestRename");
             component.Render();
-            Assert.That(GetMember(component.Instance, "RecalculateConfirmMode"), Is.True);
-            await InvokePageMethod(component, "RecalculateFlowNames");
-            Assert.That(GetMember(component.Instance, "RecalculateConfirmMode"), Is.False);
+            Assert.That(GetMember(component.Instance, "HardRenameConfirmMode"), Is.True);
+            await InvokePageMethod(component, "ApplyRenames");
+            Assert.That(GetMember(component.Instance, "HardRenameConfirmMode"), Is.False);
             Assert.That(apiConnection.Queries, Does.Contain(ConfigQueries.upsertConfigItems));
 
             await InvokePageMethod(component, "OpenResetFlowDbConfirm");
@@ -119,15 +97,10 @@ namespace FWO.Test
 
             SetMember(component.Instance, "configData", null);
             await InvokePageMethod(component, "SaveNamingSource");
-            await InvokePageMethod(component, "RecalculateFlowNames");
             await InvokePageMethod(component, "SaveZoneGroupPatterns");
             SetMember(component.Instance, "configData", config);
 
-            SetMember(component.Instance, "flowNwObjects", new List<FlowNwObject> { new() { Id = 100, Name = "" } });
-            SetMember(component.Instance, "namingNetworkObjectManagements", new List<Management>
-            {
-                new() { Id = 10, Objects = [new NetworkObject { Id = 1, Name = "Candidate", FlowNetworkObjectId = 100 }] }
-            });
+            // flow object 100 has no name, so saving the ranking writes a name
             apiConnection.FailingQuery = FlowMutations.updateFlowNwObjects;
             await InvokePageMethod(component, "SaveNamingSource");
             Assert.That(apiConnection.FailedQueries, Does.Contain(FlowMutations.updateFlowNwObjects));
@@ -159,44 +132,28 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task FlowGeneralPage_NullConfigAndManagements_SkipPersistenceAndCandidateLoads()
+        public async Task FlowGeneralPage_NullConfig_SkipsPersistenceAndKeepsTheRanking()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
             IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
-            SetMember(component.Instance, "namingServiceManagements", new List<Management> { new() { Id = 10 } });
-            SetMember(component.Instance, "namingTimeManagements", new List<Management> { new() { Id = 10 } });
             int previousQueries = apiConnection.Queries.Count;
-
-            await InvokePageMethod(component, "LoadNamingCandidateManagements", false);
-            Assert.That(apiConnection.Queries, Has.Count.EqualTo(previousQueries));
 
             SetMember(component.Instance, "configData", null);
             await InvokePageMethod(component, "SaveNamingManagementRankingAsync");
             await InvokePageMethod(component, "InitializeNamingManagementRanking");
             Assert.That(((List<Management>)GetMember(component.Instance, "namingManagementRanking")!), Has.Count.EqualTo(2));
             Assert.That(apiConnection.Queries, Has.Count.EqualTo(previousQueries));
-
-            SetMember(component.Instance, "selectableManagements", new List<Management>());
-            await InvokePageMethod(component, "LoadNamingCandidateManagements", true);
-            Assert.That(GetMember(component.Instance, "namingNetworkObjectManagements"), Is.Empty);
-            Assert.That(GetMember(component.Instance, "namingNetworkGroupManagements"), Is.Empty);
-            Assert.That(GetMember(component.Instance, "namingServiceManagements"), Is.Empty);
-            Assert.That(GetMember(component.Instance, "namingTimeManagements"), Is.Empty);
         }
 
         [Test]
-        public async Task FlowGeneralPage_FailedRecalculationAndValidMatchType_AreHandled()
+        public async Task FlowGeneralPage_FailedRenameAndValidMatchType_AreHandled()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
             IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
-            SetMember(component.Instance, "flowNwObjects", new List<FlowNwObject> { new() { Id = 100, Name = "" } });
-            SetMember(component.Instance, "namingNetworkObjectManagements", new List<Management>
-            {
-                new() { Id = 10, Objects = [new NetworkObject { Id = 1, Name = "Candidate", FlowNetworkObjectId = 100 }] }
-            });
+            await InvokePageMethod(component, "OpenRenamePreview");
             apiConnection.FailingQuery = FlowMutations.updateFlowNwObjects;
 
-            await InvokePageMethod(component, "RecalculateFlowNames");
+            await InvokePageMethod(component, "ApplyRenames");
             Assert.That(apiConnection.FailedQueries, Does.Contain(FlowMutations.updateFlowNwObjects));
             Assert.That(GetMember(component.Instance, "workInProgress"), Is.False);
 
@@ -206,7 +163,6 @@ namespace FWO.Test
             setMatchType!.Invoke(null, [pattern, nameof(FlowZoneNameMatchType.Suffix)]);
             Assert.That(pattern.MatchType, Is.EqualTo(FlowZoneNameMatchType.Suffix));
         }
-
 
         [Test]
         public async Task FlowGeneralPage_AuditorLoadsSettingsButCannotChange()
@@ -223,28 +179,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task FlowGeneralPage_RecalculateNames_UsesNamingManagementCandidates()
+        public async Task FlowGeneralPage_SaveNamingSource_UsesSharedFlowNaming()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
 
             IRenderedComponent<SettingsFlowGeneral> component = RenderPage<SettingsFlowGeneral>(context);
-            FieldInfo? namingManagementField = typeof(SettingsFlowGeneral).GetField("namingNetworkObjectManagements", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.That(namingManagementField, Is.Not.Null);
-            component.WaitForAssertion(() =>
-            {
-                List<Management> namingManagements = (List<Management>)namingManagementField!.GetValue(component.Instance)!;
-                Assert.That(namingManagements, Has.Count.EqualTo(2));
-            });
-
-            MethodInfo? saveNamingSource = typeof(SettingsFlowGeneral).GetMethod("SaveNamingSource", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.That(saveNamingSource, Is.Not.Null);
-            await component.InvokeAsync(async () => await (Task)saveNamingSource!.Invoke(component.Instance, null)!);
+            await InvokePageMethod(component, "SaveNamingSource");
 
             component.WaitForAssertion(() =>
             {
-                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowCustomObjectNamingCandidates));
-                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowCustomServiceNamingCandidates));
-                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowCustomTimeObjectNamingCandidates));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowNwObjectNamingCandidates));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowNwGroupNamingCandidates));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowSvcObjectNamingCandidates));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowSvcGroupNamingCandidates));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowQueries.getFlowTimeObjectNamingCandidates));
                 Assert.That(apiConnection.UpdatedFlowObjectNames, Has.Count.EqualTo(1).And.Contains("Global Object Name"));
             });
         }

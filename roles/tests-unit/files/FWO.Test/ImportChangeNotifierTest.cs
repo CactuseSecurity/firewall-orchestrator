@@ -606,6 +606,35 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A timeout of the rule changes report query must not let a mixed import look like an import with NAT rule
+        /// changes only, which would suppress the rule change notifications.
+        /// </summary>
+        [Test]
+        public async Task Run_ChangesReportQueryTimesOut_SendsBothNotifications()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = new()
+            {
+                ImportsToNotify = [CreateImport(kImportInPeriod, kReportManagementId, kReportManagementName, new DateTime(2026, 7, 14, 8, 0, 0, DateTimeKind.Utc), 1)],
+                Notifications = [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
+                NatNotifications = [CreateNotification(kNatNotificationId, NotificationLayout.HtmlInBody)],
+                Managements = [new ManagementSelect { Id = kReportManagementId, Name = kReportManagementName }],
+                RuleChangesInChangesReport = 1,
+                RuleChangesInNatChangesReport = 1,
+                ChangesReportQueryTimesOut = true
+            };
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
         [Test]
         public async Task SendNotifications_WithoutNotifications_DoesNotUpdateLastSent()
         {
@@ -810,6 +839,7 @@ namespace FWO.Test
             public int UpdateNotificationsLastSentCalls { get; private set; }
             public int RuleChangesInChangesReport { get; init; }
             public int RuleChangesInNatChangesReport { get; init; }
+            public bool ChangesReportQueryTimesOut { get; init; }
             public int ChangesReportQueries { get; private set; }
             public int NatChangesReportQueries { get; private set; }
             public List<int> NotificationIdsMarkedSent { get; } = [];
@@ -911,6 +941,10 @@ namespace FWO.Test
                     bool natChanges = query.Contains("natRule");
                     int ruleChanges = natChanges ? RuleChangesInNatChangesReport : RuleChangesInChangesReport;
                     _ = natChanges ? ++NatChangesReportQueries : ++ChangesReportQueries;
+                    if (!natChanges && ChangesReportQueryTimesOut)
+                    {
+                        throw new TaskCanceledException("The changes report query timed out.");
+                    }
                     response = new List<ManagementReport>
                     {
                         new()

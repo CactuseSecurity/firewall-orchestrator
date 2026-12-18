@@ -1,3 +1,28 @@
+-- rule positioning status of implementation tasks, so timed out calculations can be retried (#6057)
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS rule_positioning_status varchar;
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS rule_positioning_failure varchar;
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS rule_positioning_attempts int NOT NULL DEFAULT 0;
+ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS rule_positioning_time timestamptz;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'request.impltask'::regclass
+            AND conname = 'request_impltask_rule_positioning_status_valid'
+    ) THEN
+        ALTER TABLE request.impltask
+            ADD CONSTRAINT request_impltask_rule_positioning_status_valid
+            CHECK (rule_positioning_status IS NULL OR rule_positioning_status IN ('pending', 'stored', 'failed', 'timed_out'));
+    END IF;
+END $$;
+
+-- rule positioning reads all rules of a rulebase in their order, not only the access rules
+CREATE INDEX IF NOT EXISTS idx_rule_rulebase_order ON rule (rulebase_id, rule_num_numeric, rule_id);
+
+INSERT INTO config (config_key, config_value, config_user) VALUES ('rulePositioningTimeout', '60', 0) ON CONFLICT DO NOTHING;
+
 -- #5744: time objects of modelling connections, firewall names (id strings) of service groups
 -- and the switches for separate service requests and time objects in the network modelling
 
@@ -54,7 +79,8 @@ CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.
 
 -- Existing service groups get an id string of the default pattern "SG" and their id as free part, padded to the free
 -- part length of the naming convention; the id keeps them unique. Modellers can change it in the service group dialog.
--- Service groups were never written to firewalls automatically before, so no firewall object carries an older name.
+-- Service groups were never written to firewalls automatically before; groups implemented by hand under their modelled
+-- name have to be renamed on the firewall to their id string (see revision history).
 UPDATE modelling.service_group
 SET id_string = 'SG' || CASE
 		WHEN length(id::text) >= naming.free_part_length THEN id::text

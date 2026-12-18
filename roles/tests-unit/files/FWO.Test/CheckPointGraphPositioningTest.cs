@@ -23,6 +23,7 @@ internal class CheckPointGraphPositioningTest
 {
     private const int kManagementId = 101;
     private const int kGatewayId = 201;
+    private const int kSecondGatewayId = 202;
     private const string kLayerUid = "initial-layer";
 
     [TestCase(ProvisioningPositioningAlgorithm.Undefined)]
@@ -240,7 +241,58 @@ internal class CheckPointGraphPositioningTest
             Is.EqualTo(RulePositioningFailureCategory.CalculationFailed));
     }
 
-    private static RulePositioningContext Context()
+    [Test]
+    public async Task Strategy_RequestTasksAndGatewaysOnOneGraphGetOneCalculationPerOperation()
+    {
+        RecordingGraphReader reader = new(Snapshot(true));
+        CountingCatalog catalog = new();
+        CheckPointGraphRulePositioningStrategy strategy = new(reader, catalog);
+        List<RulePositioningContext> contexts =
+        [
+            Context(301, kGatewayId),
+            Context(301, kSecondGatewayId),
+            Context(302, kGatewayId),
+            Context(302, kSecondGatewayId)
+        ];
+
+        List<RulePositioningResult> results = [];
+        using (RulePositioningOperationScope.Begin())
+        {
+            foreach (RulePositioningContext context in contexts)
+            {
+                results.Add(await strategy.CalculateAsync(context, CancellationToken.None));
+            }
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reader.CallCount, Is.EqualTo(contexts.Count));
+            Assert.That(catalog.SelectionCount, Is.EqualTo(1));
+            Assert.That(results, Has.All.SameAs(results[0]));
+            Assert.That(((CheckPointRulePosition)((RulePositioningSuccess)results[0]).Position).AnchorRuleUid,
+                Is.EqualTo("last-rule"));
+        });
+    }
+
+    [Test]
+    public async Task Strategy_WithoutOperationScopeCalculatesEveryRequestTask()
+    {
+        CountingCatalog catalog = new();
+        CheckPointGraphRulePositioningStrategy strategy = new(new RecordingGraphReader(Snapshot(true)), catalog);
+
+        RulePositioningResult first = await strategy.CalculateAsync(Context(301, kGatewayId), CancellationToken.None);
+        RulePositioningResult second = await strategy.CalculateAsync(Context(302, kGatewayId), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(catalog.SelectionCount, Is.EqualTo(2));
+            Assert.That(second, Is.Not.SameAs(first));
+        });
+    }
+
+    private static RulePositioningContext Context() => Context(301, kGatewayId);
+
+    private static RulePositioningContext Context(long requestTaskId, int gatewayId)
     {
         Management management = new()
         {
@@ -249,25 +301,25 @@ internal class CheckPointGraphPositioningTest
         };
         Device gateway = new()
         {
-            Id = kGatewayId,
+            Id = gatewayId,
             DeviceType = new DeviceType { Id = 9, Name = "Check Point", Version = "R8x" },
             Management = management
         };
         WfReqTask requestTask = new()
         {
-            Id = 301,
+            Id = requestTaskId,
             TaskType = WfTaskType.access.ToString(),
             RequestAction = RequestAction.create.ToString(),
             ManagementId = kManagementId,
             OnManagement = management
         };
-        requestTask.SetDeviceList([kGatewayId]);
+        requestTask.SetDeviceList([kGatewayId, kSecondGatewayId]);
         return new RulePositioningContext(
             new WfImplTask
             {
-                Id = 401,
+                Id = requestTaskId * 10 + gatewayId,
                 ReqTaskId = requestTask.Id,
-                DeviceId = kGatewayId,
+                DeviceId = gatewayId,
                 TaskType = WfTaskType.access.ToString(),
                 ImplAction = RequestAction.create.ToString()
             },
@@ -352,6 +404,23 @@ internal class CheckPointGraphPositioningTest
             ProvisioningPositioningAlgorithm positioningAlgorithm)
         {
             return CheckPointGraphRecipeSelectionResult.Failure(category);
+        }
+    }
+
+    /// <summary>Counts the recipe selections, which happen once per calculation, of the production catalog.</summary>
+    private sealed class CountingCatalog : ICheckPointGraphPositioningRecipeCatalog
+    {
+        private readonly CheckPointGraphPositioningRecipeCatalog catalog = new();
+
+        public int SelectionCount { get; private set; }
+
+        public bool SupportsAlgorithm(ProvisioningPositioningAlgorithm positioningAlgorithm) =>
+            catalog.SupportsAlgorithm(positioningAlgorithm);
+
+        public CheckPointGraphRecipeSelectionResult SelectRecipe(ProvisioningPositioningAlgorithm positioningAlgorithm)
+        {
+            SelectionCount++;
+            return catalog.SelectRecipe(positioningAlgorithm);
         }
     }
 }

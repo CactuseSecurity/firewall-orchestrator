@@ -145,7 +145,7 @@ public class RulebaseGraphSnapshotReaderTest
 
         RulebaseGraphReadResult first;
         RulebaseGraphReadResult second;
-        using (RulePositioningGraphCacheScope.Begin())
+        using (RulePositioningOperationScope.Begin())
         {
             first = await reader.ReadAsync(kManagementId, kGatewayId, CancellationToken.None);
             second = await reader.ReadAsync(kManagementId, kGatewayId, CancellationToken.None);

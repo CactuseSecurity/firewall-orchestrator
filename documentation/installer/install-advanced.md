@@ -168,6 +168,51 @@ The installer stops before changing anything on an operating system release it d
 
 The resulting installation is not supported. The supported releases are defined by `supported_os_minimum_major_versions` in `inventory/group_vars/all.yml`.
 
+### Parameters "dotnet_runtime_upgrade_below_minimum" and "dotnet_runtime_allow_below_minimum" for the minimum .NET runtime
+
+The middleware, the UI and the AI services are published framework-dependent and run on the .NET runtime of the host
+(`Microsoft.AspNetCore.App` and `Microsoft.NETCore.App`), not on the ASP.NET Core package versions FWO is built
+with. Runtime security fixes therefore only reach an installation when the host's runtime is updated.
+
+On every installation and upgrade, the installer checks `dotnet --list-runtimes` against `dotnet_min_runtime_version`
+in `inventory/group_vars/all.yml`. One runtime of the `dotnet_version` channel at or above the minimum per framework is
+enough, because the services roll forward to the highest installed patch.
+
+- The runtime meets the minimum: nothing is changed. Middleware, UI and the AI services (MCP server and agent
+  harness) are only restarted if their running process still uses a runtime below the minimum (read from
+  `/proc/<pid>/maps`), for example after an earlier run upgraded the runtime and then failed before the restart.
+- The runtime is below the minimum and the dotnet packages (`dotnet-sdk-10.0`, `aspnetcore-runtime-10.0`,
+  `dotnet-runtime-10.0`) were installed through apt or dnf: those packages are upgraded from the configured package
+  sources, honouring existing apt pins such as the Microsoft origin of the Ubuntu fallback. Middleware, UI and the
+  AI services are restarted in the same run.
+- The runtime is still below the minimum afterwards, for example because an offline mirror is not synchronized yet,
+  or .NET was installed manually or with `dotnet-install.sh`: the installation stops with a message naming the
+  installed and the required versions. Update the host's .NET runtime and run the installer again.
+
+To never let the installer change the dotnet packages (for example on air-gapped hosts with a change process for
+OS packages), stop with that message instead of upgrading:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "dotnet_runtime_upgrade_below_minimum=false"
+```
+
+If the required runtime cannot be provided in time, for example because the offline mirror or the distribution
+has not published it yet, install anyway with a warning instead of the stop:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml -e "dotnet_runtime_allow_below_minimum=true"
+```
+
+The installer still tries the upgrade first (unless `dotnet_runtime_upgrade_below_minimum=false`). The services
+then run on the highest installed runtime below the minimum, without the security fixes of the minimum. A service
+still running on an older patch than that one, for example after an earlier run upgraded the runtime and then
+stopped, is restarted. Update the runtime as soon as it is available and run the installer again without the
+parameter. Do not lower `dotnet_min_runtime_version` for this purpose.
+
+`dotnet_min_runtime_version` is raised together with security-relevant ASP.NET Core package updates. Release notes
+then name the enforced minimum. If only package references are raised, they must not claim that the runtime fixes
+ship with FWO.
+
 ### Parameter "internalca_reset_certificates" to rotate FWO-managed certificates
 
 Use this one-shot switch only with `installation_mode=upgrade` to generate a new

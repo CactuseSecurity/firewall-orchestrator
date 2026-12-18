@@ -555,6 +555,25 @@ thead {
     background-color: color-mix(in srgb, var(--fwo-info) 35%, var(--fwo-surface));
 }
 
+/* Rows of a ReorderableRows list: drag cursor, dimmed dragged row and a line where the row would land */
+.reorderable-row {
+    cursor: grab;
+}
+
+.reorderable-row-dragged {
+    opacity: 0.5;
+}
+
+.reorderable-row-drop-above,
+.table tr.reorderable-row-drop-above > * {
+    box-shadow: inset 0 3px 0 var(--fwo-brand);
+}
+
+.reorderable-row-drop-below,
+.table tr.reorderable-row-drop-below > * {
+    box-shadow: inset 0 -3px 0 var(--fwo-brand);
+}
+
 .table-responsive:has(.connectiontable) {
     overflow-x: visible;
 }

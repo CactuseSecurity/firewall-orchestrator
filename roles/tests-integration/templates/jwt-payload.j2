@@ -1,0 +1,4 @@
+{#- payload of a JWT as padded standard base64, for b64decode (input: jwt); the template keeps it a string, so
+    ansible-core 2.18 does not turn it into a dict before from_json -#}
+{%- set payload = jwt.split('.')[1] | replace('-', '+') | replace('_', '/') -%}
+{{ payload ~ ('=' * ((4 - payload | length % 4) % 4)) }}

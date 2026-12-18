@@ -532,7 +532,7 @@ namespace FWO.Test
             SetPrivateProperty(monitoring, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((exception, title, _, _) =>
                 messages.Add((exception, title))));
 
-            setup.ApiConn.FailQuery = DeviceQueries.getManagementNames;
+            setup.ApiConn.FailQuery = DeviceQueries.getAllManagementNames;
             await InvokePrivateTask(monitoring, "OnInitializedAsync");
             await InvokePrivateTask(monitoring, "RemoveSampleData");
 
@@ -689,7 +689,7 @@ namespace FWO.Test
             {
                 throw new InvalidOperationException("Monitoring query failed");
             }
-            if (typeof(QueryResponseType) == typeof(List<Management>) && query == DeviceQueries.getManagementNames)
+            if (typeof(QueryResponseType) == typeof(List<Management>) && query == DeviceQueries.getAllManagementNames)
             {
                 ManagementQueryCalls++;
                 return Task.FromResult((QueryResponseType)(object)new List<Management>(Managements));

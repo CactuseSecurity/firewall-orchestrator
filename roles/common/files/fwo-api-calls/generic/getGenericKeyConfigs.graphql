@@ -1,0 +1,13 @@
+query getGenericKeyConfigs {
+  generic_device_type_key_config(order_by: { dev_typ_id: asc }) {
+    dev_typ_id
+    owner_match
+    has_last_used
+    reportable_fields
+    device_type {
+      id: dev_typ_id
+      name: dev_typ_name
+      version: dev_typ_version
+    }
+  }
+}

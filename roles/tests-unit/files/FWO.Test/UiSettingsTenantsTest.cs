@@ -660,7 +660,7 @@ namespace FWO.Test
         [Test]
         public async Task DeviceVisibility_ErrorsAreReported()
         {
-            SettingsTenantsTestApiConn apiConn = new() { ThrowOnQuery = DeviceQueries.getDevicesByManagement };
+            SettingsTenantsTestApiConn apiConn = new() { ThrowOnQuery = DeviceQueries.getAllDevicesByManagement };
             await using BunitContext context = CreatePageContext(apiConn, CreateMiddleware(), Roles.Admin, out SimulatedUserConfig userConfig);
             IRenderedComponent<SettingsTenants> page = RenderPage(context);
             SetField(page.Instance, "actTenant", new Tenant { Id = kTenantId, Name = "Finance" });
@@ -821,7 +821,7 @@ namespace FWO.Test
                 {
                     return new List<NwObjectElement>(TenantNetworks);
                 }
-                if (query == DeviceQueries.getDevicesByManagement)
+                if (query == DeviceQueries.getAllDevicesByManagement)
                 {
                     return Devices;
                 }

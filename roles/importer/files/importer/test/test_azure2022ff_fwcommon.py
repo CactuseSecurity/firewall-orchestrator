@@ -98,7 +98,7 @@ def test_management_controller_reads_cloud_fields(management_controller: Managem
         "hostname": "management.azure.com",
         "port": 443,
         "devices": [],
-        "deviceType": {"name": "Azure", "version": "2022ff"},
+        "deviceType": {"id": 19, "name": "Azure", "version": "2022ff"},
         "import_credential": {"user": "cid", "secret": "csecret"},
         "isSuperManager": False,
         "subManagers": [],

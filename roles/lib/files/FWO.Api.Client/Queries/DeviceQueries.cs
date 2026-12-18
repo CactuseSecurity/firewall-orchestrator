@@ -5,9 +5,11 @@ namespace FWO.Api.Client.Queries
     public class DeviceQueries : Queries
     {
         public static readonly string getDevicesByManagement;
+        public static readonly string getAllDevicesByManagement;
         public static readonly string getManagementsForRulebaseReporting;
         public static readonly string getDevicesByManagementOrSuperMgm;
         public static readonly string getManagementNames;
+        public static readonly string getAllManagementNames;
         public static readonly string getManagementsDetails;
         public static readonly string getManagementDetailsWithoutSecrets;
         public static readonly string getManagementHierarchy;
@@ -46,9 +48,11 @@ namespace FWO.Api.Client.Queries
             try
             {
                 getDevicesByManagement = GetQueryText("device/getDevicesByManagement.graphql");
+                getAllDevicesByManagement = GetQueryText("device/getAllDevicesByManagement.graphql");
                 getManagementsForRulebaseReporting = GetQueryText("device/getManagementsForRulebaseReporting.graphql");
                 getDevicesByManagementOrSuperMgm = GetQueryText("device/getDevicesByManagementOrSuperMgm.graphql");
                 getManagementNames = GetQueryText("device/getManagementNames.graphql");
+                getAllManagementNames = GetQueryText("device/getAllManagementNames.graphql");
                 getManagementsDetails = GetQueryText("device/getManagementsDetails.graphql")
                                         + GetQueryText("device/fragments/subManagements.graphql")
                                         + GetQueryText("device/fragments/managementDetails.graphql")

@@ -11,15 +11,6 @@ namespace FWO.Test.Mocks
     /// </summary>
     internal sealed class SimulatedFlowNamingApiConn : SimulatedApiConnection
     {
-        private static readonly HashSet<string> kUpdateMutations =
-        [
-            FlowMutations.updateFlowNwObjects,
-            FlowMutations.updateFlowNwGroups,
-            FlowMutations.updateFlowSvcObjects,
-            FlowMutations.updateFlowSvcGroups,
-            FlowMutations.updateFlowTimeObjects
-        ];
-
         public Dictionary<string, List<FlowNamingCandidate>> CandidatesByQuery { get; } = [];
         public List<(string Mutation, long Id, string Name)> Updates { get; } = [];
         public List<Management> Managements { get; } = [];
@@ -29,17 +20,9 @@ namespace FWO.Test.Mocks
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
-            if (CandidatesByQuery.TryGetValue(query, out List<FlowNamingCandidate>? candidates))
+            if (AnswerNaming(query, variables, CandidatesByQuery, Updates, ChangedMeanwhile) is object namingResult)
             {
-                return Task.FromResult((QueryResponseType)(object)candidates);
-            }
-            if (query.StartsWith("query getFlow", StringComparison.Ordinal) && query.Contains("NamingCandidates", StringComparison.Ordinal))
-            {
-                return Task.FromResult((QueryResponseType)(object)new List<FlowNamingCandidate>());
-            }
-            if (kUpdateMutations.Contains(query))
-            {
-                return Task.FromResult((QueryResponseType)(object)RecordUpdates(query, variables));
+                return Task.FromResult((QueryResponseType)namingResult);
             }
             if (query == FlowQueries.getFlowSelectableManagements)
             {
@@ -52,7 +35,41 @@ namespace FWO.Test.Mocks
             throw new InvalidOperationException($"Unexpected query: {query}");
         }
 
-        private List<MutationResult> RecordUpdates(string mutation, object? variables)
+        private static readonly HashSet<string> kNamingCandidateQueries =
+        [
+            FlowQueries.getFlowNwObjectNamingCandidates,
+            FlowQueries.getFlowNwGroupNamingCandidates,
+            FlowQueries.getFlowSvcObjectNamingCandidates,
+            FlowQueries.getFlowSvcGroupNamingCandidates,
+            FlowQueries.getFlowTimeObjectNamingCandidates
+        ];
+
+        private static readonly HashSet<string> kNameUpdateMutations =
+        [
+            FlowMutations.updateFlowNwObjects,
+            FlowMutations.updateFlowNwGroups,
+            FlowMutations.updateFlowSvcObjects,
+            FlowMutations.updateFlowSvcGroups,
+            FlowMutations.updateFlowTimeObjects
+        ];
+
+        /// <summary>
+        /// Answers a naming query or a name update of <c>FlowNaming</c> for any simulated API connection: naming queries
+        /// from the candidates per query (none if the query has no entry), name updates by recording them.
+        /// </summary>
+        /// <returns>The response, or null if the query is neither a naming query nor a name update.</returns>
+        internal static object? AnswerNaming(string query, object? variables, IReadOnlyDictionary<string, List<FlowNamingCandidate>> candidatesByQuery,
+            List<(string Mutation, long Id, string Name)> renames, IReadOnlySet<long>? changedMeanwhile = null)
+        {
+            if (kNamingCandidateQueries.Contains(query))
+            {
+                return candidatesByQuery.GetValueOrDefault(query, []);
+            }
+            return kNameUpdateMutations.Contains(query) ? RecordRenames(query, variables, renames, changedMeanwhile) : null;
+        }
+
+        private static List<MutationResult> RecordRenames(string mutation, object? variables, List<(string Mutation, long Id, string Name)> renames,
+            IReadOnlySet<long>? changedMeanwhile)
         {
             List<object> updates = (List<object>)(variables?.GetType().GetProperty("updates")?.GetValue(variables)
                 ?? throw new InvalidOperationException("Missing updates."));
@@ -65,12 +82,12 @@ namespace FWO.Test.Mocks
                 long id = (long)(idCondition.GetType().GetProperty("_eq")?.GetValue(idCondition) ?? throw new InvalidOperationException("Missing id."));
                 object set = update.GetType().GetProperty("_set")?.GetValue(update) ?? throw new InvalidOperationException("Missing _set.");
                 string name = (string)(set.GetType().GetProperty("name")?.GetValue(set) ?? throw new InvalidOperationException("Missing name."));
-                if (ChangedMeanwhile.Contains(id))
+                if (changedMeanwhile?.Contains(id) == true)
                 {
                     results.Add(new MutationResult { AffectedRows = 0 });
                     continue;
                 }
-                Updates.Add((mutation, id, name));
+                renames.Add((mutation, id, name));
                 results.Add(new MutationResult { AffectedRows = 1 });
             }
             return results;

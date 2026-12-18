@@ -730,22 +730,31 @@ namespace FWO.Test
                     FlowActive = activeOnMgm
                 });
             }
-            if (query == FlowMutations.updateFlowSvcObject && typeof(QueryResponseType) == typeof(FlowSvcObject))
+            if (query == FlowQueries.getFlowSvcObjectNamingCandidates)
             {
-                UpdatedFlowObjectName = GetAnonymousProperty<string>(variables, "name");
-                flowSvcObject.Name = UpdatedFlowObjectName;
-                return Task.FromResult((QueryResponseType)(object)new FlowSvcObject
-                {
-                    Id = flowSvcObject.Id,
-                    Name = flowSvcObject.Name,
-                    PortStart = flowSvcObject.PortStart,
-                    PortEnd = flowSvcObject.PortEnd,
-                    ProtoId = flowSvcObject.ProtoId,
-                    Hash = flowSvcObject.Hash,
-                    State = flowSvcObject.State,
-                    RemovedDate = flowSvcObject.RemovedDate,
-                    ShowInRequestModule = flowSvcObject.ShowInRequestModule
-                });
+                // the flow object as the database holds it after the mapping calls of the duplicate resolver
+                List<FlowNamingCandidate> candidates =
+                [
+                    new()
+                    {
+                        Id = flowSvcObject.Id,
+                        Name = flowSvcObject.Name,
+                        Mappings = [.. management.Services.Select(service => new FlowNamingMapping
+                        {
+                            ManagementId = management.Id,
+                            Name = service.Name,
+                            FlowActive = MappingCalls.LastOrDefault(call => call.ServiceId == service.Id).ActiveOnMgm
+                        })]
+                    }
+                ];
+                return Task.FromResult((QueryResponseType)(object)candidates);
+            }
+            if (query == FlowMutations.updateFlowSvcObjects)
+            {
+                List<object> updates = GetAnonymousProperty<List<object>>(variables, "updates");
+                object set = updates[0].GetType().GetProperty("_set")?.GetValue(updates[0]) ?? throw new InvalidOperationException("Missing _set");
+                UpdatedFlowObjectName = (string?)set.GetType().GetProperty("name")?.GetValue(set);
+                return Task.FromResult((QueryResponseType)(object)new List<MutationResult> { new() { AffectedRows = updates.Count } });
             }
 
             throw new InvalidOperationException($"Unexpected query: {query}");

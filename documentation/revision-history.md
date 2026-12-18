@@ -8,10 +8,6 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
-
-## 10.3.0 - Unreleased
-- Installation and personal time zones, independent display formats and DST-aware schedules.
-- Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
 - flow sync fix (naming): flow objects get their names in one step after all managements of a flow sync are synchronized, from the leading object of the highest-ranked management that has an object mapped to them; so far the management synchronized first named them, and a sub-management ranked above its super-management never named their shared global objects (#5924)
   - without a saved ranking the managements rank by id, also on Settings > Flow > General; so far new flow objects stayed unnamed until the ranking was saved (#5889)
   - blank names count as missing; flow objects with a blank name and unnamed flow objects that cannot be named are logged as warnings
@@ -23,6 +19,10 @@
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
   - a name is only written if the flow object still has the old name, and every rename of a named flow object is written to the audit log; the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
+
+## 10.3.0 - Unreleased
+- Installation and personal time zones, independent display formats and DST-aware schedules.
+- Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
 - AI chat: the AI uses the tools of external MCP servers (Streamable HTTP over HTTPS) that an admin adds in Settings > AI Settings > External MCP servers
   - new table `ai_external_mcp_server`; the AI harness (role `ai-harness`) reads only the enabled servers and the credentials assigned to them through the new view `v_ai_external_mcp_server`, at the settings refresh of the harness
   - new entries are disabled; the tools of an enabled server are offered to every user who may use the chat, named `mcp_ext_<server>__<tool>__<hash>`, so the model can pass FWO and chat data to them. Enable trusted servers only

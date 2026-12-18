@@ -474,6 +474,10 @@ namespace FWO.Test
         public List<(long ObjectId, long FlowNwgrpId, bool ActiveOnMgm)> NetworkGroupMappingCalls { get; } = [];
         public List<(long TimeObjectId, long FlowTimeobjId, bool ActiveOnMgm)> TimeObjectMappingCalls { get; } = [];
         public string? FailingQuery { get; set; }
+        /// <summary>Naming candidates per naming query of FlowNaming; a naming query without an entry finds none.</summary>
+        public Dictionary<string, List<FlowNamingCandidate>> NamingCandidatesByQuery { get; } = [];
+        /// <summary>Names written by FlowNaming: mutation, flow object id, new name.</summary>
+        public List<(string Mutation, long Id, string Name)> RenamedFlowObjects { get; } = [];
         public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
         public List<FlowSyncRequest> Requests { get; set; } = [];
         public List<FlowSyncStatus> Statuses { get; set; } = [];
@@ -609,6 +613,10 @@ namespace FWO.Test
             if (query == FailingQuery)
             {
                 throw new InvalidOperationException($"Simulated failure for {query}");
+            }
+            if (SimulatedFlowNamingApiConn.AnswerNaming(query, variables, NamingCandidatesByQuery, RenamedFlowObjects) is object namingResult)
+            {
+                return Task.FromResult((QueryResponseType)namingResult);
             }
 
             if (query == FlowMutations.updateFlowNwGroup || query == FlowMutations.updateFlowSvcGroup ||

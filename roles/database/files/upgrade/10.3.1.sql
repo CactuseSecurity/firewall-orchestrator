@@ -22,3 +22,10 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_rule_rulebase_order ON rule (rulebase_id, rule_num_numeric, rule_id);
 
 INSERT INTO config (config_key, config_value, config_user) VALUES ('rulePositioningTimeout', '60', 0) ON CONFLICT DO NOTHING;
+
+-- indices for looking up the objects mapped to a flow object (flow naming, flow catalogs, #5902)
+CREATE INDEX IF NOT EXISTS idx_object_flow_nwobj_id ON firewall.nw_object (flow_nwobj_id);
+CREATE INDEX IF NOT EXISTS idx_object_flow_nwgrp_id ON firewall.nw_object (flow_nwgrp_id);
+CREATE INDEX IF NOT EXISTS idx_service_flow_svcobj_id ON firewall.nw_service (flow_svcobj_id);
+CREATE INDEX IF NOT EXISTS idx_service_flow_svcgrp_id ON firewall.nw_service (flow_svcgrp_id);
+CREATE INDEX IF NOT EXISTS idx_time_object_flow_timeobj_id ON firewall.time_object (flow_timeobj_id);

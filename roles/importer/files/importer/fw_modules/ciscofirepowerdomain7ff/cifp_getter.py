@@ -36,7 +36,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.secret_redaction import SecretRegistry, redacted_errors
+from utils.secret_redaction import SecretRegistry, answer_text, redacted_errors
 from utils.vendor_normalization import check_super_manager, format_url_host, require_super_manager_flag
 
 if TYPE_CHECKING:
@@ -49,12 +49,16 @@ HTTP_NO_CONTENT = 204
 HTTP_UNAUTHORIZED = 401
 HTTP_NOT_FOUND = 404
 HTTP_TOO_MANY_REQUESTS = 429
-MAX_ERROR_TEXT_LENGTH = 500
 
 
 def build_api_url(hostname: str, port: int | None) -> str:
     port_suffix = f":{port}" if port else ""
     return f"https://{format_url_host(hostname)}{port_suffix}{cifp_const.FMC_API_PATH}"
+
+
+def as_json_object(value: object) -> dict[str, Any] | None:
+    """Return the value of an FMC answer as JSON object, None if it is none."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
 
 
 def parse_domains_header(domains_header: str | None) -> list[FmcDomainRef]:
@@ -73,8 +77,8 @@ def parse_domains_header(domains_header: str | None) -> list[FmcDomainRef]:
         raise FwLoginFailedError("FMC login returned no valid domain list")
     domain_refs: list[FmcDomainRef] = []
     for domain in cast("list[Any]", domains):
-        if isinstance(domain, dict) and "uuid" in domain and "name" in domain:
-            domain_dict = cast("dict[str, Any]", domain)
+        domain_dict = as_json_object(domain)
+        if domain_dict is not None and "uuid" in domain_dict and "name" in domain_dict:
             domain_refs.append(FmcDomainRef(uid=str(domain_dict["uuid"]), name=str(domain_dict["name"])))
     if not domain_refs:
         raise FwLoginFailedError("FMC login returned no domain")
@@ -223,17 +227,18 @@ class FmcClient:
         if allow_not_found and response.status_code == HTTP_NOT_FOUND:
             return None
         if response.status_code != HTTP_OK:
+            # unshortened: redacted_errors shortens the message after its secrets are redacted
             raise FwApiCallFailedError(
-                f"FMC API call to {url} failed with HTTP status {response.status_code}: "
-                f"{response.text[:MAX_ERROR_TEXT_LENGTH]}"
+                f"FMC API call to {url} failed with HTTP status {response.status_code}: {answer_text(response)}"
             )
         try:
             result = response.json()
         except ValueError:
             raise FwApiCallFailedError(f"FMC API call to {url} returned no JSON") from None
-        if not isinstance(result, dict):
+        answer = as_json_object(result)
+        if answer is None:
             raise FwApiCallFailedError(f"FMC API call to {url} returned an unexpected answer")
-        return cast("dict[str, Any]", result)
+        return answer
 
     def domain_url(self, domain_uid: str, resource: str) -> str:
         return f"{self.api_url}{cifp_const.FMC_CONFIG_DOMAIN_PATH}{quote(domain_uid, safe='')}/{resource}"
@@ -249,25 +254,23 @@ class FmcClient:
             optional: Return no items instead of failing if the FMC does not know the resource (older versions).
 
         Raises:
-            FwApiCallFailedError: If a call fails, a page is malformed, repeats items or paging ends early or not at
-                all.
+            FwApiCallFailedError: If a call fails, a page is malformed, repeats items, changes the item count or
+                paging ends early or not at all.
 
         """
         url = self.domain_url(domain_uid, resource)
         items: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
+        total: int | None = None
         for _ in range(cifp_const.FMC_MAX_PAGES):
             params = {"offset": len(items), "limit": cifp_const.FMC_PAGE_SIZE, "expanded": "true"}
             page = self.get_json_or_none(url, params, allow_not_found=optional and not items)
             if page is None:
                 FWOLogger.warning(f"FMC does not know {resource}, skipping it")
                 return []
-            total = read_total_count(page, url)
+            total = keep_total_count(total, read_total_count(page, url), url)
             page_items = read_page_items(page, url)
-            page_ids = {str(item["id"]) for item in page_items if "id" in item}
-            if page_ids & seen_ids:
-                raise FwApiCallFailedError(f"FMC API call to {url} returned items read before")
-            seen_ids |= page_ids
+            add_unique_ids(seen_ids, page_items, url)
             items.extend(page_items)
             if len(items) > total:
                 raise FwApiCallFailedError(f"FMC API call to {url} returned more items than its count of {total}")
@@ -280,11 +283,44 @@ class FmcClient:
 
 def read_total_count(page: dict[str, Any], url: str) -> int:
     """Return the number of items of all pages, which every page of an FMC list names in its paging info."""
-    paging = page.get("paging")
-    count = cast("dict[str, Any]", paging).get("count") if isinstance(paging, dict) else None
+    paging = as_json_object(page.get("paging"))
+    count = paging.get("count") if paging is not None else None
     if not isinstance(count, int) or isinstance(count, bool) or count < 0:
         raise FwApiCallFailedError(f"FMC API call to {url} returned a page without item count")
     return count
+
+
+def keep_total_count(total: int | None, page_total: int, url: str) -> int:
+    """
+    Return the item count of the list: the one the first page names. Every page names the count of all pages.
+
+    Raises:
+        FwApiCallFailedError: If a page names another count than the first one, i.e. the list changed while read.
+
+    """
+    if total is not None and page_total != total:
+        raise FwApiCallFailedError(
+            f"FMC API call to {url} changed its item count from {total} to {page_total} while paging"
+        )
+    return page_total
+
+
+def add_unique_ids(seen_ids: set[str], page_items: list[dict[str, Any]], url: str) -> None:
+    """
+    Add the ids of the items of a page to those read before.
+
+    Raises:
+        FwApiCallFailedError: If an id repeats, within the page or from an earlier page: the list changed while read,
+            and the repeated item takes the place of another one.
+
+    """
+    for item in page_items:
+        if "id" not in item:
+            continue
+        item_id = str(item["id"])
+        if item_id in seen_ids:
+            raise FwApiCallFailedError(f"FMC API call to {url} returned the item '{item_id}' twice")
+        seen_ids.add(item_id)
 
 
 def read_page_items(page: dict[str, Any], url: str) -> list[dict[str, Any]]:

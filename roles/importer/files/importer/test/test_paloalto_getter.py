@@ -342,6 +342,25 @@ def test_a_failed_key_generation_does_not_reveal_the_password(mocker: MockerFixt
     assert "password ***" in str(raised.value)
 
 
+def test_a_long_answer_is_shortened_only_after_redaction(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    # the password starts shortly before the 500th character of the answer text
+    padding = "x" * 495
+    session.post.return_value = FakeResponse(
+        content=f'<response status="error"><msg>{padding} Pw-SECRET rejected</msg></response>'.encode()
+    )
+    mocker.patch.object(palo_getter.requests, "Session", return_value=session)
+    management = make_management(False, [], [])
+    management.secret = "Pw-SECRET"  # noqa: S105 - test value
+
+    with pytest.raises(FwLoginFailedError) as raised:
+        palo_getter.get_native_config(management, False)
+
+    assert "Pw-S" not in str(raised.value)
+    assert str(raised.value).endswith(f"{padding} *** rejected")
+
+
 def test_errors_after_the_login_do_not_reveal_the_api_key(mocker: MockerFixture) -> None:
     session = MagicMock()
     session.__enter__.return_value = session

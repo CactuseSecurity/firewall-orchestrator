@@ -242,7 +242,16 @@ INCOMPLETE_LISTS: list[tuple[list[dict[str, Any]], str]] = [
             {"items": [{"id": "1"}], "paging": {"count": 3}},
             {"items": [{"id": "1"}, {"id": "2"}], "paging": {"count": 3}},
         ],
-        "read before",
+        "returned the item '1' twice",
+    ),
+    ([{"items": [{"id": "1"}, {"id": "1"}], "paging": {"count": 2}}], "returned the item '1' twice"),
+    (
+        [{"items": [{"id": "1"}], "paging": {"count": 2}}, {"paging": {"count": 1}}],
+        "changed its item count from 2 to 1",
+    ),
+    (
+        [{"items": [{"id": "1"}], "paging": {"count": 2}}, {"items": [{"id": "2"}], "paging": {"count": 3}}],
+        "changed its item count from 2 to 3",
     ),
     ([{"items": {"id": "1"}, "paging": {"count": 1}}], "malformed items"),
     ([{"items": ["1"], "paging": {"count": 1}}], "malformed items"),
@@ -262,7 +271,7 @@ def test_get_all_rejects_repeated_page() -> None:
     session = MagicMock()
     session.get.return_value = FakeResponse(body={"items": [{"id": "1"}], "paging": {"count": 5}})
 
-    with pytest.raises(FwApiCallFailedError, match="read before"):
+    with pytest.raises(FwApiCallFailedError, match="returned the item '1' twice"):
         make_client(session).get_all("g", "object/hosts")
 
 
@@ -553,7 +562,7 @@ def test_errors_of_the_fmc_do_not_reveal_the_password_or_tokens(mocker: MockerFi
         "DOMAINS": DOMAINS_HEADER,
     }
     session.post.return_value = FakeResponse(status_code=204, headers=secret_headers)
-    echoing_answer = FakeResponse(status_code=500, body={})
+    echoing_answer = FakeResponse(status_code=500)
     echoing_answer.text = "bad request: token acc-SECRET / refresh ref-SECRET / password Pw-SECRET"
     session.get.return_value = echoing_answer
     mocker.patch.object(cifp_getter.requests, "Session", return_value=session)
@@ -565,6 +574,28 @@ def test_errors_of_the_fmc_do_not_reveal_the_password_or_tokens(mocker: MockerFi
 
     assert "SECRET" not in str(raised.value)
     assert "token *** / refresh *** / password ***" in str(raised.value)
+
+
+def test_errors_of_the_fmc_do_not_reveal_an_escaped_password(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.post.return_value = FakeResponse(
+        status_code=204, headers={"X-auth-access-token": "acc-1", "DOMAINS": DOMAINS_HEADER}
+    )
+    echoing_answer = FakeResponse(
+        status_code=400, body={"error": {"messages": [{"description": "invalid password Pw&<SECRET>"}]}}
+    )
+    echoing_answer.text = '{"error":{"messages":[{"description":"invalid password Pw\\u0026\\u003cSECRET\\u003e"}]}}'
+    session.get.return_value = echoing_answer
+    mocker.patch.object(cifp_getter.requests, "Session", return_value=session)
+    management = make_management("branch", [], domain_name="Branch")
+    management.secret = "Pw&<SECRET>"  # noqa: S105 - test value
+
+    with pytest.raises(FwApiCallFailedError) as raised:
+        cifp_getter.get_native_config(management, False)
+
+    assert "SECRET" not in str(raised.value)
+    assert str(raised.value).endswith("HTTP status 400: invalid password ***")
 
 
 def test_a_token_of_a_failed_login_is_revoked(mocker: MockerFixture) -> None:

@@ -65,7 +65,8 @@ def _parse_xml_answer(response: requests.Response, context: str) -> ET.Element:
         raise FwApiCallFailedError(f"Palo Alto {context} returned no valid XML") from None
     if root.get("status") != palo_const.PALO_XML_STATUS_SUCCESS:
         message = " ".join(text.strip() for text in root.itertext() if text.strip())
-        raise FwApiCallFailedError(f"Palo Alto {context} failed: {_shorten(message)}")
+        # unshortened: redacted_errors shortens the message after its secrets are redacted
+        raise FwApiCallFailedError(f"Palo Alto {context} failed: {message}")
     return root
 
 
@@ -173,7 +174,7 @@ def _extract_entries(url: str, params: dict[str, str], status_code: int, result_
         raise FwApiCallFailedError(f"Palo Alto API call to {url} returned an unexpected answer")
     answer = cast("dict[str, Any]", result_json)
     if status_code != HTTP_OK or answer.get("@status") != palo_const.PALO_REST_STATUS_SUCCESS:
-        message = _shorten(str(answer.get("message", "")))
+        message = str(answer.get("message", ""))  # unshortened, see _parse_xml_answer
         raise FwApiCallFailedError(
             f"Palo Alto API call to {url} ({params}) failed with HTTP status {status_code}, "
             f"code {answer.get('@code')}: {message}"

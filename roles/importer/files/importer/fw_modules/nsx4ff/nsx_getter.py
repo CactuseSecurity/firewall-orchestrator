@@ -13,7 +13,7 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.secret_redaction import SecretRegistry, redacted_errors
+from utils.secret_redaction import SecretRegistry, answer_text, redacted_errors
 from utils.vendor_normalization import format_url_host
 
 if TYPE_CHECKING:
@@ -24,7 +24,6 @@ T = TypeVar("T", bound=BaseModel)
 HTTP_OK = 200
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
-MAX_ERROR_TEXT_LENGTH = 500
 
 
 def build_api_url(hostname: str, port: int | None) -> str:
@@ -55,8 +54,7 @@ def get_page(session: requests.Session, url: str, params: dict[str, Any]) -> dic
         raise FwLoginFailedError(f"NSX API call to {url} was rejected with HTTP status {response.status_code}")
     if response.status_code != HTTP_OK:
         raise FwApiCallFailedError(
-            f"NSX API call to {url} failed with HTTP status {response.status_code}: "
-            f"{response.text[:MAX_ERROR_TEXT_LENGTH]}"
+            f"NSX API call to {url} failed with HTTP status {response.status_code}: {answer_text(response)}"
         )
     try:
         result = response.json()
@@ -89,9 +87,7 @@ def get_all_results(session: requests.Session, url: str) -> list[dict[str, Any]]
     expected_count: int | None = None
     for _ in range(nsx_const.NSX_MAX_PAGES):
         page = get_page(session, url, params)
-        if expected_count is None:
-            # NSX names the number of results of all pages on the first page
-            expected_count = get_result_count(page)
+        expected_count = merge_result_count(expected_count, get_result_count(page, url), url)
         for entry in cast("list[dict[str, Any]]", page["results"]):
             add_unique_result(results, seen_keys, entry, url)
         cursor = page.get("cursor")
@@ -106,11 +102,38 @@ def get_all_results(session: requests.Session, url: str) -> list[dict[str, Any]]
     raise FwApiCallFailedError(f"NSX API call to {url} exceeded {nsx_const.NSX_MAX_PAGES} pages")
 
 
-def get_result_count(page: dict[str, Any]) -> int | None:
+def get_result_count(page: dict[str, Any], url: str) -> int | None:
+    """
+    Return the number of results of all pages that a page names, None if it names none.
+
+    Raises:
+        FwApiCallFailedError: If the page names a count that is no non-negative integer; it would otherwise be taken
+            as no count, and a short list would pass.
+
+    """
     result_count = page.get("result_count")
+    if result_count is None:
+        return None
     if isinstance(result_count, int) and not isinstance(result_count, bool) and result_count >= 0:
         return result_count
-    return None
+    raise FwApiCallFailedError(f"NSX API call to {url} returned an invalid result count")
+
+
+def merge_result_count(expected_count: int | None, page_count: int | None, url: str) -> int | None:
+    """
+    Return the result count of the list: the first one a page names. Every page names the count of all pages.
+
+    Raises:
+        FwApiCallFailedError: If a page names another count than an earlier one, i.e. the list changed while read.
+
+    """
+    if expected_count is None:
+        return page_count
+    if page_count is not None and page_count != expected_count:
+        raise FwApiCallFailedError(
+            f"NSX API call to {url} changed its result count from {expected_count} to {page_count} while paging"
+        )
+    return expected_count
 
 
 def add_unique_result(results: list[dict[str, Any]], seen_keys: set[str], entry: dict[str, Any], url: str) -> None:

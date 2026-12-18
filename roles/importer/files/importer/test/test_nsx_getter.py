@@ -72,6 +72,16 @@ def test_get_all_results_accepts_an_empty_list() -> None:
     assert nsx_getter.get_all_results(session, API_URL) == []
 
 
+def test_get_all_results_takes_a_null_count_as_none() -> None:
+    session = MagicMock()
+    session.get.side_effect = [
+        FakeResponse(body={"results": [{"id": "a"}], "result_count": None, "cursor": "c1"}),
+        FakeResponse(body={"results": [{"id": "b"}], "result_count": 2}),
+    ]
+
+    assert nsx_getter.get_all_results(session, API_URL) == [{"id": "a"}, {"id": "b"}]
+
+
 def test_get_all_results_rejects_repeated_cursor() -> None:
     session = MagicMock()
     session.get.return_value = FakeResponse(body={"results": [], "cursor": "same"})
@@ -89,6 +99,16 @@ def test_get_all_results_rejects_repeated_cursor() -> None:
         ([{"results": {"id": "a"}}], "no or a malformed result list"),
         ([{"results": [{"id": "a"}], "cursor": "c1"}, {"results": [{"id": "a"}]}], "entry 'a' twice"),
         ([{"results": [{"path": "/p/a", "id": "a"}, {"path": "/p/a", "id": "a"}]}], "entry '/p/a' twice"),
+        ([{"results": [{"id": "a"}], "result_count": "2"}], "invalid result count"),
+        ([{"results": [{"id": "a"}], "result_count": -1}], "invalid result count"),
+        ([{"results": [{"id": "a"}], "result_count": True}], "invalid result count"),
+        (
+            [
+                {"results": [{"id": "a"}], "result_count": 2, "cursor": "c1"},
+                {"results": [{"id": "b"}], "result_count": 1},
+            ],
+            "changed its result count from 2 to 1",
+        ),
     ],
 )
 def test_get_all_results_rejects_incomplete_lists(pages: list[dict[str, Any]], message: str) -> None:
@@ -193,7 +213,7 @@ def test_errors_of_nsx_do_not_reveal_the_credentials(mocker: MockerFixture) -> N
     session.__enter__.return_value = session
     session.headers = {}
     basic_auth = base64.b64encode(b"admin:Pw-SECRET").decode()
-    echoing_answer = FakeResponse(status_code=500, body={})
+    echoing_answer = FakeResponse(status_code=500)
     echoing_answer.text = f"invalid credentials Pw-SECRET in Basic {basic_auth}"
     session.get.return_value = echoing_answer
     mocker.patch.object(nsx_getter.requests, "Session", return_value=session)
@@ -206,3 +226,21 @@ def test_errors_of_nsx_do_not_reveal_the_credentials(mocker: MockerFixture) -> N
     assert "SECRET" not in str(raised.value)
     assert basic_auth not in str(raised.value)
     assert "invalid credentials *** in Basic ***" in str(raised.value)
+
+
+def test_errors_of_nsx_do_not_reveal_an_escaped_password(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.headers = {}
+    echoing_answer = FakeResponse(status_code=400, body={"error_code": 99, "error_message": "bad password Pw/SECRET"})
+    echoing_answer.text = '{"error_code":99,"error_message":"bad password Pw\\/SECRET"}'
+    session.get.return_value = echoing_answer
+    mocker.patch.object(nsx_getter.requests, "Session", return_value=session)
+    management = make_management("prod")
+    management.secret = "Pw/SECRET"  # noqa: S105 - test value
+
+    with pytest.raises(FwApiCallFailedError) as raised:
+        nsx_getter.get_native_config(management)
+
+    assert "SECRET" not in str(raised.value)
+    assert str(raised.value).endswith("HTTP status 400: 99; bad password ***")

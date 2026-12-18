@@ -25,6 +25,16 @@ TEST_INSTALL_WORKFLOW_PATH = WORKFLOW_DIRECTORY / "test-install.yml"
 TRUSTED_SOURCE_GATE_STEP_NAME = "Gate trusted PR sources"
 PULL_REQUEST_CHECKOUT_STEP_NAME = "Checkout PR head"
 CHECKOUT_ACTION = "actions/checkout"
+GITHUB_APP_ACTION_PREFIX = "actions/create-github-app-token@"
+RUFF_SYNC_JOB_NAME = "sync-ruff-required-version"
+# The conditions that keep the App token of the ruff sync away from anything but Dependabot pip PRs of this repository.
+RUFF_SYNC_JOB_CONDITIONS = (
+    "github.event_name == 'pull_request'",
+    "github.actor == 'dependabot[bot]'",
+    "github.event.pull_request.user.login == 'dependabot[bot]'",
+    "github.event.pull_request.head.repo.full_name == github.repository",
+    "startsWith(github.head_ref, 'dependabot/pip/')",
+)
 ALLOWED_PULL_REQUEST_CODE_SECRETS = frozenset({"SONAR_TOKEN"})
 # GitHub runs workflow files with either suffix.
 WORKFLOW_SUFFIXES = (".yml", ".yaml")
@@ -492,6 +502,25 @@ def test_test_install_workflow_writes_only_in_the_merge_failure_report() -> None
     assert {name: scopes for name, scopes in writing_jobs.items() if scopes} == {
         "report-merge-failure": ["pull-requests"]
     }
+
+
+def test_test_install_workflow_pushes_with_an_app_token_only_in_the_gated_ruff_sync() -> None:
+    # A GitHub App token is not limited by the permissions blocks above, so the test before this one
+    # cannot see its writes: only the Dependabot ruff sync may mint one, scoped to contents: write.
+    workflow = parse_workflow(read_workflow(TEST_INSTALL_WORKFLOW_PATH))
+    jobs = cast("dict[str, dict[str, Any]]", workflow["jobs"])
+    app_token_steps = {
+        name: [step for step in job.get("steps", []) if str(step.get("uses", "")).startswith(GITHUB_APP_ACTION_PREFIX)]
+        for name, job in jobs.items()
+    }
+    minting_jobs = {name: steps for name, steps in app_token_steps.items() if steps}
+    assert list(minting_jobs) == [RUFF_SYNC_JOB_NAME]
+    for step in minting_jobs[RUFF_SYNC_JOB_NAME]:
+        requested_permissions = {key: value for key, value in step["with"].items() if key.startswith("permission-")}
+        assert requested_permissions == {"permission-contents": "write"}
+    gate = str(jobs[RUFF_SYNC_JOB_NAME]["if"])
+    missing_conditions = [condition for condition in RUFF_SYNC_JOB_CONDITIONS if condition not in gate]
+    assert missing_conditions == []
 
 
 def test_test_install_workflow_grants_pull_request_read_only_to_the_installs() -> None:

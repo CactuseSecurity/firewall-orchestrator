@@ -64,6 +64,20 @@ namespace FWO.Middleware.Server
             ExtStates.ExtReqInProgress.ToString()
         ];
 
+        /// <summary>External states in which the external ticket system has taken a request over.</summary>
+        private static readonly IReadOnlyCollection<string> kExternallyProcessedStates =
+        [
+            ExtStates.ExtReqRequested.ToString(),
+            ExtStates.ExtReqInProgress.ToString()
+        ];
+
+        /// <summary>External states that finish a request.</summary>
+        private static readonly IReadOnlyCollection<string> kExternallyFinishedStates =
+        [
+            ExtStates.ExtReqDone.ToString(),
+            ExtStates.ExtReqRejected.ToString()
+        ];
+
         /// <summary>
         /// constructor for object with all data necessary for request handling
         /// </summary>
@@ -363,7 +377,8 @@ namespace FWO.Middleware.Server
                 WfReqTask? furtherTask = ticket.Tasks.FirstOrDefault(ta => ta.TaskNumber == actTaskNumber);
                 if (furtherTask != null)
                 {
-                    if (await UpdateTaskState(ticket, furtherTask, ExtStates.ExtReqRejected.ToString()))
+                    // nobody worked on the task, so it gets neither a start nor a handler
+                    if (await UpdateTaskState(ticket, furtherTask, ExtStates.ExtReqRejected.ToString(), false))
                     {
                         List<WfReqTask> rejectedTasks = [furtherTask];
                         await LogRequestTasks(rejectedTasks, requester, ModellingTypes.ChangeType.Reject, reason);
@@ -436,6 +451,7 @@ namespace FWO.Middleware.Server
                     {
                         await wfHandler.SetAddInfoInReqTask(updatedTask, AdditionalInfoKeys.ExtIcketId, extReq.ExtTicketId);
                     }
+                    await RecordExternalProcessingTimes(updatedTask, extReq.ExtRequestState);
                     await UpdateTaskState(ticket, updatedTask, extReq.ExtRequestState);
 
                     if (extReq.ExtRequestState == ExtStates.ExtReqDone.ToString())
@@ -455,12 +471,37 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Records the start of a request task when the external ticket system has taken it over, i.e. it was sent or is
+        /// reported in progress, and its stop when its request is done or rejected. Times already recorded are kept. The
+        /// start is stored at once, as these states often leave the state of the task unchanged; the stop is stored with the
+        /// state the task is promoted to.
+        /// </summary>
+        /// <param name="reqTask">The request task of the request.</param>
+        /// <param name="extReqState">The state of the request.</param>
+        private async Task RecordExternalProcessingTimes(WfReqTask reqTask, string extReqState)
+        {
+            if (kExternallyProcessedStates.Contains(extReqState))
+            {
+                await wfHandler.RecordProcessingStart(reqTask);
+            }
+            else if (kExternallyFinishedStates.Contains(extReqState))
+            {
+                reqTask.Stop ??= DateTime.UtcNow;
+            }
+        }
+
+        /// <summary>
         /// Sets a request task to the internal state of an external request state. The state only moves forward: a
         /// request task already beyond the mapped state, e.g. promoted to "To Implement" before it was handed to the
         /// external ticket system, keeps its state. A rejection is always set.
         /// </summary>
+        /// <param name="ticket">Ticket of the task.</param>
+        /// <param name="reqTask">The request task.</param>
+        /// <param name="extReqState">The external state to take over.</param>
+        /// <param name="startsWork">False for a task nobody worked on, e.g. one rejected because an earlier task was rejected:
+        /// it then gets neither a start nor a handler.</param>
         /// <returns>true if the state of the task changed.</returns>
-        private async Task<bool> UpdateTaskState(WfTicket ticket, WfReqTask reqTask, string extReqState)
+        private async Task<bool> UpdateTaskState(WfTicket ticket, WfReqTask reqTask, string extReqState, bool startsWork = true)
         {
             int? internalStateId = extStateHandler?.GetInternalStateId(extReqState);
 
@@ -487,7 +528,7 @@ namespace FWO.Middleware.Server
             wfHandler.SetTicketEnv(ticket);
             wfHandler.SetReqTaskEnv(reqTask);
             reqTask.StateId = internalStateId.Value;
-            await wfHandler.PromoteReqTask(reqTask);
+            await wfHandler.PromoteReqTask(reqTask, startsWork);
             return true;
         }
 

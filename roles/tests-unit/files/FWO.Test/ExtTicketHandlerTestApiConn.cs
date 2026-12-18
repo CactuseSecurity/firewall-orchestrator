@@ -31,6 +31,9 @@ namespace FWO.Test
 
         /// <summary>Variables of the requests finished (acknowledged) by the handler.</summary>
         public List<string> FinishedRequests { get; } = [];
+
+        /// <summary>Start and stop of the request tasks as sent with their state updates.</summary>
+        public List<(long Id, DateTime? Start, DateTime? Stop)> ReqTaskTimeUpdates { get; } = [];
         public bool ApprovalPhaseActive { get; set; }
         public bool ApprovalPhaseActiveForMasterOnly { get; set; }
         public bool ApprovalPhaseActiveForTaskTypesOnly { get; set; }
@@ -197,6 +200,11 @@ namespace FWO.Test
         {
             // the handler replaces tasks of the shared ticket by updated copies
             ticket123.Tasks = [reqTask1, reqTask2, reqTask3, reqTask4, reqTask5, reqTask6, reqTask7, reqTask8, reqTask9];
+            foreach (WfReqTask reqTask in ticket123.Tasks)
+            {
+                reqTask.Start = null;
+                reqTask.Stop = null;
+            }
             reqTask1.StateId = 0;
             reqTask1.AdditionalInfo = "{\"ConnId\":\"1\"}";
             reqTask2.StateId = 0;
@@ -467,6 +475,9 @@ namespace FWO.Test
 
                     int stateId = Convert.ToInt32(
                         variables.GetType().GetProperty("state")?.GetValue(variables) ?? 0);
+                    ReqTaskTimeUpdates.Add((reqTaskId,
+                        (DateTime?)variables.GetType().GetProperty("start")?.GetValue(variables),
+                        (DateTime?)variables.GetType().GetProperty("stop")?.GetValue(variables)));
 
                     WfReqTask? task = FindReqTaskById(reqTaskId);
                     if (task != null)

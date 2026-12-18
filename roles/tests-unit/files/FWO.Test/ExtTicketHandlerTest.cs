@@ -684,6 +684,86 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task HandleStateChangeRequestedRecordsAndStoresTheStartOfTheRequestTask()
+        {
+            ExtTicketHandlerTestApiConn localApiConnection = new();
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqRequested));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.Start, Is.Not.Null);
+                Assert.That(firstTask?.Stop, Is.Null);
+                Assert.That(StoredStarts(localApiConnection, FirstTaskId()), Has.Some.EqualTo(firstTask?.Start));
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeRequestedWithoutStateMappingStoresTheStartAnyway()
+        {
+            ExtTicketHandlerTestApiConn localApiConnection = new() { OmitExtReqRequestedStateMapping = true };
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqRequested));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.StateId, Is.Zero, "the state is left as it is");
+                Assert.That(firstTask?.Start, Is.Not.Null);
+                Assert.That(StoredStarts(localApiConnection, FirstTaskId()), Has.Some.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeDoneKeepsTheStartAndRecordsTheStop()
+        {
+            DateTime sentAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            ExtTicketHandlerTestApiConn localApiConnection = new();
+            ExtTicketHandlerTestApiConn.SetReqTaskState(FirstTaskId(), kToImplementStateId);
+            ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1)!.Start = sentAt;
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqDone));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            (long _, DateTime? storedStart, DateTime? storedStop) = localApiConnection.ReqTaskTimeUpdates.Last(update => update.Id == FirstTaskId());
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.StateId, Is.EqualTo(kDoneStateId));
+                Assert.That(firstTask?.Start, Is.EqualTo(sentAt));
+                Assert.That(firstTask?.Stop, Is.Not.Null);
+                Assert.That(storedStart, Is.EqualTo(sentAt));
+                Assert.That(storedStop, Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeRejectedLeavesTheFollowingTasksWithoutStart()
+        {
+            ExtTicketHandlerTestApiConn localApiConnection = new() { ExtReqRejectedStateId = kRejectedStateId };
+            long secondTaskId = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(2)?.Id ?? throw new InvalidOperationException("Request task 2 is missing.");
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqRejected));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ExtTicketHandlerTestApiConn.GetReqTaskByNumber(2)?.StateId, Is.EqualTo(kRejectedStateId));
+                Assert.That(ExtTicketHandlerTestApiConn.GetReqTaskByNumber(2)?.Start, Is.Null, "nobody worked on the following task");
+                Assert.That(StoredStarts(localApiConnection, secondTaskId), Is.Not.Empty.And.All.Null);
+                Assert.That(ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1)?.Stop, Is.Not.Null);
+            });
+        }
+
+        private static List<DateTime?> StoredStarts(ExtTicketHandlerTestApiConn apiConnection, long reqTaskId)
+        {
+            return [.. apiConnection.ReqTaskTimeUpdates.Where(update => update.Id == reqTaskId).Select(update => update.Start)];
+        }
+
         private static long FirstTaskId()
         {
             return ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1)?.Id ?? throw new InvalidOperationException("Request task 1 is missing.");

@@ -18,6 +18,12 @@ namespace FWO.Services.Modelling
         public bool DeleteServiceMode = false;
         public Func<Task> RefreshParent = DefaultInit.DoNothing;
 
+        /// <summary>Naming convention of service group id strings: pattern, app part and free part.</summary>
+        public ModellingNamingConvention NamingConvention { get; }
+
+        private const char kLikeEscape = '\\';
+        private readonly string origIdString;
+
 
         public ModellingServiceGroupHandler(ApiConnection apiConnection, UserConfig userConfig, FwoOwner application,
             List<ModellingServiceGroup> serviceGroups, ModellingServiceGroup serviceGroup, List<ModellingService> availableServices,
@@ -28,9 +34,83 @@ namespace FWO.Services.Modelling
             ServiceGroups = serviceGroups;
             ActServiceGroup = serviceGroup;
             ActServiceGroup.AppId = application.Id;
+            NamingConvention = ModellingNamingConvention.FromJson(userConfig.ModNamingConvention).ForServiceGroups();
+            ActServiceGroup.ManagedIdString.NamingConvention = NamingConvention;
+            origIdString = ActServiceGroup.IdString;
             AvailableServices = availableServices;
             AvailableSvcElems = availableSvcElems;
             RefreshParent = refreshParent;
+        }
+
+        /// <summary>
+        /// Proposes the id string of a service group that has none yet: the pattern, the app part of the application
+        /// (not for global groups) and the next free number as free part.
+        /// </summary>
+        public async Task InitIdString()
+        {
+            if (ReadOnly || !string.IsNullOrWhiteSpace(ActServiceGroup.IdString))
+            {
+                return;
+            }
+            try
+            {
+                ModellingManagedIdString idString = new() { NamingConvention = NamingConvention };
+                idString.FixedPart = NamingConvention.ServiceGroupPattern;
+                if (NamingConvention.UseAppPart && !ActServiceGroup.IsGlobal && !string.IsNullOrWhiteSpace(Application.ExtAppId))
+                {
+                    idString.SetAppPartFromExtId(Application.ExtAppId);
+                }
+                idString.FreePart = await ProposeFreeNumber(idString);
+                ActServiceGroup.ManagedIdString = idString;
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// The lowest number not used as free part behind the fixed part of the id string, formatted to the free part
+        /// length. Among n used ids one of the numbers 1 to n+1 is always free.
+        /// </summary>
+        private async Task<string> ProposeFreeNumber(ModellingManagedIdString idString)
+        {
+            string prefix = idString.CombinedFixPart + idString.Separator;
+            List<ModellingServiceGroup> existing = await apiConnection.SendQueryAsync<List<ModellingServiceGroup>>(
+                ModellingQueries.getServiceGroupsByIdString, new { pattern = EscapeLike(prefix) + "%" });
+            HashSet<string> used = new(existing.Select(group => group.IdString), StringComparer.OrdinalIgnoreCase);
+            for (int number = 1; number <= existing.Count + 1; number++)
+            {
+                string freePart = number.ToString($"D{NamingConvention.FreePartLength}", System.Globalization.CultureInfo.InvariantCulture);
+                if (!used.Contains(prefix + freePart))
+                {
+                    return freePart;
+                }
+            }
+            return "";
+        }
+
+        /// <summary>Whether another service group already has the id string, compared regardless of case.</summary>
+        private async Task<bool> IdStringAlreadyUsed(string idString)
+        {
+            List<ModellingServiceGroup> existing = await apiConnection.SendQueryAsync<List<ModellingServiceGroup>>(
+                ModellingQueries.getServiceGroupsByIdString, new { pattern = EscapeLike(idString) });
+            return existing.Any(group => group.Id != ActServiceGroup.Id && group.IdString.Equals(idString, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Escapes the wildcards of a LIKE pattern, so that the text is matched literally.</summary>
+        private static string EscapeLike(string text)
+        {
+            System.Text.StringBuilder escaped = new();
+            foreach (char character in text)
+            {
+                if (character is '%' or '_' or kLikeEscape)
+                {
+                    escaped.Append(kLikeEscape);
+                }
+                escaped.Append(character);
+            }
+            return escaped.ToString();
         }
 
         public void ServicesToSvcGroup(List<ModellingService> services)
@@ -113,7 +193,7 @@ namespace FWO.Services.Modelling
                 {
                     DisplayMessageInUi(null, userConfig.GetText("save_service_group"), userConfig.GetText("U0001"), true);
                 }
-                if (CheckServiceGroup())
+                if (await CheckServiceGroup())
                 {
                     foreach (var svc in SvcToDelete)
                     {
@@ -143,11 +223,21 @@ namespace FWO.Services.Modelling
             return false;
         }
 
-        private bool CheckServiceGroup()
+        /// <summary>
+        /// Checks the mandatory name and id string, whose free part must not be empty, and that no other service group
+        /// has the id string, which names the group on the firewall.
+        /// </summary>
+        private async Task<bool> CheckServiceGroup()
         {
-            if (ActServiceGroup.Name == null || ActServiceGroup.Name == "")
+            if (string.IsNullOrEmpty(ActServiceGroup.Name) || ActServiceGroup.IdString.Length <= NamingConvention.FixedPartLength)
             {
                 DisplayMessageInUi(null, userConfig.GetText("edit_service_group"), userConfig.GetText("E5102"), true);
+                return false;
+            }
+            bool idChanged = AddMode || !ActServiceGroup.IdString.Equals(origIdString, StringComparison.OrdinalIgnoreCase);
+            if (idChanged && await IdStringAlreadyUsed(ActServiceGroup.IdString))
+            {
+                DisplayMessageInUi(null, userConfig.GetText("edit_service_group"), ActServiceGroup.IdString + ": " + userConfig.GetText("E9003"), true);
                 return false;
             }
             return true;
@@ -164,7 +254,8 @@ namespace FWO.Services.Modelling
                     appId = applicationId,
                     comment = ActServiceGroup.Comment,
                     isGlobal = ActServiceGroup.IsGlobal,
-                    creator = userConfig.User.Name
+                    creator = userConfig.User.Name,
+                    idString = ActServiceGroup.IdString
                 };
                 ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newServiceGroup, svcGrpParams)).ReturnIds;
                 if (returnIds != null)
@@ -204,6 +295,7 @@ namespace FWO.Services.Modelling
                     id = ActServiceGroup.Id,
                     name = ActServiceGroup.Name,
                     comment = ActServiceGroup.Comment,
+                    idString = ActServiceGroup.IdString
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateServiceGroup, svcGrpParams);
                 await LogChange(ModellingTypes.ChangeType.Update, ModellingTypes.ModObjectType.ServiceGroup, ActServiceGroup.Id,

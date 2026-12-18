@@ -1,0 +1,11 @@
+query getTimeObjectUsage($timeObjectId: Int!) {
+  modelling_connection(where: { time_object_id: { _eq: $timeObjectId }, removed: { _eq: false } }, order_by: { name: asc }) {
+    id
+    name
+    app_id
+    owner {
+      id
+      name
+    }
+  }
+}

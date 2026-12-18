@@ -21,6 +21,15 @@ namespace FWO.Test
         /// <summary>Production rules returned instead of the standard rules, if set; only those of the queried management.</summary>
         public List<Rule>? Rules { get; set; }
 
+        /// <summary>Services and service groups of the management, as answered by getManagementServicesByName.</summary>
+        public List<NetworkService> ManagementServices { get; set; } = [];
+
+        /// <summary>Imported time objects of the management, as answered by getManagementTimeObjects.</summary>
+        public List<TimeObject> ManagementTimeObjects { get; set; } = [];
+
+        /// <summary>Modelled time objects, as answered by getTimeObjectsByName.</summary>
+        public List<ModellingTimeObject> ModelledTimeObjects { get; set; } = [];
+
         /// <summary>Managements returned instead of the standard management, if set.</summary>
         public List<Management>? Managements { get; set; }
 
@@ -362,6 +371,18 @@ namespace FWO.Test
             {
                 GraphQLResponse<dynamic> response = new() { Data = new List<DeviceReport> { DevRep1 } };
                 return response.Data;
+            }
+            else if (responseType == typeof(List<NetworkService>) && query == ModellingQueries.getManagementServicesByName)
+            {
+                return (QueryResponseType)(object)ManagementServices;
+            }
+            else if (responseType == typeof(List<TimeObject>) && query == ModellingQueries.getManagementTimeObjects)
+            {
+                return (QueryResponseType)(object)ManagementTimeObjects;
+            }
+            else if (responseType == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsByName)
+            {
+                return (QueryResponseType)(object)ModelledTimeObjects;
             }
 
             throw new NotImplementedException();

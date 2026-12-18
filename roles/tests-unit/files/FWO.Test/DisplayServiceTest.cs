@@ -181,5 +181,17 @@ namespace FWO.Test
                 return Overwrite.TryGetValue(key, out string? customText) ? customText : base.GetText(key);
             }
         }
+
+        [Test]
+        public void DisplayTimePeriod_ShowsUntilWithoutStartElseStartAndEnd()
+        {
+            UserConfig userConfig = new SimulatedUserConfig();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DisplayService.DisplayTimePeriod(userConfig, null, "2026-12-18"), Is.EqualTo("until 2026-12-18"));
+                Assert.That(DisplayService.DisplayTimePeriod(userConfig, "2026-12-01", "2026-12-18"), Is.EqualTo("2026-12-01 - 2026-12-18"));
+            });
+        }
     }
 }

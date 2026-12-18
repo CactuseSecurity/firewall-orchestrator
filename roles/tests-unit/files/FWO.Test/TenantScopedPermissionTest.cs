@@ -125,7 +125,7 @@ namespace FWO.Test
             {
                 foreach (string role in NotificationUserRoles)
                 {
-                    Assert.That(FilterEquals(GetPermission(table, "insert", role), "check", """{"notification_client": {"_eq": "Report"}}"""), Is.True, $"{role} insert");
+                    Assert.That(FilterEquals(GetPermission(table, "insert", role), "check", ownReportNotification), Is.True, $"{role} insert");
                     Assert.That(FilterEquals(GetPermission(table, "update", role), "filter", ownReportNotification), Is.True, $"{role} update filter");
                     Assert.That(FilterEquals(GetPermission(table, "update", role), "check", ownReportNotification), Is.True, $"{role} update check");
                     Assert.That(FilterEquals(GetPermission(table, "delete", role), "filter", ownReportNotification), Is.True, $"{role} delete");
@@ -144,13 +144,13 @@ namespace FWO.Test
         public void Reports_CanOnlyBeFiledForEditableOwners()
         {
             JsonElement table = FindTable("public", "report");
-            const string editableOwner = """{"_or": [{"owner_id": {"_is_null": true}}, {"owner_id": {"_in": "x-hasura-editable-owners"}}]}""";
+            const string ownReportForEditableOwner = """{"_and": [{"report_owner_id": {"_eq": "X-Hasura-User-Id"}}, {"_or": [{"owner_id": {"_is_null": true}}, {"owner_id": {"_in": "x-hasura-editable-owners"}}]}]}""";
 
             Assert.Multiple(() =>
             {
                 foreach (string role in NotificationUserRoles.Append(Roles.Auditor))
                 {
-                    Assert.That(FilterEquals(GetPermission(table, "insert", role), "check", editableOwner), Is.True, $"{role} insert");
+                    Assert.That(FilterEquals(GetPermission(table, "insert", role), "check", ownReportForEditableOwner), Is.True, $"{role} insert");
                     Assert.That(GetPermission(table, "update", role).GetProperty("check").GetRawText(), Does.Contain("x-hasura-editable-owners"), $"{role} update");
                 }
             });

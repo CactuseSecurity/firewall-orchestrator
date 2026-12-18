@@ -353,7 +353,7 @@ namespace FWO.Test
             ModellingImportNwData merged = new() { Areas = [new ModellingImportAreaData("New Area", "new")] };
             MethodInfo save = typeof(AreaIpDataImport).GetMethod("SaveMergedNwData", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            await (Task)save.Invoke(import, [merged, CancellationToken.None])!;
+            await (Task)save.Invoke(import, [merged, true, CancellationToken.None])!;
 
             Assert.That(apiConnection.CallCounts[MonitorQueries.addDataImportLogEntry], Is.EqualTo(3));
             Assert.That(apiConnection.Calls.Select(call => call.Query), Does.Contain(ModellingQueries.newArea));

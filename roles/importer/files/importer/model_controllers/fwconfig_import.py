@@ -285,6 +285,9 @@ class FwConfigImport:
 
     def write_latest_config(self) -> None:
         if self.import_state.state.import_version > 8:  # noqa: PLR2004
+            if self.import_state.state.import_file_name != "":
+                self.drop_latest_config_after_file_import()
+                return
             if self.normalized_config is None:
                 raise FwoImporterError("cannot write latest config: NormalizedConfig is None")
             # convert FwConfigImport to FwConfigNormalized
@@ -328,7 +331,21 @@ class FwConfigImport:
                 )
                 raise
 
-    def delete_latest_config_of_management(self) -> None:
+    def drop_latest_config_after_file_import(self) -> None:
+        """
+        Remove the latest config of the management instead of writing the config read from a file or URI.
+
+        The latest config marks the last config fetched from the management, from which the change detection
+        (Check Point) checks for changes: a file can be older than the config on the management, so the next import
+        has to fetch it.
+        """
+        mgm_id = self.import_state.state.mgm_details.current_mgm_id
+        FWOLogger.debug(f"config of mgm id {mgm_id} was read from a file, it is not stored as its latest config")
+        if not self.delete_latest_config_of_management():
+            raise FwoImporterError(f"could not delete the latest config of mgm id {mgm_id} after a file import")
+
+    def delete_latest_config_of_management(self) -> bool:
+        """Delete the latest config of the management; returns whether this succeeded."""
         delete_mutation = FwoApi.get_graphql_code(
             [fwo_const.GRAPHQL_QUERY_PATH + "import/deleteLatestConfigOfManagement.graphql"]
         )
@@ -342,12 +359,14 @@ class FwConfigImport:
                     + ": "
                     + str(import_result["errors"])
                 )
-            else:
-                _ = import_result["data"]["delete_latest_config"]["affected_rows"]
+                return False
+            _ = import_result["data"]["delete_latest_config"]["affected_rows"]
         except Exception:
             FWOLogger.exception(
                 f"failed to delete latest normalized config for mgm id {self.import_state.state.mgm_details.current_mgm_id!s}: {traceback.format_exc()!s}"
             )
+            return False
+        return True
 
     def get_latest_import_id(self) -> int | None:
         query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "import/getLastSuccessImport.graphql"])

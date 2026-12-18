@@ -4,7 +4,9 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fw_modules.checkpointR8x import cp_const, cp_getter, fwcommon
+from fwo_exceptions import FwApiError
 
 if TYPE_CHECKING:
     from model_controllers.management_controller import ManagementController
@@ -43,6 +45,10 @@ def import_state_mock() -> ImportState:
 
 def native_domain() -> dict[str, Any]:
     return {"objects": [], "rulebases": [], "nat_rulebases": [], "gateways": []}
+
+
+def login_to_domain(manager: Any) -> str:
+    return f"sid-{manager.domain_uid}"
 
 
 def special_object(uid: str, **_kwargs: str) -> dict[str, Any]:
@@ -229,6 +235,55 @@ class TestSuperManagerRules:
         login.assert_not_called()
         logout.assert_not_called()
 
+    def test_domain_gateway_gets_its_local_policy_as_initial_link_without_global_assignments(self) -> None:
+        gateway: dict[str, Any] = {"name": "gw", "uid": "gw-uid", "importDisabled": False}
+        managers = [manager_mock(is_super_manager=True), manager_mock(domain_uid="domain-a", devices=[gateway])]
+        native_config: dict[str, Any] = {"domains": [native_domain(), native_domain()]}
+        local_policy: dict[str, Any] = {
+            "name": "local-policy",
+            "uid": "local-policy-uid",
+            "targets": [{"name": "gw", "uid": "gw-uid"}],
+            "access-layers": [{"name": "local layer", "uid": "local-layer-uid", "domain": "domain-a"}],
+        }
+
+        def fill_policy_structure(*_args: Any, policy_structure: list[dict[str, Any]], **_kwargs: Any) -> int:
+            policy_structure.append(local_policy)
+            return 0
+
+        def api_call(_url: str, command: str, _payload: dict[str, Any], _sid: str) -> dict[str, Any]:
+            assert command == "show-global-assignments"
+            return {"total": 0, "objects": []}
+
+        with (
+            patch.object(fwcommon, "create_ordered_manager_list", return_value=managers),
+            patch.object(cp_getter, "login", side_effect=login_to_domain),
+            patch.object(cp_getter, "logout"),
+            patch.object(cp_getter, "cp_api_call", side_effect=api_call),
+            patch.object(cp_getter, "get_policy_structure", side_effect=fill_policy_structure),
+            patch.object(
+                cp_getter,
+                "get_gateways_and_servers",
+                return_value=[{"uid": "gw-uid", "policy": {"access-policy-name": "local-policy"}}],
+            ),
+            patch.object(fwcommon, "add_ordered_layers_to_native_config") as add_layers,
+            patch.object(fwcommon, "handle_nat_rules"),
+        ):
+            fwcommon.get_rules(native_config, import_state_mock())
+
+        assert native_config["domains"][1]["gateways"][0]["rulebase_links"] == [
+            {
+                "from_rulebase_uid": None,
+                "from_rule_uid": None,
+                "to_rulebase_uid": "local-policy-uid",
+                "type": "policy",
+                "is_global": False,
+                "is_initial": True,
+                "is_section": False,
+            }
+        ]
+        assert add_layers.call_args.args[0] == ["local-policy-uid", "local-layer-uid"]
+        assert add_layers.call_args.kwargs["global_ordered_layer_count"] == 0
+
 
 class TestGlobalAssignments:
     @staticmethod
@@ -363,6 +418,32 @@ class TestGlobalAssignments:
         assert offsets == [0, 2]
         assert [a["global-access-policy"] for a in assignments] == ["policy-1", "policy-2", None]
 
+    def test_repeated_page_of_global_assignments_stops_paging(self) -> None:
+        chunks = [
+            {"total": 2, "to": 1, "objects": [self.assignment("policy-1")]},
+            {"total": 2, "to": 1, "objects": [self.assignment("policy-1")]},
+        ]
+        offsets: list[int] = []
+
+        def api_call(_url: str, _command: str, payload: dict[str, Any], _sid: str) -> dict[str, Any]:
+            offsets.append(payload["offset"])
+            return chunks[len(offsets) - 1]
+
+        with (
+            patch.object(cp_getter, "cp_api_call", side_effect=api_call),
+            pytest.raises(FwApiError, match="show-global-assignments"),
+        ):
+            cp_getter.get_global_assignments(CP_URL, "sid", {"limit": 1})
+
+        assert offsets == [0, 1]
+
+    def test_no_global_assignments_are_fetched_with_one_call(self) -> None:
+        with patch.object(cp_getter, "cp_api_call", return_value={"total": 0, "objects": []}) as api_call:
+            assignments = cp_getter.get_global_assignments(CP_URL, "sid", {"limit": 1})
+
+        assert assignments == []
+        api_call.assert_called_once()
+
 
 class TestPolicyStructurePaging:
     def test_packages_are_fetched_page_by_page(self) -> None:
@@ -392,3 +473,38 @@ class TestPolicyStructurePaging:
 
         assert offsets == [0, 1]
         assert [p["name"] for p in policy_structure] == ["first", "second"]
+
+    def test_repeated_page_of_packages_stops_paging_before_adding_it_again(self) -> None:
+        package: dict[str, Any] = {
+            "name": "first",
+            "uid": "first-uid",
+            "installation-targets": "all",
+            "access-layers": [{"name": "first layer", "uid": "first-layer", "domain": {"uid": "domain"}}],
+        }
+        offsets: list[int] = []
+
+        def api_call(_url: str, _command: str, payload: dict[str, Any], _sid: str) -> dict[str, Any]:
+            offsets.append(payload["offset"])
+            return {"total": 2, "to": 1, "packages": [package]}
+
+        policy_structure: list[dict[str, Any]] = []
+        with (
+            patch.object(cp_getter, "cp_api_call", side_effect=api_call),
+            pytest.raises(FwApiError, match="show-packages"),
+        ):
+            cp_getter.get_policy_structure(
+                CP_URL, "sid", {"limit": 1}, manager_mock(), policy_structure=policy_structure
+            )
+
+        assert offsets == [0, 1]
+        assert [p["name"] for p in policy_structure] == ["first"]
+
+    def test_no_packages_are_fetched_with_one_call(self) -> None:
+        policy_structure: list[dict[str, Any]] = []
+        with patch.object(cp_getter, "cp_api_call", return_value={"total": 0, "packages": []}) as api_call:
+            cp_getter.get_policy_structure(
+                CP_URL, "sid", {"limit": 1}, manager_mock(), policy_structure=policy_structure
+            )
+
+        assert policy_structure == []
+        api_call.assert_called_once()

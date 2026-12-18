@@ -421,6 +421,30 @@ class TestWriteLatestConfig:
         query_variables = api_call_mock(importer).call.call_args.kwargs["query_variables"]
         assert query_variables["mgmId"] == importer.import_state.state.mgm_details.current_mgm_id
 
+    def test_config_from_file_drops_latest_config_instead_of_writing_it(self, importer: FwConfigImport):
+        # a replayed file may be older than the config on the management: the change detection must not take it as
+        # the last fetched config, so the next import fetches the config live (here: same enabled gateway in both)
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.import_file_name = "old_config.json"
+        importer.normalized_config = FwConfigNormalized()
+        api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
+
+        importer.write_latest_config()
+
+        mutations = [call.args[0] for call in api_call_mock(importer).call.call_args_list]
+        assert len(mutations) == 1
+        assert "delete_latest_config" in mutations[0]
+
+    def test_config_from_file_fails_when_latest_config_cannot_be_dropped(self, importer: FwConfigImport):
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.import_file_name = "old_config.json"
+        importer.normalized_config = FwConfigNormalized()
+        with (
+            patch.object(FwConfigImport, "delete_latest_config_of_management", return_value=False),
+            pytest.raises(FwoImporterError, match="after a file import"),
+        ):
+            importer.write_latest_config()
+
     def test_write_errors_are_logged_without_raising(self, importer: FwConfigImport):
         importer.import_state.state.import_version = 9
         importer.normalized_config = FwConfigNormalized()
@@ -442,13 +466,13 @@ class TestWriteLatestConfig:
 class TestDeleteLatestConfig:
     def test_deletes_latest_config(self, importer: FwConfigImport):
         api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is True
 
-    def test_delete_errors_are_swallowed(self, importer: FwConfigImport):
+    def test_delete_errors_are_reported_without_raising(self, importer: FwConfigImport):
         api_call_mock(importer).call.return_value = {"errors": ["nope"]}
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is False
         api_call_mock(importer).call.side_effect = Exception("api down")
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is False
 
 
 class TestGetLatestConfig:

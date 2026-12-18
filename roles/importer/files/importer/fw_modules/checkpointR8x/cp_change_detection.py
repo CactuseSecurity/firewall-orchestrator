@@ -4,7 +4,8 @@ Change detection for Check Point managements: decides whether an import has to r
 An import is skipped only when all of the following hold for every management to import (on a multi-domain
 server the MDS itself and every domain whose import is enabled):
 - it was imported before by a successful import, which is the last import that wrote its latest_config;
-  this is the start of the change check, so imports that were skipped or failed never move it,
+  this is the start of the change check, so imports that were skipped or failed never move it, and an import from
+  a file, which may be older than the config on the management, removes it, so that the next import fetches it,
 - that import is not older than FULL_IMPORT_INTERVAL (a periodic full import also covers changes that cannot be
   detected, e.g. a changed normalization after an upgrade of FWO),
 - no gateway was changed in FWO since then: an enabled gateway without active rulebase links or a disabled gateway
@@ -12,7 +13,8 @@ server the MDS itself and every domain whose import is enabled):
 - Check Point reports no changes (show-changes) since then in any of its domains; on a multi-domain server the
   Global domain is checked as well. CLOCK_SKEW_MARGIN is subtracted from the start, so that a management clock
   behind the FWO clock does not hide a change.
-Whenever one of these cannot be determined, the import runs.
+Whenever one of these cannot be determined (e.g. a failed or incomplete answer of the FWO API or of Check Point),
+the import runs. A requested shutdown is passed on instead, so that the import ends without fetching the config.
 """
 
 from __future__ import annotations
@@ -20,12 +22,13 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import fwo_const
+import fwo_globals
 from fw_modules.checkpointR8x import cp_getter
 from fwo_api import FwoApi
-from fwo_exceptions import FwoImporterError
+from fwo_exceptions import FwoImporterError, ShutdownRequestedError
 from fwo_log import FWOLogger
 
 if TYPE_CHECKING:
@@ -58,13 +61,22 @@ def has_changes_since_last_import(
         False only if the import can be skipped, see the module description.
 
     """
-    current_time = now or datetime.now(timezone.utc)
     try:
-        last_import_starts = get_last_import_starts(managers, api_call)
-    except FwoImporterError as error:
-        FWOLogger.warning(f"change detection - could not read the import state, importing: {error}")
+        return detect_changes(managers, api_call, now or datetime.now(timezone.utc))
+    except ShutdownRequestedError:
+        raise
+    except Exception as error:
+        # the FWO API wraps a shutdown signal that arrives during a query into an error of its own
+        raise_if_shutdown_requested()
+        FWOLogger.warning(
+            f"change detection - changes could not be determined, importing: {type(error).__name__}: {error}"
+        )
         return True
 
+
+def detect_changes(managers: list[ManagementController], api_call: FwoApiCall, current_time: datetime) -> bool:
+    """Return whether the managements have to be imported; raises when this cannot be determined."""
+    last_import_starts = get_last_import_starts(managers, api_call)
     for manager in managers:
         last_import_start = last_import_starts.get(manager.mgm_id)
         if last_import_start is None:
@@ -75,9 +87,16 @@ def has_changes_since_last_import(
             return True
 
     for login_details, last_import_start in get_change_checks(managers, last_import_starts):
+        raise_if_shutdown_requested()
         if has_firewall_changes(login_details, last_import_start - CLOCK_SKEW_MARGIN):
             return True
     return False
+
+
+def raise_if_shutdown_requested() -> None:
+    """End the change detection when a shutdown was requested, so that the import is not started."""
+    if fwo_globals.shutdown_requested:
+        raise ShutdownRequestedError("shutdown requested during change detection")
 
 
 def get_last_import_starts(managers: list[ManagementController], api_call: FwoApiCall) -> dict[int, datetime]:
@@ -88,17 +107,17 @@ def get_last_import_starts(managers: list[ManagementController], api_call: FwoAp
     """
     mgm_ids = [manager.mgm_id for manager in managers]
     state = call_api(api_call, CHANGE_DETECTION_STATE_QUERY, {"mgmIds": mgm_ids})
-    changed_mgm_ids = get_mgm_ids_with_changed_gateways(state.get("device", []))
+    changed_mgm_ids = get_mgm_ids_with_changed_gateways(get_result_list(state, "device"))
     import_id_per_mgm_id: dict[int, int] = {
         entry["mgm_id"]: entry["import_id"]
-        for entry in state.get("latest_config", [])
+        for entry in get_result_list(state, "latest_config")
         if entry["mgm_id"] not in changed_mgm_ids
     }
     if len(import_id_per_mgm_id) == 0:
         return {}
 
     import_ids = sorted(set(import_id_per_mgm_id.values()))
-    imports = call_api(api_call, IMPORT_START_TIMES_QUERY, {"importIds": import_ids}).get("import_control", [])
+    imports = get_result_list(call_api(api_call, IMPORT_START_TIMES_QUERY, {"importIds": import_ids}), "import_control")
     start_per_import_id = {entry["control_id"]: parse_db_instant(entry["start_time"]) for entry in imports}
     return {
         mgm_id: start_per_import_id[import_id]
@@ -162,6 +181,14 @@ def call_api(api_call: FwoApiCall, query_file: str, query_variables: dict[str, A
     if "errors" in result or "data" not in result:
         raise FwoImporterError(f"query {query_file} failed: {result.get('errors')!s}")
     return result["data"]
+
+
+def get_result_list(data: dict[str, Any], field: str) -> list[dict[str, Any]]:
+    """Return a list field of a query result; a missing field is an incomplete answer, not an empty list."""
+    entries = data.get(field)
+    if not isinstance(entries, list):
+        raise FwoImporterError(f"query result without field {field}")
+    return cast("list[dict[str, Any]]", entries)
 
 
 def parse_db_instant(value: str) -> datetime:

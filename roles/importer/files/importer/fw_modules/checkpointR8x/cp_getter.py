@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import fwo_const
 import fwo_globals
@@ -173,11 +173,20 @@ def process_changes_task(base_url: str, task_id: dict[str, Any], sid: str) -> in
 
 def check_task_details_for_changes(task: dict[str, Any]) -> int:
     """Check task details to see if changes were found."""
-    for detail in task["task-details"]:
-        if detail["changes"]:
+    # only a complete answer rules out changes, an incomplete one counts as undetermined (-1), so the import runs
+    raw_task_details: Any = task.get("task-details")
+    task_details: list[Any] = cast("list[Any]", raw_task_details) if isinstance(raw_task_details, list) else []
+    if len(task_details) == 0:
+        FWOLogger.warning("show-changes - succeeded task without task details -> changes could not be determined")
+        return -1
+    for detail in task_details:
+        if not isinstance(detail, dict) or "changes" not in cast("dict[str, Any]", detail):
+            FWOLogger.warning("show-changes - task detail without changes -> changes could not be determined")
+            return -1
+        if cast("dict[str, Any]", detail)["changes"]:
             FWOLogger.debug("status: succeeded -> changes found")
             return 1
-        FWOLogger.debug("status: succeeded -> but no changes found")
+    FWOLogger.debug("status: succeeded -> but no changes found")
     return 0
 
 
@@ -213,8 +222,10 @@ def get_policy_structure(
 
     while current < total:
         # the next chunk starts where the previous one ended
-        show_params_policy_structure.update({"offset": current})
+        offset = current
+        show_params_policy_structure.update({"offset": offset})
         packages, current, total = get_show_packages_via_api(api_v_url, sid, show_params_policy_structure)
+        raise_if_page_did_not_advance("show-packages", offset, current, total)
 
         for package in packages["packages"]:
             current_package, already_fetched_package = parse_package(package, manager_details)
@@ -226,6 +237,17 @@ def get_policy_structure(
             policy_structure.append(current_package)
 
     return 0
+
+
+def raise_if_page_did_not_advance(command: str, offset: int, current: int, total: int) -> None:
+    """
+    Stop paging when a page does not end after its offset while results remain.
+
+    The next page would start at the same offset again, so the loop would never end, and the page would be added
+    to the results a second time.
+    """
+    if current < total and current <= offset:
+        raise FwApiError(f"'{command}' page for offset {offset} ended at {current} of {total} results")
 
 
 def get_show_packages_via_api(
@@ -379,8 +401,10 @@ def get_global_assignments(api_v_url: str, sid: str, show_params_policy_structur
 
     while current < total:
         # the next chunk starts where the previous one ended
-        show_params_policy_structure.update({"offset": current})
+        offset = current
+        show_params_policy_structure.update({"offset": offset})
         assignments, current, total = fetch_global_assignments_chunk(api_v_url, sid, show_params_policy_structure)
+        raise_if_page_did_not_advance("show-global-assignments", offset, current, total)
 
         # parse global assignments
         for assignment in assignments["objects"]:

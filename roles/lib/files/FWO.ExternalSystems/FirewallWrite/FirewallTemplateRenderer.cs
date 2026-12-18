@@ -30,6 +30,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             ArgumentNullException.ThrowIfNull(step);
             FirewallWriteEndpoint endpoint = ParseEndpoint(step.Operation, endpointSetting);
+            EnsureRequiredPlaceholdersUsed(step, endpoint.Path, bodyTemplate);
 
             List<string> unresolved = [];
             List<FirewallPlaceholderValue> withoutValue = [];
@@ -97,6 +98,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             if (request.Body != null)
             {
                 CheckJson(request.Operation, request.Body);
+            }
+        }
+
+        /// <summary>
+        /// Fails if the endpoint or body template does not use a placeholder the step requires, so that a requested part of
+        /// the change is never dropped silently, e.g. by a vendor default or a customized template without time objects.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown with <see cref="FirewallWriteErrorKind.Unsupported"/> for a missing placeholder.</exception>
+        private static void EnsureRequiredPlaceholdersUsed(FirewallWriteStep step, string path, string? bodyTemplate)
+        {
+            List<string> unused = [.. step.RequiredPlaceholders
+                .Where(required => !path.Contains(required.Key) && !(bodyTemplate?.Contains(required.Key) ?? false))
+                .Select(required => $"{required.Key} ({required.Value})")];
+            if (unused.Count > 0)
+            {
+                string message = $"Template error in {step.Operation}. The template does not use {string.Join(", ", unused)}.";
+                throw new FirewallWriteException(new FirewallWriteError(FirewallWriteErrorKind.Unsupported, message, Operation: step.Operation), message);
             }
         }
 

@@ -118,7 +118,7 @@ namespace FWO.Services.Workflow
                 return;
             }
 
-            using IDisposable graphCacheScope = RulePositioningGraphCacheScope.Begin();
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             await RecordStateChangeExecution(statefulObject, scope);
             await ActivateRulePositioningForCreation(statefulObject, scope, creatingRequestTask);
 
@@ -284,6 +284,8 @@ namespace FWO.Services.Workflow
                 return;
             }
 
+            // implementation tasks created by the action share one rule positioning time limit
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             switch (action.ActionType)
             {
                 case nameof(StateActionTypes.AutoPromote):
@@ -447,7 +449,8 @@ namespace FWO.Services.Workflow
                     ++BundledDelegations;
                 }
 
-                RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters);
+                RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters,
+                    WorkflowActionRequestTimeout);
                 DisplayWorkflowActionMessages(response.Data?.Messages);
                 if (!response.IsSuccessful || response.Data?.Success != true)
                 {

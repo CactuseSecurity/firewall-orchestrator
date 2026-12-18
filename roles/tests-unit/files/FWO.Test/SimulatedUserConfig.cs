@@ -40,6 +40,7 @@ namespace FWO.Test
 
         public static Dictionary<string, string> DummyTranslate = new()
         {
+            {"autodiscovery_query_failed", "Autodiscovery failed for {0}: {1}"},
             {"Rules","Rules Report"},
             {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},

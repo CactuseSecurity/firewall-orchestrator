@@ -411,6 +411,295 @@ namespace FWO.Test
             Assert.That(messages[0].ErrorFlag, Is.False);
             Assert.That(messages[0].Message, Does.Contain(new SimulatedUserConfig().GetText("orphaned_entries_removed")));
         }
+
+        [Test]
+        public async Task SelectionChanges_ClearResultsAndReloadOrphanedViews()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            int initialOwnerQueries = api.ConnectionsQueryCount;
+
+            SetPrivateField(component, "orphanedView", true);
+            await InvokePrivateTask(component, "OnOrphanedViewChanged");
+            Assert.That(api.ConnectionsQueryCount, Is.GreaterThan(initialOwnerQueries));
+
+            SetPrivateField(component, "orphanedView", false);
+            await InvokePrivateTask(component, "OnOrphanedViewChanged");
+            await (Task)GetPrivateMethod("ARChanged", typeof(ModellingAppRole)).Invoke(component, [null])!;
+            await (Task)GetPrivateMethod("AppServerChanged", typeof(ModellingAppServer)).Invoke(component, [null])!;
+            await (Task)GetPrivateMethod("NetworkAreaChanged", typeof(ModellingNetworkArea)).Invoke(component, [null])!;
+            await (Task)GetPrivateMethod("ServiceGroupChanged", typeof(ModellingServiceGroup)).Invoke(component, [null])!;
+            await (Task)GetPrivateMethod("ServiceChanged", typeof(ModellingService)).Invoke(component, [null])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundConnections"), Is.Empty);
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundAppServerConnections"), Is.Empty);
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundNetworkAreaConnections"), Is.Empty);
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundServiceGroupConnections"), Is.Empty);
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundServiceConnections"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task OrphanedSelectionChanges_ReloadMatchingOwnerConnections()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            SetPrivateField(component, "orphanedView", true);
+
+            await (Task)GetPrivateMethod("ARChanged", typeof(ModellingAppRole)).Invoke(component,
+                [new ModellingAppRole { Id = 21 }])!;
+            await (Task)GetPrivateMethod("AppServerChanged", typeof(ModellingAppServer)).Invoke(component,
+                [new ModellingAppServer { Id = 31 }])!;
+            await (Task)GetPrivateMethod("NetworkAreaChanged", typeof(ModellingNetworkArea)).Invoke(component,
+                [new ModellingNetworkArea { Id = 41 }])!;
+            await (Task)GetPrivateMethod("ServiceGroupChanged", typeof(ModellingServiceGroup)).Invoke(component,
+                [new ModellingServiceGroup { Id = 51 }])!;
+            await (Task)GetPrivateMethod("ServiceChanged", typeof(ModellingService)).Invoke(component,
+                [new ModellingService { Id = 61 }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.ConnectionsQueryCount, Is.GreaterThanOrEqualTo(4));
+                Assert.That(api.ResolvedConnectionsQueryCount, Is.GreaterThanOrEqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task MissingOwnerAndInterfaceHandler_ReturnEmptyConnections()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            SetPrivateField<FwoOwner?>(component, "SelectedOwner", null);
+            FieldInfo handlerField = typeof(MonitorModelling).GetField("HandlerBase", BindingFlags.NonPublic | BindingFlags.Instance)!
+                ?? throw new MissingFieldException(typeof(MonitorModelling).FullName, "HandlerBase");
+            handlerField.SetValue(component, null);
+
+            List<ModellingConnection> ownerConnections = await (Task<List<ModellingConnection>>)GetPrivateMethod("LoadConnectionsForOwner")
+                .Invoke(component, null)!;
+            List<ModellingConnection> resolvedConnections = await (Task<List<ModellingConnection>>)GetPrivateMethod("LoadResolvedConnectionsForOwner")
+                .Invoke(component, null)!;
+            await (Task)GetPrivateMethod("ApplyUsedInterfaces", typeof(List<ModellingConnection>)).Invoke(component,
+                [new List<ModellingConnection> { new() { UsedInterfaceId = 900 } }])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ownerConnections, Is.Empty);
+                Assert.That(resolvedConnections, Is.Empty);
+                Assert.That(api.ConnectionByIdQueryCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task ApplyUsedInterfaces_ResolvesOnlyConnectionsWithInterfaceIds()
+        {
+            MonitorModellingTestApiConn api = new();
+            api.ConnectionByIdResponses[900] = new ModellingConnection { Id = 900 };
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            List<ModellingConnection> connections = [new() { Id = 1, UsedInterfaceId = 900 }, new() { Id = 2 }];
+
+            await (Task)GetPrivateMethod("ApplyUsedInterfaces", typeof(List<ModellingConnection>)).Invoke(component,
+                [connections])!;
+
+            Assert.That(api.ConnectionByIdQueryCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task FailedOwnerFetch_IsReportedDuringInitialization()
+        {
+            MonitorModellingTestApiConn api = new() { FailQuery = OwnerQueries.getOwners };
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            List<string> messages = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+
+            Assert.That(messages, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task FailedBulkRemoval_IsReportedAndRestoresOwner()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            api.FailQuery = ModellingQueries.getConnections;
+            List<string> messages = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+
+            await InvokePrivateTask(component, "RemoveAllOrphans");
+
+            Assert.That(messages, Does.Contain("Delete"));
+        }
+
+        [Test]
+        public async Task RenderedOrphanedToggle_ShowsBulkRemovalAction()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            RenderComponent(context, api);
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<MonitorModelling>());
+            IRenderedComponent<MonitorModelling> page = root.FindComponent<MonitorModelling>();
+
+            Assert.That(page.FindAll("button.btn-danger.ms-2"), Is.Empty);
+            await page.Find("#cbx_orphaned").ChangeAsync(true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(page.Instance, "orphanedView"), Is.True);
+                Assert.That(page.FindAll("button.btn-danger.ms-2"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task LoadConnectionsByIds_DeduplicatesAndSkipsMissingConnections()
+        {
+            MonitorModellingTestApiConn api = new();
+            api.ConnectionByIdResponses[5] = new ModellingConnection { Id = 5 };
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+
+            Task<List<ModellingConnection>> task = (Task<List<ModellingConnection>>)GetPrivateMethod("LoadConnectionsByIds", typeof(IEnumerable<long>))
+                .Invoke(component, [new long[] { 5, 5, 6 }])!;
+            List<ModellingConnection> found = await task;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(found.Select(connection => connection.Id), Is.EqualTo(new long[] { 5 }));
+                Assert.That(api.ConnectionByIdQueryCount, Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task OrphanedView_ExtractsFieldsFromUsedInterface()
+        {
+            MonitorModellingTestApiConn api = new();
+            ModellingConnection usedInterface = new()
+            {
+                Id = 900,
+                SourceAppRoles = [new ModellingAppRoleWrapper { Content = new ModellingAppRole { Id = 21, GroupType = (int)ModellingTypes.ModObjectType.AppRole } }],
+                SourceAppServers = [new ModellingAppServerWrapper { Content = new ModellingAppServer { Id = 31 } }],
+                SourceAreas = [new ModellingNetworkAreaWrapper { Content = new ModellingNetworkArea { Id = 41 } }],
+                Services = [new ModellingServiceWrapper { Content = new ModellingService { Id = 61 } }],
+                ServiceGroups = [new ModellingServiceGroupWrapper { Content = new ModellingServiceGroup { Id = 51 } }]
+            };
+            api.ConnectionByIdResponses[900] = usedInterface;
+            ModellingConnection connection = new(usedInterface) { Id = 901, UsedInterfaceId = 900 };
+            api.OwnerConnections = [connection];
+            api.ResolvedOwnerConnections = [connection];
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+
+            SetPrivateField(component, "orphanedView", true);
+            await InvokePrivateTask(component, "OnOrphanedViewChanged");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundConnections"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundAppServerConnections"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundNetworkAreaConnections"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundServiceGroupConnections"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<ModellingConnection>>(component, "FoundServiceConnections"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task SingleOrphanRemoval_ReloadsEachObjectView()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            ModellingConnection connection = new()
+            {
+                Id = 99,
+                SourceAppRoles = [new ModellingAppRoleWrapper { Content = new ModellingAppRole { Id = 21 } }],
+                SourceAppServers = [new ModellingAppServerWrapper { Content = new ModellingAppServer { Id = 31 } }],
+                SourceAreas = [new ModellingNetworkAreaWrapper { Content = new ModellingNetworkArea { Id = 41 } }],
+                Services = [new ModellingServiceWrapper { Content = new ModellingService { Id = 61 } }],
+                ServiceGroups = [new ModellingServiceGroupWrapper { Content = new ModellingServiceGroup { Id = 51 } }]
+            };
+
+            foreach (string method in new[] { "RemoveOrphanedAppRole", "RemoveOrphanedAppServer", "RemoveOrphanedNetworkArea", "RemoveOrphanedServiceGroup", "RemoveOrphanedService" })
+            {
+                await (Task)GetPrivateMethod(method, typeof(ModellingConnection)).Invoke(component, [connection])!;
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.RemoveNwGroupCalls, Is.EqualTo(2));
+                Assert.That(api.RemoveAppServerCalls, Is.EqualTo(1));
+                Assert.That(api.RemoveServiceGroupCalls, Is.EqualTo(1));
+                Assert.That(api.RemoveServiceCalls, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task SelectionQueryFailures_ReportErrors()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            List<string> messages = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+
+            foreach ((string method, Type type, object selection, string query) in new (string, Type, object, string)[]
+            {
+                ("ARChanged", typeof(ModellingAppRole), new ModellingAppRole { Id = 21 }, ModellingQueries.getConnectionsForNwGroup),
+                ("AppServerChanged", typeof(ModellingAppServer), new ModellingAppServer { Id = 31 }, ModellingQueries.getConnectionIdsForAppServer),
+                ("NetworkAreaChanged", typeof(ModellingNetworkArea), new ModellingNetworkArea { Id = 41 }, ModellingQueries.getConnectionsResolved),
+                ("ServiceGroupChanged", typeof(ModellingServiceGroup), new ModellingServiceGroup { Id = 51 }, ModellingQueries.getConnectionIdsForServiceGroup),
+                ("ServiceChanged", typeof(ModellingService), new ModellingService { Id = 61 }, ModellingQueries.getConnectionIdsForService)
+            })
+            {
+                api.FailQuery = query;
+                await (Task)GetPrivateMethod(method, type).Invoke(component, [selection])!;
+            }
+
+            Assert.That(messages, Is.EqualTo(new List<string> { "Select", "Select", "Select", "Select", "Select" }));
+        }
+
+        [Test]
+        public async Task RemovalFailures_ReportErrorsWithoutCountingRemovedObjects()
+        {
+            MonitorModellingTestApiConn api = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, api);
+            List<string> messages = [];
+            SetPrivateProperty(component, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, title, _, _) => messages.Add(title)));
+            ModellingConnection connection = new()
+            {
+                Id = 99,
+                SourceAppRoles = [new ModellingAppRoleWrapper { Content = new ModellingAppRole { Id = 21 } }],
+                SourceAppServers = [new ModellingAppServerWrapper { Content = new ModellingAppServer { Id = 31 } }],
+                SourceAreas = [new ModellingNetworkAreaWrapper { Content = new ModellingNetworkArea { Id = 41 } }],
+                Services = [new ModellingServiceWrapper { Content = new ModellingService { Id = 61 } }],
+                ServiceGroups = [new ModellingServiceGroupWrapper { Content = new ModellingServiceGroup { Id = 51 } }]
+            };
+
+            foreach ((string method, string query) in new (string, string)[]
+            {
+                ("RemoveOrphanedAppRole", ModellingQueries.removeNwGroupFromConnection),
+                ("RemoveOrphanedAppServer", ModellingQueries.removeAppServerFromConnection),
+                ("RemoveOrphanedNetworkArea", ModellingQueries.removeNwGroupFromConnection),
+                ("RemoveOrphanedServiceGroup", ModellingQueries.removeServiceGroupFromConnection),
+                ("RemoveOrphanedService", ModellingQueries.removeServiceFromConnection)
+            })
+            {
+                api.FailQuery = query;
+                int removed = await (Task<int>)GetPrivateMethod(method, typeof(ModellingConnection), typeof(bool))
+                    .Invoke(component, [connection, false])!;
+                Assert.That(removed, Is.Zero);
+            }
+
+            Assert.That(messages, Is.EqualTo(new List<string> { "Delete", "Delete", "Delete", "Delete", "Delete" }));
+        }
     }
 
     internal sealed class MonitorModellingTestApiConn : SimulatedApiConnection
@@ -434,6 +723,7 @@ namespace FWO.Test
         public List<ModellingConnection> OwnerConnections { get; set; } = [];
         public List<ModellingConnection> ResolvedOwnerConnections { get; set; } = [];
         public Dictionary<long, ModellingConnection> ConnectionByIdResponses { get; set; } = [];
+        public string? FailQuery { get; set; }
         private static readonly List<FwoOwner> kOwners = [new FwoOwner { Id = 11, Name = "Owner 1" }];
         private static readonly List<ModellingAppRole> kAppRoles = [new ModellingAppRole { Id = 21, Name = "AppRole 1" }];
         private static readonly List<ModellingAppServer> kAppServers = [new ModellingAppServer { Id = 31, Name = "AppServer 1", Ip = "192.0.2.31/32" }];
@@ -443,6 +733,10 @@ namespace FWO.Test
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FailQuery)
+            {
+                throw new InvalidOperationException("query failed");
+            }
             if (typeof(QueryResponseType) == typeof(List<FwoOwner>))
             {
                 if (query == OwnerQueries.getOwners)

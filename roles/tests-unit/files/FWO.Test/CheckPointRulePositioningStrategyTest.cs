@@ -831,6 +831,126 @@ internal class CheckPointRulePositioningStrategyTest
     private static PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue> StructuralRecipe() =>
         new(new EndOfBlock(new CheckPointLayerScopeBlock(CheckPointLayerSelector.InitialLayer())));
 
+    [Test]
+    public async Task CalculateAsync_GatewaysSharingTheGraphGetOneCalculationPerOperation()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        (RulePositioningContext first, RulePositioningContext second) = ContextsOfTwoGateways();
+
+        RulePositioningResult firstResult;
+        RulePositioningResult secondResult;
+        using (RulePositioningOperationScope.Begin())
+        {
+            firstResult = await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+            secondResult = await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Graph.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.Services.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.Guards.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.RootExecutionCount, Is.EqualTo(1));
+            Assert.That(secondResult, Is.SameAs(firstResult));
+            Assert.That(firstResult, Is.TypeOf<RulePositioningSuccess>());
+        });
+    }
+
+    [Test]
+    public async Task CalculateAsync_WithoutOperationScopeCalculatesEveryGateway()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        (RulePositioningContext first, RulePositioningContext second) = ContextsOfTwoGateways();
+
+        await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+        await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Services.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Guards.CallCount, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task CalculateAsync_OtherRequestTaskOnTheSameGraphIsCalculatedAgain()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        RulePositioningContext first = ValidContext();
+        WfReqTask otherRequestTask = new()
+        {
+            Id = first.ParentRequestTask.Id + 1,
+            TicketId = first.ParentRequestTask.TicketId,
+            TaskNumber = 2,
+            TaskType = first.ParentRequestTask.TaskType,
+            RequestAction = first.ParentRequestTask.RequestAction,
+            ManagementId = first.ParentRequestTask.ManagementId,
+            OnManagement = first.ParentRequestTask.OnManagement
+        };
+        otherRequestTask.SetDeviceList([kGatewayId]);
+        WfImplTask otherImplementationTask = new(first.ImplementationTask) { Id = first.ImplementationTask.Id + 1, ReqTaskId = otherRequestTask.Id };
+        RulePositioningContext second = first with
+        {
+            ParentRequestTask = otherRequestTask,
+            ImplementationTask = otherImplementationTask,
+            TicketRequestTasks = [first.ParentRequestTask, otherRequestTask]
+        };
+
+        using (RulePositioningOperationScope.Begin())
+        {
+            await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+            await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Graph.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.RootExecutionCount, Is.EqualTo(2));
+        });
+    }
+
+    /// <summary>Contexts of one request task on two gateways whose graph readers return the same graph.</summary>
+    private static (RulePositioningContext First, RulePositioningContext Second) ContextsOfTwoGateways()
+    {
+        const int secondGatewayId = kGatewayId + 1;
+        RulePositioningContext first = ValidContext();
+        first.ParentRequestTask.SetDeviceList([kGatewayId, secondGatewayId]);
+        WfImplTask secondImplementationTask = new(first.ImplementationTask)
+        {
+            Id = first.ImplementationTask.Id + 1,
+            DeviceId = secondGatewayId
+        };
+        Device secondGateway = new()
+        {
+            Id = secondGatewayId,
+            DeviceType = first.TargetGateway.DeviceType,
+            Management = first.TargetManagement
+        };
+        RulePositioningContext second = first with { ImplementationTask = secondImplementationTask, TargetGateway = secondGateway };
+        return (first, second);
+    }
+
     private static RulePositioningContext ValidContext(
         int managementId = kManagementId,
         int gatewayId = kGatewayId)

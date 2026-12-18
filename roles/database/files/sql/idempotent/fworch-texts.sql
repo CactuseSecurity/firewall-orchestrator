@@ -8532,12 +8532,16 @@ INSERT INTO txt VALUES ('H5484a', 'German',  'Benachrichtigungen &uuml;ber NAT-R
     werden die Benachrichtigungen versendet, je nach Typ mit dem Report als Html in der Email oder als Anhang (ein CSV-Anhang ist f&uuml;r diesen Report nicht m&ouml;glich).
     Solche Objekt&auml;nderungen werden unabh&auml;ngig von der Einstellung zum Einschlie&szlig;en von Objekt&auml;nderungen gemeldet, da sie die NAT-Regeln ver&auml;ndern.
     Es gelten dieselben Trigger-Einstellungen wie f&uuml;r die &Auml;nderungsbenachrichtigungen.
+    Enthalten die Importe nur NAT-Regel&auml;nderungen, werden sie nur &uuml;ber diese Benachrichtigungen gemeldet und nicht zus&auml;tzlich &uuml;ber die &Auml;nderungsbenachrichtigungen.
+    Sind hier keine Benachrichtigungen angelegt, enthalten die &Auml;nderungsbenachrichtigungen in diesem Fall den Changes: NAT Report.
 ');
 INSERT INTO txt VALUES ('H5484a', 'English', 'NAT rule change notifications: If notifications are defined here, a Changes: NAT report is created after every import with changes.
     The notifications are only sent if this report contains NAT rule changes or changes of objects, services or users used in NAT rules (directly or as group member),
     depending on their type with the report as Html in the email body or as attachment (a CSV attachment is not available for this report).
     Such object changes are notified regardless of the setting for including object changes, as they change the NAT rules.
     The same trigger settings as for the change notifications apply.
+    If the imports only contain NAT rule changes, these are only reported by these notifications and not additionally by the change notifications.
+    If no notifications are defined here, the change notifications carry the Changes: NAT report in this case.
 ');
 INSERT INTO txt VALUES ('H5485', 'German',  '&Auml;nderungsbenachrichtigungs-Intervall (in Sekunden): Zeit zwischen den Checks auf importierte &Auml;nderungen.');
 INSERT INTO txt VALUES ('H5485', 'English', 'Change notification sleep time (in seconds): Time between the checks for imported changes.');

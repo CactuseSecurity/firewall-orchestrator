@@ -416,7 +416,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void UseNatChangesReportForRuleChanges_OnlyWhenImportsContainNothingButNatRuleChanges()
+        public void ImportsContainOnlyNatChanges_OnlyWhenImportsContainNothingButNatRuleChanges()
         {
             ReportChanges emptyRuleChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [] });
             ReportChanges ruleChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [new RuleChange()] });
@@ -428,12 +428,84 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", emptyRuleChanges, natChanges), Is.True);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", ruleChanges, natChanges), Is.False);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", objectChangesOnly, natChanges), Is.False, "object changes keep the rule changes report");
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", emptyRuleChanges, emptyNatChanges), Is.False);
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", noChangeReport), Is.False, "simple text notifications or failed generation");
-                Assert.That(InvokePrivateStatic<bool>("UseNatChangesReportForRuleChanges", noNatReport), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", emptyRuleChanges, natChanges), Is.True);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", ruleChanges, natChanges), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", objectChangesOnly, natChanges), Is.False, "object changes keep the rule changes report");
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", emptyRuleChanges, emptyNatChanges), Is.False);
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", noChangeReport), Is.False, "failed generation");
+                Assert.That(InvokePrivateStatic<bool>("ImportsContainOnlyNatChanges", noNatReport), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// Imports with NAT rule changes only must not be reported by both the rule change and the NAT rule change notifications.
+        /// </summary>
+        [TestCase(false, false, true, "RuleChanges")]
+        [TestCase(false, false, false, "RuleChanges")]
+        [TestCase(true, false, true, "RuleChanges")]
+        [TestCase(true, false, false, "RuleChanges")]
+        [TestCase(true, true, false, "NatChanges")]
+        [TestCase(true, true, true, "None")]
+        public void ChooseRuleChangeNotificationContent_ReportsNatOnlyChangesOnce(bool ruleChangesReportEmpty, bool natReportHasChanges,
+            bool natChangeNotificationsConfigured, string expectedContent)
+        {
+            ReportChanges changeReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = ruleChangesReportEmpty ? [] : [new RuleChange()] });
+            ReportChanges natReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = natReportHasChanges ? [new RuleChange()] : [] });
+
+            object content = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", changeReport, natReport, natChangeNotificationsConfigured);
+
+            Assert.That(content.ToString(), Is.EqualTo(expectedContent));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ChooseRuleChangeNotificationContent_MissingReport_KeepsRuleChanges(bool natChangeNotificationsConfigured)
+        {
+            ReportChanges emptyReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [] });
+            ReportChanges natChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [new RuleChange()] });
+
+            object missingChangeReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", null, natChanges, natChangeNotificationsConfigured);
+            object missingNatReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", emptyReport, null, natChangeNotificationsConfigured);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(missingChangeReport.ToString(), Is.EqualTo("RuleChanges"), "NAT-only changes cannot be recognized without rule changes report");
+                Assert.That(missingNatReport.ToString(), Is.EqualTo("RuleChanges"), "NAT-only changes cannot be recognized without NAT changes report");
+            });
+        }
+
+        /// <summary>
+        /// With NAT rule change notifications configured, the rule changes report is needed to recognize imports with NAT
+        /// rule changes only, even if all rule change notifications are simple texts without report.
+        /// </summary>
+        [Test]
+        public void Run_SimpleTextRuleNotificationsWithNatNotifications_GeneratesBothReports()
+        {
+            using CancellationTokenSource cancellationTokenSource = new();
+            int reportGenerations = 0;
+            ImportChangeNotifierTestApiConn apiConnection = new()
+            {
+                ImportsToNotify = [CreateImport(11L, 1, "mgmt-a", new DateTime(2026, 7, 14, 8, 0, 0), 2)],
+                Notifications = [new FwoNotification { Id = 1, Layout = NotificationLayout.SimpleText }],
+                NatNotifications = [new FwoNotification { Id = 2, Layout = NotificationLayout.SimpleText }],
+                OnDevicesQuery = () =>
+                {
+                    // stop at the second report generation, before any notification is sent
+                    if (++reportGenerations == 2)
+                    {
+                        cancellationTokenSource.Cancel();
+                        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                    }
+                }
+            };
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.DevicesQueryCalls, Is.EqualTo(2), "rule changes and NAT changes reports are generated");
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(0));
             });
         }
 

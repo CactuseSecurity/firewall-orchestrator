@@ -214,6 +214,9 @@ namespace FWO.Test
                 Assert.That(loggedEntries[0], Does.Contain("Implementation started for App A"));
                 Assert.That(loggedEntries[1], Does.Contain("Implementation started for App B"));
                 Assert.That(apiConn.UpdatedNotificationLastSentIds, Is.EqualTo(new List<int> { kOwnerRecipientNotificationId }));
+                // the recipient data is loaded once for the notification, not once per owner
+                Assert.That(apiConn.Queries.Count(query => query == OwnerQueries.getOwnerResponsibleTypes), Is.EqualTo(1));
+                Assert.That(apiConn.Queries.Count(query => query == AuthQueries.getUserEmails), Is.EqualTo(1));
             });
         }
 

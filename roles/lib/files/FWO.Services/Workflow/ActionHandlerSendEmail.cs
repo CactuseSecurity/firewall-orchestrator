@@ -77,12 +77,14 @@ namespace FWO.Services.Workflow
                 await SetScope(statefulObject, scope, actionNotification);
                 WorkflowEmailContent? workflowContent = await CreateWorkflowEmailContent(emailActionParams, statefulObject, scope);
                 WfStatefulObject placeholderObject = WorkflowPlaceholderObject(statefulObject);
+                // one helper per notification: its recipient data (responsible types, user emails, groups) and the
+                // scoped users set above apply to every owner, which is passed per send
+                EmailHelper emailHelper = new(apiConnection, wfHandler.MiddlewareClient, wfHandler.userConfig, wfHandler.DisplayMessage, UserGroups, useInMwServer, workflowRecipientResolver);
+                await emailHelper.Init(ScopedUserTo, ScopedUserCc, ScopedUserBcc, ScopedUserEmailTo, ScopedUserEmailCc, ScopedUserEmailBcc,
+                    wfHandler.ActTicket.Requester?.Name);
                 foreach (FwoOwner? recipientOwner in await ResolveRecipientOwners(actionNotification, statefulObject, scope, actionOwner))
                 {
                     ++attemptedEmailCount;
-                    EmailHelper emailHelper = new(apiConnection, wfHandler.MiddlewareClient, wfHandler.userConfig, wfHandler.DisplayMessage, UserGroups, useInMwServer, workflowRecipientResolver);
-                    await emailHelper.Init(ScopedUserTo, ScopedUserCc, ScopedUserBcc, ScopedUserEmailTo, ScopedUserEmailCc, ScopedUserEmailBcc,
-                        wfHandler.ActTicket.Requester?.Name);
                     WorkflowEmailDeliveryResult deliveryResult = await emailHelper.SendWorkflowActionEmail(actionNotification, statefulObject, recipientOwner, userGrpDn, workflowContent,
                         placeholderObject, placeholderData);
                     if (deliveryResult == WorkflowEmailDeliveryResult.Failed)

@@ -283,7 +283,8 @@ namespace FWO.Services.Modelling
 
         /// <summary>
         /// Deletes the time object asked for: it is only marked removed, so that removed connections keep referring to it
-        /// and its name stays taken. The API refuses it while an active connection uses the time object.
+        /// and its name stays taken. The API refuses it while an active connection uses the time object. It also leaves the
+        /// library of the app, so that it does not come back there when another app reactivates it.
         /// </summary>
         public async Task Delete()
         {
@@ -294,6 +295,7 @@ namespace FWO.Services.Modelling
                     displayMessageInUi(null, userConfig.GetText("delete_time_object"), userConfig.GetText("E9050"), true);
                     return;
                 }
+                await apiConnection.SendQueryAsync<object>(ModellingQueries.removeSelectedTimeObject, new { appId = application.Id, timeObjectId = ActTimeObject.Id });
                 TimeObjects.RemoveAll(timeObject => timeObject.Id == ActTimeObject.Id);
                 DeleteMode = false;
             }
@@ -363,8 +365,12 @@ namespace FWO.Services.Modelling
             }
             if (TimeObjects.All(timeObject => timeObject.Id != samePeriod.Id))
             {
-                // selected first, as the API lets an app change only time objects in its library or used by its connections
-                await SelectForApp(samePeriod.Id);
+                // selected first, as the API lets an app change only time objects in its library or used by its connections;
+                // a removed time object is not listed, but the app may still hold it from before it was removed
+                if (!await IsSelectedForApp(samePeriod.Id))
+                {
+                    await SelectForApp(samePeriod.Id);
+                }
                 if (samePeriod.Removed && !await Reactivate(samePeriod))
                 {
                     return null;
@@ -402,6 +408,14 @@ namespace FWO.Services.Modelling
         private async Task SelectForApp(int timeObjectId)
         {
             await apiConnection.SendQueryAsync<object>(ModellingQueries.addSelectedTimeObject, new { appId = application.Id, timeObjectId });
+        }
+
+        /// <summary>Whether the library of the app holds the time object; an entry may only exist once.</summary>
+        private async Task<bool> IsSelectedForApp(int timeObjectId)
+        {
+            List<TimeObjectSelection> selections = await apiConnection.SendQueryAsync<List<TimeObjectSelection>>(ModellingQueries.getSelectedTimeObject,
+                new { appId = application.Id, timeObjectId });
+            return selections.Count > 0;
         }
 
         /// <summary>The entered start: none for "immediately", and none for a day not in the future either.</summary>
@@ -490,5 +504,15 @@ namespace FWO.Services.Modelling
     {
         [Newtonsoft.Json.JsonProperty("time_obj_name"), System.Text.Json.Serialization.JsonPropertyName("time_obj_name")]
         public string Name { get; set; } = "";
+    }
+
+    /// <summary>Entry of a time object in the library of an app.</summary>
+    public class TimeObjectSelection
+    {
+        [Newtonsoft.Json.JsonProperty("app_id"), System.Text.Json.Serialization.JsonPropertyName("app_id")]
+        public int AppId { get; set; }
+
+        [Newtonsoft.Json.JsonProperty("time_object_id"), System.Text.Json.Serialization.JsonPropertyName("time_object_id")]
+        public int TimeObjectId { get; set; }
     }
 }

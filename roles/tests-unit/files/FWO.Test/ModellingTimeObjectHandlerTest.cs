@@ -29,6 +29,8 @@ namespace FWO.Test
             public List<ModellingConnection> Usage { get; set; } = [];
             /// <summary>Whether the API refuses changes, as its permission filter matches no row (no result).</summary>
             public bool RefusesChanges { get; set; }
+            /// <summary>Library entries (app, time object); like the primary key of the table, an entry may only exist once.</summary>
+            public HashSet<(int AppId, int TimeObjectId)> Selections { get; } = [];
             public List<string> Queries { get; } = [];
             public object? LastVariables { get; private set; }
             public Dictionary<string, object?> VariablesByQuery { get; } = [];
@@ -39,7 +41,7 @@ namespace FWO.Test
                 Queries.Add(query);
                 LastVariables = variables;
                 VariablesByQuery[query] = variables;
-                object result = query switch
+                object? result = query switch
                 {
                     _ when query == ModellingQueries.getTimeObjectsByEndDate => SameEnd,
                     _ when query == ModellingQueries.getTimeObjectsByName => ByName,
@@ -48,16 +50,35 @@ namespace FWO.Test
                     _ when query == ModellingQueries.getTimeObjectsForApp => new List<ModellingTimeObject> { new() { Id = 1, Name = "20301231", EndDate = kEnd } },
                     _ when query == ModellingQueries.newTimeObject => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 42 }] },
                     _ when query == ModellingQueries.updateTimeObject || query == ModellingQueries.updateTimeObjectRemoved => Updated(variables),
-                    _ when query == ModellingQueries.addSelectedTimeObject => new object(),
-                    _ when query == ModellingQueries.removeSelectedTimeObject => new object(),
+                    _ when query == ModellingQueries.addSelectedTimeObject => AddSelection(variables),
+                    _ when query == ModellingQueries.removeSelectedTimeObject => Selections.Remove(Selection(variables)),
+                    _ when query == ModellingQueries.getSelectedTimeObject => SelectionsOf(variables),
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };
-                return Task.FromResult((QueryResponseType)result);
+                return Task.FromResult((QueryResponseType)result!);
+            }
+
+            private List<TimeObjectSelection> SelectionsOf(object? variables)
+            {
+                (int appId, int timeObjectId) = Selection(variables);
+                return Selections.Contains((appId, timeObjectId)) ? [new() { AppId = appId, TimeObjectId = timeObjectId }] : [];
+            }
+
+            private static (int AppId, int TimeObjectId) Selection(object? variables) =>
+                ((int)Variable(variables, "appId")!, (int)Variable(variables, "timeObjectId")!);
+
+            private object AddSelection(object? variables)
+            {
+                if (!Selections.Add(Selection(variables)))
+                {
+                    throw new InvalidOperationException("duplicate key value violates unique constraint selected_time_objects_pkey");
+                }
+                return new object();
             }
 
             public static object? Variable(object? variables, string name) => variables?.GetType().GetProperty(name)?.GetValue(variables);
 
-            private object Updated(object? variables) => RefusesChanges ? null! : new ReturnId { UpdatedId = (int)Variable(variables, "id")! };
+            private ReturnId? Updated(object? variables) => RefusesChanges ? null : new ReturnId { UpdatedId = (int)Variable(variables, "id")! };
         }
 
         private static UserConfig Config(string namingConvention = "")
@@ -341,6 +362,54 @@ namespace FWO.Test
                     Is.LessThan(apiConnection.Queries.IndexOf(ModellingQueries.updateTimeObjectRemoved)), "selected first, so that the API allows the change");
                 Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.updateTimeObjectRemoved], "removed"), Is.EqualTo(false));
                 Assert.That(handler.TimeObjects, Has.Member(removed));
+            });
+        }
+
+        [Test]
+        public async Task Save_RecreatingADeletedTimeObjectReactivatesItWithoutADuplicateEntry()
+        {
+            TimeObjectApiConnection apiConnection = new();
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = kEnd;
+            ModellingTimeObject created = (await handler.Save())!;
+            await handler.RequestDelete(created);
+            await handler.Delete();
+            bool entryAfterDelete = apiConnection.Selections.Contains((kAppId, created.Id));
+            apiConnection.SameEnd = [new() { Id = created.Id, Name = created.Name, EndDate = kEnd, Removed = true }];
+
+            handler.Create();
+            handler.EndDate = kEnd;
+            ModellingTimeObject? recreated = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(entryAfterDelete, Is.False, "deleting also leaves the library of the app");
+                Assert.That(recreated?.Id, Is.EqualTo(created.Id));
+                Assert.That(recreated?.Removed, Is.False);
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConnection.Selections, Does.Contain((kAppId, created.Id)));
+            });
+        }
+
+        [Test]
+        public async Task Save_ReactivatingKeepsTheEntryTheAppStillHolds()
+        {
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [new() { Id = 7, Name = "20301231", EndDate = kEnd, Removed = true }] };
+            apiConnection.Selections.Add((kAppId, 7));
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = kEnd;
+
+            ModellingTimeObject? saved = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved?.Id, Is.EqualTo(7));
+                Assert.That(saved?.Removed, Is.False);
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.addSelectedTimeObject), "an entry from before the deletion is kept");
+                Assert.That(handler.TimeObjects.Single().Id, Is.EqualTo(7));
             });
         }
 

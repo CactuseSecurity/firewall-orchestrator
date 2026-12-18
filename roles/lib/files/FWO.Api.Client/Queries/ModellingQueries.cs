@@ -128,6 +128,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateTimeObjectRemoved;
         public static readonly string updateConnectionTimeObject;
         public static readonly string addSelectedTimeObject;
+        public static readonly string getSelectedTimeObject;
         public static readonly string removeSelectedTimeObject;
         public static readonly string getManagementTimeObjects;
         public static readonly string getManagementServicesByName;
@@ -278,6 +279,7 @@ namespace FWO.Api.Client.Queries
                 updateTimeObjectRemoved = GetQueryText("modelling/updateTimeObjectRemoved.graphql");
                 updateConnectionTimeObject = GetQueryText("modelling/updateConnectionTimeObject.graphql");
                 addSelectedTimeObject = GetQueryText("modelling/addSelectedTimeObject.graphql");
+                getSelectedTimeObject = GetQueryText("modelling/getSelectedTimeObject.graphql");
                 removeSelectedTimeObject = GetQueryText("modelling/removeSelectedTimeObject.graphql");
                 getManagementTimeObjects = GetQueryText("modelling/getManagementTimeObjects.graphql");
                 getManagementServicesByName = GetQueryText("modelling/getManagementServicesByName.graphql");

@@ -97,6 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_modelling_nwobject_connection_connection_id ON mo
 CREATE INDEX IF NOT EXISTS idx_modelling_nwgroup_connection_connection_id ON modelling.nwgroup_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_connection_connection_id ON modelling.service_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_group_connection_connection_id ON modelling.service_group_connection (connection_id);
+CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_modelling_selected_connections_connection_id ON modelling.selected_connections (connection_id);
 
 Create index "IX_Relationship68" on "changelog_object" ("control_id");

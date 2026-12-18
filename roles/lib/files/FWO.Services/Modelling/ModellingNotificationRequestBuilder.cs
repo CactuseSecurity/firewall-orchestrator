@@ -4,29 +4,47 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.Logging;
 
 namespace FWO.Services.Modelling
 {
     public class ModellingNotificationRequestBuilder(UserConfig userConfig, List<ModellingHistoryEntry>? historyEntries = null, DateTime? lastRequestStartedAt = null)
     {
+        private const string kLogCategory = "Modelling Request";
         private readonly string stateMarker = ModIntegrationStateConfig.EffectiveMarker(userConfig.ModIntegrationStateMarker);
         private readonly HashSet<string> includedRequestStateNames = ModIntegrationStateConfig.IncludedRequestStateNames(userConfig.ModIntegrationStates);
         private readonly List<ModellingHistoryEntry> history = historyEntries ?? [];
 
+        /// <summary>
+        /// Builds the request tasks of the connections. Connections limited by a time object are left out: these requests
+        /// cannot carry the time, and a rule without it would be valid at all times.
+        /// </summary>
         public List<WfReqTask> BuildRequestTasks(List<ModellingConnection> connections, FwoOwner owner, int stateId)
         {
             int taskNumber = 1;
-            List<ModellingConnection> includedConnections = [.. connections
+            List<ModellingConnection> requestableConnections = WithoutTimeLimitedConnections(connections);
+            List<ModellingConnection> includedConnections = [.. requestableConnections
                 .Where(IsConnectionIncludedForRequest)
                 .OrderByDescending(connection => connection.IsCommonService)
                 .ThenBy(connection => connection.Id)];
-            List<ModellingConnection> groupConnections = [.. connections
+            List<ModellingConnection> groupConnections = [.. requestableConnections
                 .Where(connection => connection.NotAlreadyRequested() || includedConnections.Contains(connection))];
             return
             [
                 .. BuildGroupTasks(groupConnections, owner, stateId, ref taskNumber),
                 .. includedConnections.Select(connection => BuildAccessTask(connection, owner, stateId, taskNumber++))
             ];
+        }
+
+        /// <summary>The connections without time object; the others are noted in the log.</summary>
+        private static List<ModellingConnection> WithoutTimeLimitedConnections(List<ModellingConnection> connections)
+        {
+            List<ModellingConnection> timeLimited = [.. connections.Where(connection => connection.TimeObjectId != null && !connection.IsInterface)];
+            foreach (ModellingConnection connection in timeLimited)
+            {
+                Log.WriteInfo(kLogCategory, $"Connection {connection.Id} is not requested: its time object cannot be requested in this integration mode.");
+            }
+            return [.. connections.Except(timeLimited)];
         }
 
         private WfReqTask BuildAccessTask(ModellingConnection connection, FwoOwner owner, int stateId, int taskNumber)

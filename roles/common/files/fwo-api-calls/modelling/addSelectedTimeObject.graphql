@@ -1,0 +1,11 @@
+mutation addSelectedTimeObject(
+  $appId: Int!
+  $timeObjectId: Int!
+  ) {
+  insert_modelling_selected_time_objects(objects: {
+    app_id: $appId
+    time_object_id: $timeObjectId
+  }) {
+    affected_rows
+  }
+}

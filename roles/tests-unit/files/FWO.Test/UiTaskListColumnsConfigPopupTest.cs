@@ -10,8 +10,6 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Collections;
-using System.Reflection;
 
 namespace FWO.Test;
 
@@ -99,8 +97,7 @@ internal sealed class UiTaskListColumnsConfigPopupTest
         {
             Assert.That(rows, Has.Count.EqualTo(DefaultAccessKeys().Count));
             Assert.That(rows[0].Children[1].TextContent.Trim(), Is.EqualTo(userConfig.GetText(TaskListColumnLayout.AllColumns(kPhase, TaskListTable.Access)[0].TextKey)));
-            Assert.That(rows[0].QuerySelectorAll("button")[0].HasAttribute("disabled"), Is.True);
-            Assert.That(rows[^1].QuerySelectorAll("button")[1].HasAttribute("disabled"), Is.True);
+            Assert.That(rows.Select(row => row.GetAttribute("draggable")), Is.All.EqualTo("true"));
             Assert.That(zoneCheckbox.HasAttribute("disabled"), Is.True);
             Assert.That(zoneCheckbox.HasAttribute("checked"), Is.True);
             Assert.That(sourceCheckbox.HasAttribute("disabled"), Is.False);
@@ -115,7 +112,7 @@ internal sealed class UiTaskListColumnsConfigPopupTest
         IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
         List<string> defaultKeys = DefaultAccessKeys();
 
-        Rows(popup)[0].QuerySelectorAll("button")[1].Click();
+        RowDragSimulation.DragRow(() => Rows(popup), 0, 1);
         RowOf(popup, "owner").QuerySelector("input[type=checkbox]")!.Change(true);
         popup.Find("button.btn.btn-primary").Click();
 
@@ -171,13 +168,27 @@ internal sealed class UiTaskListColumnsConfigPopupTest
     }
 
     [Test]
+    public async Task Popup_MovesAColumnByDragAndDrop()
+    {
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
+        List<string> defaultKeys = DefaultAccessKeys();
+
+        RowDragSimulation.DragRow(() => Rows(popup), 3, 0);
+        popup.Find("button.btn.btn-primary").Click();
+
+        List<string> order = SavedPhase(savedValue).ForTable(kAccess).Order;
+        Assert.That(order.Take(4), Is.EqualTo(new List<string> { defaultKeys[3], defaultKeys[0], defaultKeys[1], defaultKeys[2] }));
+    }
+
+    [Test]
     public async Task Popup_MovesAColumnUp()
     {
         await using BunitContext context = CreateContext();
         IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
         List<string> defaultKeys = DefaultAccessKeys();
 
-        Rows(popup)[1].QuerySelectorAll("button")[0].Click();
+        RowDragSimulation.DragRow(() => Rows(popup), 1, 0);
         popup.Find("button.btn.btn-primary").Click();
 
         List<string> order = SavedPhase(savedValue).ForTable(kAccess).Order;
@@ -337,7 +348,7 @@ internal sealed class UiTaskListColumnsConfigPopupTest
             }
         };
 
-        Rows(popup)[0].QuerySelectorAll("button")[1].Click();
+        RowDragSimulation.DragRow(() => Rows(popup), 0, 1);
         popup.Render(parameters => parameters.Add(p => p.ConfigValue, otherConfig.ToConfigValue()));
         popup.Find("button.btn.btn-primary").Click();
 
@@ -346,21 +357,13 @@ internal sealed class UiTaskListColumnsConfigPopupTest
     }
 
     [Test]
-    public async Task Popup_DoesNotMoveTheFirstColumnUpOrTheLastColumnDown()
+    public async Task Popup_DoesNotOfferDraggingToNonAdmins()
     {
+        userConfig.User.Roles = [Roles.Auditor];
         await using BunitContext context = CreateContext();
         IRenderedComponent<TaskListColumnsConfigPopup> popup = RenderPopup(context);
-        Type popupType = typeof(TaskListColumnsConfigPopup);
-        IDictionary itemsByTable = (IDictionary)popupType.GetField("itemsByTable", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(popup.Instance)!;
-        IList items = (IList)itemsByTable[TaskListTable.Access]!;
-        MethodInfo move = popupType.GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-        // the buttons for these moves are disabled; this checks the guard behind them
-        move.Invoke(null, [items, 0, -1]);
-        move.Invoke(null, [items, items.Count - 1, 1]);
-        popup.Find("button.btn.btn-primary").Click();
-
-        Assert.That(SavedPhase(savedValue).ForTable(kAccess).Order, Is.EqualTo(DefaultAccessKeys()));
+        Assert.That(Rows(popup).Select(row => row.GetAttribute("draggable")), Is.All.EqualTo("false"));
     }
 
     [Test]

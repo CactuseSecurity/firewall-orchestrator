@@ -1014,7 +1014,7 @@ namespace FWO.Test
                 .Add(p => p.Display, true)
                 .Add(p => p.ConfigValue, new CreateRequestTaskSortConfig().ToConfigValue()));
 
-            List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.mt-2.align-items-center")];
+            List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.py-2.align-items-center")];
             List<AngleSharp.Dom.IElement> allRows = [.. popup.FindAll("div.form-group.row.mt-2")];
             AngleSharp.Dom.IElement allowSplitRow = FindElementByText(allRows, userConfig.GetText("allow_task_split"));
 
@@ -1060,11 +1060,11 @@ namespace FWO.Test
                 .Add(p => p.ConfigValue, new CreateRequestTaskSortConfig().ToConfigValue())
                 .Add(p => p.ConfigValueChanged, EventCallback.Factory.Create<string>(this, value => savedValue = value)));
 
-            popup.FindAll(".form-group.row.mt-2.align-items-center")[0].QuerySelectorAll("button")[1].Click();
+            RowDragSimulation.DragRow(() => popup.FindAll(".form-group.row.py-2.align-items-center"), 0, 1);
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(popup.FindAll(".form-group.row.mt-2.align-items-center")[0].TextContent,
+                Assert.That(popup.FindAll(".form-group.row.py-2.align-items-center")[0].TextContent,
                     Does.Contain(userConfig.GetText("group_modify") + userConfig.GetText("add_members")));
             });
 
@@ -1240,7 +1240,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task CreateRequestTaskSortConfigPopup_MoveItemUpMovesRowAndKeepsSavedOrder()
+        public async Task CreateRequestTaskSortConfigPopup_DraggedRowMovesAndKeepsSavedOrder()
         {
             await using BunitContext context = new();
             SimulatedUserConfig userConfig = new();
@@ -1268,11 +1268,11 @@ namespace FWO.Test
                 .Add(p => p.ConfigValue, new CreateRequestTaskSortConfig().ToConfigValue())
                 .Add(p => p.ConfigValueChanged, EventCallback.Factory.Create<string>(this, value => savedValue = value)));
 
-            popup.FindAll(".form-group.row.mt-2.align-items-center")[1].QuerySelectorAll("button")[0].Click();
+            RowDragSimulation.DragRow(() => popup.FindAll(".form-group.row.py-2.align-items-center"), 1, 0);
 
             popup.WaitForAssertion(() =>
             {
-                List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.mt-2.align-items-center")];
+                List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.py-2.align-items-center")];
                 Assert.That(rows[0].TextContent, Does.Contain(userConfig.GetText("group_modify") + userConfig.GetText("add_members")));
                 Assert.That(rows[1].TextContent, Does.Contain(userConfig.GetText("create_group")));
             });
@@ -1319,7 +1319,7 @@ namespace FWO.Test
                 .Add(p => p.Display, true)
                 .Add(p => p.ConfigValue, sortConfig.ToConfigValue()));
 
-            List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.mt-2.align-items-center")];
+            List<AngleSharp.Dom.IElement> rows = [.. popup.FindAll(".form-group.row.py-2.align-items-center")];
 
             Assert.Multiple(() =>
             {

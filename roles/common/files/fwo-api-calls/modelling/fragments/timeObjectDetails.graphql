@@ -6,4 +6,6 @@ fragment timeObjectDetails on modelling_time_object {
   app_id
   creator
   creation_date
+  removed
+  removal_date
 }

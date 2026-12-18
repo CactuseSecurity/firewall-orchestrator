@@ -135,6 +135,36 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(false, ModIntegrationMode.FullyIntegrated)]
+        [TestCase(true, ModIntegrationMode.WorkflowNotifications)]
+        public async Task ConnTimeObject_NotOfferedOnlyLetsAnExistingTimeObjectBeRemoved(bool timeObjects, ModIntegrationMode integrationMode)
+        {
+            await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
+            userConfig.ModTimeObjects = timeObjects;
+            userConfig.ModIntegrationMode = integrationMode;
+            ModellingConnection connection = new() { Id = 3, Name = "conn", TimeObjectId = 4, TimeObject = SampleTimeObject() };
+            ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, connection);
+            ModellingConnectionHandler withoutTimeHandler = CreateConnectionHandler(apiConn, userConfig, new ModellingConnection { Id = 5, Name = "plain" });
+            ModellingDnDContainer container = new() { TimeObjectElement = new ModellingTimeObject { Id = 5, Name = "20310131", EndDate = new DateOnly(2031, 1, 31) } };
+
+            IRenderedComponent<ConnTimeObject> withTime = context.Render<ConnTimeObject>(parameters => parameters
+                .Add(slot => slot.ConnHandler, connHandler)
+                .Add(slot => slot.Container, container));
+            IRenderedComponent<ConnTimeObject> withoutTime = context.Render<ConnTimeObject>(parameters => parameters.Add(slot => slot.ConnHandler, withoutTimeHandler));
+            bool dropzone = withTime.FindAll(".dropzone").Count > 0;
+            await withTime.InvokeAsync(() => withTime.Find("div[class='']").Drop());
+            int? afterDrop = connHandler.ActConn.TimeObjectId;
+            await withTime.InvokeAsync(() => withTime.Find("button.btn-danger").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutTime.Markup.Trim(), Is.Empty, "no time object is offered");
+                Assert.That(dropzone, Is.False);
+                Assert.That(afterDrop, Is.EqualTo(4), "a dropped time object is ignored");
+                Assert.That(connHandler.ActConn.TimeObjectId, Is.Null, "the time object from before can be removed");
+            });
+        }
+
         [Test]
         public async Task EditConnTimeObjects_ShowsButtonsForTheSelectedTimeObjectAndAssignsItToTheConnection()
         {

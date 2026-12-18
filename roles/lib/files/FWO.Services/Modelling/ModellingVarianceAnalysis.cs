@@ -301,29 +301,7 @@ namespace FWO.Services.Modelling
                 await AnalyseAppLabelForRequest(mgt, connections);
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
-                    ReqElements = [];
-                    if (!IsRequestableWithTimeObject(conn, mgt))
-                    {
-                        continue;
-                    }
-                    if (WritesLabels(mgt))
-                    {
-                        AnalyseLabelWriterAreasForRequest(conn, mgt);
-                    }
-                    else
-                    {
-                        AnalyseNetworkAreasForRequest(conn);
-                    }
-                    AnalyseAppRolesForRequest(conn, mgt);
-                    AnalyseAppServersForRequest(conn);
-                    AnalyseConnectionLabelsForRequest(conn, mgt);
-                    AnalyseServiceGroupsForRequest(conn, mgt);
-                    AnalyseServicesForRequest(conn, mgt);
-                    await AnalyseTimeObjectForRequest(conn, mgt);
-                    if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
-                    {
-                        AnalyseConnectionForRequest(mgt, conn);
-                    }
+                    await AnalyseModelledConnectionForRequest(conn, mgt);
                 }
                 AnalyseDeletedConnsForRequest(mgt, [.. connections.Where(c => c.IsDocumentationOnly())]);
                 AnalyseNetworkAreaLabelsForRequest(mgt, connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()));
@@ -341,6 +319,37 @@ namespace FWO.Services.Modelling
                 task.StateId = extStateHandler.GetInternalStateId(ExtStates.ExtReqInitialized) ?? 0;
             }
             return TaskList;
+        }
+
+        /// <summary>
+        /// Builds the request elements of one connection on the management and the tasks for its objects and rule; a
+        /// connection whose time object cannot be requested there is left out completely.
+        /// </summary>
+        private async Task AnalyseModelledConnectionForRequest(ModellingConnection conn, Management mgt)
+        {
+            ReqElements = [];
+            if (!IsRequestableWithTimeObject(conn, mgt))
+            {
+                return;
+            }
+            if (WritesLabels(mgt))
+            {
+                AnalyseLabelWriterAreasForRequest(conn, mgt);
+            }
+            else
+            {
+                AnalyseNetworkAreasForRequest(conn);
+            }
+            AnalyseAppRolesForRequest(conn, mgt);
+            AnalyseAppServersForRequest(conn);
+            AnalyseConnectionLabelsForRequest(conn, mgt);
+            AnalyseServiceGroupsForRequest(conn, mgt);
+            AnalyseServicesForRequest(conn, mgt);
+            await AnalyseTimeObjectForRequest(conn, mgt);
+            if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
+            {
+                AnalyseConnectionForRequest(mgt, conn);
+            }
         }
 
         /// <summary>

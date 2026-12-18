@@ -14,8 +14,8 @@ namespace FWO.Services.Modelling
     /// (<c>modTimeObjects</c>); requests are only built in the fully integrated mode. A rule implements the time of its
     /// connection if it has exactly the time object of the connection, or, for a connection without time object, no time
     /// object FWO created: a time object set on the rule by hand is only noted, never removed, as that would widen the
-    /// access. A connection with a time object is not requested on managements that do not write time objects or hand
-    /// rules to an external ticket system.
+    /// access. A connection with a time object is not requested while time objects are not requested (switched off or
+    /// not fully integrated), nor on managements that do not write time objects or hand rules to an external ticket system.
     /// </summary>
     public partial class ModellingVarianceAnalysis
     {
@@ -30,7 +30,7 @@ namespace FWO.Services.Modelling
         private bool UsesTimeObjects => userConfig.ModTimeObjects;
 
         /// <summary>Whether time objects of connections are requested.</summary>
-        private bool RequestsTimeObjects => userConfig.ModTimeObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated;
+        private bool RequestsTimeObjects => ModellingTimeObjectHandler.Offered(userConfig);
 
         /// <summary>Whether time objects are written to the management (Check Point).</summary>
         private static bool WritesTimeObjects(Management mgt) => FirewallVendors.WritesTimeObjects(mgt.DeviceType.Id);
@@ -82,20 +82,21 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Whether the connection may be requested on the management: a connection with a time object is not requested on
-        /// managements that do not write time objects or hand rules to an external ticket system, as its time restriction
-        /// would be lost there; nothing of it is requested there, neither rules nor objects.
+        /// Whether the connection may be requested on the management: a connection with a time object is only requested
+        /// where its time is requested as well, i.e. with time objects switched on in the fully integrated mode, and on
+        /// managements that write time objects and do not hand rules to an external ticket system. Elsewhere its time
+        /// restriction would be lost, so nothing of it is requested there, neither rules nor objects.
         /// </summary>
         private bool IsRequestableWithTimeObject(ModellingConnection conn, Management mgt)
         {
             ModellingTimeObject? timeObject = TimeObjectOf(conn);
-            if (!RequestsTimeObjects || conn.IsInterface || timeObject == null
-                || (WritesTimeObjects(mgt) && !SettingsOf(mgt).UsesExternalTicketSystem(true)))
+            if (conn.IsInterface || timeObject == null
+                || (RequestsTimeObjects && WritesTimeObjects(mgt) && !SettingsOf(mgt).UsesExternalTicketSystem(true)))
             {
                 return true;
             }
             Log.WriteInfo(kLogCategory, $"Connection {conn.Id} is not requested on management {mgt.Name}: its time object {timeObject.Name} " +
-                "cannot be written there.");
+                "cannot be requested or written there.");
             return false;
         }
 

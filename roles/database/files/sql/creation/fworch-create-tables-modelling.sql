@@ -116,6 +116,8 @@ create table modelling.time_object
 	app_id int, -- app the time object was created in; time objects are not owned by an app
 	creator Varchar,
 	creation_date timestamptz default now(),
+	removed boolean NOT NULL default false, -- deleted in FWO; the row stays for removed connections and keeps its name taken
+	removal_date timestamptz,
 	CONSTRAINT modelling_time_object_name_unique UNIQUE (name),
 	CONSTRAINT modelling_time_object_period CHECK (start_date IS NULL OR start_date <= end_date)
 );

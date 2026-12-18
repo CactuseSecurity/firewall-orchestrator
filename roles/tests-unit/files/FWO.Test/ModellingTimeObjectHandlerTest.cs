@@ -27,6 +27,8 @@ namespace FWO.Test
             public List<ModellingTimeObject> ByName { get; set; } = [];
             public List<FirewallTimeObjectName> FirewallNames { get; set; } = [];
             public List<ModellingConnection> Usage { get; set; } = [];
+            /// <summary>Whether the API refuses changes, as its permission filter matches no row (no result).</summary>
+            public bool RefusesChanges { get; set; }
             public List<string> Queries { get; } = [];
             public object? LastVariables { get; private set; }
             public Dictionary<string, object?> VariablesByQuery { get; } = [];
@@ -45,8 +47,7 @@ namespace FWO.Test
                     _ when query == ModellingQueries.getTimeObjectUsage => Usage,
                     _ when query == ModellingQueries.getTimeObjectsForApp => new List<ModellingTimeObject> { new() { Id = 1, Name = "20301231", EndDate = kEnd } },
                     _ when query == ModellingQueries.newTimeObject => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 42 }] },
-                    _ when query == ModellingQueries.updateTimeObject => new ReturnId(),
-                    _ when query == ModellingQueries.deleteTimeObject => new object(),
+                    _ when query == ModellingQueries.updateTimeObject || query == ModellingQueries.updateTimeObjectRemoved => Updated(variables),
                     _ when query == ModellingQueries.addSelectedTimeObject => new object(),
                     _ when query == ModellingQueries.removeSelectedTimeObject => new object(),
                     _ => throw new AssertionException($"Unexpected query: {query}")
@@ -55,6 +56,8 @@ namespace FWO.Test
             }
 
             public static object? Variable(object? variables, string name) => variables?.GetType().GetProperty(name)?.GetValue(variables);
+
+            private object Updated(object? variables) => RefusesChanges ? null! : new ReturnId { UpdatedId = (int)Variable(variables, "id")! };
         }
 
         private static UserConfig Config(string namingConvention = "")
@@ -282,6 +285,82 @@ namespace FWO.Test
                 Assert.That(deleteOfUnusedAsked, Is.True);
                 Assert.That(handler.DeleteMode, Is.False);
                 Assert.That(handler.TimeObjects, Is.Empty);
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.updateTimeObjectRemoved], "removed"), Is.EqualTo(true),
+                    "deleting only marks the time object removed");
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.updateTimeObjectRemoved], "removalDate"), Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task DeleteAndChange_RefusedByTheApiAreReportedAndChangeNothing()
+        {
+            TimeObjectApiConnection apiConnection = new() { RefusesChanges = true };
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            await handler.Load();
+            await handler.RequestDelete(handler.TimeObjects[0]);
+            await handler.Delete();
+            bool keptAfterDelete = handler.TimeObjects.Count == 1;
+            await handler.Edit(new ModellingTimeObject { Id = 1, Name = "20301231", EndDate = kEnd });
+            handler.StartImmediately = false;
+            handler.StartDate = new DateOnly(2030, 7, 1);
+            ModellingTimeObject? changed = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(keptAfterDelete, Is.True, "a refused deletion keeps the time object in the list");
+                Assert.That(handler.DeleteMode, Is.True);
+                Assert.That(changed, Is.Null);
+                Assert.That(handler.TimeObjects.Single().StartDate, Is.Null, "a refused change keeps the listed values");
+                Assert.That(messages, Is.EqualTo(new List<string> { "E9050", "not_editable" }));
+            });
+        }
+
+        [Test]
+        public async Task Save_ReactivatesARemovedTimeObjectWithTheSamePeriod()
+        {
+            ModellingTimeObject removed = new() { Id = 7, Name = "20301231", EndDate = kEnd, Removed = true, RemovalDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [removed] };
+            (ModellingTimeObjectHandler handler, _) = Handler(apiConnection);
+            handler.Create();
+            handler.EndDate = kEnd;
+            await handler.RefreshSuggestions();
+            List<ModellingTimeObject> offered = handler.SameEndDate;
+            ModellingTimeObject? candidate = handler.TakeOverCandidate;
+
+            ModellingTimeObject? saved = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(offered, Is.Empty, "removed time objects are not offered");
+                Assert.That(candidate, Is.SameAs(removed));
+                Assert.That(saved, Is.SameAs(removed));
+                Assert.That(saved?.Removed, Is.False);
+                Assert.That(saved?.RemovalDate, Is.Null);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.newTimeObject), "the name and the firewall object stay the same");
+                Assert.That(apiConnection.Queries.IndexOf(ModellingQueries.addSelectedTimeObject),
+                    Is.LessThan(apiConnection.Queries.IndexOf(ModellingQueries.updateTimeObjectRemoved)), "selected first, so that the API allows the change");
+                Assert.That(TimeObjectApiConnection.Variable(apiConnection.VariablesByQuery[ModellingQueries.updateTimeObjectRemoved], "removed"), Is.EqualTo(false));
+                Assert.That(handler.TimeObjects, Has.Member(removed));
+            });
+        }
+
+        [Test]
+        public async Task Edit_ToThePeriodOfARemovedTimeObjectIsAllowed()
+        {
+            ModellingTimeObject removed = new() { Id = 9, Name = "20301231_2", StartDate = new DateOnly(2030, 7, 1), EndDate = kEnd, Removed = true };
+            TimeObjectApiConnection apiConnection = new() { SameEnd = [removed] };
+            (ModellingTimeObjectHandler handler, List<string> messages) = Handler(apiConnection);
+            await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20301231", EndDate = kEnd });
+            handler.StartImmediately = false;
+            handler.StartDate = new DateOnly(2030, 7, 1);
+
+            ModellingTimeObject? saved = await handler.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved?.Id, Is.EqualTo(3));
+                Assert.That(messages, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.updateTimeObjectRemoved));
             });
         }
 
@@ -432,7 +511,7 @@ namespace FWO.Test
                 Assert.That(deleteAsked, Is.False);
                 Assert.That(messages, Is.Empty);
                 Assert.That(apiConnection.Queries, Does.Contain(ModellingQueries.removeSelectedTimeObject));
-                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.deleteTimeObject), "the other apps keep it");
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.updateTimeObjectRemoved), "the other apps keep it");
                 Assert.That(handler.TimeObjects, Is.Empty);
             });
         }
@@ -485,7 +564,7 @@ namespace FWO.Test
                 Assert.That(messages, Is.EqualTo(new List<string> { "E9052" }));
                 Assert.That(removeAskedWhenUnused, Is.True, "usage by other apps does not keep it in this list");
                 Assert.That(apiConnection.Queries, Does.Contain(ModellingQueries.removeSelectedTimeObject));
-                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.deleteTimeObject), "the time object itself is kept");
+                Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.updateTimeObjectRemoved), "the time object itself is kept");
                 Assert.That(handler.TimeObjects, Does.Not.Contain(foreign));
                 Assert.That(handler.RemoveMode, Is.False);
             });

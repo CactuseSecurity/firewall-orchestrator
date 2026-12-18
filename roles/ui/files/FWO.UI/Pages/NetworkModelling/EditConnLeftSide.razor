@@ -300,7 +300,7 @@
     /// <summary>Loads the time objects of the app, again when the overview shows another app.</summary>
     protected override async Task OnParametersSetAsync()
     {
-        if (!userConfig.ModTimeObjects || ConnHandler == null)
+        if (!ModellingTimeObjectHandler.Offered(userConfig) || ConnHandler == null)
         {
             timeObjectHandler = null;
             return;

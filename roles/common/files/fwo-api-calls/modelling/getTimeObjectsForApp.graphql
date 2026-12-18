@@ -1,6 +1,9 @@
 query getTimeObjectsForApp($appId: Int!) {
   modelling_time_object(
-    where: { _or: [{ selections: { app_id: { _eq: $appId } } }, { connections: { app_id: { _eq: $appId }, removed: { _eq: false } } }] }
+    where: {
+      removed: { _eq: false }
+      _or: [{ selections: { app_id: { _eq: $appId } } }, { connections: { app_id: { _eq: $appId }, removed: { _eq: false } } }]
+    }
     order_by: [{ end_date: asc }, { name: asc }]
   ) {
     ...timeObjectDetails

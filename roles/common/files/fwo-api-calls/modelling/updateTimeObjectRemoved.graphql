@@ -1,0 +1,14 @@
+mutation updateTimeObjectRemoved(
+  $id: Int!
+  $removed: Boolean!
+  $removalDate: timestamptz
+  ) {
+  update_modelling_time_object_by_pk(
+    pk_columns: { id: $id }
+    _set: {
+      removed: $removed
+      removal_date: $removalDate
+  }) {
+    updatedId: id
+  }
+}

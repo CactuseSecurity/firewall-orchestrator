@@ -2,7 +2,7 @@
 
 @inject UserConfig userConfig
 
-@if (userConfig.ModTimeObjects && ConnHandler != null && Handler != null && !ConnHandler.ActConn.IsInterface)
+@if (ModellingTimeObjectHandler.Offered(userConfig) && ConnHandler != null && Handler != null && !ConnHandler.ActConn.IsInterface)
 {
     <br><br>
     <h5 data-toggle="tooltip" title="@(userConfig.PureLine("H9091"))">@(userConfig.GetText("time_objects"))</h5>

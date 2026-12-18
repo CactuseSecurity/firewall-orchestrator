@@ -8865,7 +8865,9 @@
                       "end_date",
                       "app_id",
                       "creator",
-                      "creation_date"
+                      "creation_date",
+                      "removed",
+                      "removal_date"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -8882,7 +8884,9 @@
                       "end_date",
                       "app_id",
                       "creator",
-                      "creation_date"
+                      "creation_date",
+                      "removed",
+                      "removal_date"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -8899,7 +8903,9 @@
                       "end_date",
                       "app_id",
                       "creator",
-                      "creation_date"
+                      "creation_date",
+                      "removed",
+                      "removal_date"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -8916,7 +8922,9 @@
                       "end_date",
                       "app_id",
                       "creator",
-                      "creation_date"
+                      "creation_date",
+                      "removed",
+                      "removal_date"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -8931,16 +8939,27 @@
                     "columns": [
                       "name",
                       "start_date",
-                      "end_date"
+                      "end_date",
+                      "removed",
+                      "removal_date"
                     ],
                     "filter": {
                       "_and": [
                         {
                           "_not": {
                             "connections": {
-                              "app_id": {
-                                "_nin": "x-hasura-editable-owners"
-                              }
+                              "_and": [
+                                {
+                                  "removed": {
+                                    "_eq": false
+                                  }
+                                },
+                                {
+                                  "app_id": {
+                                    "_nin": "x-hasura-editable-owners"
+                                  }
+                                }
+                              ]
                             }
                           }
                         },
@@ -8969,41 +8988,21 @@
                         }
                       ]
                     },
-                    "check": {}
-                  },
-                  "comment": ""
-                }
-              ],
-              "delete_permissions": [
-                {
-                  "role": "modeller",
-                  "permission": {
-                    "filter": {
-                      "_and": [
+                    "check": {
+                      "_or": [
                         {
-                          "_not": {
-                            "connections": {
-                              "app_id": {
-                                "_nin": "x-hasura-editable-owners"
-                              }
-                            }
+                          "removed": {
+                            "_eq": false
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "app_id": {
-                                "_in": "x-hasura-editable-owners"
-                              }
-                            },
-                            {
-                              "connections": {
-                                "app_id": {
-                                  "_in": "x-hasura-editable-owners"
-                                }
+                          "_not": {
+                            "connections": {
+                              "removed": {
+                                "_eq": false
                               }
                             }
-                          ]
+                          }
                         }
                       ]
                     }

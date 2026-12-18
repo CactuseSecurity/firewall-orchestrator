@@ -1,5 +1,0 @@
-mutation deleteTimeObject($id: Int!) {
-  delete_modelling_time_object_by_pk(id: $id) {
-    id
-  }
-}

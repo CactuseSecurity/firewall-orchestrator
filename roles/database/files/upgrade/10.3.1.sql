@@ -11,9 +11,15 @@ CREATE TABLE IF NOT EXISTS modelling.time_object
 	app_id int,
 	creator Varchar,
 	creation_date timestamptz default now(),
+	removed boolean NOT NULL default false,
+	removal_date timestamptz,
 	CONSTRAINT modelling_time_object_name_unique UNIQUE (name),
 	CONSTRAINT modelling_time_object_period CHECK (start_date IS NULL OR start_date <= end_date)
 );
+-- deleting a time object only marks it removed: removed connections keep referring to it, and its name stays taken;
+-- added separately for databases that got the table before these columns
+ALTER TABLE modelling.time_object ADD COLUMN IF NOT EXISTS removed boolean NOT NULL default false;
+ALTER TABLE modelling.time_object ADD COLUMN IF NOT EXISTS removal_date timestamptz;
 
 ALTER TABLE modelling.connection ADD COLUMN IF NOT EXISTS time_object_id int;
 ALTER TABLE modelling.service_group ADD COLUMN IF NOT EXISTS id_string Varchar;

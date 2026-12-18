@@ -41,6 +41,16 @@ namespace FWO.Data.Modelling
         [JsonProperty("creation_date"), JsonPropertyName("creation_date")]
         public DateTime? CreationDate { get; set; }
 
+        /// <summary>
+        /// Whether the time object was deleted in FWO: it is kept for the removed connections using it, and its name stays
+        /// taken; creating one with the same period again reactivates it.
+        /// </summary>
+        [JsonProperty("removed"), JsonPropertyName("removed")]
+        public bool Removed { get; set; }
+
+        [JsonProperty("removal_date"), JsonPropertyName("removal_date")]
+        public DateTime? RemovalDate { get; set; }
+
         public ModellingTimeObject()
         { }
 
@@ -53,6 +63,8 @@ namespace FWO.Data.Modelling
             AppId = timeObject.AppId;
             Creator = timeObject.Creator;
             CreationDate = timeObject.CreationDate;
+            Removed = timeObject.Removed;
+            RemovalDate = timeObject.RemovalDate;
         }
 
         /// <summary>Whether the time object covers the given period.</summary>

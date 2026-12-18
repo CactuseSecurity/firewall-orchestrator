@@ -13,12 +13,19 @@ namespace FWO.Services.Modelling
     /// one, its deletion and its removal from the list. Time objects belong to no app. One with the same period is taken
     /// over instead of being created twice; a name is generated from the end date (see <see cref="ModellingTimeObjectNaming"/>)
     /// and gets a counter if another time object in FWO or a foreign object on a firewall has it. A time object can only
-    /// be changed while connections of other apps do not use it, and only be deleted while no connection uses it.
+    /// be changed while connections of other apps do not use it, and only be deleted while no connection uses it; deleting
+    /// only marks it removed, and taking over its period again reactivates it.
     /// </summary>
     public class ModellingTimeObjectHandler(ApiConnection apiConnection, UserConfig userConfig, FwoOwner application,
         Action<Exception?, string, string, bool> displayMessageInUi)
     {
         private const string kLikeWildcard = "%";
+
+        /// <summary>
+        /// Whether time objects are offered for connections: only while switched on in the fully integrated mode, the only
+        /// mode that requests them. A connection that has one from before can only drop it.
+        /// </summary>
+        public static bool Offered(UserConfig userConfig) => userConfig.ModTimeObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated;
 
         /// <summary>The time objects the app uses or created.</summary>
         public List<ModellingTimeObject> TimeObjects { get; private set; } = [];
@@ -62,8 +69,11 @@ namespace FWO.Services.Modelling
         /// <summary>The connections using the time object of the dialog.</summary>
         public List<ModellingConnection> Usage { get; private set; } = [];
 
-        /// <summary>Existing time objects with the entered end date, offered to be taken over.</summary>
+        /// <summary>Existing time objects with the entered end date, offered to be taken over; removed ones are not offered.</summary>
         public List<ModellingTimeObject> SameEndDate { get; private set; } = [];
+
+        /// <summary>All time objects with the entered end date, also removed ones, which are reactivated when taken over.</summary>
+        private List<ModellingTimeObject> sameEndDate = [];
 
         /// <summary>
         /// The name the time object of the dialog would get with the entered end date; empty if it keeps its name or no end
@@ -108,7 +118,7 @@ namespace FWO.Services.Modelling
             StartImmediately = true;
             EndDate = null;
             Usage = [];
-            SameEndDate = [];
+            SetSameEndDate([]);
             PreviewName = "";
             TakeOverCandidate = null;
             LastSaveTookOver = false;
@@ -123,7 +133,7 @@ namespace FWO.Services.Modelling
             StartImmediately = timeObject.StartDate == null;
             StartDate = timeObject.StartDate;
             EndDate = timeObject.EndDate;
-            SameEndDate = [];
+            SetSameEndDate([]);
             PreviewName = "";
             TakeOverCandidate = null;
             LastSaveTookOver = false;
@@ -137,7 +147,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         public async Task RefreshSuggestions()
         {
-            SameEndDate = [];
+            SetSameEndDate([]);
             PreviewName = "";
             if (EndDate == null)
             {
@@ -151,8 +161,8 @@ namespace FWO.Services.Modelling
                 }
                 if (AddMode)
                 {
-                    SameEndDate = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
-                        new { endDate = ModellingTimeObject.DbDate(EndDate) });
+                    SetSameEndDate(await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
+                        new { endDate = ModellingTimeObject.DbDate(EndDate) }));
                 }
                 RefreshTakeOver();
             }
@@ -163,15 +173,29 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// Finds the existing time object with the entered period, which saving a new time object takes over; to be called
-        /// when the start changes, the end refreshes it with the suggestions.
+        /// Finds the existing time object with the entered period, which saving a new time object takes over (a removed one
+        /// is reactivated); to be called when the start changes, the end refreshes it with the suggestions.
         /// </summary>
         public void RefreshTakeOver()
         {
-            TakeOverCandidate = AddMode && EndDate != null
-                ? SameEndDate.FirstOrDefault(other => other.HasPeriod(EnteredStart(), EndDate.Value))
-                : null;
+            TakeOverCandidate = AddMode && EndDate != null ? SamePeriod(sameEndDate, EnteredStart(), EndDate.Value) : null;
         }
+
+        /// <summary>Keeps the time objects with the entered end date, and those of them offered to be taken over.</summary>
+        private void SetSameEndDate(List<ModellingTimeObject> timeObjects)
+        {
+            sameEndDate = timeObjects;
+            SameEndDate = [.. timeObjects.Where(timeObject => !timeObject.Removed)];
+        }
+
+        /// <summary>
+        /// The time object with the given period among those with its end date, other than the one of the dialog: active
+        /// ones first; a removed one only for a new time object, which reactivates it.
+        /// </summary>
+        private ModellingTimeObject? SamePeriod(List<ModellingTimeObject> sameEnd, DateOnly? startDate, DateOnly endDate) =>
+            sameEnd.Where(other => other.Id != ActTimeObject.Id && other.HasPeriod(startDate, endDate) && (AddMode || !other.Removed))
+                .OrderBy(other => other.Removed)
+                .FirstOrDefault();
 
         /// <summary>
         /// Saves the dialog: takes over an existing time object with the same period when creating one, else creates or
@@ -189,7 +213,7 @@ namespace FWO.Services.Modelling
                 DateOnly endDate = EndDate!.Value;
                 List<ModellingTimeObject> sameEnd = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByEndDate,
                     new { endDate = ModellingTimeObject.DbDate(endDate) });
-                ModellingTimeObject? samePeriod = sameEnd.FirstOrDefault(other => other.Id != ActTimeObject.Id && other.HasPeriod(startDate, endDate));
+                ModellingTimeObject? samePeriod = SamePeriod(sameEnd, startDate, endDate);
                 if (samePeriod != null)
                 {
                     return await TakeOver(samePeriod);
@@ -257,12 +281,19 @@ namespace FWO.Services.Modelling
             }
         }
 
-        /// <summary>Deletes the time object asked for.</summary>
+        /// <summary>
+        /// Deletes the time object asked for: it is only marked removed, so that removed connections keep referring to it
+        /// and its name stays taken. The API refuses it while an active connection uses the time object.
+        /// </summary>
         public async Task Delete()
         {
             try
             {
-                await apiConnection.SendQueryAsync<object>(ModellingQueries.deleteTimeObject, new { id = ActTimeObject.Id });
+                if (!await SetRemoved(ActTimeObject.Id, true))
+                {
+                    displayMessageInUi(null, userConfig.GetText("delete_time_object"), userConfig.GetText("E9050"), true);
+                    return;
+                }
                 TimeObjects.RemoveAll(timeObject => timeObject.Id == ActTimeObject.Id);
                 DeleteMode = false;
             }
@@ -319,8 +350,9 @@ namespace FWO.Services.Modelling
 
         /// <summary>
         /// Takes over the existing time object with the same period: a new one is not created, and one not in the library
-        /// yet is put there, where it stays also while none of the connections of the app uses it. A changed one would
-        /// duplicate it, so the change is refused with the name of the existing one.
+        /// yet is put there, where it stays also while none of the connections of the app uses it. A removed one is
+        /// reactivated, so that it keeps its name and stays the same object on the firewall. A changed one would duplicate
+        /// it, so the change is refused with the name of the existing one.
         /// </summary>
         private async Task<ModellingTimeObject?> TakeOver(ModellingTimeObject samePeriod)
         {
@@ -331,12 +363,39 @@ namespace FWO.Services.Modelling
             }
             if (TimeObjects.All(timeObject => timeObject.Id != samePeriod.Id))
             {
+                // selected first, as the API lets an app change only time objects in its library or used by its connections
                 await SelectForApp(samePeriod.Id);
+                if (samePeriod.Removed && !await Reactivate(samePeriod))
+                {
+                    return null;
+                }
                 TimeObjects.Add(samePeriod);
             }
             LastSaveTookOver = true;
             EditMode = false;
             return samePeriod;
+        }
+
+        /// <summary>Makes a removed time object usable again; false with a message if the API refused it.</summary>
+        private async Task<bool> Reactivate(ModellingTimeObject timeObject)
+        {
+            if (!await SetRemoved(timeObject.Id, false))
+            {
+                displayMessageInUi(null, userConfig.GetText("add_time_object"), userConfig.GetText("time_object_not_editable"), true);
+                return false;
+            }
+            timeObject.Removed = false;
+            timeObject.RemovalDate = null;
+            return true;
+        }
+
+        /// <summary>Marks the time object removed or active again; false if the API changed nothing, e.g. as connections use it.</summary>
+        private async Task<bool> SetRemoved(int timeObjectId, bool removed)
+        {
+            // a filter of the API that matches no row gives no result instead of an error
+            ReturnId? result = await apiConnection.SendQueryAsync<ReturnId?>(ModellingQueries.updateTimeObjectRemoved,
+                new { id = timeObjectId, removed, removalDate = removed ? DateTime.UtcNow : (DateTime?)null });
+            return result?.UpdatedId == timeObjectId;
         }
 
         /// <summary>Puts the time object into the library of the app, where it stays until it is removed from the list.</summary>
@@ -379,19 +438,34 @@ namespace FWO.Services.Modelling
                 await SelectForApp(ActTimeObject.Id);
                 TimeObjects.Add(ActTimeObject);
             }
-            else
+            else if (!await Update(name, startDate, endDate))
             {
-                await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateTimeObject, new
-                {
-                    id = ActTimeObject.Id,
-                    name,
-                    startDate = ModellingTimeObject.DbDate(startDate),
-                    endDate = ModellingTimeObject.DbDate(endDate)
-                });
-                TimeObjects = [.. TimeObjects.Select(timeObject => timeObject.Id == ActTimeObject.Id ? ActTimeObject : timeObject)];
+                displayMessageInUi(null, userConfig.GetText("edit_time_object"), userConfig.GetText("time_object_not_editable"), true);
+                return null;
             }
             EditMode = false;
             return ActTimeObject;
+        }
+
+        /// <summary>
+        /// Writes the changed time object of the dialog; false if the API changed nothing, as connections of other apps
+        /// use it meanwhile.
+        /// </summary>
+        private async Task<bool> Update(string name, DateOnly? startDate, DateOnly endDate)
+        {
+            ReturnId? result = await apiConnection.SendQueryAsync<ReturnId?>(ModellingQueries.updateTimeObject, new
+            {
+                id = ActTimeObject.Id,
+                name,
+                startDate = ModellingTimeObject.DbDate(startDate),
+                endDate = ModellingTimeObject.DbDate(endDate)
+            });
+            if (result?.UpdatedId != ActTimeObject.Id)
+            {
+                return false;
+            }
+            TimeObjects = [.. TimeObjects.Select(timeObject => timeObject.Id == ActTimeObject.Id ? ActTimeObject : timeObject)];
+            return true;
         }
 
         private async Task<List<ModellingConnection>> LoadUsage(int timeObjectId)

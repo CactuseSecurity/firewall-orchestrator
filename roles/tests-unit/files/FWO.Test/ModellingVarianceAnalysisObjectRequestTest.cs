@@ -153,13 +153,27 @@ namespace FWO.Test
             Assert.That(tasks, Is.Empty);
         }
 
+        [TestCase(false, ModIntegrationMode.FullyIntegrated)]
+        [TestCase(true, ModIntegrationMode.WorkflowNotifications)]
+        public async Task ConnectionWithTimeObject_IsNotRequestedWhileTimeObjectsAreNotRequested(bool timeObjects, ModIntegrationMode integrationMode)
+        {
+            List<WfReqTask> withTime = await Request(CheckPoint(), Config(timeObjects: timeObjects, integrationMode: integrationMode), Connection());
+            List<WfReqTask> withoutTime = await Request(CheckPoint(), Config(timeObjects: timeObjects, integrationMode: integrationMode), Connection(withTime: false));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withTime, Is.Empty, "a rule without the time of the connection would be valid at all times");
+                Assert.That(withoutTime.Any(task => task.TaskType == WfTaskType.access.ToString()), Is.True);
+            });
+        }
+
         [Test]
         public async Task TufinManagement_KeepsModelledServiceNamesAndRequestsNoObjects()
         {
             ModellingVarianceAnalysisTestApiConn apiConnection = CheckPoint();
             apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.RerouteToExternalTicketSystem, ExternalTicketSystemKind.TufinSecureChange);
             apiConnection.Settings.SetValue(1, DeviceSpecificSettingKeys.ImplementationModeForRules, ProvisioningRuleImplementationMode.RerouteToExternalTicketSystem);
-            List<WfReqTask> tasks = await Request(apiConnection, Config(timeObjects: false), Connection());
+            List<WfReqTask> tasks = await Request(apiConnection, Config(timeObjects: false), Connection(withTime: false));
             WfReqTask accessTask = tasks.Single();
 
             Assert.Multiple(() =>
@@ -174,7 +188,7 @@ namespace FWO.Test
         [Test]
         public async Task SwitchesOff_KeepModelledNamesAndRequestNoObjects()
         {
-            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, servicesAsObjects: false), Connection());
+            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, servicesAsObjects: false), Connection(withTime: false));
             WfReqTask accessTask = tasks.Single();
 
             Assert.Multiple(() =>
@@ -189,7 +203,7 @@ namespace FWO.Test
         [Test]
         public async Task NotificationMode_KeepsModelledServiceNamesAndRequestsNoServiceObjects()
         {
-            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, integrationMode: ModIntegrationMode.WorkflowNotifications), Connection());
+            List<WfReqTask> tasks = await Request(CheckPoint(), Config(timeObjects: false, integrationMode: ModIntegrationMode.WorkflowNotifications), Connection(withTime: false));
 
             Assert.Multiple(() =>
             {

@@ -2,7 +2,7 @@
 
 @inject UserConfig userConfig
 
-@if (userConfig.ModTimeObjects && ConnHandler != null && !ConnHandler.ActConn.IsInterface)
+@if (ConnHandler != null && !ConnHandler.ActConn.IsInterface && (Offered || ConnHandler.ActConn.TimeObjectId != null))
 {
     <div class="form-group row mt-2 me-auto">
         <label class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9090"))">@(userConfig.GetText("time_object")):</label>
@@ -33,18 +33,24 @@
     [Parameter]
     public ModellingDnDContainer Container { get; set; } = new();
 
-    /// <summary>The field is a drop target while the connection can be changed.</summary>
-    private string SlotClass() => ConnHandler == null || ConnHandler.ReadOnly ? "" : "bg-secondary dropzone rounded px-2";
+    /// <summary>
+    /// Whether time objects are offered; if not, a time object the connection has from before is only shown, so that it
+    /// can be removed.
+    /// </summary>
+    private bool Offered => ModellingTimeObjectHandler.Offered(userConfig);
+
+    /// <summary>The field is a drop target while time objects are offered and the connection can be changed.</summary>
+    private string SlotClass() => ConnHandler == null || ConnHandler.ReadOnly || !Offered ? "" : "bg-secondary dropzone rounded px-2";
 
     /// <summary>
     /// Gives the connection the dropped time object, replacing the one it has, as a connection has at most one; it is
-    /// written when the connection is saved. Other dropped objects are ignored.
+    /// written when the connection is saved. Other dropped objects are ignored, as are drops while time objects are not offered.
     /// </summary>
     private async Task HandleDrop()
     {
         ModellingTimeObject? dropped = Container.TimeObjectElement;
         Container.Clear();
-        if (ConnHandler == null || ConnHandler.ReadOnly || dropped == null)
+        if (ConnHandler == null || ConnHandler.ReadOnly || dropped == null || !Offered)
         {
             return;
         }

@@ -125,7 +125,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getFirewallTimeObjectNames;
         public static readonly string newTimeObject;
         public static readonly string updateTimeObject;
-        public static readonly string deleteTimeObject;
+        public static readonly string updateTimeObjectRemoved;
         public static readonly string updateConnectionTimeObject;
         public static readonly string addSelectedTimeObject;
         public static readonly string removeSelectedTimeObject;
@@ -275,7 +275,7 @@ namespace FWO.Api.Client.Queries
                 getFirewallTimeObjectNames = GetQueryText("modelling/getFirewallTimeObjectNames.graphql");
                 newTimeObject = GetQueryText("modelling/newTimeObject.graphql");
                 updateTimeObject = GetQueryText("modelling/updateTimeObject.graphql");
-                deleteTimeObject = GetQueryText("modelling/deleteTimeObject.graphql");
+                updateTimeObjectRemoved = GetQueryText("modelling/updateTimeObjectRemoved.graphql");
                 updateConnectionTimeObject = GetQueryText("modelling/updateConnectionTimeObject.graphql");
                 addSelectedTimeObject = GetQueryText("modelling/addSelectedTimeObject.graphql");
                 removeSelectedTimeObject = GetQueryText("modelling/removeSelectedTimeObject.graphql");

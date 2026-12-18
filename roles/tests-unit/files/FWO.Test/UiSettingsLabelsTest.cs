@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -133,19 +134,58 @@ namespace FWO.Test
             }));
         }
 
-        private static BunitContext CreateContext(LabelSettingsApiConnection api, out SimulatedGlobalConfig globalConfig)
+        [Test]
+        public async Task Render_AuditorSeesOptionsButCannotSave()
+        {
+            await using BunitContext context = CreateContext(new LabelSettingsApiConnection(), out _, Roles.Auditor);
+            IRenderedComponent<CascadingAuthenticationState> page = Render(context, []);
+
+            page.WaitForElement("#dropdown-input-labelModellingMode").Focus();
+            page.WaitForElement("#dropdown-input-ruleLabelDisplay").Focus();
+
+            Assert.That(page.FindAll("button.btn-primary[disabled]"), Has.Count.EqualTo(1));
+            Assert.That(page.FindAll("#dropdown-menu-labelModellingMode button"), Is.Not.Empty);
+            Assert.That(page.FindAll("#dropdown-menu-ruleLabelDisplay button"), Is.Not.Empty);
+        }
+
+        [Test]
+        public async Task LoadFailure_ShowsLoadingAndRejectsSave()
+        {
+            await using BunitContext context = CreateContext(new LabelSettingsApiConnection(), out SimulatedGlobalConfig globalConfig);
+            globalConfig.Dispose();
+            List<(string Title, string Message, bool IsError)> messages = [];
+            IRenderedComponent<CascadingAuthenticationState> page = Render(context, messages);
+            SettingsLabels component = page.FindComponent<SettingsLabels>().Instance;
+
+            page.WaitForAssertion(() => Assert.That(messages, Has.Count.EqualTo(1)));
+            Assert.That(page.FindAll(".spinner-border[role=status]"), Has.Count.EqualTo(1));
+
+            MethodInfo? save = typeof(SettingsLabels).GetMethod("Save", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(save, Is.Not.Null);
+            await page.InvokeAsync(async () => await (Task)save!.Invoke(component, null)!);
+            Assert.That(messages[^1].IsError, Is.True);
+            Assert.That(messages[^1].Message, Is.Empty);
+
+            MethodInfo? logRejected = typeof(SettingsLabels).GetMethod("LogRejectedAppLabel", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(logRejected, Is.Not.Null);
+            Task logging = (Task)logRejected!.Invoke(component, [1, "warning", "Rejected app label"])!;
+            await logging;
+            Assert.That(logging.IsCompletedSuccessfully, Is.True);
+        }
+
+        private static BunitContext CreateContext(LabelSettingsApiConnection api, out SimulatedGlobalConfig globalConfig, string role = Roles.Admin)
         {
             BunitContext context = new();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             globalConfig = new SimulatedGlobalConfig();
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<AuthenticationStateProvider>(new AllowAllAuthStateProvider(role));
             context.Services.AddSingleton<ApiConnection>(api);
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
             SimulatedUserConfig userConfig = new();
-            userConfig.User.Roles = [Roles.Admin];
-            userConfig.SetExecutionMode(Roles.Admin);
+            userConfig.User.Roles = [role];
+            userConfig.SetExecutionMode(role);
             context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddSingleton<DomEventService>();
             return context;

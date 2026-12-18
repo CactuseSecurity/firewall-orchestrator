@@ -1,5 +1,6 @@
 using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Hosting;
+using FWO.Ai.Harness.Mcp;
 using FWO.Ai.Harness.Settings;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -42,10 +43,15 @@ internal static class HarnessTestServer
     /// <param name="mcpApp">Test server running the MCP server pipeline</param>
     /// <param name="chatClient">Chat client standing in for the AI provider</param>
     /// <param name="settings">Settings of the harness server; the defaults with the MCP endpoint of the test server if null</param>
-    internal static async Task<WebApplication> Start(WebApplication mcpApp, IChatClient chatClient, HarnessSettings? settings = null)
+    internal static async Task<WebApplication> Start(WebApplication mcpApp, IChatClient chatClient, HarnessSettings? settings = null,
+        ExternalMcpServers? externalMcpServers = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+        if (externalMcpServers != null)
+        {
+            builder.Services.AddSingleton(externalMcpServers);
+        }
         return await BuildAndStart(builder, CreateDefaultSettings(settings), new AgentFactoryHolder(HarnessTestSetup.CreateFactory(mcpApp, chatClient)));
     }
 

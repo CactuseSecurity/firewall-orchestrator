@@ -1,6 +1,7 @@
 using AGUI.Abstractions;
 using AGUI.Server;
 using FWO.Ai.Harness.Agent;
+using FWO.Ai.Harness.Mcp;
 using Microsoft.Agents.AI;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 using Microsoft.AspNetCore.Mvc;
@@ -36,22 +37,25 @@ internal static class AgUiRunEndpoint
         HarnessSettings settings = services.GetRequiredService<HarnessSettings>();
         RunStop runStop = new(TimeSpan.FromSeconds(settings.ToolStopGraceSeconds), cancellationToken);
         context.Response.RegisterForDispose(runStop);
-        IDisposable? registration = services.GetRequiredService<RunRegistry>().TryRegister(HarnessRateLimiting.GetPartitionKey(context.User),
-            input.RunId, runStop);
+        string userId = HarnessRateLimiting.GetPartitionKey(context.User);
+        IDisposable? registration = services.GetRequiredService<RunRegistry>().TryRegister(userId, input.RunId, runStop);
         if (registration == null)
         {
             return Results.Conflict();
         }
         context.Response.RegisterForDispose(registration);
-        AIAgent? agent = HarnessServerSetup.SelectUserAgent(context, services.GetRequiredService<AgentFactoryHolder>(), settings, runStop);
-        if (agent == null)
-        {
-            return Results.NotFound();
-        }
         ChatRequestContext requestContext = input.ToChatRequestContext(services.GetRequiredService<IOptions<HttpJsonOptions>>().Value.SerializerOptions);
         if (string.IsNullOrWhiteSpace(requestContext.Input.ThreadId))
         {
             requestContext.Input.ThreadId = Guid.NewGuid().ToString("N");
+        }
+        ToolApprovalScope approvals = new(services.GetRequiredService<ToolApprovalStore>(), new ToolApprovalOwner(userId, requestContext.Input.ThreadId));
+        ExternalMcpRun externalMcp = new(services.GetRequiredService<ExternalMcpServers>());
+        context.Response.RegisterForDisposeAsync(externalMcp);
+        AIAgent? agent = HarnessServerSetup.SelectUserAgent(context, services.GetRequiredService<AgentFactoryHolder>(), settings, runStop, approvals, externalMcp);
+        if (agent == null)
+        {
+            return Results.NotFound();
         }
         AgentSession session = await agent.CreateSessionAsync(cancellationToken);
         ChatClientAgentRunOptions runOptions = new() { ChatOptions = requestContext.ChatOptions };

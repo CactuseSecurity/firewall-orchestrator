@@ -40,6 +40,7 @@ namespace FWO.Test
 
         public static Dictionary<string, string> DummyTranslate = new()
         {
+            {"autodiscovery_query_failed", "Autodiscovery failed for {0}: {1}"},
             {"Rules","Rules Report"},
             {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},
@@ -207,8 +208,7 @@ namespace FWO.Test
             {"Months","Months"},
             {"Years","Years"},
             {"service_objects","Service Objects"},
-            {"move_up","Move up"},
-            {"move_down","Move down"},
+            {"drag_to_reorder","Drag the row to the desired position"},
             {"custom_objects","Custom Network Objects"},
             {"custom_network_objects","Custom Network Objects"},
             {"custom_service_objects","Custom Service Objects"},

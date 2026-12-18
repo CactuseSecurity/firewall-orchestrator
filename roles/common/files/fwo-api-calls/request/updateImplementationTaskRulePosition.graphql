@@ -1,10 +1,18 @@
 mutation updateImplementationTaskRulePosition(
   $id: bigint!
   $rulePosition: jsonb
+  $status: String!
+  $failure: String
+  $time: timestamptz!
 ) {
   update_request_impltask_by_pk(
     pk_columns: { id: $id }
-    _set: { rule_position: $rulePosition }
+    _set: {
+      rule_position: $rulePosition
+      rule_positioning_status: $status
+      rule_positioning_failure: $failure
+      rule_positioning_time: $time
+    }
   ) {
     UpdatedIdLong: id
   }

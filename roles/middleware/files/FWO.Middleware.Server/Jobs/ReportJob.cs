@@ -245,36 +245,80 @@ namespace FWO.Middleware.Server.Jobs
         /// <returns>Both null if the report must not be generated for this user.</returns>
         protected virtual async Task<(ApiConnection?, UserConfig?)> InitUserEnvironment(ReportSchedule reportSchedule)
         {
+            ApiConnection? apiConnectionUserContext = null;
+            UserConfig? userConfig = null;
+            try
+            {
+                (apiConnectionUserContext, userConfig) = await CreateAuthorizedUserContext(reportSchedule);
+
+                ReportType reportType = (ReportType)reportSchedule.Template.ReportParams.ReportType;
+                if (reportType.IsModellingReport() || reportType.IsWorkflowReport())
+                {
+                    userConfig.User.Roles = reportSchedule.ScheduleOwningUser.Roles;
+                    userConfig.User.Groups = reportSchedule.ScheduleOwningUser.Groups;
+                    await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnectionScheduler, userConfig.User);
+                    Log.WriteDebug(LogMessageTitle, $"Scheduled report context: reportType={reportType}, reqOwnerBased={userConfig.ReqOwnerBased}, userId={userConfig.User.DbId}, roles=[{string.Join(", ", userConfig.User.Roles)}], groupCount={userConfig.User.Groups.Count}, ownershipCount={userConfig.User.Ownerships.Count}, ownerIds=[{string.Join(", ", userConfig.User.Ownerships)}]");
+                }
+
+                if (reportType.IsModellingReport())
+                {
+                    bool canAccessAllOwners = reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Admin)
+                        || reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Auditor);
+                    if (!canAccessAllOwners
+                        && !userConfig.User.Ownerships.Contains(reportSchedule.Template.ReportParams.ModellingFilter.SelectedOwner.Id)
+                        && !userConfig.User.Ownerships.Contains(0))
+                    {
+                        Log.WriteInfo(LogMessageTitle, "Report not generated as owner is not valid anymore.");
+                        UserConfig rejectedUserConfig = userConfig;
+                        userConfig = null;
+                        rejectedUserConfig.Dispose();
+                        ApiConnection rejectedApiConnection = apiConnectionUserContext;
+                        apiConnectionUserContext = null;
+                        rejectedApiConnection.Dispose();
+                        return (null, null);
+                    }
+                }
+
+                return (apiConnectionUserContext, userConfig);
+            }
+            catch
+            {
+                userConfig?.Dispose();
+                apiConnectionUserContext?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Authorizes the schedule owner and creates their API and configuration context.</summary>
+        protected virtual async Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule)
+        {
+            string jwt = await AuthorizeScheduleOwner(reportSchedule);
+            ApiConnection? apiConnectionUserContext = null;
+            GlobalConfig? globalConfig = null;
+            try
+            {
+                apiConnectionUserContext = new GraphQlApiConnection(apiServerUri, jwt);
+                globalConfig = await GlobalConfig.ConstructAsync(apiConnectionUserContext, exitOnFailure: false);
+                UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, reportSchedule.ScheduleOwningUser.DbId, owningGlobalConfig: true);
+                globalConfig = null; // ownership was transferred to userConfig
+                return (apiConnectionUserContext, userConfig);
+            }
+            catch
+            {
+                globalConfig?.Dispose();
+                apiConnectionUserContext?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Authorizes the user who owns a scheduled report.
+        /// </summary>
+        protected virtual async Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule)
+        {
             List<Ldap> connectedLdaps = await apiConnectionScheduler.SendQueryAsync<List<Ldap>>(AuthQueries.getLdapConnections);
             AuthManager authManager = new(jwtWriter, connectedLdaps, apiConnectionScheduler, tokenLifetimeProvider);
-            string jwt = await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
-            ApiConnection apiConnectionUserContext = new GraphQlApiConnection(apiServerUri, jwt);
-            GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt);
-            UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, reportSchedule.ScheduleOwningUser.DbId);
-
-            ReportType reportType = (ReportType)reportSchedule.Template.ReportParams.ReportType;
-            if (reportType.IsModellingReport() || reportType.IsWorkflowReport())
-            {
-                userConfig.User.Roles = reportSchedule.ScheduleOwningUser.Roles;
-                userConfig.User.Groups = reportSchedule.ScheduleOwningUser.Groups;
-                await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnectionScheduler, userConfig.User);
-                Log.WriteDebug(LogMessageTitle, $"Scheduled report context: reportType={reportType}, reqOwnerBased={userConfig.ReqOwnerBased}, userId={userConfig.User.DbId}, roles=[{string.Join(", ", userConfig.User.Roles)}], groupCount={userConfig.User.Groups.Count}, ownershipCount={userConfig.User.Ownerships.Count}, ownerIds=[{string.Join(", ", userConfig.User.Ownerships)}]");
-            }
-
-            if (reportType.IsModellingReport())
-            {
-                bool canAccessAllOwners = reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Admin)
-                    || reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Auditor);
-                if (!canAccessAllOwners
-                    && !userConfig.User.Ownerships.Contains(reportSchedule.Template.ReportParams.ModellingFilter.SelectedOwner.Id)
-                    && !userConfig.User.Ownerships.Contains(0))
-                {
-                    Log.WriteInfo(LogMessageTitle, "Report not generated as owner is not valid anymore.");
-                    return (null, null);
-                }
-            }
-
-            return (apiConnectionUserContext, userConfig);
+            return await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
         }
 
         private static async Task AdaptDeviceFilter(ReportParams reportParams, ApiConnection apiConnectionUser)

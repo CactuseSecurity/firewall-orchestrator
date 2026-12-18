@@ -57,8 +57,7 @@ namespace FWO.Middleware.Server
                         NotificationClient.RuleRecertification,
                         globalConfig,
                         apiConnectionMiddlewareServer);
-                    JwtWriter jwtWriter = new(ConfigFile.JwtPrivateKey);
-                    ApiConnection apiConnectionReporter = new GraphQlApiConnection(ConfigFile.ApiServerUri ?? throw new ArgumentException("Missing api server url on startup."), jwtWriter.CreateJWTReporterViewall(tokenLifetimeProvider.GetInternalServiceTokenLifetime()));
+                    using ApiConnection apiConnectionReporter = CreateReporterConnection();
                     await ForEachOwnerUpdatingLastSent(owners, notificationService, async owner =>
                     {
                         int ownerEmailsSent = await CheckRuleByRule(owner, apiConnectionReporter, notificationService);
@@ -129,6 +128,16 @@ namespace FWO.Middleware.Server
         {
             globCheckParams = System.Text.Json.JsonSerializer.Deserialize<RecertCheckParams>(globalConfig.RecCheckParams);
             owners = await apiConnectionMiddlewareServer.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwners);
+        }
+
+        /// <summary>
+        /// Creates the reporter connection used to generate rule recertification reports.
+        /// </summary>
+        protected virtual ApiConnection CreateReporterConnection()
+        {
+            JwtWriter jwtWriter = new(ConfigFile.JwtPrivateKey);
+            return new GraphQlApiConnection(ConfigFile.ApiServerUri ?? throw new ArgumentException("Missing api server url on startup."),
+                jwtWriter.CreateJWTReporterViewall(tokenLifetimeProvider.GetInternalServiceTokenLifetime()));
         }
 
         private bool IsRecertCheckTime(FwoOwner owner)
@@ -231,7 +240,10 @@ namespace FWO.Middleware.Server
             return emailsSent;
         }
 
-        private async Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection apiConnection, FwoOwner owner)
+        /// <summary>
+        /// Generates the open rule recertifications for an owner.
+        /// </summary>
+        protected virtual async Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection apiConnection, FwoOwner owner)
         {
             List<Rule> rules = [];
             try
@@ -253,7 +265,7 @@ namespace FWO.Middleware.Server
                     }
                 };
 
-                ReportData reportData = (await ReportGenerator.GenerateFromTemplate(new ReportTemplate("", reportParams), apiConnection, userConfig, DefaultInit.DoNothing))?.ReportData ?? new();
+                ReportData reportData = (await GenerateRuleReport(new ReportTemplate("", reportParams), apiConnection, userConfig))?.ReportData ?? new();
 
                 foreach (ManagementReport management in reportData.ManagementData)
                 {
@@ -272,6 +284,12 @@ namespace FWO.Middleware.Server
             }
             return rules;
         }
+
+        /// <summary>
+        /// Generates the report containing the owner's rule recertifications.
+        /// </summary>
+        protected virtual Task<ReportBase?> GenerateRuleReport(ReportTemplate template, ApiConnection apiConnection, UserConfig userConfig) =>
+            ReportGenerator.GenerateFromTemplate(template, apiConnection, userConfig, DefaultInit.DoNothing);
 
         /// <summary>
         /// Sends the owner recertification notifications that are due, each with a body built for its layout.

@@ -83,6 +83,8 @@ internal static class HarnessServerSetup
         // registered by a factory, as the service provider only disposes the singletons it created
         services.AddSingleton(_ => agentFactories);
         services.AddSingleton<RunRegistry>();
+        services.TryAddSingleton<ExternalMcpServers>();
+        services.AddSingleton<ToolApprovalStore>();
         // shared with the reading of the settings, see HarnessSettingsRefreshSetup
         services.TryAddSingleton<AiSettingsRefreshTrigger>();
         // registers the JSON options of the AG-UI contracts, which the endpoints read and write
@@ -133,7 +135,8 @@ internal static class HarnessServerSetup
     /// <param name="settings">Settings of the harness server</param>
     /// <param name="runStop">Stop of the run, requested by the user</param>
     /// <exception cref="InvalidOperationException">No AI settings are in effect, see <see cref="AgentFactoryHolder.UnavailableReason"/>.</exception>
-    internal static AIAgent? SelectUserAgent(HttpContext context, AgentFactoryHolder agentFactories, HarnessSettings settings, RunStop runStop)
+    internal static AIAgent? SelectUserAgent(HttpContext context, AgentFactoryHolder agentFactories, HarnessSettings settings, RunStop runStop,
+        ToolApprovalScope? approvalScope = null, ExternalMcpRun? externalMcp = null)
     {
         string? accessToken = GetBearerToken(context.Request);
         if (accessToken == null)
@@ -150,7 +153,7 @@ internal static class HarnessServerSetup
             MaxConcurrentToolCalls = settings.MaxConcurrentToolCalls
         };
         List<string> userRoles = [.. context.User.FindAll(JwtClaimTypes.kRole).Select(roleClaim => roleClaim.Value)];
-        FwoUserAgent userAgent = lease.Factory.CreateUserAgent(userConnection, userRoles, runStop);
+        FwoUserAgent userAgent = lease.Factory.CreateUserAgent(userConnection, userRoles, runStop, approvalScope, externalMcp);
         return new KeepAliveAgent(userAgent, settings.KeepAliveInterval);
     }
 

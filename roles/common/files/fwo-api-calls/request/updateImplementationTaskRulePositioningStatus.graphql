@@ -1,0 +1,17 @@
+mutation updateImplementationTaskRulePositioningStatus(
+  $id: bigint!
+  $status: String!
+  $failure: String
+  $time: timestamptz!
+) {
+  update_request_impltask_by_pk(
+    pk_columns: { id: $id }
+    _set: {
+      rule_positioning_status: $status
+      rule_positioning_failure: $failure
+      rule_positioning_time: $time
+    }
+  ) {
+    UpdatedIdLong: id
+  }
+}

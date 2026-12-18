@@ -1,0 +1,5 @@
+query getFirewallTimeObjectNames($pattern: String!) {
+  time_object(where: { time_obj_name: { _ilike: $pattern }, removed: { _is_null: true } }, distinct_on: time_obj_name, order_by: { time_obj_name: asc }) {
+    time_obj_name
+  }
+}

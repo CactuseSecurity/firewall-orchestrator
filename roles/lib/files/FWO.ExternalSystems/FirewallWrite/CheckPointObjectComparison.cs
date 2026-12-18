@@ -1,6 +1,8 @@
 using FWO.Basics;
 using FWO.Basics.Comparer;
+using FWO.Data.DeviceSpecificSettings;
 using NetTools;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
@@ -9,12 +11,132 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// Compares an object a Check Point create call should create with the object of the same name read from the
-    /// management: hosts, networks and address ranges must have the requested addresses, a group the requested members.
-    /// Missing or unreadable values never count as equal.
+    /// management: hosts, networks and address ranges must have the requested addresses, a group or service group the
+    /// requested members, a service the requested ports or protocol without protocol type, a time object the requested
+    /// period every day and all day. Missing or unreadable values never count as equal.
     /// </summary>
     public static class CheckPointObjectComparison
     {
         private const int kBitsPerByte = 8;
+        private const string kDateTimeFormat = "dd-MMM-yyyy HH:mm";
+        private const string kDailyRecurrence = "Daily";
+        private const string kStartNow = "start-now";
+        private const string kEndNever = "end-never";
+
+        /// <summary>Whether the existing object is the one the create operation requests; false for operations without comparison.</summary>
+        /// <param name="operation">The create operation.</param>
+        /// <param name="requested">Body of the create call.</param>
+        /// <param name="existing">Answer of the show call of the object of the same name.</param>
+        public static bool Matches(FirewallWriteOperation operation, JsonNode? requested, JsonNode? existing) => operation switch
+        {
+            FirewallWriteOperation.HostCreate or FirewallWriteOperation.Ipv6HostCreate => HostMatches(requested, existing),
+            FirewallWriteOperation.NetworkCreate or FirewallWriteOperation.Ipv6NetworkCreate => NetworkMatches(requested, existing),
+            FirewallWriteOperation.AddressRangeCreate or FirewallWriteOperation.Ipv6AddressRangeCreate => AddressRangeMatches(requested, existing),
+            FirewallWriteOperation.GroupCreate or FirewallWriteOperation.ServiceGroupCreate => GroupMatches(requested, existing),
+            FirewallWriteOperation.ServiceCreate => ServiceMatches(requested, existing),
+            FirewallWriteOperation.ProtocolServiceCreate => ProtocolServiceMatches(requested, existing),
+            FirewallWriteOperation.TimeCreate => TimeMatches(requested, existing),
+            _ => false
+        };
+
+        /// <summary>
+        /// Whether the existing TCP or UDP service has the requested port or port range and no protocol type: a service
+        /// with a protocol type (e.g. HTTP) inspects the traffic and is not the plain service requested.
+        /// </summary>
+        /// <param name="requested">Body of the add-service-tcp or add-service-udp call.</param>
+        /// <param name="existing">Answer of the matching show call.</param>
+        public static bool ServiceMatches(JsonNode? requested, JsonNode? existing)
+        {
+            string? requestedPort = Text(requested, "port");
+            string? existingPort = Text(existing, "port");
+            return requestedPort != null && existingPort != null && requestedPort.Trim() == existingPort.Trim() && Text(existing, "protocol") == null;
+        }
+
+        /// <summary>Whether the existing service of another protocol matches the requested IP protocol.</summary>
+        /// <param name="requested">Body of the add-service-other call.</param>
+        /// <param name="existing">Answer of show-service-other.</param>
+        public static bool ProtocolServiceMatches(JsonNode? requested, JsonNode? existing)
+        {
+            int? requestedProtocol = Number(requested, "ip-protocol");
+            return requestedProtocol != null && requestedProtocol == Number(existing, "ip-protocol");
+        }
+
+        /// <summary>
+        /// Whether the existing time object has the requested start and end (or starts now, ends never) and applies every
+        /// day and all day: a time object with recurrence or hour ranges is not the one requested.
+        /// </summary>
+        /// <param name="requested">Body of the add-time call.</param>
+        /// <param name="existing">Answer of show-time.</param>
+        public static bool TimeMatches(JsonNode? requested, JsonNode? existing)
+        {
+            if (requested == null || existing == null || !AppliesAllTheTime(existing))
+            {
+                return false;
+            }
+            return SameBoundary(requested, existing, kStartNow, "start") && SameBoundary(requested, existing, kEndNever, "end");
+        }
+
+        /// <summary>Whether a time object has no recurrence other than daily and no enabled hour range.</summary>
+        private static bool AppliesAllTheTime(JsonNode existing)
+        {
+            string? pattern = Text(existing["recurrence"], "pattern");
+            bool everyDay = pattern == null || pattern.Equals(kDailyRecurrence, StringComparison.OrdinalIgnoreCase);
+            bool allDay = existing["hours-ranges"] is not JsonArray ranges || ranges.All(range => Flag(range, "enabled") != true);
+            return everyDay && allDay;
+        }
+
+        /// <summary>
+        /// Whether start (or end) of two time objects are the same: both start now (end never), or both have the same
+        /// date and time to the minute.
+        /// </summary>
+        private static bool SameBoundary(JsonNode requested, JsonNode existing, string openFlag, string boundary)
+        {
+            bool? requestedOpen = Flag(requested, openFlag);
+            bool? existingOpen = Flag(existing, openFlag);
+            if (requestedOpen == null || existingOpen == null || requestedOpen != existingOpen)
+            {
+                return false;
+            }
+            if (requestedOpen.Value)
+            {
+                return true;
+            }
+            DateTime? requestedMoment = Moment(requested[boundary]);
+            return requestedMoment != null && requestedMoment == Moment(existing[boundary]);
+        }
+
+        /// <summary>
+        /// The moment of a start or end, to the minute: from "iso-8601" as Check Point answers it, else from "date"
+        /// ("15-Dec-2026") and "time" ("23:59") as the call body gives it. Null if it cannot be read.
+        /// </summary>
+        private static DateTime? Moment(JsonNode? boundary)
+        {
+            string? iso = Text(boundary, "iso-8601");
+            if (iso != null && DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed))
+            {
+                return new DateTime(parsed.Year, parsed.Month, parsed.Day, parsed.Hour, parsed.Minute, 0, DateTimeKind.Unspecified);
+            }
+            string? date = Text(boundary, "date");
+            string? time = Text(boundary, "time");
+            return date != null && time != null
+                && DateTime.TryParseExact($"{date} {time}", kDateTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime exact)
+                ? exact
+                : null;
+        }
+
+        /// <summary>A boolean property, given as JSON boolean or as text "true"/"false"; null if it is missing or no boolean.</summary>
+        private static bool? Flag(JsonNode? node, string propertyName)
+        {
+            if (node?[propertyName] is not JsonValue value)
+            {
+                return null;
+            }
+            if (value.TryGetValue(out bool flag))
+            {
+                return flag;
+            }
+            return value.TryGetValue(out string? text) && bool.TryParse(text, out bool parsed) ? parsed : null;
+        }
 
         /// <summary>Whether the existing host has the requested address.</summary>
         /// <param name="requested">Body of the add-host call.</param>

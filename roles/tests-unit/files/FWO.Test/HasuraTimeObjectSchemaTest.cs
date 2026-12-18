@@ -6,7 +6,9 @@ namespace FWO.Test
     /// <summary>
     /// Guards the Hasura metadata of time_object after its move to the firewall schema (#5493). Hasura prefixes the
     /// GraphQL names of every schema but public, so without the custom name all API calls, the importer and the C#
-    /// clients that use time_object would fail at runtime.
+    /// clients that use time_object would fail at runtime. The modelling schema has a table of the same name of its own,
+    /// the modelled validity of connections (#5744): it keeps the prefixed GraphQL name modelling_time_object and lies
+    /// outside the database search path, so it is left out here.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -17,6 +19,7 @@ namespace FWO.Test
             "The Hasura metadata is not reachable in this environment, so the time_object metadata cannot be checked.";
         private const string kTable = "time_object";
         private const string kSchema = "firewall";
+        private const string kModellingSchema = "modelling";
 
         private static readonly Lazy<FileInfo?> kMetadataFileInfo = new(LocateMetadata);
 
@@ -55,7 +58,8 @@ namespace FWO.Test
             List<string> schemas = [.. Tables(metadata)
                 .Select(table => table.GetProperty("table"))
                 .Where(identifier => identifier.GetProperty("name").GetString() == kTable)
-                .Select(identifier => identifier.GetProperty("schema").GetString() ?? "")];
+                .Select(identifier => identifier.GetProperty("schema").GetString() ?? "")
+                .Where(schema => schema != kModellingSchema)];
 
             Assert.That(schemas, Is.EqualTo(new List<string> { kSchema }));
         }
@@ -87,7 +91,7 @@ namespace FWO.Test
             using JsonDocument metadata = ReadMetadata();
             List<string> relationships = [];
             List<string> wrongSchemas = [];
-            foreach (JsonElement table in Tables(metadata))
+            foreach (JsonElement table in Tables(metadata).Where(table => !IsModellingTable(table)))
             {
                 JsonElement identifier = table.GetProperty("table");
                 string tableName = $"{identifier.GetProperty("schema").GetString()}.{identifier.GetProperty("name").GetString()}";
@@ -114,6 +118,39 @@ namespace FWO.Test
             {
                 Assert.That(wrongSchemas, Is.Empty);
                 Assert.That(relationships, Is.EquivalentTo(kExpectedRelationships));
+            });
+        }
+
+        /// <summary>
+        /// Whether a tracked table lies in the modelling schema, whose relationships named time_object reach the modelled
+        /// time objects, not the firewall table.
+        /// </summary>
+        private static bool IsModellingTable(JsonElement table)
+        {
+            return table.GetProperty("table").GetProperty("schema").GetString() == kModellingSchema;
+        }
+
+        /// <summary>
+        /// The modelled time objects are tracked in the modelling schema without custom name, so their GraphQL names
+        /// (modelling_time_object) never collide with the firewall table, and only modelling tables relate to them.
+        /// </summary>
+        [Test]
+        public void ModellingTimeObject_KeepsItsPrefixedNameAndStaysInTheModellingSchema()
+        {
+            using JsonDocument metadata = ReadMetadata();
+            JsonElement modellingTimeObject = Tables(metadata).Single(table =>
+                table.GetProperty("table").GetProperty("name").GetString() == kTable && IsModellingTable(table));
+            List<string> foreignTargets = [.. Tables(metadata).Where(table => !IsModellingTable(table))
+                .SelectMany(Relationships)
+                .Select(RemoteTable)
+                .Where(target => target?.GetProperty("name").GetString() == kTable && target.Value.GetProperty("schema").GetString() == kModellingSchema)
+                .Select(target => target!.Value.ToString())];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(modellingTimeObject.TryGetProperty("configuration", out JsonElement configuration)
+                    && configuration.TryGetProperty("custom_name", out _), Is.False);
+                Assert.That(foreignTargets, Is.Empty);
             });
         }
 

@@ -147,6 +147,38 @@
         <SettingsRow LabelKey="ipRangePrefix" TooltipKey="H5646" LabelFor="ipRangePrefix">
             <input id="ipRangePrefix" type="text" class="form-control form-control-sm settings-input-md" @bind="namingConvention.IpRangePrefix" />
         </SettingsRow>
+        <SettingsRow LabelKey="serviceGroupPattern" TooltipKey="H5683" LabelFor="serviceGroupPattern">
+            <input id="serviceGroupPattern" type="text" class="form-control form-control-sm settings-input-md" @bind="namingConvention.ServiceGroupPattern" />
+        </SettingsRow>
+        <SettingsRow LabelKey="timeObjectDateFormat" TooltipKey="H5685">
+            <div class="settings-input-md">
+                <Dropdown ElementType="string" @bind-SelectedElement="namingConvention.TimeObjectDateFormat" InputClass="@TimeObjectNameInvalidClass"
+                        ElementToString="@(format => format)" Elements="ModellingTimeObjectNaming.DateFormats">
+                    <ElementTemplate Context="format">
+                        @format
+                    </ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="timeObjectPrefix" TooltipKey="H5684" LabelFor="timeObjectPrefix">
+            <input id="timeObjectPrefix" type="text" class="form-control form-control-sm settings-input-md @TimeObjectNameInvalidClass"
+                aria-describedby="timeObjectNameFeedback" @bind="namingConvention.TimeObjectPrefix" @bind:event="oninput" />
+        </SettingsRow>
+        <SettingsRow LabelKey="timeObjectNameExample" TooltipKey="H5686">
+            <div>
+                <span class="@(TimeObjectNameTooLong ? "text-danger" : "")">@TimeObjectNameExample()</span>
+                <span class="form-text ms-2">= @TimeObjectNameStructure()</span>
+                <div id="timeObjectNameFeedback" aria-live="polite">
+                    @if (TimeObjectNameTooLong)
+                    {
+                        <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@TimeObjectNameLengthMessage()</span>
+                    }
+                </div>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="timeObjectApproverPrefix" TooltipKey="H5687" LabelFor="timeObjectApproverPrefix">
+            <input id="timeObjectApproverPrefix" type="text" class="form-control form-control-sm settings-input-md" @bind="namingConvention.TimeObjectApproverPrefix" />
+        </SettingsRow>
         <SettingsRow LabelKey="dns_lookup" TooltipKey="H5643" LabelFor="cbx_dns_lookup">
             <div class="form-check form-switch">
                 <input id="cbx_dns_lookup" type="checkbox" role="switch" class="form-check-input" @bind="configData!.DnsLookup">
@@ -203,6 +235,16 @@
         <SettingsRow LabelKey="modRequestOnlyOwnObjects" TooltipKey="H5668" LabelFor="cbx_request_only_own_objects">
             <div class="form-check form-switch">
                 <input id="cbx_request_only_own_objects" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModRequestOnlyOwnObjects">
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="modRequestServicesAsObjects" TooltipKey="H5681" LabelFor="cbx_request_services_as_objects">
+            <div class="form-check form-switch">
+                <input id="cbx_request_services_as_objects" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModRequestServicesAsObjects">
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="modTimeObjects" TooltipKey="H5682" LabelFor="cbx_time_objects">
+            <div class="form-check form-switch">
+                <input id="cbx_time_objects" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModTimeObjects">
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="modRolloutErrorText" TooltipKey="H5639" LabelFor="modRolloutErrorText">
@@ -470,6 +512,12 @@ else
     {
         try
         {
+            // checked before normalizing, which would shorten a too long time object name without notice
+            if (TimeObjectNameTooLong)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("modelling_settings"), userConfig.GetText("E5604"), true);
+                return;
+            }
             namingConvention.Normalize();
             string? namingConventionError = GetNamingConventionError();
             if (namingConventionError != null)
@@ -516,6 +564,35 @@ else
         }
         return namingConvention.IsFixedPartLengthValid() ? "E5602" : "E5601";
     }
+
+    /// <summary>The name a time object ending today would get with the current settings, e.g. "20261216".</summary>
+    private string TimeObjectNameExample()
+    {
+        return ModellingTimeObjectNaming.BaseName(userConfig.Today(), namingConvention);
+    }
+
+    /// <summary>Whether date format and prefix give time object names longer than Check Point accepts.</summary>
+    private bool TimeObjectNameTooLong => !ModellingTimeObjectNaming.IsValid(namingConvention);
+
+    private string TimeObjectNameInvalidClass => TimeObjectNameTooLong ? "is-invalid" : "";
+
+    /// <summary>The parts of the example name: the prefix, if any, and the end date, which is today in the example.</summary>
+    private string TimeObjectNameStructure()
+    {
+        string prefix = TimeObjectPrefix;
+        string endDate = userConfig.GetText("time_object_name_end_date");
+        return prefix.Length > 0 ? $"{prefix} + {endDate}" : endDate;
+    }
+
+    /// <summary>The length of date format and prefix against the length Check Point accepts, e.g. "8 + 4 = 12 ...".</summary>
+    private string TimeObjectNameLengthMessage()
+    {
+        int dateLength = namingConvention.TimeObjectDateFormat.Length;
+        int prefixLength = TimeObjectPrefix.Length;
+        return string.Format(userConfig.GetText("time_object_name_length"), dateLength, prefixLength, dateLength + prefixLength, ModellingTimeObjectNaming.kMaxNameLength);
+    }
+
+    private string TimeObjectPrefix => namingConvention.TimeObjectPrefix?.Trim() ?? "";
 
     private void PrepareConfigData()
     {

@@ -35,6 +35,30 @@ namespace FWO.Data.Modelling
         [JsonProperty("ipRangePrefix"), JsonPropertyName("ipRangePrefix")]
         public string? IpRangePrefix { get; set; } = "";
 
+        /// <summary>Default pattern at the start of the id string of service groups.</summary>
+        public const string kDefaultServiceGroupPattern = "SG";
+
+        /// <summary>
+        /// Pattern at the start of the id string of service groups, followed by the app part (if app parts are used) and
+        /// the free part, like the id of an app role.
+        /// </summary>
+        [JsonProperty("serviceGroupPattern"), JsonPropertyName("serviceGroupPattern")]
+        public string ServiceGroupPattern { get; set; } = kDefaultServiceGroupPattern;
+
+        /// <summary>Prefix of a generated time object name, before the end date; empty for a name made of the date only.</summary>
+        [JsonProperty("timeObjectPrefix"), JsonPropertyName("timeObjectPrefix")]
+        public string TimeObjectPrefix { get; set; } = "";
+
+        /// <summary>
+        /// Prefix of time objects an approver defines, to tell them from requested ones. Stored, but not used yet.
+        /// </summary>
+        [JsonProperty("timeObjectApproverPrefix"), JsonPropertyName("timeObjectApproverPrefix")]
+        public string TimeObjectApproverPrefix { get; set; } = "";
+
+        /// <summary>Format of the end date in a generated time object name, see <see cref="ModellingTimeObjectNaming.DateFormats"/>.</summary>
+        [JsonProperty("timeObjectDateFormat"), JsonPropertyName("timeObjectDateFormat")]
+        public string TimeObjectDateFormat { get; set; } = ModellingTimeObjectNaming.kDefaultDateFormat;
+
         /// <summary>
         /// Deserializes a stored naming convention and repairs values that older or hand edited configurations may contain.
         /// </summary>
@@ -60,8 +84,36 @@ namespace FWO.Data.Modelling
             AppServerPrefix ??= "";
             NetworkPrefix ??= "";
             IpRangePrefix ??= "";
+            ServiceGroupPattern ??= kDefaultServiceGroupPattern;
             FixedPartLength = Math.Max(FixedPartLength, 0);
             FreePartLength = Math.Max(FreePartLength, 0);
+            TimeObjectDateFormat ??= ModellingTimeObjectNaming.kDefaultDateFormat;
+            if (!ModellingTimeObjectNaming.DateFormats.Contains(TimeObjectDateFormat))
+            {
+                TimeObjectDateFormat = ModellingTimeObjectNaming.kDefaultDateFormat;
+            }
+            TimeObjectPrefix = TimeObjectPrefix?.Trim() ?? "";
+            int maxPrefixLength = ModellingTimeObjectNaming.MaxPrefixLength(TimeObjectDateFormat);
+            if (TimeObjectPrefix.Length > maxPrefixLength)
+            {
+                TimeObjectPrefix = TimeObjectPrefix[..maxPrefixLength];
+            }
+            TimeObjectApproverPrefix = TimeObjectApproverPrefix?.Trim() ?? "";
+        }
+
+        /// <summary>
+        /// The convention of service group id strings: the service group pattern as fixed part, then the app part (if app
+        /// parts are used) and the free part of the same length as for app roles.
+        /// </summary>
+        public ModellingNamingConvention ForServiceGroups()
+        {
+            return new()
+            {
+                UseAppPart = UseAppPart,
+                FixedPartLength = ServiceGroupPattern.Length,
+                FreePartLength = FreePartLength,
+                ServiceGroupPattern = ServiceGroupPattern
+            };
         }
 
         /// <summary>

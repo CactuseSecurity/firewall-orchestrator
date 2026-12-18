@@ -34,6 +34,22 @@ namespace FWO.Data.Workflow
         [JsonProperty("rule_position"), JsonPropertyName("rule_position")]
         public RulePosition? RulePosition { get; set; }
 
+        /// <summary>Status of the last rule positioning attempt, see <see cref="RulePositioningTaskStatus"/>; null if none was made.</summary>
+        [JsonProperty("rule_positioning_status"), JsonPropertyName("rule_positioning_status")]
+        public string? RulePositioningStatus { get; set; }
+
+        /// <summary>Failure category of the last failed rule positioning attempt.</summary>
+        [JsonProperty("rule_positioning_failure"), JsonPropertyName("rule_positioning_failure")]
+        public string? RulePositioningFailure { get; set; }
+
+        /// <summary>Number of rule positioning attempts started for this task.</summary>
+        [JsonProperty("rule_positioning_attempts"), JsonPropertyName("rule_positioning_attempts")]
+        public int RulePositioningAttempts { get; set; }
+
+        /// <summary>Instant of the start or end of the last rule positioning attempt.</summary>
+        [JsonProperty("rule_positioning_time"), JsonPropertyName("rule_positioning_time")]
+        public DateTime? RulePositioningTime { get; set; }
+
 
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
@@ -63,6 +79,10 @@ namespace FWO.Data.Workflow
             ImplElements = implTask.ImplElements;
             Comments = implTask.Comments;
             RulePosition = implTask.RulePosition?.DeepCopy();
+            RulePositioningStatus = implTask.RulePositioningStatus;
+            RulePositioningFailure = implTask.RulePositioningFailure;
+            RulePositioningAttempts = implTask.RulePositioningAttempts;
+            RulePositioningTime = implTask.RulePositioningTime;
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
         }

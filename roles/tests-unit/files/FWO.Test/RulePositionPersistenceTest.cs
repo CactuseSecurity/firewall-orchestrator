@@ -283,7 +283,7 @@ public class RulePositionPersistenceTest
     }
 
     [Test]
-    public void DedicatedMutation_UpdatesOnlyRulePosition()
+    public void DedicatedMutation_UpdatesOnlyRulePositionAndItsStatus()
     {
         string mutation = RequestQueries.updateImplementationTaskRulePosition;
 
@@ -291,7 +291,8 @@ public class RulePositionPersistenceTest
         {
             Assert.That(mutation, Does.Contain("$id: bigint!"));
             Assert.That(mutation, Does.Contain("$rulePosition: jsonb"));
-            Assert.That(mutation, Does.Contain("_set: { rule_position: $rulePosition }"));
+            Assert.That(mutation, Does.Contain("_set: { rule_position: $rulePosition rule_positioning_status: $status " +
+                "rule_positioning_failure: $failure rule_positioning_time: $time }"));
             Assert.That(mutation, Does.Not.Contain("title:"));
             Assert.That(mutation, Does.Not.Contain("state_id:"));
             Assert.That(mutation, Does.Not.Contain("implementation_action:"));

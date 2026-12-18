@@ -15,7 +15,10 @@ namespace FWO.Basics.OAuth
         /// <param name="clientSecret">Client secret; never logged or put into error messages</param>
         /// <param name="scope">Scope to request; none if null or empty</param>
         /// <exception cref="ArgumentException">The token URL is not absolute, or the client id or secret is empty.</exception>
-        public OAuthClientCredentials(Uri tokenUrl, string clientId, string clientSecret, string? scope = null)
+        /// <param name="resource">Target resource identifier (RFC 8707), if required</param>
+        /// <param name="useBasicAuthentication">Authenticate to the token endpoint with HTTP Basic</param>
+        public OAuthClientCredentials(Uri tokenUrl, string clientId, string clientSecret, string? scope = null,
+            Uri? resource = null, bool useBasicAuthentication = false)
         {
             ArgumentNullException.ThrowIfNull(tokenUrl);
             if (!tokenUrl.IsAbsoluteUri)
@@ -34,6 +37,8 @@ namespace FWO.Basics.OAuth
             ClientId = clientId;
             ClientSecret = clientSecret;
             Scope = string.IsNullOrWhiteSpace(scope) ? null : scope;
+            Resource = resource;
+            UseBasicAuthentication = useBasicAuthentication;
         }
 
         /// <summary>Absolute URL of the token endpoint.</summary>
@@ -47,5 +52,11 @@ namespace FWO.Basics.OAuth
 
         /// <summary>Scope to request; null if none is sent.</summary>
         public string? Scope { get; }
+
+        /// <summary>Target resource identifier of the access token.</summary>
+        public Uri? Resource { get; }
+
+        /// <summary>Whether to use HTTP Basic when authenticating the OAuth client.</summary>
+        public bool UseBasicAuthentication { get; }
     }
 }

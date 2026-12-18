@@ -180,9 +180,21 @@ BEGIN
 END;
 $migration$;
 
--- Indices for looking up the objects mapped to a flow object (flow naming, flow catalogs, #5902).
-CREATE INDEX IF NOT EXISTS idx_object_flow_nwobj_id on firewall.nw_object (flow_nwobj_id);
-CREATE INDEX IF NOT EXISTS idx_object_flow_nwgrp_id on firewall.nw_object (flow_nwgrp_id);
-CREATE INDEX IF NOT EXISTS idx_service_flow_svcobj_id on firewall.nw_service (flow_svcobj_id);
-CREATE INDEX IF NOT EXISTS idx_service_flow_svcgrp_id on firewall.nw_service (flow_svcgrp_id);
-CREATE INDEX IF NOT EXISTS idx_time_object_flow_timeobj_id on firewall.time_object (flow_timeobj_id);
+-- External MCP servers for the AI chat (FWO.Data.Ai.ExternalMcpServerSettings). A new table only, so CREATE TABLE IF
+-- NOT EXISTS makes this re-runnable; it matches the fresh install (fworch-create-tables-base.sql). The harness reads
+-- the enabled servers through the view v_ai_external_mcp_server (fworch-ai.sql).
+CREATE TABLE IF NOT EXISTS ai_external_mcp_server
+(
+    id UUID PRIMARY KEY,
+    revision UUID NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    endpoint VARCHAR(2048) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    auth_mode VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (auth_mode IN ('none', 'oauth_discovery', 'oauth_manual')),
+    credential_id INTEGER REFERENCES credential (id) ON DELETE SET NULL,
+    oauth_issuer VARCHAR(2048),
+    token_endpoint VARCHAR(2048),
+    oauth_scope VARCHAR(512),
+    oauth_resource VARCHAR(2048),
+    oauth_use_basic BOOLEAN NOT NULL DEFAULT FALSE
+);

@@ -46,6 +46,9 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     private readonly ILoggerFactory? loggerFactory;
     private readonly ILogger logger;
 
+    private readonly ToolApprovalScope approvalScope;
+    private readonly ExternalMcpRun? externalMcp;
+
     /// <summary>
     /// Creates the user agent, see <see cref="FwoAgentFactory.CreateUserAgent"/>.
     /// </summary>
@@ -65,6 +68,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
         userRoles = userRun.UserRoles;
         userConnection = userRun.UserConnection;
         runStop = userRun.RunStop;
+        approvalScope = userRun.ApprovalScope;
+        externalMcp = userRun.ExternalMcp;
         this.mcpHandlerFactory = mcpHandlerFactory;
         this.loggerFactory = loggerFactory;
         logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<FwoUserAgent>();
@@ -113,7 +118,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     {
         TurnInput turnInput = TurnInput.Read(messages, options);
         AgentFeature feature = AgentFeatureGate.EnsureAllowed(turnInput, agentSettings, userRoles);
-        await using PreparedTurn? turn = await PrepareTurnUnlessStoppedAsync(turnInput, feature, cancellationToken);
+        RunToolApprovals approvals = new(approvalScope, externalMcp);
+        await using PreparedTurn? turn = await PrepareTurnUnlessStoppedAsync(turnInput, feature, approvals, cancellationToken);
         if (turn == null)
         {
             runStop.MarkEndedByStop();
@@ -121,7 +127,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             yield return ConversationSnapshot.CreateStopped(receivedMessages, kNoResponseUpdates);
             yield break;
         }
-        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(turn.RunMessages, session, turn.RunOptions, cancellationToken))
+        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(turn.RunMessages, session, turn.RunOptions, approvals, cancellationToken))
         {
             yield return update;
         }
@@ -132,7 +138,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// tools the turn is offered and the instructions. A stop of the run cancels the preparation.
     /// </summary>
     /// <returns>The turn ready to run; null if the run was stopped before.</returns>
-    private async Task<PreparedTurn?> PrepareTurnUnlessStoppedAsync(TurnInput turnInput, AgentFeature feature, CancellationToken cancellationToken)
+    private async Task<PreparedTurn?> PrepareTurnUnlessStoppedAsync(TurnInput turnInput, AgentFeature feature, RunToolApprovals approvals,
+        CancellationToken cancellationToken)
     {
         using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, runStop.StopToken);
         CancellationToken preparationToken = preparation.Token;
@@ -147,6 +154,9 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             List<ChatMessage> instructionMessages = await turn.McpConnection.GetPromptMessagesAsync(kInstructionsPromptName,
                 GetInstructionsArguments(turnInput), preparationToken);
             turn.RunOptions = CreateRunOptions(tools, JoinInstructions(instructionMessages));
+            preparationToken.ThrowIfCancellationRequested();
+            approvals.SetTools(tools);
+            approvals.Verify(turn.RunMessages);
             return turn;
         }
         catch (Exception) when (IsStopped(cancellationToken))
@@ -174,8 +184,12 @@ public sealed class FwoUserAgent : DelegatingAIAgent
         {
             return [];
         }
-        List<AITool> mcpTools = await mcpConnection.ListToolsAsync(cancellationToken);
-        return StoppableTool.WrapAll(ToolApproval.RequireApprovalUnlessReadOnly(mcpTools), runStop, toolCallSlots);
+        List<AITool> tools = await mcpConnection.ListToolsAsync(cancellationToken);
+        if (externalMcp != null)
+        {
+            tools.AddRange(await externalMcp.LoadToolsAsync(loggerFactory, cancellationToken));
+        }
+        return StoppableTool.WrapAll(ToolApproval.RequireApprovalUnlessReadOnly(tools), runStop, toolCallSlots);
     }
 
     /// <summary>
@@ -196,7 +210,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// complete before the stop.
     /// </summary>
     private async IAsyncEnumerable<AgentResponseUpdate> RunWithSnapshotAsync(List<ChatMessage> runMessages, AgentSession? session,
-        ChatClientAgentRunOptions runOptions, [EnumeratorCancellation] CancellationToken cancellationToken)
+        ChatClientAgentRunOptions runOptions, RunToolApprovals approvals, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         List<AgentResponseUpdate> responseUpdates = [];
         HashSet<string> approvedCallIds = ConversationSnapshot.GetApprovedCallIds(runMessages);
@@ -225,6 +239,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
                 break;
             }
             AgentResponseUpdate update = enumerator.Current;
+            approvals.Register(update);
             responseUpdates.Add(update);
             yield return update;
             AgentResponseUpdate? snapshotAfterApprovedCall = CreateSnapshotAfterApprovedCall(update, approvedCallIds, runMessages, responseUpdates);

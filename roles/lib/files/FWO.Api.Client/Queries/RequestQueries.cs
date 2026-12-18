@@ -61,6 +61,9 @@ namespace FWO.Api.Client.Queries
         public static readonly string newImplementationTask;
         public static readonly string updateImplementationTask;
         public static readonly string updateImplementationTaskRulePosition;
+        public static readonly string startImplementationTaskRulePositioning;
+        public static readonly string updateImplementationTaskRulePositioningStatus;
+        public static readonly string getImplTasksAwaitingRulePositioning;
         public static readonly string updateImplementationTaskAdditionalInfo;
         public static readonly string updateImplementationTaskState;
         public static readonly string deleteImplementationTask;
@@ -178,6 +181,9 @@ namespace FWO.Api.Client.Queries
                 newImplementationTask = GetQueryText("request/newImplementationTask.graphql");
                 updateImplementationTask = GetQueryText("request/updateImplementationTask.graphql");
                 updateImplementationTaskRulePosition = GetQueryText("request/updateImplementationTaskRulePosition.graphql");
+                startImplementationTaskRulePositioning = GetQueryText("request/startImplementationTaskRulePositioning.graphql");
+                updateImplementationTaskRulePositioningStatus = GetQueryText("request/updateImplementationTaskRulePositioningStatus.graphql");
+                getImplTasksAwaitingRulePositioning = GetQueryText("request/getImplTasksAwaitingRulePositioning.graphql");
                 updateImplementationTaskAdditionalInfo = GetQueryText("request/updateImplementationTaskAdditionalInfo.graphql");
                 updateImplementationTaskState = GetQueryText("request/updateImplementationTaskState.graphql");
                 deleteImplementationTask = GetQueryText("request/deleteImplementationTask.graphql");

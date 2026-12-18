@@ -22,6 +22,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kFwoRuleCollectionGroup = "FWO";
 
         private const string kCheckPointPolicyTargets = "Policy Targets";
+        private const string kCheckPointAnyTime = "Any";
+        private const int kCheckPointMaxTimeNameLength = 11;
         private const string kEnabledField = "enabled";
 
         private static readonly FirewallVendorProfile CheckPoint = new("Any", "Accept", "Drop", "Log", "None", true, false)
@@ -29,7 +31,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             WritesRules = true,
             AllTargetsInstallOn = kCheckPointPolicyTargets,
             AddressesRulesInImportedLayer = true,
-            RuleEnabledField = kEnabledField
+            RuleEnabledField = kEnabledField,
+            AnyTimeName = kCheckPointAnyTime,
+            MaxTimeNameLength = kCheckPointMaxTimeNameLength
         };
         private static readonly FirewallVendorProfile FortiOs = new("ALL", "accept", "deny", "all", "disable", false, false)
         {
@@ -112,6 +116,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// (Check Point: a rule uid is only valid within its layer); a rule missing in the import is then not written.
         /// </summary>
         public bool AddressesRulesInImportedLayer { get; init; }
+
+        /// <summary>
+        /// Time object of a rule that applies at all times (Check Point: "Any"); null for vendors whose rules have no time
+        /// object list. A rule without time element gets it, a rule whose time element is removed is set back to it.
+        /// </summary>
+        public string? AnyTimeName { get; init; }
+
+        /// <summary>
+        /// Longest name the vendor accepts for a time object (Check Point: 11 characters); null without limit. A longer
+        /// name is refused before anything is sent.
+        /// </summary>
+        public int? MaxTimeNameLength { get; init; }
 
         /// <summary>Returns the profile of a vendor family.</summary>
         public static FirewallVendorProfile For(FirewallVendor vendor) => vendor switch

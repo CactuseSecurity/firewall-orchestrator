@@ -309,6 +309,13 @@ public sealed class ModellingServiceGroupResponse
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the service group id string: the name of the group on the firewall, built like the id string of an
+    /// app role (pattern, app part, free part); empty for groups without one.
+    /// </summary>
+    [JsonPropertyName("idString")]
+    public string IdString { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets the member services.
     /// </summary>
     [JsonPropertyName("services")]

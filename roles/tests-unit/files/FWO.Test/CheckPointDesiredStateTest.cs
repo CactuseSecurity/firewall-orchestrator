@@ -114,7 +114,7 @@ namespace FWO.Test
         public async Task OperationWithoutComparison_FailsAsAlreadyExisting()
         {
             (FirewallStepResult result, FirewallSimulation simulation) = await Execute(
-                Request(FirewallWriteOperation.ServiceCreate, "add-service-tcp", "{\"name\":\"s1\",\"port\":\"80\"}"), "{\"name\":\"s1\"}");
+                Request(FirewallWriteOperation.RuleCreate, "add-access-rule", "{\"name\":\"r1\"}"), "{\"name\":\"r1\"}");
 
             using (Assert.EnterMultipleScope())
             {
@@ -226,6 +226,88 @@ namespace FWO.Test
             {
                 Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.NotFound));
                 Assert.That(simulation.Requests, Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task ServiceWithTheRequestedPort_CountsAsCreated()
+        {
+            (FirewallStepResult result, FirewallSimulation simulation) = await Execute(
+                Request(FirewallWriteOperation.ServiceCreate, "add-service-tcp", "{\"name\":\"tcp_80\",\"port\":\"80\",\"comments\":\"\"}"),
+                "{\"name\":\"tcp_80\",\"port\":\"80\"}");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(simulation.Requests.Select(request => request.Resource), Is.EqualTo(new List<string> { "login", "add-service-tcp", "show-service-tcp" }));
+            }
+        }
+
+        [TestCase(FirewallWriteOperation.ProtocolServiceCreate, "add-service-other", "{\"name\":\"esp_all\",\"ip-protocol\":50}", "{\"ip-protocol\":50}", "show-service-other")]
+        [TestCase(FirewallWriteOperation.ServiceGroupCreate, "add-service-group", "{\"name\":\"SG1\",\"members\":[\"tcp_80\"]}", "{\"members\":[{\"name\":\"tcp_80\"}]}", "show-service-group")]
+        [TestCase(FirewallWriteOperation.TimeCreate, "add-time",
+            "{\"name\":\"20261231\",\"start-now\":\"true\",\"start\":{\"date\":\"16-Dec-2026\",\"time\":\"10:00\"},\"end-never\":\"false\",\"end\":{\"date\":\"31-Dec-2026\",\"time\":\"23:59\"}}",
+            "{\"start-now\":true,\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", "show-time")]
+        public async Task ObjectPresentAsRequested_IsReadWithItsShowCommand(FirewallWriteOperation operation, string path, string body, string existing,
+            string showCommand)
+        {
+            (FirewallStepResult result, FirewallSimulation simulation) = await Execute(Request(operation, path, body), existing);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(simulation.Requests.Last().Resource, Is.EqualTo(showCommand));
+            }
+        }
+
+        [TestCase("{\"port\":\"80\"}", true)]
+        [TestCase("{\"port\":\" 80 \"}", true)]
+        [TestCase("{\"port\":\"80\",\"protocol\":\"HTTP\"}", false)]
+        [TestCase("{\"port\":\"8080\"}", false)]
+        [TestCase("{}", false)]
+        public void ServiceMatches_ComparesPortAndProtocolType(string existing, bool expected)
+        {
+            JsonNode requested = JsonNode.Parse("{\"name\":\"tcp_80\",\"port\":\"80\"}")!;
+            Assert.That(CheckPointObjectComparison.ServiceMatches(requested, JsonNode.Parse(existing)), Is.EqualTo(expected));
+        }
+
+        [TestCase("{\"ip-protocol\":50}", true)]
+        [TestCase("{\"ip-protocol\":\"50\"}", true)]
+        [TestCase("{\"ip-protocol\":51}", false)]
+        [TestCase("{}", false)]
+        public void ProtocolServiceMatches_ComparesTheProtocol(string existing, bool expected)
+        {
+            JsonNode requested = JsonNode.Parse("{\"name\":\"esp_all\",\"ip-protocol\":50}")!;
+            Assert.That(CheckPointObjectComparison.ProtocolServiceMatches(requested, JsonNode.Parse(existing)), Is.EqualTo(expected));
+        }
+
+        private const string kTimeRequest =
+            "{\"name\":\"20261231\",\"start-now\":\"false\",\"start\":{\"date\":\"01-Jul-2026\",\"time\":\"00:00\"},\"end-never\":\"false\",\"end\":{\"date\":\"31-Dec-2026\",\"time\":\"23:59\"}}";
+
+        [TestCase("{\"start-now\":false,\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", true)]
+        [TestCase("{\"start-now\":\"false\",\"start\":{\"date\":\"01-Jul-2026\",\"time\":\"00:00\"},\"end-never\":\"false\",\"end\":{\"iso-8601\":\"2026-12-31T23:59:00\"},\"recurrence\":{\"pattern\":\"Daily\"},\"hours-ranges\":[{\"enabled\":false}]}", true)]
+        [TestCase("{\"start-now\":true,\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", false)]
+        [TestCase("{\"start-now\":false,\"start\":{\"iso-8601\":\"2026-07-02T00:00\"},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", false)]
+        [TestCase("{\"start-now\":false,\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end-never\":true}", false)]
+        [TestCase("{\"start-now\":false,\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"},\"recurrence\":{\"pattern\":\"Weekly\"}}", false)]
+        [TestCase("{\"start-now\":false,\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"},\"hours-ranges\":[{\"enabled\":true,\"from\":\"08:00\",\"to\":\"17:00\"}]}", false)]
+        [TestCase("{\"start\":{\"iso-8601\":\"2026-07-01T00:00\"},\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", false)]
+        [TestCase("{\"start-now\":false,\"start\":{},\"end-never\":false,\"end\":{\"iso-8601\":\"2026-12-31T23:59\"}}", false)]
+        public void TimeMatches_ComparesPeriodAndRecurrence(string existing, bool expected)
+        {
+            Assert.That(CheckPointObjectComparison.TimeMatches(JsonNode.Parse(kTimeRequest), JsonNode.Parse(existing)), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void TimeMatches_StartNowAndEndNeverIgnoreTheDates()
+        {
+            JsonNode requested = JsonNode.Parse("{\"start-now\":\"true\",\"start\":{\"date\":\"16-Dec-2026\",\"time\":\"10:00\"},\"end-never\":\"true\",\"end\":{\"date\":\"16-Dec-2026\",\"time\":\"10:00\"}}")!;
+            JsonNode existing = JsonNode.Parse("{\"start-now\":true,\"start\":{\"iso-8601\":\"2020-01-01T00:00\"},\"end-never\":true,\"end\":{\"iso-8601\":\"2037-12-31T23:59\"}}")!;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(CheckPointObjectComparison.TimeMatches(requested, existing), Is.True);
+                Assert.That(CheckPointObjectComparison.TimeMatches(null, existing), Is.False);
+                Assert.That(CheckPointObjectComparison.Matches(FirewallWriteOperation.RuleCreate, requested, existing), Is.False);
             }
         }
 

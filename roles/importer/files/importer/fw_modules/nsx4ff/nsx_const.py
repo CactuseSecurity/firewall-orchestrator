@@ -7,6 +7,9 @@ NSX_PAGE_SIZE = 1000
 NSX_MAX_PAGES = 1000
 
 NSX_ANY = "ANY"
+# both IP families: the only value of a rule's ip_protocol that restricts nothing
+NSX_IP_PROTOCOL_BOTH = "IPV4_IPV6"
+NSX_UNIMPORTED_CRITERIA_NOTE = "criteria not imported: "
 NSX_PATH_SEPARATOR = "/"
 NSX_DYNAMIC_MEMBER_SUFFIX = "#dynamic"
 

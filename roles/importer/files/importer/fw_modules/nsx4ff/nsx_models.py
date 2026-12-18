@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class NsxBaseModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_null_values(cls, data: object) -> object:
+        """NSX may send null for an unset field (e.g. 'service_entries'): the field then keeps its default."""
+        if isinstance(data, dict):
+            return {key: value for key, value in cast("dict[str, object]", data).items() if value is not None}
+        return data
 
 
 class NsxExpression(NsxBaseModel):
@@ -61,6 +69,9 @@ class NsxRule(NsxBaseModel):
     logged: bool = False
     sources_excluded: bool = False
     destinations_excluded: bool = False
+    # match criteria the normalized rule cannot express; they are named in the rule comment
+    profiles: list[str] = []
+    ip_protocol: str | None = None
     notes: str | None = None
     description: str | None = None
 

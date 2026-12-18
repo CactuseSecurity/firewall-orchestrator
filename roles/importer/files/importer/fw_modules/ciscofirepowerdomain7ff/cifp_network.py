@@ -9,6 +9,7 @@ from fwo_log import FWOLogger
 from models.networkobject import NetworkObject
 from utils.vendor_normalization import (
     create_dynamic_network_object,
+    create_fqdn_network_object,
     join_refs_and_names,
     network_object_from_ip_literal,
 )
@@ -23,13 +24,7 @@ FMC_FQDN_TYPE = "FQDN"
 def normalize_network_object(fmc_object: FmcNetworkObject) -> NetworkObject:
     """Normalize a Host, Network or Range object (IPv4 or IPv6) or an FQDN object."""
     if fmc_object.type == FMC_FQDN_TYPE:
-        return NetworkObject(
-            obj_uid=fmc_object.id,
-            obj_name=fmc_object.name,
-            obj_typ="domain",
-            obj_color=fwo_const.DEFAULT_COLOR,
-            obj_comment=fmc_object.description,
-        )
+        return create_fqdn_network_object(fmc_object.id, fmc_object.name, fmc_object.value, fmc_object.description)
     nw_obj = network_object_from_ip_literal(
         fmc_object.value or "", uid=fmc_object.id, name=fmc_object.name, comment=fmc_object.description
     )

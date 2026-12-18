@@ -22,7 +22,12 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links, check_super_manager, get_gateway_uid
+from utils.vendor_normalization import (
+    build_ordered_rulebase_links,
+    check_super_manager,
+    get_gateway_uid,
+    require_unique_gateway_uids,
+)
 
 if TYPE_CHECKING:
     from typing import Any
@@ -143,6 +148,7 @@ def normalize_panorama(
         rulebases = normalize_scope_rulebases(scope, scope_objects, sub_manager.uid, rulebase_keys)
         dg_pre_uid, dg_post_uid = (rulebase.uid for rulebase in rulebases)
         link_order = [(shared_pre_uid, True), (dg_pre_uid, False), (dg_post_uid, False), (shared_post_uid, True)]
+        require_unique_gateway_uids(sub_manager)
         gateways = [
             build_gateway(device, link_order) for device in get_importable_devices(sub_manager.devices, force_import)
         ]
@@ -180,6 +186,7 @@ def normalize_firewall(
         object_scopes.append(scope_objects)
 
     gateways: list[Gateway] = []
+    require_unique_gateway_uids(mgm_details)
     for device in get_importable_devices(mgm_details.devices, force_import):
         scope = find_scope(native_config, palo_const.PALO_LOCATION_VSYS, get_vsys_name(device))
         gateways.append(build_gateway(device, [(get_rulebase_uid(scope, palo_const.PALO_RULEBASE_LOCAL), False)]))

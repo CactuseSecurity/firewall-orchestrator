@@ -23,6 +23,7 @@ PORT_MIN = 0
 PORT_MAX = 65535
 IP_RANGE_SEPARATOR = "-"
 CREATED_OBJECT_COMMENT = "object created by FWO importer"
+FQDN_NOTE_PREFIX = "fqdn: "
 SOURCE_PORT_NOTE_PREFIX = "source ports (not imported): "
 
 
@@ -111,6 +112,21 @@ def create_any_network_object(uid: str, name: str, comment: str = CREATED_OBJECT
         obj_ip_end=IPNetwork(fwo_const.ANY_IP_END),
         obj_color=fwo_const.DEFAULT_COLOR,
         obj_comment=comment,
+    )
+
+
+def create_fqdn_network_object(uid: str, name: str, fqdn: str | None, comment: str | None = None) -> NetworkObject:
+    """
+    Create a domain object. The normalized model has no field for the host name, so the comment names it: a change of
+    the host name alone then shows as a change of the object.
+    """
+    fqdn_note = f"{FQDN_NOTE_PREFIX}{fqdn}" if fqdn else None
+    return NetworkObject(
+        obj_uid=uid,
+        obj_name=name,
+        obj_typ="domain",
+        obj_color=fwo_const.DEFAULT_COLOR,
+        obj_comment="; ".join(text for text in (comment, fqdn_note) if text) or None,
     )
 
 
@@ -267,6 +283,57 @@ def get_gateway_uid(device: dict[str, Any]) -> str:
             f"gateway '{device.get('name')}' has no uid; set the uid of the gateway, the import maps gateways by it"
         )
     return gateway_uid
+
+
+def require_unique_gateway_uids(management: Management) -> None:
+    """
+    The import maps the gateways of a management to its devices by uid, all of its devices, also disabled ones. Two
+    devices with the same uid (e.g. a cloned device) would receive each other's rulebase links.
+
+    Raises:
+        FwoImporterError: If two devices of the management share a uid.
+
+    """
+    device_names_by_uid: dict[str, str] = {}
+    for device in management.devices:
+        device_uid = str(device.get("uid") or "")
+        if not device_uid.strip():
+            continue  # an importable device without uid fails in get_gateway_uid
+        device_name = str(device.get("name"))
+        if device_uid in device_names_by_uid:
+            raise FwoImporterError(
+                f"gateways '{device_names_by_uid[device_uid]}' and '{device_name}' of management '{management.name}' "
+                f"share the uid '{device_uid}'; give each gateway a uid of its own, the import maps gateways by it"
+            )
+        device_names_by_uid[device_uid] = device_name
+
+
+def require_super_manager_flag(mgm_details: Management, super_manager_type_name: str) -> None:
+    """
+    The device type decides whether a management is a super manager, the import reads the stored flag. A management
+    saved before its type could be a super manager (or with another type before) carries a flag that does not match
+    its type: the import would read it in the wrong mode, so it stops with an instruction instead.
+
+    Raises:
+        FwoImporterError: If the stored flag or the sub-managements do not match the device type.
+
+    """
+    is_super_manager_type = mgm_details.device_type_name == super_manager_type_name
+    if is_super_manager_type and not mgm_details.is_super_manager:
+        raise FwoImporterError(
+            f"management '{mgm_details.name}' of type '{mgm_details.device_type_name}' is not stored as super "
+            "management; save it again in the management settings, which stores it as super management"
+        )
+    if not is_super_manager_type and mgm_details.is_super_manager:
+        raise FwoImporterError(
+            f"management '{mgm_details.name}' is stored as super management, but its type "
+            f"'{mgm_details.device_type_name}' cannot be one; save it again in the management settings"
+        )
+    if not is_super_manager_type and mgm_details.sub_managers:
+        raise FwoImporterError(
+            f"management '{mgm_details.name}' has sub-managements, but only the type '{super_manager_type_name}' can "
+            "have them; change its type to that in the management settings"
+        )
 
 
 def check_super_manager(

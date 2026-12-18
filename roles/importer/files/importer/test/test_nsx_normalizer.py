@@ -63,12 +63,12 @@ def test_services(normalized: FwConfigNormalized) -> None:
     assert web.svc_comment == "web ports"
     assert set(str(web.svc_member_refs).split("|")) == {
         "/infra/services/HTTPS",
-        "/infra/services/web/tcp-web_80",
-        "/infra/services/web/tcp-web_8000-8100",
+        "/infra/services/web/tcp-web/80",
+        "/infra/services/web/tcp-web/8000-8100",
         "/infra/services/web/ping",
     }
     assert services["/infra/services/web/ping"].ip_proto == 1
-    assert services["/infra/services/web/tcp-web_8000-8100"].svc_port_end == 8100
+    assert services["/infra/services/web/tcp-web/8000-8100"].svc_port_end == 8100
 
     assert services["/infra/services/misc/gre"].ip_proto == 47
     assert services["/infra/services/misc/igmp"].ip_proto == 2
@@ -172,7 +172,7 @@ def test_group_member_refs_resolve(normalized: FwConfigNormalized) -> None:
 
 
 def test_source_ports_are_noted_in_the_service_comment(normalized: FwConfigNormalized) -> None:
-    tcp_80 = normalized.service_objects["/infra/services/web/tcp-web_80"]
+    tcp_80 = normalized.service_objects["/infra/services/web/tcp-web/80"]
 
     assert tcp_80.svc_comment == "source ports (not imported): 1024-65535"
     assert normalized.service_objects["/infra/services/web/ping"].svc_comment is None
@@ -218,3 +218,72 @@ def test_rule_comment_prefers_description() -> None:
     [normalized_rule] = normalize_policy_rules(policy, NsxObjectStore()).values()
 
     assert normalized_rule.rule_comment == "purpose"
+
+
+def make_rule(**fields: object) -> NsxRule:
+    return NsxRule.model_validate({"id": "r", "path": "/p/r", "display_name": "r", "action": "ALLOW", **fields})
+
+
+def test_explicit_null_service_entries_mean_none() -> None:
+    rule = make_rule(service_entries=None, services=["ANY"])
+
+    assert rule.service_entries == []
+
+
+def test_malformed_service_entries_are_still_rejected() -> None:
+    with pytest.raises(ValueError, match="service_entries"):
+        make_rule(service_entries=[{"display_name": "no id or type"}])
+
+
+def test_port_components_of_entries_with_similar_ids_do_not_collide() -> None:
+    store = NsxObjectStore()
+    web = NsxServiceEntry(
+        id="web", resource_type="L4PortSetServiceEntry", l4_protocol="TCP", destination_ports=["80", "443"]
+    )
+    web_80 = NsxServiceEntry(
+        id="web_80", resource_type="L4PortSetServiceEntry", l4_protocol="UDP", destination_ports=["53"]
+    )
+    rule = make_rule(service_entries=[web.model_dump(), web_80.model_dump()])
+
+    normalize_policy_rules(NsxSecurityPolicy(id="p", path="/p", display_name="p", rules=[rule]), store)
+
+    members = {
+        uid: (svc.ip_proto, svc.svc_port) for uid, svc in store.service_objects.items() if uid != "/p/r/service-entries"
+    }
+    assert members == {
+        "/p/r/service-entries/web/80": (6, 80),
+        "/p/r/service-entries/web/443": (6, 443),
+        "/p/r/service-entries/web_80": (17, 53),
+    }
+
+
+@pytest.mark.parametrize(
+    ("criteria", "note"),
+    [
+        ({}, None),
+        ({"profiles": ["ANY"], "ip_protocol": "IPV4_IPV6"}, None),
+        (
+            {"profiles": ["/infra/context-profiles/SSL"]},
+            "criteria not imported: context profiles /infra/context-profiles/SSL",
+        ),
+        ({"ip_protocol": "IPV4"}, "criteria not imported: IP family IPV4 only"),
+        ({"ip_protocol": "IPV6"}, "criteria not imported: IP family IPV6 only"),
+    ],
+)
+def test_profiles_and_ip_family_are_named_in_the_rule_comment(criteria: dict[str, object], note: str | None) -> None:
+    rules = normalize_policy_rules(
+        NsxSecurityPolicy(id="p", path="/p", display_name="p", rules=[make_rule(**criteria)]), NsxObjectStore()
+    )
+
+    assert rules["/p/r"].rule_comment == note
+
+
+def test_the_criteria_note_follows_the_description() -> None:
+    rules = normalize_policy_rules(
+        NsxSecurityPolicy(
+            id="p", path="/p", display_name="p", rules=[make_rule(description="web", ip_protocol="IPV6")]
+        ),
+        NsxObjectStore(),
+    )
+
+    assert rules["/p/r"].rule_comment == "web; criteria not imported: IP family IPV6 only"

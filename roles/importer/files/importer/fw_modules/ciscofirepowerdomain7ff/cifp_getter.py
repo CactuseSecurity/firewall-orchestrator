@@ -36,7 +36,8 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import check_super_manager, dict_list, format_url_host
+from utils.secret_redaction import SecretRegistry, redacted_errors
+from utils.vendor_normalization import check_super_manager, format_url_host, require_super_manager_flag
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -90,9 +91,11 @@ def get_retry_seconds(response: requests.Response) -> float:
 class FmcClient:
     """An authenticated FMC API session with token refresh, rate limit handling and paging."""
 
-    def __init__(self, session: requests.Session, api_url: str) -> None:
+    def __init__(self, session: requests.Session, api_url: str, secrets: SecretRegistry | None = None) -> None:
         self.session = session
         self.api_url = api_url
+        # every token issued during the import, so that errors can be redacted even after the logout
+        self.secrets = secrets if secrets is not None else SecretRegistry()
         self.access_token = ""
         self.refresh_token = ""
         self.refresh_count = 0
@@ -112,6 +115,8 @@ class FmcClient:
             raise FwLoginFailedError("FMC returned no access token")
         self.access_token = access_token
         self.refresh_token = response.headers.get(cifp_const.FMC_REFRESH_TOKEN_HEADER, "")
+        self.secrets.add(self.access_token)
+        self.secrets.add(self.refresh_token)
 
     def login(self, user: str, password: str) -> list[FmcDomainRef]:
         """
@@ -235,7 +240,8 @@ class FmcClient:
 
     def get_all(self, domain_uid: str, resource: str, optional: bool = False) -> list[dict[str, Any]]:
         """
-        Read all items of a list resource in a domain (expanded), page by page.
+        Read all items of a list resource in a domain (expanded), page by page. The importer takes the list as the
+        full state of the resource, so an incomplete list fails instead of being taken as removed items.
 
         Args:
             domain_uid: The domain.
@@ -243,7 +249,8 @@ class FmcClient:
             optional: Return no items instead of failing if the FMC does not know the resource (older versions).
 
         Raises:
-            FwApiCallFailedError: If a call fails, a page repeats items or paging does not end.
+            FwApiCallFailedError: If a call fails, a page is malformed, repeats items or paging ends early or not at
+                all.
 
         """
         url = self.domain_url(domain_uid, resource)
@@ -255,17 +262,37 @@ class FmcClient:
             if page is None:
                 FWOLogger.warning(f"FMC does not know {resource}, skipping it")
                 return []
-            page_items = dict_list(page.get("items"))
+            total = read_total_count(page, url)
+            page_items = read_page_items(page, url)
             page_ids = {str(item["id"]) for item in page_items if "id" in item}
-            if page_ids and page_ids <= seen_ids:
-                raise FwApiCallFailedError(f"FMC API call to {url} returned a page of items read before")
+            if page_ids & seen_ids:
+                raise FwApiCallFailedError(f"FMC API call to {url} returned items read before")
             seen_ids |= page_ids
             items.extend(page_items)
-            paging = dict_list(page.get("paging"))
-            total = paging[0].get("count") if paging else None
-            if not page_items or not isinstance(total, int) or len(items) >= total:
+            if len(items) > total:
+                raise FwApiCallFailedError(f"FMC API call to {url} returned more items than its count of {total}")
+            if len(items) == total:
                 return items
+            if not page_items:
+                raise FwApiCallFailedError(f"FMC API call to {url} ended after {len(items)} of {total} items")
         raise FwApiCallFailedError(f"FMC API call to {url} exceeded {cifp_const.FMC_MAX_PAGES} pages")
+
+
+def read_total_count(page: dict[str, Any], url: str) -> int:
+    """Return the number of items of all pages, which every page of an FMC list names in its paging info."""
+    paging = page.get("paging")
+    count = cast("dict[str, Any]", paging).get("count") if isinstance(paging, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        raise FwApiCallFailedError(f"FMC API call to {url} returned a page without item count")
+    return count
+
+
+def read_page_items(page: dict[str, Any], url: str) -> list[dict[str, Any]]:
+    """Return the items of a page: the FMC leaves them out of a page without items."""
+    page_items = page.get("items", [])
+    if not isinstance(page_items, list) or not all(isinstance(item, dict) for item in cast("list[object]", page_items)):
+        raise FwApiCallFailedError(f"FMC API call to {url} returned malformed items")
+    return cast("list[dict[str, Any]]", page_items)
 
 
 def parse_items(model_class: type[T], items: list[dict[str, Any]], context: str) -> list[T]:
@@ -403,20 +430,24 @@ def get_native_config(mgm_details: Management, force_import: bool) -> FmcNativeC
         FmcNativeConfig: The native configuration.
 
     """
+    # before the login, so that a wrong setup costs no API session
+    require_super_manager_flag(mgm_details, cifp_const.FMC_SUPER_MANAGEMENT_TYPE)
     if mgm_details.is_super_manager:
-        # before the login, so that a wrong setup costs no API session
         check_super_manager(
             mgm_details,
             get_importable_devices(mgm_details.devices, force_import),
             get_importable_sub_managers(mgm_details, force_import),
             cifp_const.FMC_SUB_MANAGEMENT_TYPE,
         )
-    with requests.Session() as session:
+    secrets = SecretRegistry()
+    secrets.add_basic_auth(mgm_details.import_user, mgm_details.secret)
+    with redacted_errors(secrets), requests.Session() as session:
         # keep a CA bundle path (the host trust store); an unset certificate check (None) means verify
         session.verify = fwo_globals.verify_certs if fwo_globals.verify_certs is not None else True
-        client = FmcClient(session, build_api_url(mgm_details.hostname, mgm_details.port))
-        domains = client.login(mgm_details.import_user, mgm_details.secret)
+        client = FmcClient(session, build_api_url(mgm_details.hostname, mgm_details.port), secrets)
         try:
+            # the login is inside the block: a token issued by a login that fails afterwards is revoked as well
+            domains = client.login(mgm_details.import_user, mgm_details.secret)
             return fetch_native_config(client, domains, mgm_details, force_import)
         finally:
             client.logout()

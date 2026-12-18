@@ -789,6 +789,53 @@ class TestFixRuleToGwRefs:
         insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
         assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 100}]
 
+    def test_sub_manager_refs_resolve_changed_shared_rules_in_the_super_manager(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        importer.import_state.state.mgm_details.is_super_manager = True
+        importer.import_state.state.mgm_details.mgm_id = 1
+        api_call_mock(importer).call.side_effect = [
+            # the super manager's import replaced the shared rule: its new version is the active one
+            {"data": {"firewall_rule": [{"rule_uid": "shared", "rule_id": 21, "rule_create": 7, "mgm_id": 1}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3, 1]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 21, "dev_id": 99, "created": 7}]
+
+    def test_refs_of_removed_rules_are_skipped(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.side_effect = [
+            {"data": {"firewall_rule": [{"rule_uid": "kept", "rule_id": 11, "rule_create": 5, "mgm_id": 3}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("kept", "gw-1"), ("removed-shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 5}]
+
+    def test_only_removed_rules_insert_nothing(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.return_value = {"data": {"firewall_rule": []}}
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("removed-shared", "gw-1")})
+
+        assert api_call_mock(importer).call.call_count == 1
+
+    def test_a_rule_of_the_management_itself_takes_precedence(self):
+        rules = [
+            {"rule_uid": "r", "rule_id": 30, "rule_create": 3, "mgm_id": 3},
+            {"rule_uid": "r", "rule_id": 10, "rule_create": 1, "mgm_id": 1},
+        ]
+
+        assert FwConfigImport.map_active_rules_by_uid(rules, 3) == {"r": (30, 3)}
+
     def test_insert_missing_refs_with_empty_set_does_nothing(self, importer: FwConfigImport):
         importer._insert_missing_rule_to_gw_refs_in_db(set())
         api_call_mock(importer).call.assert_not_called()

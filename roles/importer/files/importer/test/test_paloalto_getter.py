@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
-from fw_modules.paloaltomanagement2023ff import palo_getter
+from fw_modules.paloaltomanagement2023ff import palo_const, palo_getter
 from fw_modules.paloaltomanagement2023ff.palo_getter import PaloRestClient
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError, FwoImporterError
 from model_controllers.management_controller import (
@@ -86,12 +86,12 @@ def test_generate_api_key_connection_error_hides_details() -> None:
     assert "ConnectionError" in str(error.value)
 
 
-@pytest.mark.parametrize(("sw_version", "expected"), [("10.2.4-h3", "v10.2"), ("11.1.0", "v11.1"), ("9.0.1", "v9.0")])
+@pytest.mark.parametrize(("sw_version", "expected"), [("10.2.4-h3", "v10.2"), ("11.1.0", "v11.1"), ("9.1.0", "v9.1")])
 def test_parse_rest_api_version(sw_version: str, expected: str) -> None:
     assert palo_getter.parse_rest_api_version(sw_version) == expected
 
 
-@pytest.mark.parametrize("sw_version", ["8.1.9", "", "abc"])
+@pytest.mark.parametrize("sw_version", ["8.1.9", "9.0.16", "", "abc"])
 def test_parse_rest_api_version_rejects_old_or_unknown(sw_version: str) -> None:
     with pytest.raises(FwApiCallFailedError):
         palo_getter.parse_rest_api_version(sw_version)
@@ -105,6 +105,21 @@ def test_get_rest_api_version() -> None:
 
     assert palo_getter.get_rest_api_version(session, BASE_URL) == "v10.1"
     assert session.get.call_args.kwargs["allow_redirects"] is False
+
+
+def test_rest_client_uses_the_path_of_the_oldest_supported_version() -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(body=rest_answer([]))
+    rest_api_version = palo_getter.parse_rest_api_version("9.1.0")
+
+    PaloRestClient(session, BASE_URL, rest_api_version).get_entries("Policies/SecurityRules", {"location": "vsys"})
+
+    assert session.get.call_args.args[0] == f"{BASE_URL}/restapi/v9.1/Policies/SecurityRules"
+
+
+def test_pan_os_9_0_is_rejected_with_the_required_version() -> None:
+    with pytest.raises(FwApiCallFailedError, match=r"version 9\.1 or newer is required"):
+        palo_getter.parse_rest_api_version("9.0.16")
 
 
 def test_get_rest_api_version_connection_error() -> None:
@@ -199,7 +214,12 @@ def make_management(
         mgm_id=1,
         uid="mgm",
         devices=devices,
-        device_info=DeviceInfo(name="pa"),
+        device_info=DeviceInfo(
+            name="pa",
+            type_name=palo_const.PALO_SUPER_MANAGEMENT_TYPE
+            if is_super_manager
+            else palo_const.PALO_SUB_MANAGEMENT_TYPE,
+        ),
         connection_info=ConnectionInfo(hostname="pa.example.com", port=443),
         importer_hostname="",
         credential_info=CredentialInfo(import_user="admin", secret="pw"),  # noqa: S106 - test value
@@ -302,4 +322,47 @@ def test_wrong_panorama_setup_fails_before_the_key_is_generated(
 
     with pytest.raises(FwoImporterError, match=message):
         palo_getter.get_native_config(panorama, False)
+    session_class.assert_not_called()
+
+
+def test_a_failed_key_generation_does_not_reveal_the_password(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.post.return_value = FakeResponse(
+        content=b'<response status="error"><msg>Invalid credentials for password Pw-SECRET</msg></response>'
+    )
+    mocker.patch.object(palo_getter.requests, "Session", return_value=session)
+    management = make_management(False, [], [])
+    management.secret = "Pw-SECRET"  # noqa: S105 - test value
+
+    with pytest.raises(FwLoginFailedError) as raised:
+        palo_getter.get_native_config(management, False)
+
+    assert "SECRET" not in str(raised.value)
+    assert "password ***" in str(raised.value)
+
+
+def test_errors_after_the_login_do_not_reveal_the_api_key(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.headers = {}
+    mocker.patch.object(palo_getter.requests, "Session", return_value=session)
+    mocker.patch.object(palo_getter, "generate_api_key", return_value="KEY-SECRET")
+    mocker.patch.object(palo_getter, "get_rest_api_version", return_value="v10.2")
+    mocker.patch.object(
+        palo_getter, "fetch_firewall_config", side_effect=FwApiCallFailedError("rejected key KEY-SECRET")
+    )
+
+    with pytest.raises(FwApiCallFailedError, match=r"rejected key \*\*\*$"):
+        palo_getter.get_native_config(make_management(False, [], []), False)
+
+
+def test_panorama_saved_without_super_manager_flag_fails_before_the_login(mocker: MockerFixture) -> None:
+    session_class = mocker.patch.object(palo_getter.requests, "Session")
+    panorama = make_management(False, [], [])
+    panorama.device_type_name = palo_const.PALO_SUPER_MANAGEMENT_TYPE
+
+    with pytest.raises(FwoImporterError, match="is not stored as super management"):
+        palo_getter.get_native_config(panorama, False)
+
     session_class.assert_not_called()

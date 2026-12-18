@@ -576,8 +576,9 @@ class FwConfigImportObject:
                 uid,
                 typ,
             )
-        # remove outdated group memberships
-        if len(removed_members) == 0:
+        # remove outdated group memberships; flat members can change alone, e.g. when a nested group of the super
+        # manager stays unchanged but one of its members gets a new id
+        if not removed_members and not removed_flats:
             return
 
         import_mutation = f"""
@@ -720,7 +721,7 @@ class FwConfigImportObject:
                 prev_config_objects,
             )
 
-        if len(new_group_members) == 0:
+        if not new_group_members and not new_group_member_flats:
             return
 
         self.write_member_updates(new_group_members, new_group_member_flats, prefix)

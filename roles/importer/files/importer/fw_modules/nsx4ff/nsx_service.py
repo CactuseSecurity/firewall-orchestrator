@@ -39,8 +39,9 @@ def _port_components(entry: NsxServiceEntry, ip_proto: int) -> list[ServiceCompo
         return [ServiceComponent(entry.id, ip_proto, (PORT_MIN, PORT_MAX))]
     if len(entry.destination_ports) == 1:
         return [ServiceComponent(entry.id, ip_proto, parse_port_range(entry.destination_ports[0]))]
+    # NSX ids hold no '/', so '<entry id>/<ports>' cannot collide with the id of another entry (e.g. 'web_80')
     return [
-        ServiceComponent(f"{entry.id}_{port}", ip_proto, parse_port_range(port)) for port in entry.destination_ports
+        ServiceComponent(f"{entry.id}/{port}", ip_proto, parse_port_range(port)) for port in entry.destination_ports
     ]
 
 
@@ -105,7 +106,7 @@ def normalize_service_entries(
 
     A single protocol and port range becomes a simple service. Several become a group named like the service that
     holds the nested services and a simple service per protocol and port range: '<uid>/<entry id>', or
-    '<uid>/<entry id>_<ports>' if the entry has several destination port ranges.
+    '<uid>/<entry id>/<ports>' if the entry has several destination port ranges.
     """
     nested_members = [
         store.resolve_service(entry.nested_service_path)

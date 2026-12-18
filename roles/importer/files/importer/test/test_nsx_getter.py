@@ -1,3 +1,4 @@
+import base64
 import json
 from typing import Any
 from unittest.mock import MagicMock
@@ -55,8 +56,8 @@ def test_build_api_url_and_domain() -> None:
 def test_get_all_results_follows_cursor() -> None:
     session = MagicMock()
     session.get.side_effect = [
-        FakeResponse(body={"results": [{"id": "a"}], "cursor": "c1"}),
-        FakeResponse(body={"results": [{"id": "b"}, "skip-me"]}),
+        FakeResponse(body={"results": [{"id": "a"}], "result_count": 2, "cursor": "c1"}),
+        FakeResponse(body={"results": [{"id": "b"}]}),
     ]
 
     assert nsx_getter.get_all_results(session, API_URL + "/infra/services") == [{"id": "a"}, {"id": "b"}]
@@ -64,11 +65,37 @@ def test_get_all_results_follows_cursor() -> None:
     assert all(call.kwargs["allow_redirects"] is False for call in session.get.call_args_list)
 
 
+def test_get_all_results_accepts_an_empty_list() -> None:
+    session = MagicMock()
+    session.get.return_value = FakeResponse(body={"results": [], "result_count": 0})
+
+    assert nsx_getter.get_all_results(session, API_URL) == []
+
+
 def test_get_all_results_rejects_repeated_cursor() -> None:
     session = MagicMock()
-    session.get.return_value = FakeResponse(body={"results": [{"id": "a"}], "cursor": "same"})
+    session.get.return_value = FakeResponse(body={"results": [], "cursor": "same"})
 
     with pytest.raises(FwApiCallFailedError, match="cursor"):
+        nsx_getter.get_all_results(session, API_URL)
+
+
+@pytest.mark.parametrize(
+    ("pages", "message"),
+    [
+        ([{"results": [{"id": "a"}], "result_count": 2}], "returned 1 of 2 results"),
+        ([{"result_count": 2}], "no or a malformed result list"),
+        ([{"results": [{"id": "a"}, "skip-me"]}], "no or a malformed result list"),
+        ([{"results": {"id": "a"}}], "no or a malformed result list"),
+        ([{"results": [{"id": "a"}], "cursor": "c1"}, {"results": [{"id": "a"}]}], "entry 'a' twice"),
+        ([{"results": [{"path": "/p/a", "id": "a"}, {"path": "/p/a", "id": "a"}]}], "entry '/p/a' twice"),
+    ],
+)
+def test_get_all_results_rejects_incomplete_lists(pages: list[dict[str, Any]], message: str) -> None:
+    session = MagicMock()
+    session.get.side_effect = [FakeResponse(body=page) for page in pages]
+
+    with pytest.raises(FwApiCallFailedError, match=message):
         nsx_getter.get_all_results(session, API_URL)
 
 
@@ -159,3 +186,23 @@ def test_get_native_config_uses_basic_auth(mocker: MockerFixture) -> None:
 
 def test_build_api_url_brackets_ipv6_hosts() -> None:
     assert nsx_getter.build_api_url("fd00::1", 443) == "https://[fd00::1]:443/policy/api/v1"
+
+
+def test_errors_of_nsx_do_not_reveal_the_credentials(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.headers = {}
+    basic_auth = base64.b64encode(b"admin:Pw-SECRET").decode()
+    echoing_answer = FakeResponse(status_code=500, body={})
+    echoing_answer.text = f"invalid credentials Pw-SECRET in Basic {basic_auth}"
+    session.get.return_value = echoing_answer
+    mocker.patch.object(nsx_getter.requests, "Session", return_value=session)
+    management = make_management("prod")
+    management.secret = "Pw-SECRET"  # noqa: S105 - test value
+
+    with pytest.raises(FwApiCallFailedError) as raised:
+        nsx_getter.get_native_config(management)
+
+    assert "SECRET" not in str(raised.value)
+    assert basic_auth not in str(raised.value)
+    assert "invalid credentials *** in Basic ***" in str(raised.value)

@@ -11,10 +11,12 @@ from fw_modules.ciscofirepowerdomain7ff.cifp_models import (
     FmcDevice,
     FmcNativeConfig,
     FmcNetworkLiteral,
+    FmcNetworkObject,
     FmcPortLiteral,
     FmcPortObject,
     FmcRef,
 )
+from fw_modules.ciscofirepowerdomain7ff.cifp_network import normalize_network_object
 from fw_modules.ciscofirepowerdomain7ff.cifp_objects import FmcObjectStore
 from fw_modules.ciscofirepowerdomain7ff.cifp_rule import normalize_policy_rules
 from fw_modules.ciscofirepowerdomain7ff.cifp_service import (
@@ -427,3 +429,15 @@ def test_multi_domain_normalization_requires_unique_manager_uids() -> None:
 
     with pytest.raises(FwoImporterError, match="share the uid 'fmc-mgm'"):
         cifp_normalizer.normalize_config(load_native_config(), fmc, False)
+
+
+def test_a_changed_fqdn_target_changes_the_object() -> None:
+    def fqdn_object(value: str) -> FmcNetworkObject:
+        return FmcNetworkObject.model_validate(
+            {"id": "f", "name": "updates", "type": "FQDN", "value": value, "description": "patches"}
+        )
+
+    first = normalize_network_object(fqdn_object("a.example.com"))
+
+    assert first.obj_comment == "patches; fqdn: a.example.com"
+    assert first != normalize_network_object(fqdn_object("b.example.com"))

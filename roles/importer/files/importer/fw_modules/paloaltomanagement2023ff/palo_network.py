@@ -10,6 +10,7 @@ from fwo_log import FWOLogger
 from models.networkobject import NetworkObject
 from utils.vendor_normalization import (
     create_dynamic_network_object,
+    create_fqdn_network_object,
     join_refs_and_names,
     network_object_from_ip_literal,
 )
@@ -35,13 +36,7 @@ def normalize_address(address: PaloAddress, uid: str) -> NetworkObject:
             f"address '{address.name}' has the invalid value '{ip_literal}', importing it as dynamic object"
         )
     elif address.fqdn:
-        return NetworkObject(
-            obj_uid=uid,
-            obj_name=address.name,
-            obj_typ="domain",
-            obj_color=fwo_const.DEFAULT_COLOR,
-            obj_comment=address.description,
-        )
+        return create_fqdn_network_object(uid, address.name, address.fqdn, address.description)
     elif not address.ip_wildcard:
         FWOLogger.warning(f"address '{address.name}' has no supported type, importing it as dynamic object")
     return create_dynamic_network_object(uid, address.name, address.description)

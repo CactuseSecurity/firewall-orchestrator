@@ -41,6 +41,7 @@ FMC_ACCESS_POLICY_RESOURCE = "policy/accesspolicies"
 FMC_ANY = "any"
 # the device type of an FMC domain, which is also the type of a stand-alone FMC
 FMC_SUB_MANAGEMENT_TYPE = "Cisco Firepower Domain"
+FMC_SUPER_MANAGEMENT_TYPE = "Cisco Firepower Management Center"
 FMC_UNIMPORTED_CRITERIA_NOTE = "criteria not imported: "
 FMC_APPLICATION_FILTER_UID_PREFIX = "application-filter:"
 FMC_APPLICATION_UID_PREFIX = "application:"

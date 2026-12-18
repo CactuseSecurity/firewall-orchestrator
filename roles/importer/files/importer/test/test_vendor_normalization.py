@@ -9,6 +9,7 @@ from utils.vendor_normalization import (
     create_any_network_object,
     create_any_service_object,
     create_dynamic_network_object,
+    create_fqdn_network_object,
     create_named_service_object,
     create_service_group,
     dict_list,
@@ -19,6 +20,8 @@ from utils.vendor_normalization import (
     parse_port_range,
     reject_super_manager_devices,
     require_manager_uids,
+    require_super_manager_flag,
+    require_unique_gateway_uids,
 )
 
 
@@ -209,3 +212,78 @@ def test_require_manager_uids_rejects_blank_and_shared_uids(
 
     with pytest.raises(FwoImporterError, match=message):
         require_manager_uids(make_super_manager(super_uid, [branch, disabled]), [branch])
+
+
+def make_management_with_devices(name: str, devices: list[dict[str, object]]) -> MagicMock:
+    management = MagicMock()
+    management.name = name
+    management.devices = devices
+    return management
+
+
+def test_unique_gateway_uids_pass_and_other_managements_may_reuse_them() -> None:
+    devices: list[dict[str, object]] = [{"name": "fw-a", "uid": "u1"}, {"name": "fw-b", "uid": "u2"}, {"name": "x"}]
+
+    require_unique_gateway_uids(make_management_with_devices("pa-1", devices))
+    require_unique_gateway_uids(make_management_with_devices("pa-2", [{"name": "fw-c", "uid": "u1"}]))
+
+
+@pytest.mark.parametrize(
+    "second_device",
+    [{"name": "fw-b", "uid": "u1"}, {"name": "fw-b", "uid": "u1", "importDisabled": True}],
+)
+def test_gateway_uids_shared_within_a_management_fail(second_device: dict[str, object]) -> None:
+    management = make_management_with_devices("pa-1", [{"name": "fw-a", "uid": "u1"}, second_device])
+
+    with pytest.raises(FwoImporterError, match="gateways 'fw-a' and 'fw-b' of management 'pa-1' share the uid 'u1'"):
+        require_unique_gateway_uids(management)
+
+
+def test_fqdn_object_without_fqdn_or_comment() -> None:
+    assert create_fqdn_network_object("u", "n", None).obj_comment is None
+    assert create_fqdn_network_object("u", "n", "", "c").obj_comment == "c"
+
+
+PANORAMA_TYPE = "Palo Alto Panorama"
+
+
+def make_typed_manager(type_name: str, is_super_manager: bool, sub_managers: list[MagicMock]) -> MagicMock:
+    manager = make_super_manager("u1", sub_managers)
+    manager.device_type_name = type_name
+    manager.is_super_manager = is_super_manager
+    return manager
+
+
+@pytest.mark.parametrize(
+    ("type_name", "is_super_manager", "has_sub_managers"),
+    [
+        (PANORAMA_TYPE, True, True),
+        (PANORAMA_TYPE, True, False),
+        ("Palo Alto Management", False, False),
+    ],
+)
+def test_require_super_manager_flag_accepts_a_flag_that_matches_the_type(
+    type_name: str, is_super_manager: bool, has_sub_managers: bool
+) -> None:
+    sub_managers = [make_named_manager("dg", "u2")] if has_sub_managers else []
+
+    require_super_manager_flag(make_typed_manager(type_name, is_super_manager, sub_managers), PANORAMA_TYPE)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "is_super_manager", "has_sub_managers", "message"),
+    [
+        # a record saved before the type could be a super manager
+        (PANORAMA_TYPE, False, False, "is not stored as super management; save it again"),
+        (PANORAMA_TYPE, False, True, "is not stored as super management; save it again"),
+        ("Palo Alto Management", True, False, "cannot be one; save it again"),
+        ("Palo Alto Firewall", False, True, "only the type 'Palo Alto Panorama' can have them"),
+    ],
+)
+def test_require_super_manager_flag_rejects_a_flag_that_does_not_match_the_type(
+    type_name: str, is_super_manager: bool, has_sub_managers: bool, message: str
+) -> None:
+    sub_managers = [make_named_manager("dg", "u2")] if has_sub_managers else []
+
+    with pytest.raises(FwoImporterError, match=message):
+        require_super_manager_flag(make_typed_manager(type_name, is_super_manager, sub_managers), PANORAMA_TYPE)

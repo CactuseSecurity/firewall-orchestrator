@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
-from fw_modules.ciscofirepowerdomain7ff import cifp_getter
+from fw_modules.ciscofirepowerdomain7ff import cifp_const, cifp_getter
 from fw_modules.ciscofirepowerdomain7ff.cifp_getter import FmcClient
 from fw_modules.ciscofirepowerdomain7ff.cifp_mapping import FmcDomainRef
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError, FwoImporterError
@@ -55,7 +55,10 @@ def make_management(
         mgm_id=1,
         uid=uid,
         devices=devices,
-        device_info=DeviceInfo(name=uid),
+        device_info=DeviceInfo(
+            name=uid,
+            type_name=cifp_const.FMC_SUPER_MANAGEMENT_TYPE if is_super_manager else cifp_const.FMC_SUB_MANAGEMENT_TYPE,
+        ),
         connection_info=ConnectionInfo(hostname="fmc.example.com", port=443),
         importer_hostname="",
         credential_info=CredentialInfo(import_user="api", secret="pw"),  # noqa: S106 - test value
@@ -220,13 +223,39 @@ def test_get_all_reads_pages() -> None:
     assert session.get.call_args_list[1].kwargs["params"] == {"offset": 2, "limit": 1000, "expanded": "true"}
 
 
-def test_get_all_without_paging_info_or_items() -> None:
+def test_get_all_accepts_an_empty_list_without_items() -> None:
     session = MagicMock()
-    session.get.side_effect = [FakeResponse(body={"items": [{"id": "1"}]}), FakeResponse(body={"links": {}})]
-    client = make_client(session)
+    # the FMC leaves the items out of an empty list
+    session.get.return_value = FakeResponse(body={"links": {}, "paging": {"offset": 0, "limit": 0, "count": 0}})
 
-    assert client.get_all("g", "object/hosts") == [{"id": "1"}]
-    assert client.get_all("g", "object/hosts") == []
+    assert make_client(session).get_all("g", "object/hosts") == []
+
+
+INCOMPLETE_LISTS: list[tuple[list[dict[str, Any]], str]] = [
+    ([{"items": [{"id": "1"}]}], "without item count"),
+    ([{"items": [{"id": "1"}], "paging": {"count": "2"}}], "without item count"),
+    ([{"links": {}}], "without item count"),
+    ([{"items": [{"id": "1"}], "paging": {"count": 2}}, {"paging": {"count": 2}}], "ended after 1 of 2 items"),
+    ([{"items": [{"id": "1"}, {"id": "2"}], "paging": {"count": 1}}], "more items than its count"),
+    (
+        [
+            {"items": [{"id": "1"}], "paging": {"count": 3}},
+            {"items": [{"id": "1"}, {"id": "2"}], "paging": {"count": 3}},
+        ],
+        "read before",
+    ),
+    ([{"items": {"id": "1"}, "paging": {"count": 1}}], "malformed items"),
+    ([{"items": ["1"], "paging": {"count": 1}}], "malformed items"),
+]
+
+
+@pytest.mark.parametrize(("pages", "message"), INCOMPLETE_LISTS)
+def test_get_all_rejects_incomplete_lists(pages: list[dict[str, Any]], message: str) -> None:
+    session = MagicMock()
+    session.get.side_effect = [FakeResponse(body=page) for page in pages]
+
+    with pytest.raises(FwApiCallFailedError, match=message):
+        make_client(session).get_all("g", "object/hosts")
 
 
 def test_get_all_rejects_repeated_page() -> None:
@@ -513,3 +542,51 @@ def test_global_policy_without_owner_in_the_list_is_read_before_its_rules() -> N
     # a policy whose owner stays unknown counts as Global; one owned by a sub-domain is skipped without its rules
     assert [(policy.id, len(policy.rules)) for policy in domain_config.access_policies] == [("pol-g", 1)]
     assert "g/policy/accesspolicies/pol-x/accessrules" not in fake_fmc.requested
+
+
+def test_errors_of_the_fmc_do_not_reveal_the_password_or_tokens(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    secret_headers = {
+        "X-auth-access-token": "acc-SECRET",
+        "X-auth-refresh-token": "ref-SECRET",
+        "DOMAINS": DOMAINS_HEADER,
+    }
+    session.post.return_value = FakeResponse(status_code=204, headers=secret_headers)
+    echoing_answer = FakeResponse(status_code=500, body={})
+    echoing_answer.text = "bad request: token acc-SECRET / refresh ref-SECRET / password Pw-SECRET"
+    session.get.return_value = echoing_answer
+    mocker.patch.object(cifp_getter.requests, "Session", return_value=session)
+    management = make_management("branch", [], domain_name="Branch")
+    management.secret = "Pw-SECRET"  # noqa: S105 - test value
+
+    with pytest.raises(FwApiCallFailedError) as raised:
+        cifp_getter.get_native_config(management, False)
+
+    assert "SECRET" not in str(raised.value)
+    assert "token *** / refresh *** / password ***" in str(raised.value)
+
+
+def test_a_token_of_a_failed_login_is_revoked(mocker: MockerFixture) -> None:
+    session = MagicMock()
+    session.__enter__.return_value = session
+    # a token, but no domains header
+    session.post.return_value = FakeResponse(status_code=204, headers={"X-auth-access-token": "acc-1"})
+    mocker.patch.object(cifp_getter.requests, "Session", return_value=session)
+
+    with pytest.raises(FwLoginFailedError):
+        cifp_getter.get_native_config(make_management("branch", [], domain_name="Branch"), False)
+
+    assert [call.args[0].rsplit("/", 1)[1] for call in session.post.call_args_list] == ["generatetoken", "revokeaccess"]
+
+
+def test_fmc_saved_without_super_manager_flag_fails_before_the_login(mocker: MockerFixture) -> None:
+    session_class = mocker.patch.object(cifp_getter.requests, "Session")
+    branch = make_management("branch", [], domain_name="Global/Branch")
+    fmc = make_management("fmc", [], sub_managers=[branch])
+    fmc.device_type_name = cifp_const.FMC_SUPER_MANAGEMENT_TYPE
+
+    with pytest.raises(FwoImporterError, match="is not stored as super management"):
+        cifp_getter.get_native_config(fmc, False)
+
+    session_class.assert_not_called()

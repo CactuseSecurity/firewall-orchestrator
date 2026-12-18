@@ -1,12 +1,15 @@
 import copy
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import fwo_base
 import pytest
 from fwo_api_call import FwoApiCall
 from fwo_const import LIST_DELIMITER
 from fwo_exceptions import FwoDuplicateKeyViolationError, FwoImporterError
 from fwo_log import ChangeLogger, FWOLogger
+from model_controllers import fwconfigmanagerlist_controller
 from model_controllers.fwconfig_import_object import FwConfigImportObject, Type
 from model_controllers.import_state_controller import ImportStateController
 from models.fwconfig_normalized import FwConfigNormalized
@@ -18,6 +21,8 @@ from services.uid2id_mapper import Uid2IdMapper
 from test.data.mock_objects import MockObjectsFactory
 from test.utils.config_builder import FwConfigBuilder
 from test.utils.test_utils import mock_get_graphql_code
+
+MAX_DEBUG_LEVEL = 9
 
 
 class TestFwConfigImportObjectAddChangelogObjs:
@@ -2191,9 +2196,13 @@ class TestFwConfigImportObjectUpdateObjectsViaApi:
         fwconfig_import_object: FwConfigImportObject,
         mocker: MockerFixture,
         fw_config_manager: FwConfigManager,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ):
-        # Arrange
-        FWOLogger.instance.debug_level = 9
+        # Arrange: the highest debug level, restored after the test; debug files go to tmp_path
+        monkeypatch.setattr(FWOLogger.instance, "debug_level", MAX_DEBUG_LEVEL)
+        monkeypatch.setattr(fwo_base, "IMPORT_TMP_PATH", str(tmp_path))
+        monkeypatch.setattr(fwconfigmanagerlist_controller, "IMPORT_TMP_PATH", str(tmp_path))
         fwconfig_import_object.import_state.state.lookup_management_id = mocker.Mock(return_value=1)
         fwconfig_import_object.import_state.api_call.call = mocker.Mock(
             return_value={
@@ -2477,3 +2486,73 @@ class TestFwConfigImportObjectGlobalGroupMembers:
         fwconfig_import_object.prev_global_normalized_config = None
 
         assert not fwconfig_import_object.is_member_unchanged(Type.SERVICE_OBJECT, "missing", {}, {})
+
+
+class TestFwConfigImportObjectFlatOnlyMembershipChanges:
+    """A group can keep its direct members while a flat member changes, e.g. a changed host in a nested group."""
+
+    @pytest.mark.parametrize(("typ", "prefix"), [(Type.NETWORK_OBJECT, "objgrp"), (Type.SERVICE_OBJECT, "svcgrp")])
+    def test_flat_only_removals_are_written(
+        self,
+        fwconfig_import_object: FwConfigImportObject,
+        fwconfig_builder: FwConfigBuilder,
+        mocker: MockerFixture,
+        typ: Type,
+        prefix: str,
+    ):
+        fwconfig_import_object.normalized_config, _ = fwconfig_builder.build_config(
+            network_object_count=1, service_object_count=1
+        )
+        prev_config = copy.deepcopy(fwconfig_import_object.normalized_config)
+        removed_flat = {"_and": [{f"{prefix}_flat_id": {"_eq": 1}}, {f"{prefix}_flat_member_id": {"_eq": 2}}]}
+
+        def find_flat_removal_only(*args: Any) -> None:
+            removed_flats: list[dict[str, Any]] = args[3]
+            removed_flats.append(removed_flat)
+
+        mocker.patch.object(fwconfig_import_object, "find_removed_objects", side_effect=find_flat_removal_only)
+        fwconfig_import_object.import_state.api_call.call = mocker.Mock(
+            return_value={
+                "data": {
+                    f"update_{fwconfig_import_object.get_group_gql_table(prefix)}": {"affected_rows": 0},
+                    f"update_{prefix}_flat": {"affected_rows": 1},
+                }
+            }
+        )
+
+        fwconfig_import_object.remove_outdated_memberships(prev_config, typ)
+
+        variables = fwconfig_import_object.import_state.api_call.call.call_args.kwargs["query_variables"]
+        assert variables["removedMembers"] == []
+        assert variables["removedFlats"] == [removed_flat]
+
+    @pytest.mark.parametrize(("typ", "prefix"), [(Type.NETWORK_OBJECT, "objgrp"), (Type.SERVICE_OBJECT, "svcgrp")])
+    def test_flat_only_additions_are_written(
+        self,
+        fwconfig_import_object: FwConfigImportObject,
+        fwconfig_builder: FwConfigBuilder,
+        mocker: MockerFixture,
+        typ: Type,
+        prefix: str,
+    ):
+        fwconfig_import_object.normalized_config, _ = fwconfig_builder.build_config(
+            network_object_count=1, service_object_count=1
+        )
+        group_uid = next(iter(fwconfig_import_object.get_config_objects(typ, FwConfigNormalized())[1]))
+        mocker.patch.object(fwconfig_import_object, "is_group", return_value=True)
+        mocker.patch.object(fwconfig_import_object, "get_members", return_value=[])
+        mocker.patch.object(fwconfig_import_object, "get_flats", return_value={"leaf"})
+        mocker.patch.object(fwconfig_import_object, "get_id", return_value=1)
+        new_flat = {f"{prefix}_flat_id": 1, f"{prefix}_flat_member_id": 2, "import_created": 5}
+
+        def add_flat_only(*args: Any) -> None:
+            new_group_member_flats: list[dict[str, Any]] = args[2]
+            new_group_member_flats.append(new_flat)
+
+        mocker.patch.object(fwconfig_import_object, "collect_flat_group_members", side_effect=add_flat_only)
+        write = mocker.patch.object(fwconfig_import_object, "write_member_updates")
+
+        fwconfig_import_object.add_group_memberships(FwConfigNormalized(), typ)
+
+        assert group_uid
+        write.assert_called_once_with([], [new_flat], prefix)

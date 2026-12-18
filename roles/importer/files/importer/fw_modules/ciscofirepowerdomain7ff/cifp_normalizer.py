@@ -28,7 +28,12 @@ from models.fwconfig_normalized import FwConfigNormalized
 from models.fwconfigmanager import FwConfigManager
 from models.gateway import Gateway
 from models.rulebase import Rulebase
-from utils.vendor_normalization import build_ordered_rulebase_links, check_super_manager, get_gateway_uid
+from utils.vendor_normalization import (
+    build_ordered_rulebase_links,
+    check_super_manager,
+    get_gateway_uid,
+    require_unique_gateway_uids,
+)
 
 if TYPE_CHECKING:
     from typing import Any
@@ -150,6 +155,7 @@ def normalize_single_domain(
     domain_config = get_domain_config(native_config, find_domain(get_domain_refs(native_config), mgm_details))
     manager_config = FmcManagerConfig(mgm_details, FmcObjectStore(), is_super_manager=False)
     normalize_domain_objects(domain_config, manager_config.store, skip_owner=None)
+    require_unique_gateway_uids(mgm_details)
     add_gateways(manager_config, domain_config, get_importable_devices(mgm_details.devices, force_import), None)
     manager_list = FwConfigManagerListController()
     manager_list.add_manager(manager_config.to_manager())
@@ -185,6 +191,7 @@ def normalize_multi_domain(
         domain_config = get_domain_config(native_config, domain)
         sub_config = FmcManagerConfig(sub_manager, FmcObjectStore(parent=global_store), is_super_manager=False)
         normalize_domain_objects(domain_config, sub_config.store, skip_owner=global_domain.uid)
+        require_unique_gateway_uids(sub_manager)
         add_gateways(
             sub_config, domain_config, get_importable_devices(sub_manager.devices, force_import), global_config
         )

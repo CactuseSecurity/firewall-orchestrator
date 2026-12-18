@@ -5,8 +5,14 @@ from typing import Any
 import pytest
 from fw_modules.paloaltomanagement2023ff import palo_normalizer
 from fw_modules.paloaltomanagement2023ff.palo_mapping import get_vsys_name
-from fw_modules.paloaltomanagement2023ff.palo_models import PaloNativeConfig, PaloScopeConfig, PaloSecurityRule
-from fw_modules.paloaltomanagement2023ff.palo_rule import get_rule_track, normalize_rules
+from fw_modules.paloaltomanagement2023ff.palo_models import (
+    PaloAddress,
+    PaloNativeConfig,
+    PaloScopeConfig,
+    PaloSecurityRule,
+)
+from fw_modules.paloaltomanagement2023ff.palo_network import normalize_address
+from fw_modules.paloaltomanagement2023ff.palo_rule import get_rule_comment, get_rule_track, normalize_rules
 from fw_modules.paloaltomanagement2023ff.palo_scope import PaloScopeObjects
 from fw_modules.paloaltomanagement2023ff.palo_service import create_port_service_objects
 from fwo_exceptions import FwoImporterError
@@ -20,7 +26,7 @@ from model_controllers.management_controller import (
 )
 from models.fwconfig_normalized import FwConfigNormalized
 from models.management import Management
-from models.rule import RuleAction, RuleTrack
+from models.rule import RuleAction, RuleNormalized, RuleTrack
 from netaddr import IPNetwork
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -390,3 +396,93 @@ def test_generated_member_uids_cannot_collide_with_service_names() -> None:
     generated_uids = {svc.svc_uid for svc in members_and_group}
     assert generated_uids == {"web:tcp:80", "web:tcp:443", "web"}
     assert same_named_service[0].svc_uid not in generated_uids
+
+
+def test_firewall_gateways_with_one_uid_fail() -> None:
+    # e.g. a cloned device that kept the uid of its original
+    management = make_management(
+        "pa-mgm",
+        [
+            {"name": "fw-vsys1", "uid": "serial-1"},
+            {"name": "fw-vsys2", "uid": "serial-1", "local_rulebase_name": "vsys2"},
+        ],
+    )
+
+    with pytest.raises(FwoImporterError, match="share the uid 'serial-1'"):
+        palo_normalizer.normalize_config(load_native_config("paloalto_firewall_native_config.json"), management, False)
+
+
+def test_panorama_sub_manager_gateways_with_one_uid_fail() -> None:
+    panorama = make_panorama()
+    panorama.sub_managers[0].devices.append(
+        {"name": "disabled-clone", "uid": "007951000123456", "importDisabled": True}
+    )
+
+    with pytest.raises(FwoImporterError, match="'branch-fw' and 'disabled-clone' of management 'name-dg-mgm'"):
+        palo_normalizer.normalize_config(load_native_config("paloalto_panorama_native_config.json"), panorama, False)
+
+
+def test_a_changed_fqdn_target_changes_the_object() -> None:
+    first = normalize_address(PaloAddress.model_validate({"@name": "updates", "fqdn": "a.example.com"}), "u")
+    second = normalize_address(PaloAddress.model_validate({"@name": "updates", "fqdn": "b.example.com"}), "u")
+
+    assert first.obj_typ == "domain"
+    assert first.obj_comment == "fqdn: a.example.com"
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, "allow web"),
+        ({"source-user": {"member": ["any"]}, "service": {"member": ["any"]}}, "allow web"),
+        (
+            {"service": {"member": ["application-default"]}},
+            "allow web; criteria not imported: service application-default (only the default ports of the applications)",
+        ),
+        (
+            {"source-user": {"member": ["alice", "bob"]}},
+            "allow web; criteria not imported: source users alice, bob",
+        ),
+    ],
+)
+def test_rule_comment_names_unimported_criteria(fields: dict[str, object], expected: str) -> None:
+    rule = PaloSecurityRule.model_validate(
+        {"@name": "r", "action": "allow", "description": "allow web", "application": {"member": ["web-browsing"]}}
+        | fields
+    )
+
+    assert get_rule_comment(rule) == expected
+
+
+def test_application_default_and_any_service_differ() -> None:
+    shared = PaloScopeObjects(None)
+
+    def normalize_with_service(service: str) -> RuleNormalized:
+        rule = PaloSecurityRule.model_validate(
+            {
+                "@name": "r",
+                "@uuid": "u",
+                "action": "allow",
+                "application": {"member": ["web-browsing"]},
+                "service": {"member": [service]},
+            }
+        )
+        return normalize_rules([rule], "rb", shared)["u"]
+
+    application_default_rule = normalize_with_service("application-default")
+    any_service_rule = normalize_with_service("any")
+
+    assert any_service_rule.rule_comment is None
+    assert application_default_rule.rule_comment == (
+        "criteria not imported: service application-default (only the default ports of the applications)"
+    )
+    assert application_default_rule != any_service_rule
+
+
+def test_application_default_without_applications_needs_no_note() -> None:
+    rule = PaloSecurityRule.model_validate(
+        {"@name": "r", "action": "allow", "service": {"member": ["application-default"]}}
+    )
+
+    assert get_rule_comment(rule) is None

@@ -29,7 +29,8 @@ from fwo_const import FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwApiCallFailedError, FwLoginFailedError
 from fwo_log import FWOLogger
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from utils.vendor_normalization import check_super_manager, dict_list, format_url_host
+from utils.secret_redaction import SecretRegistry, redacted_errors
+from utils.vendor_normalization import check_super_manager, dict_list, format_url_host, require_super_manager_flag
 
 if TYPE_CHECKING:
     from models.management import Management
@@ -109,7 +110,8 @@ def parse_rest_api_version(sw_version: str) -> str:
         raise FwApiCallFailedError(f"unknown PAN-OS software version '{_shorten(sw_version)}'")
     major, minor = int(match.group(1)), int(match.group(2))
     if (major, minor) < palo_const.PALO_MIN_REST_API_VERSION:
-        raise FwApiCallFailedError(f"PAN-OS {sw_version} has no REST API, version 9.0 or newer is required")
+        min_version = ".".join(str(part) for part in palo_const.PALO_MIN_REST_API_VERSION)
+        raise FwApiCallFailedError(f"PAN-OS {sw_version} is not supported, version {min_version} or newer is required")
     return f"v{major}.{minor}"
 
 
@@ -289,18 +291,21 @@ def get_native_config(mgm_details: Management, force_import: bool) -> PaloNative
 
     """
     base_url = build_base_url(mgm_details.hostname, mgm_details.port)
+    # before the login, so that a wrong setup costs no API key
+    require_super_manager_flag(mgm_details, palo_const.PALO_SUPER_MANAGEMENT_TYPE)
     if mgm_details.is_super_manager:
-        # before the login, so that a wrong setup costs no API key
         check_super_manager(
             mgm_details,
             get_importable_devices(mgm_details.devices, force_import),
             get_importable_sub_managers(mgm_details, force_import),
             palo_const.PALO_SUB_MANAGEMENT_TYPE,
         )
-    with requests.Session() as session:
+    secrets = SecretRegistry(mgm_details.secret)
+    with redacted_errors(secrets), requests.Session() as session:
         # keep a CA bundle path (the host trust store); an unset certificate check (None) means verify
         session.verify = fwo_globals.verify_certs if fwo_globals.verify_certs is not None else True
         api_key = generate_api_key(session, base_url, mgm_details.import_user, mgm_details.secret)
+        secrets.add(api_key)
         session.headers.update({palo_const.PALO_API_KEY_HEADER: api_key})
         client = PaloRestClient(session, base_url, get_rest_api_version(session, base_url))
         if mgm_details.is_super_manager:

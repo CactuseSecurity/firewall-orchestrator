@@ -7,6 +7,7 @@ from model_controllers.import_state_controller import ImportStateController
 from models.fw_common import FwCommon
 from models.fwconfigmanager import FwConfigManager
 from pydantic import ValidationError
+from utils.vendor_normalization import require_unique_gateway_uids
 
 
 class Nsx4ffCommon(FwCommon):
@@ -32,6 +33,7 @@ class Nsx4ffCommon(FwCommon):
             for device in mgm_details.devices
             if import_state.state.force_import or not device.get("importDisabled")
         ]
+        require_unique_gateway_uids(mgm_details)
         normalized_config = nsx_normalizer.normalize_config(native_config, devices, mgm_details.uid)
         config_in.ManagerSet = [
             FwConfigManager(

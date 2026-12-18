@@ -59,6 +59,34 @@ def normalize_rule_zones(member_list: PaloMemberList | None, scope_objects: Palo
     return fwo_const.LIST_DELIMITER.join(sorted({scope_objects.resolve_zone(zone) for zone in zones}))
 
 
+def get_unimported_criteria(rule: PaloSecurityRule) -> list[str]:
+    """
+    The match criteria of a rule that the normalized rule cannot express: source users, and the restriction of the
+    applications to their default ports ('application-default' as service, listed like 'any').
+    """
+    criteria: list[str] = []
+    source_users = members_of(rule.source_user)
+    if source_users not in ([], [palo_const.PALO_ANY]):
+        criteria.append(f"source users {', '.join(source_users)}")
+    has_applications = _members_or_any(rule.application) != [palo_const.PALO_ANY]
+    if has_applications and _members_or_any(rule.service) == [palo_const.PALO_APPLICATION_DEFAULT]:
+        criteria.append(palo_const.PALO_APPLICATION_DEFAULT_NOTE)
+    return criteria
+
+
+def get_rule_comment(rule: PaloSecurityRule) -> str | None:
+    """
+    The rule description, followed by a note on the criteria that are not imported: without them the rule looks
+    broader than it is, so a change of them shows as a change of the comment.
+    """
+    unimported_criteria = get_unimported_criteria(rule)
+    if not unimported_criteria:
+        return rule.description
+    FWOLogger.debug(f"rule '{rule.name}' has criteria that are not imported: {'; '.join(unimported_criteria)}")
+    note = palo_const.PALO_UNIMPORTED_CRITERIA_NOTE + "; ".join(unimported_criteria)
+    return f"{rule.description}; {note}" if rule.description else note
+
+
 def get_rule_track(rule: PaloSecurityRule) -> RuleTrack:
     """PAN-OS logs at session end unless log-end is switched off."""
     logs = rule.log_end != palo_const.PALO_NO or rule.log_start == palo_const.PALO_YES
@@ -80,11 +108,9 @@ def normalize_rule(rule: PaloSecurityRule, rulebase_uid: str, scope_objects: Pal
     """
     Normalize a security rule.
 
-    The rule has no install-on: the rulebase links of the gateways decide where it is enforced. Source users are
-    not imported.
+    The rule has no install-on: the rulebase links of the gateways decide where it is enforced. Criteria that are not
+    imported are named in the rule comment.
     """
-    if members_of(rule.source_user) not in ([], [palo_const.PALO_ANY]):
-        FWOLogger.debug(f"rule '{rule.name}' restricts source users, which are not imported")
     rule_src_refs, rule_src = normalize_rule_networks(rule.source, scope_objects)
     rule_dst_refs, rule_dst = normalize_rule_networks(rule.destination, scope_objects)
     rule_svc_refs, rule_svc = normalize_rule_services(rule, scope_objects)
@@ -106,7 +132,7 @@ def normalize_rule(rule: PaloSecurityRule, rulebase_uid: str, scope_objects: Pal
         rule_uid=get_rule_uid(rule, rulebase_uid),
         rule_implied=False,
         rule_type=RuleType.ACCESS,
-        rule_comment=rule.description,
+        rule_comment=get_rule_comment(rule),
         rule_src_zone=normalize_rule_zones(rule.from_zones, scope_objects),
         rule_dst_zone=normalize_rule_zones(rule.to_zones, scope_objects),
     )

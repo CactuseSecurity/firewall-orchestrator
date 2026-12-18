@@ -6,8 +6,9 @@ PALO_REST_API_PATH = "/restapi"
 PALO_API_KEY_HEADER = "X-PAN-KEY"
 PALO_XML_STATUS_SUCCESS = "success"
 PALO_REST_STATUS_SUCCESS = "success"
-# oldest PAN-OS release with the REST API
-PALO_MIN_REST_API_VERSION = (9, 0)
+# oldest supported PAN-OS release: its REST API paths carry the version with a "v" (/restapi/v9.1/...), which 9.0, the
+# first release with a REST API, does not (/restapi/9.0/...)
+PALO_MIN_REST_API_VERSION = (9, 1)
 # upper bound for the size of an XML answer of the key generation or version query
 PALO_MAX_XML_RESPONSE_BYTES = 1024 * 1024
 
@@ -28,6 +29,7 @@ PALO_LOCATION_DEVICE_GROUP = "device-group"
 PALO_DEFAULT_VSYS = "vsys1"
 # the device type of a device group of a Panorama, which is also the type of a stand-alone firewall management
 PALO_SUB_MANAGEMENT_TYPE = "Palo Alto Management"
+PALO_SUPER_MANAGEMENT_TYPE = "Palo Alto Panorama"
 PALO_SHARED_SCOPE_NAME = "shared"
 
 # keys of the rulebases of a scope
@@ -38,6 +40,8 @@ PALO_RULEBASE_LOCAL = "security"
 # reserved and predefined names
 PALO_ANY = "any"
 PALO_APPLICATION_DEFAULT = "application-default"
+PALO_APPLICATION_DEFAULT_NOTE = "service application-default (only the default ports of the applications)"
+PALO_UNIMPORTED_CRITERIA_NOTE = "criteria not imported: "
 PALO_YES = "yes"
 PALO_NO = "no"
 PALO_APPLICATION_UID_PREFIX = "application:"

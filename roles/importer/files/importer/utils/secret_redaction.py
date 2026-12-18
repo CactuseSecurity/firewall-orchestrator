@@ -5,12 +5,13 @@ import html
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, TypeVar, cast
 from urllib.parse import quote, quote_plus
 
 from fwo_exceptions import FwoImporterError
 
 REDACTED = "***"
+ErrorT = TypeVar("ErrorT", bound=Exception)
 # the longest error message of a vendor call; a message is shortened only after its secrets are redacted, so that
 # no part of a secret cut off at the end can remain
 MAX_ERROR_MESSAGE_LENGTH = 1000
@@ -97,8 +98,11 @@ def shorten_message(message: str) -> str:
     return message[: MAX_ERROR_MESSAGE_LENGTH - len(TRUNCATION_MARK)] + TRUNCATION_MARK
 
 
-def rebuild_error(error: Exception, message: str) -> Exception:
-    """Return an error of the same type with another message; the importer errors all take a message."""
+def rebuild_error(error: ErrorT, message: str) -> ErrorT | FwoImporterError:
+    """
+    Return an error of the same type with another message; the importer errors all take a message. An error whose
+    type takes other arguments becomes an FwoImporterError.
+    """
     try:
         return type(error)(message)
     except TypeError:

@@ -4,5 +4,6 @@ query getRefreshToken($tokenHash: String!, $currentTime: timestamptz!) {
     expires_at
     created_at
     revoked_at
+    session_started_at
   }
 }

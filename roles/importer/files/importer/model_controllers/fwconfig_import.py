@@ -111,6 +111,8 @@ class FwConfigImport:
         # TODO: clean separation between values relevant for all managers and those only relevant for specific managers - see #3646
         self.import_state.state.mgm_details.current_mgm_id = mgm_id
         self.import_state.state.mgm_details.current_mgm_is_super_manager = manager.is_super_manager
+        # the uid map is shared by all managements of this import; scope it to the current one
+        service_provider.get_uid2id_mapper(self.import_state.state.import_id).start_management(manager.is_super_manager)
         config_importer = FwConfigImport()  # TODO: strange to create another import object here - see #3154
         config_importer.import_single_config(manager)
         config_importer.consistency_check_config_against_db()

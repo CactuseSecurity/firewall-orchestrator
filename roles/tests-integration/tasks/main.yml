@@ -105,6 +105,9 @@
 - name: certificate ownership testing
   import_tasks: test-certificate-ownership.yml
 
+- name: installer settings location testing
+  import_tasks: test-install-settings-location.yml
+
 - name: internal CA reset testing
   import_tasks: test-internal-ca-reset.yml
   when:
@@ -232,6 +235,14 @@
 - name: LDAP password access testing
   import_tasks: test-ldap-password-acl.yml
   when: "'middlewareserver' in group_names"
+
+- name: Systemd hardening testing
+  import_tasks: test-systemd-hardening.yml
+  when: "['frontends', 'middlewareserver', 'importers'] | intersect(group_names) | length > 0"
+
+- name: Installer-only password file testing
+  import_tasks: test-secret-file-owners.yml
+  when: "['databaseserver', 'middlewareserver'] | intersect(group_names) | length > 0"
 
 # On the database host because that is the role whose migration files the guard protects.
 - name: Upgrade source version guard testing

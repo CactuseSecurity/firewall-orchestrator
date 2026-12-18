@@ -44,7 +44,9 @@ namespace FWO.Middleware.Server
 
             if (mergedNwData.Areas.Count > 0)
             {
-                await SaveMergedNwData(mergedNwData, cancellationToken);
+                // the areas of a source that could not be read are missing from the merged data, so nothing may be
+                // deleted then: the areas are not tagged with their source, and deleting removes them from all apps
+                await SaveMergedNwData(mergedNwData, FailedImports.Count == 0, cancellationToken);
             }
             else
             {
@@ -88,7 +90,7 @@ namespace FWO.Middleware.Server
             }
         }
 
-        private async Task SaveMergedNwData(ModellingImportNwData mergedNwData, CancellationToken cancellationToken)
+        private async Task SaveMergedNwData(ModellingImportNwData mergedNwData, bool deleteMissingAreas, CancellationToken cancellationToken)
         {
             int successCounter = 0;
             int failCounter = 0;
@@ -109,19 +111,27 @@ namespace FWO.Middleware.Server
                     ++failCounter;
                 }
             }
-            foreach (ModellingNetworkArea existingArea in existingAreas)
+            List<ModellingNetworkArea> areasToDelete = [];
+            if (deleteMissingAreas)
+            {
+                areasToDelete = [.. existingAreas.Where(existingArea => mergedNwData.Areas.All(area => area.IdString != existingArea.IdString))];
+            }
+            else
+            {
+                string skipText = "Some import files could not be processed, so no areas missing from the imported data are deleted.";
+                Log.WriteWarning(LogMessageTitle, skipText);
+                await AddLogEntry(GlobalConst.kImportAreaSubnetData, 1, LevelFile, skipText);
+            }
+            foreach (ModellingNetworkArea areaToDelete in areasToDelete)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (mergedNwData.Areas.FirstOrDefault(x => x.IdString == existingArea.IdString) == null)
+                if (await DeleteArea(areaToDelete))
                 {
-                    if (await DeleteArea(existingArea))
-                    {
-                        ++deleteCounter;
-                    }
-                    else
-                    {
-                        ++deleteFailCounter;
-                    }
+                    ++deleteCounter;
+                }
+                else
+                {
+                    ++deleteFailCounter;
                 }
             }
 

@@ -47,14 +47,6 @@ def test_is_guardicore_policy_label_key_accepts_spacing_and_case_variants():
     assert not module.is_guardicore_policy_label_key("AppZone")
 
 
-def test_is_probable_policy_label_accepts_ar_or_na_suffix_when_key_is_not_policy_key():
-    module = load_module()
-
-    assert module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Entwicklung (AR5005630-006)")
-    assert module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Entwicklung (NA5005630-006)")
-    assert not module.is_probable_policy_label("AppZone", "NeMo (APP-5630) - NeMo Zone (AZ5005630-001)")
-
-
 def test_label_candidate_and_pagination_helpers():
     module = load_module()
     item = {"id": 1, "key": "AppRole", "value": "App (APP-1) - Role (AR-1)"}
@@ -73,10 +65,17 @@ def test_label_candidate_and_pagination_helpers():
     assert module.extract_label_id_key_value_candidates(nested_item) == [("2", "NetworkArea", "Area (NA-1)")]
     assert module.build_guardicore_label_query_params({}, 5) == {"start_at": 5, "offset": 5}
 
-    module.update_approle_map_state(state, [item, nested_item, {"id": "3", "key": "AppZone", "value": "Zone (AZ-1)"}])
+    module.update_approle_map_state(
+        state,
+        [
+            item,
+            nested_item,
+            {"id": "3", "key": "AppZone", "value": "Zone (AZ-1)"},
+            {"id": "4", "key": "AppZone", "value": "Other (APP-2) - Role (AR-2)"},
+        ],
+    )
 
-    assert state.app_role_map["AR-1"] == ["1"]
-    assert state.app_role_map["NA-1"] == ["2"]
+    assert state.app_role_map == {"App (APP-1) - Role (AR-1)": ["1"], "Area (NA-1)": ["2"]}
     assert module.extract_page_objects("bad") == (None, [])
     assert module.extract_page_objects({"objects": "bad"}) == ({"objects": "bad"}, [])
     assert module.determine_page_progress({"next_offset": 10}, [{}], 0) == module.PageProgress(1, True), (

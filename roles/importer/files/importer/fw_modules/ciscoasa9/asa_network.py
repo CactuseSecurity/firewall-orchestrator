@@ -12,16 +12,15 @@ from typing import TYPE_CHECKING
 
 import fwo_base
 import fwo_const
+from fw_modules.ciscoasa9.asa_acl_parser import AsaConfigParseError
+from fw_modules.ciscoasa9.asa_models import AsaNetworkObjectGroupMember, EndpointKind
 
 if TYPE_CHECKING:
     from fw_modules.ciscoasa9.asa_models import (
         AsaNetworkObject,
         AsaNetworkObjectGroup,
-        AsaNetworkObjectGroupMember,
-        EndpointKind,
         Names,
     )
-from fwo_log import FWOLogger
 from models.networkobject import NetworkObject
 from netaddr import AddrFormatError, IPAddress, IPNetwork
 
@@ -237,14 +236,11 @@ def normalize_network_object_groups(
 
         for member in group.objects:
             try:
-                # Use the modular function to create/get the member object
                 network_obj = get_network_group_member(member, network_objects)
-
-                # Add the reference to the member list
-                member_refs.append(network_obj.obj_uid)
-
-            except ValueError as e:  # noqa: PERF203
-                FWOLogger.warning(f"Error processing member in network object group '{group.name}': {e}")
+            except ValueError as e:
+                # a dropped member would import a group narrower than the firewall's
+                raise AsaConfigParseError(f"unresolvable member of network object-group '{group.name}': {e}") from e
+            member_refs.append(network_obj.obj_uid)
 
         group_obj = create_network_group_object(group.name, member_refs, group.description)
         network_objects[group.name] = group_obj
@@ -321,6 +317,9 @@ def get_network_group_member(
         NetworkObject instance
 
     """
+    if member.kind == "subnet" and member.value in network_objects:  # "network-object NAME MASK" with a name alias
+        alias_address = get_subnet_endpoint_address(EndpointKind(kind="subnet", value=member.value), network_objects)
+        member = AsaNetworkObjectGroupMember(kind="subnet", value=alias_address, mask=member.mask)
     ref = get_network_group_member_ref(member)
     if ref in network_objects:
         return network_objects[ref]

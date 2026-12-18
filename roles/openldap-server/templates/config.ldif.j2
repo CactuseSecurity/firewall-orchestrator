@@ -50,10 +50,9 @@ olcDbIndex: uidNumber,gidNumber,loginShell pres,eq
 olcDbIndex: uid,memberUid pres,eq,sub
 olcDbIndex: nisMapName,nisMapEntry pres,eq,sub
 olcAccess: to attrs=userPassword
-    by self write
     by anonymous auth
     by dn.base="{{ openldap_superuser_dn }}" write
-    by dn.base="{{ openldap_writer_dn }}" write
+    by dn.base="{{ openldap_writer_dn }}" =w
     by * none
 olcAccess: to attrs=shadowLastChange
     by self write

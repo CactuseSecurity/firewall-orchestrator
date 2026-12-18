@@ -209,29 +209,42 @@ def test_update_git_repo_removes_partial_repo_after_clone_failure() -> None:
     repo_path_mock.unlink.assert_not_called()
 
 
-def test_read_file_from_git_repo_removes_repo_directory_after_read() -> None:
+def test_read_file_from_git_repo_removes_repo_directory_after_read(tmp_path: Path) -> None:
     logger: logging.Logger = logging.getLogger("git-helper-tests")
-    repo_path_mock: Mock = Mock()
-    repo_path_mock.exists.return_value = True
-    repo_path_mock.is_dir.return_value = True
+    repo_dir: Path = tmp_path / "repo"
+    repo_dir.mkdir()
+    (repo_dir / "sample.txt").write_text("file content", encoding="utf-8")
 
-    with (
-        patch("scripts.customizing.fwo_custom_lib.git_helpers.Path", return_value=repo_path_mock),
-        patch("scripts.customizing.fwo_custom_lib.git_helpers.update_git_repo", return_value=True),
-        patch("builtins.open", create=True) as open_mock,
-        patch("scripts.customizing.fwo_custom_lib.git_helpers.shutil.rmtree") as rmtree_mock,
-    ):
-        open_mock.return_value.__enter__.return_value.read.return_value = "file content"
-
+    with patch("scripts.customizing.fwo_custom_lib.git_helpers.update_git_repo", return_value=True):
         file_contents: str = read_file_from_git_repo(
             "https://example.invalid/repo.git",
-            REPO_TARGET_DIR,
+            str(repo_dir),
             "sample.txt",
             logger,
         )
 
     assert file_contents == "file content"
-    rmtree_mock.assert_called_once_with(repo_path_mock)
+    assert not repo_dir.exists()
+
+
+def test_read_file_from_git_repo_refuses_symlink_out_of_repository(tmp_path: Path) -> None:
+    logger: logging.Logger = logging.getLogger("git-helper-tests")
+    secret_file: Path = tmp_path / "secret.txt"
+    secret_file.write_text("secret", encoding="utf-8")
+    repo_dir: Path = tmp_path / "repo"
+    repo_dir.mkdir()
+    (repo_dir / "sample.txt").symlink_to(secret_file)
+
+    with patch("scripts.customizing.fwo_custom_lib.git_helpers.update_git_repo", return_value=True):
+        file_contents: str = read_file_from_git_repo(
+            "https://example.invalid/repo.git",
+            str(repo_dir),
+            "sample.txt",
+            logger,
+        )
+
+    assert file_contents == ""
+    assert secret_file.read_text(encoding="utf-8") == "secret"
 
 
 def test_cleanup_repo_target_dir_removes_existing_directory() -> None:

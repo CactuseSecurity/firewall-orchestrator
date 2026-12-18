@@ -30,20 +30,27 @@ public sealed class FlowComplianceService
     }
 
     /// <summary>
-    /// Performs the GetPolicyIdsAsync operation.
+    /// Maximum page size of the policy id list, the configured maximum number of returned objects.
     /// </summary>
-    public async Task<List<PolicyIdResponse>> GetPolicyIdsAsync()
+    public int MaxPolicyIdLimit => ListPaging.GetMaxObjectLimit(globalConfig);
+
+    /// <summary>
+    /// Returns one page of the active policies, ordered by name and id.
+    /// </summary>
+    /// <param name="pageSize">Number of policies of the page.</param>
+    /// <param name="offset">Number of policies skipped; null skips none.</param>
+    /// <returns>The policies of the page and whether further policies follow.</returns>
+    public async Task<ListPage<PolicyIdResponse>> GetPolicyIdsAsync(int pageSize, int? offset)
     {
-        List<CompliancePolicy> policies = await apiConnection.SendQueryAsync<List<CompliancePolicy>>(ComplianceQueries.getPolicies) ?? [];
-        return policies
-            .OrderBy(policy => policy.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(policy => policy.Id)
-            .Select(policy => new PolicyIdResponse
-            {
-                Id = policy.Id,
-                Name = policy.Name
-            })
-            .ToList();
+        Dictionary<string, object> variables = [];
+        ListPaging.AddLookaheadPagingVariables(variables, pageSize, offset);
+        List<CompliancePolicy> policies = await apiConnection.SendQueryAsync<List<CompliancePolicy>>(ComplianceQueries.getPolicyIdsPage, variables) ?? [];
+        List<PolicyIdResponse> pageWithLookahead = [.. policies.Select(policy => new PolicyIdResponse
+        {
+            Id = policy.Id,
+            Name = policy.Name
+        })];
+        return ListPage<PolicyIdResponse>.FromLookahead(pageWithLookahead, pageSize);
     }
 
     /// <summary>

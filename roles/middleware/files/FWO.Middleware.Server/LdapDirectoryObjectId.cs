@@ -30,8 +30,8 @@ namespace FWO.Middleware.Server
         private const int kGuidLength = 16;
 
         /// <summary>
-        /// Builds the attribute list for reading a user entry: all user attributes, the given extra attributes and the
-        /// attributes holding the immutable id.
+        /// Builds the attribute list for reading a user entry: all user attributes, the given extra attributes, the
+        /// attributes holding the immutable id and the operational attributes holding the account state.
         /// </summary>
         /// <param name="extraAttributes">Further operational attributes to read, e.g. memberOf.</param>
         /// <returns>The attribute list to pass to a read or search.</returns>
@@ -40,6 +40,7 @@ namespace FWO.Middleware.Server
             List<string> attributes = ["*"];
             attributes.AddRange(extraAttributes);
             attributes.AddRange(AttributeNames);
+            attributes.AddRange(LdapAccountState.OperationalAttributeNames);
             return attributes.ToArray();
         }
 

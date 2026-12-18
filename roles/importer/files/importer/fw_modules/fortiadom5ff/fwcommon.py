@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import fwo_const
 from fw_modules.fortiadom5ff import fmgr_getter
-from fw_modules.fortiadom5ff.fmgr_consts import nw_obj_types, svc_obj_types, user_obj_types
+from fw_modules.fortiadom5ff.fmgr_consts import nw_obj_types, svc_obj_types
 from fw_modules.fortiadom5ff.fmgr_network import normalize_network_objects
 from fw_modules.fortiadom5ff.fmgr_rule import get_access_policy, normalize_rulebases
 from fw_modules.fortiadom5ff.fmgr_service import normalize_service_objects
@@ -502,17 +502,7 @@ def get_objects(
             limit=limit,
         )
 
-    # user: /pm/config/global/obj/user/local, /pm/config/global/obj/user/group
-    # get user objects:
-    for object_type in user_obj_types:
-        fmgr_getter.update_config_with_fortinet_api_call(
-            native_config_domain["objects"],
-            sid,
-            fm_api_url,
-            api_base_path + object_type,
-            "user_obj_" + adom_scope + "_" + object_type,
-            limit=limit,
-        )
+    # user objects (user/local, user/group) are not imported: they are not normalized and carry credentials
 
     # schedules: /pm/config/adom/root/obj/firewall/schedule/onetime, /pm/config/adom/root/obj/firewall/schedule/recurring, /pm/config/adom/root/obj/firewall/schedule/group
     # get schedules:

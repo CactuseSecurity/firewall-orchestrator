@@ -8,6 +8,7 @@
 @using System.Security.Authentication
 
 @inject MiddlewareClient middlewareClient
+@inject TokenService tokenService
 @inject AuthenticationStateProvider AuthService
 @inject ApiConnection ApiConnection
 @inject UserConfig userConfig
@@ -278,7 +279,7 @@
             passwordChangeInProgress = true;
             try
             {
-                chgPwErrorMessage = await (new PasswordChanger(middlewareClient)).ChangePassword(oldPassword, newPassword1, newPassword2, userConfig, globalConfig);
+                chgPwErrorMessage = await (new PasswordChanger(middlewareClient, tokenService)).ChangePassword(oldPassword, newPassword1, newPassword2, userConfig, globalConfig);
 
                 if (chgPwErrorMessage == "")
                 {

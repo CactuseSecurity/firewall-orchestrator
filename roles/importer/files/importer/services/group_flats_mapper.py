@@ -8,10 +8,12 @@ if TYPE_CHECKING:
     from models.networkobject import NetworkObject
     from models.serviceobject import ServiceObject
 import fwo_const
+from fwo_exceptions import ImportRecursionLimitReachedError
 from fwo_log import FWOLogger
 from services.service_provider import ServiceProvider
 
-MAX_RECURSION_LEVEL = 20
+# deepest group nesting that is resolved; a deeper group aborts the import instead of losing members
+MAX_RECURSION_LEVEL = 100
 CONFIG_NOT_SET_MESSAGE = "normalized config is not set"
 
 
@@ -74,8 +76,9 @@ class GroupFlatsMapper:
 
     def flat_nwobj_members_recursive(self, group_uid: str, recursion_level: int = 0) -> set[str] | None:
         if recursion_level > MAX_RECURSION_LEVEL:
-            FWOLogger.warning(f"recursion level exceeded for group {group_uid}")
-            return None
+            raise ImportRecursionLimitReachedError(
+                f"group {group_uid} is nested deeper than {MAX_RECURSION_LEVEL} levels - aborting"
+            )
         if group_uid in self.network_object_flats:
             return self.network_object_flats[group_uid]
         nwobj = self.get_nwobj(group_uid)
@@ -126,8 +129,9 @@ class GroupFlatsMapper:
 
     def flat_svcobj_members_recursive(self, group_uid: str, recursion_level: int = 0) -> set[str] | None:
         if recursion_level > MAX_RECURSION_LEVEL:
-            FWOLogger.warning(f"recursion level exceeded for group {group_uid}")
-            return None
+            raise ImportRecursionLimitReachedError(
+                f"group {group_uid} is nested deeper than {MAX_RECURSION_LEVEL} levels - aborting"
+            )
         if group_uid in self.service_object_flats:
             return self.service_object_flats[group_uid]
         svcobj = self.get_svcobj(group_uid)
@@ -178,8 +182,9 @@ class GroupFlatsMapper:
 
     def flat_user_members_recursive(self, group_uid: str, recursion_level: int = 0) -> set[str] | None:
         if recursion_level > MAX_RECURSION_LEVEL:
-            FWOLogger.warning(f"recursion level exceeded for group {group_uid}")
-            return None
+            raise ImportRecursionLimitReachedError(
+                f"group {group_uid} is nested deeper than {MAX_RECURSION_LEVEL} levels - aborting"
+            )
         if group_uid in self.user_flats:
             return self.user_flats[group_uid]
 

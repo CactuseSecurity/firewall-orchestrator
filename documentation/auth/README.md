@@ -102,8 +102,12 @@ including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 
 
 A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
 (`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
-directories. When an administrator reduces the permissions of a user, the sessions of the affected local users are
-ended at once instead of when their access tokens expire:
+directories. Refreshing does not extend a session beyond `sessionMaxLifetime` (default 1 day, never shorter than
+`refreshTokenLifetime`), counted from the login: each refresh token carries the login time of its session
+(`refresh_token.session_started_at`), no token of a pair outlives the session end, and a refresh after it is refused
+and revokes the token, so the user has to log in again. Tokens issued before 10.2.1 count from their own creation.
+Both values are set in Settings - Defaults. When an administrator reduces the permissions of a user, or a password is changed or reset, the sessions
+of the affected local users are ended at once instead of when their access tokens expire:
 
 | Change | Ended sessions |
 |---|---|
@@ -112,12 +116,31 @@ ended at once instead of when their access tokens expire:
 | Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
 | Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
 | Delete a group (`DELETE api/Group`) | those of all members of the group |
+| Change a password (`PATCH api/User/EditPassword`) | the user's; if users change their own password, the session named by `currentRefreshToken` stays live (the UI sends its own) |
+| Reset a password (`PATCH api/User/ResetPassword`) | the user's |
 
 Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
+
+Each refresh consumes its refresh token and marks it as rotated (`refresh_token.rotated_at`). If a rotated token is
+presented again more than 60 seconds after its rotation, it was copied or stolen, or the client is broken: the refresh
+is refused and all live refresh tokens of that session (same user and login time) are revoked, which is written to the
+audit log. Within the 60 seconds the refresh is only refused, as concurrent refreshes of one client present the same
+token.
+
+The UI keeps the token pair of a session encrypted in the browser's session storage, so that a page reload does not
+need a new login. The encryption is bound to a random secret in the HttpOnly cookie `fwo_session_binding`, which page
+scripts cannot read: a copy of the stored data is useless in another browser.
 Every UI session asks the middleware every 30 seconds whether its refresh token is still live
 (`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
 server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
 or cannot log in any more.
+
+A refresh also reads the account state of the user's directory entry. If the directory marks the account as
+disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by an administrator (OpenLDAP
+`pwdAccountLockedTime` of `000001010000Z`, 389 Directory Server `nsAccountLock: true`) or expired (Active Directory
+`accountExpires`, OpenLDAP `pwdEndTime`), the refresh is refused and all sessions of the user are ended. The same check
+refuses a delegated token for such a user. A lockout after failed password attempts does not end the sessions: it ends
+on its own, and anyone who knows the user name can cause it.
 
 The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
 works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
@@ -133,19 +156,28 @@ unauthenticated requests from turning into a flood of directory operations, the 
 | Limit | Default | Answer when exceeded |
 |---|---|---|
 | Credentialed login attempts per client address and minute | 30 | `429` with `A0006` and `Retry-After` |
-| Failed logins per user name and calling host and minute (running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and client and minute (for UI logins the browser address; running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and minute from all clients together | 10 × the limit above | `429` with `A0006` and `Retry-After` |
 | Active LDAP connections one login may be tried against | 16 | `503` with `A0007` (logged as error) |
 | Logins waiting for LDAP at the same time | 32 | `429` with `A0006` |
 | LDAP operations running at the same time (user searches, password checks, group and role lookups of all logins) | 4 | queued until a slot is free |
 | Time for all directory work of one login | 10 s | `503` with `A0007` |
 
-Anonymous token requests (no user name or password) cause no LDAP work and are never limited. When a login runs out
+Anonymous token requests (no user name or password) cause no LDAP work and are not limited by the login limits, but by
+the per-client limit of the token endpoints described below. When a login runs out
 of time or its HTTP request is cancelled, the middleware closes the login's LDAP connections, and every directory
 operation of a login waits at most 10 s for an answer (the LDAP library does not stop a waiting operation otherwise).
 So a directory that does not answer cannot keep the LDAP slots occupied for longer than that. A directory that needs
 more than 10 s for a login cannot be used for logins.
-Token refreshes are not rate limited, as they require a valid refresh token, but share the deadline; a refresh that
-runs out of time answers `503` without consuming the token.
+Token refreshes are not counted by the login limits, as they require a valid refresh token, but share the deadline; a
+refresh that runs out of time answers `503` without consuming the token.
+
+The token endpoints that are called without a user token (`GetTokenPair`, `Get`, `GetTokenPairForUser`, `GetForUser`,
+`Refresh` and `Revoke`) are also limited per client address: each address may send at most
+`rate_limit_anonymous_requests_per_minute` requests (default 120) within any minute. The middleware host itself and the
+UI hosts (`login_trusted_client_hosts`) are not limited by this, as they act for many users. The request bodies of all
+`AuthenticationToken` endpoints are limited to 16 KiB (`413` above). User names and passwords longer than 1024
+characters and refresh tokens longer than 88 characters are refused with `400` before any directory or database work.
 
 The address of the calling host is the one the local Apache reverse proxy appends to `X-Forwarded-For`. The
 middleware host itself and the UI hosts (`login_trusted_client_hosts`) are trusted callers:
@@ -168,10 +200,12 @@ logged with. This also applies to a UI on another host that is missing in `login
 are limited and logged with the address of the UI host. Anyone who can send requests from a trusted host can report
 any client address, so keep the access to these hosts restricted.
 
-The per-user failure limit is counted per calling host, not per reported client: a trusted caller could otherwise
-evade it by reporting a new address with every attempt. Repeated wrong passwords for one user through the UI
-therefore block further attempts for that user from the UI for up to a minute, from whatever browser they come.
-This includes service accounts such as `importer` when they log in from the same host as the UI.
+The per-user failure limit (`login_user_failures_per_minute`) is counted per user name and client, for logins
+through the UI per user name and browser address. Repeated wrong passwords for a user from one browser therefore
+block further attempts for that user from that address only, for up to a minute; the user can still log in from
+another address. All clients together may fail ten times as often for one user name (100 per minute by default):
+this bounds a trusted caller that reports a new client address with every attempt. A flood of wrong passwords from
+many addresses can still reach this total and block the user for up to a minute.
 
 The limits that apply to all logins together (logins waiting for LDAP, LDAP operations at the same time) can still
 be reached by many logins with arbitrary user names from many addresses. Other users then get `429` or `503` until
@@ -230,7 +264,7 @@ of one user at the same time; up to 4 further requests wait, the rest are reject
 to 1 MiB (`413` above). Rejected requests get `429` with `Retry-After: 60`.
 
 Service identities (`importer`, `middleware-server`), anonymous login tokens and unauthenticated requests are not
-counted here; logins are limited as described above.
+counted here; logins and the other token endpoints are limited per client as described above.
 
 The limits can be changed in `/etc/fworch/fworch.json`; the middleware reads them at startup, and values of a wrong
 type are ignored like the login limits:
@@ -238,7 +272,8 @@ type are ignored like the login limits:
 ```json
 {
   "rate_limit_requests_per_minute": 600,
-  "rate_limit_concurrent_expensive_requests": 2
+  "rate_limit_concurrent_expensive_requests": 2,
+  "rate_limit_anonymous_requests_per_minute": 120
 }
 ```
 

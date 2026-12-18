@@ -61,6 +61,7 @@ ICMP_TYPE_NAMES = (
     "unreachable",
 )
 MAX_ICMP_TYPE = 255
+MAX_SERVICE_NESTING_DEPTH = 100
 # address arguments that restrict an entry beyond ip addresses (identity, security groups, the box itself)
 UNSUPPORTED_ADDRESS_KEYWORDS = (
     "interface",
@@ -157,6 +158,7 @@ def parse_access_list_entry(
     dst, pos = parse_endpoint(parts, pos)
     dst_port, pos = _parse_destination_service(parts, pos, protocol)
     inactive, time_range = _parse_options(parts, pos)
+    _check_icmp_type_restriction(action, [protocol, dst_port], svc_objects, svc_obj_groups, line)
 
     return AccessListEntry(
         acl_name=parts[1],
@@ -427,6 +429,75 @@ def _is_ipv4_netmask(token: str) -> bool:
 
 def _is_icmp_type(token: str) -> bool:
     return (token.isdigit() and int(token) <= MAX_ICMP_TYPE) or token.lower() in ICMP_TYPE_NAMES
+
+
+def is_icmp_type(token: str) -> bool:
+    """True for an icmp type number or name the importer knows."""
+    return _is_icmp_type(token)
+
+
+def is_known_port(token: str) -> bool:
+    """True for a port number from 0 to 65535 or a known port name."""
+    if token.isdigit():
+        return MIN_PORT <= int(token) <= MAX_PORT
+    return token in name_to_port
+
+
+def port_as_number(token: str) -> int:
+    """Return the number of a port given as number or known name (see is_known_port)."""
+    return int(token) if token.isdigit() else int(name_to_port[token]["port"])
+
+
+def _check_icmp_type_restriction(
+    action: str,
+    services: list[EndpointKind],
+    svc_objects: list[AsaServiceObject],
+    svc_obj_groups: list[AsaServiceObjectGroup],
+    line: str,
+) -> None:
+    """
+    Reject an icmp type in a deny entry, directly or through a service object or group.
+
+    The normalized model cannot keep the icmp type, so the entry is imported for all icmp types. A deny widened
+    to all icmp types would hide icmp traffic the firewall permits; a widened permit only over-reports.
+    """
+    if not _uses_icmp_type(services, svc_objects, svc_obj_groups):
+        return
+    if action == "deny":
+        raise AsaConfigParseError("unsupported icmp type in deny entry, the deny would cover all icmp types")
+    FWOLogger.warning(f"icmp type in '{line}' is not imported - the entry is imported for all icmp types")
+
+
+def _uses_icmp_type(
+    services: list[EndpointKind], svc_objects: list[AsaServiceObject], svc_obj_groups: list[AsaServiceObjectGroup]
+) -> bool:
+    protocol = services[0]
+    if protocol.kind == "protocol" and protocol.value in ICMP_PROTOCOLS and services[1].kind == "eq":
+        return True
+    objects_by_name = {svc_object.name: svc_object for svc_object in svc_objects}
+    groups_by_name = {group.name: group for group in svc_obj_groups}
+    references = [service.value for service in services if service.kind in ("service", "service-group")]
+    return any(_service_has_icmp_type(ref, objects_by_name, groups_by_name, 0) for ref in references)
+
+
+def _service_has_icmp_type(
+    name: str,
+    objects_by_name: dict[str, AsaServiceObject],
+    groups_by_name: dict[str, AsaServiceObjectGroup],
+    depth: int,
+) -> bool:
+    if depth > MAX_SERVICE_NESTING_DEPTH:
+        raise AsaConfigParseError(f"service object-group '{name}' is nested too deeply")
+    if name in objects_by_name:
+        return objects_by_name[name].icmp_type is not None
+    group = groups_by_name.get(name)
+    if group is None:
+        return False
+    if any(group.ports_eq.get(icmp_protocol) for icmp_protocol in ICMP_PROTOCOLS):
+        return True
+    return any(
+        _service_has_icmp_type(nested, objects_by_name, groups_by_name, depth + 1) for nested in group.nested_refs
+    )
 
 
 def _is_ipv6_address(token: str) -> bool:

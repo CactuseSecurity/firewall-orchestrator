@@ -560,11 +560,17 @@ namespace FWO.Test
         public async Task ChangeAndSetPasswordReturnEmptyOnSuccess()
         {
             RecordingLdapClient changeClient = new();
-            global::FWO.Test.TestableLdap changeLdap = new(changeClient);
+            global::FWO.Test.TestableLdap changeLdap = new(changeClient)
+            {
+                WriteUser = "cn=write,dc=example,dc=com",
+                WriteUserPwd = "writepwd"
+            };
 
             string changeResult = await changeLdap.ChangePassword(kUserDn, "old", "new");
             Assert.That(changeResult, Is.Empty);
-            Assert.That(changeClient.ModifyCalls, Has.Count.EqualTo(1));
+            Assert.That(changeClient.SetPasswordCalls, Is.EqualTo(new List<(string, string)> { (kUserDn, "new") }),
+                "the new password is set by the write user with the password modify operation, so the directory hashes it");
+            Assert.That(changeClient.BindCalls.Select(call => call.User), Is.EqualTo(new List<string> { kUserDn, "cn=write,dc=example,dc=com" }));
 
             RecordingLdapClient setClient = new();
             global::FWO.Test.TestableLdap setLdap = new(setClient)
@@ -575,7 +581,92 @@ namespace FWO.Test
 
             string setResult = await setLdap.SetPassword(kUserDn, "new");
             Assert.That(setResult, Is.Empty);
-            Assert.That(setClient.ModifyCalls, Has.Count.EqualTo(1));
+            Assert.That(setClient.SetPasswordCalls, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task SetPassword_FallsBackToAPlainModificationWithoutPasswordModifySupport()
+        {
+            RecordingLdapClient client = new() { SetPasswordException = new LdapException("unsupported", LdapException.ProtocolError, "") };
+            global::FWO.Test.TestableLdap ldap = new(client) { WriteUser = "cn=write,dc=example,dc=com", WriteUserPwd = "writepwd" };
+
+            string result = await ldap.SetPassword(kUserDn, "new");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Empty);
+                Assert.That(client.ModifyCalls.Single().Mods.Single().Attribute.Name, Is.EqualTo("userPassword"));
+            });
+        }
+
+        [Test]
+        public async Task AddUser_SetsThePasswordSeparatelyAndRemovesTheUserIfThatFails()
+        {
+            RecordingLdapClient client = new();
+            global::FWO.Test.TestableLdap ldap = new(client) { WriteUser = "cn=write,dc=example,dc=com", WriteUserPwd = "writepwd" };
+            RecordingLdapClient failingClient = new() { SetPasswordException = new LdapException("constraint", LdapException.ConstraintViolation, "") };
+            global::FWO.Test.TestableLdap failingLdap = new(failingClient) { WriteUser = "cn=write,dc=example,dc=com", WriteUserPwd = "writepwd" };
+
+            bool added = await ldap.AddUser(kUserDn, "secret", "user@example.com");
+            bool failedAdd = await failingLdap.AddUser(kUserDn, "secret", "user@example.com");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(added, Is.True);
+                Assert.That(client.AddedEntries.Single().GetAttributeSet().ContainsKey("userPassword"), Is.False);
+                Assert.That(client.SetPasswordCalls, Is.EqualTo(new List<(string, string)> { (kUserDn, "secret") }));
+                Assert.That(failedAdd, Is.False);
+                Assert.That(failingClient.DeletedDns, Is.EqualTo(new List<string> { kUserDn }));
+            });
+        }
+
+        [Test]
+        public void PasswordModifyRequestIsEncodedAsInRfc3062()
+        {
+            byte[] encoded = LdapPasswordModify.EncodeSetPasswordRequest("uid=a", "pw");
+
+            // SEQUENCE { [0] "uid=a", [2] "pw" }
+            Assert.That(Convert.ToHexString(encoded), Is.EqualTo("300B8005" + Convert.ToHexString("uid=a"u8.ToArray()) + "8202" + Convert.ToHexString("pw"u8.ToArray())));
+        }
+
+        [Test]
+        public async Task ChangePassword_CountsInvalidCredentialsAsWrongOldPassword()
+        {
+            RecordingLdapClient client = new();
+            client.RejectedBindUsers.Add(kUserDn);
+            global::FWO.Test.TestableLdap ldap = new(client);
+
+            string result = await ldap.ChangePassword(kUserDn, "wrong", "new");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.EqualTo(Ldap.kWrongOldPassword));
+                Assert.That(client.ModifyCalls, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task UserEnteredPasswordsAreNeverDecrypted()
+        {
+            // a stored ciphertext entered as password must not bind with the clear text it protects
+            using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
+            string encryptedPwd = LdapTestSupport.CreateEncryptedSecret(kClearTextSecret);
+            Assert.That(AesEnc.TryDecrypt(encryptedPwd, true), Is.EqualTo(kClearTextSecret),
+                "the scope must make the secret decryptable, otherwise this test proves nothing");
+            LdapEntry user = LdapTestSupport.CreateEntry(kUserDn, new LdapAttribute("uid", kUidValues));
+            RecordingLdapClient loginClient = new() { SearchResults = LdapTestSupport.CreateSearchResults(user) };
+            global::FWO.Test.TestableLdap loginLdap = new(loginClient) { UserSearchPath = "ou=users,dc=example,dc=com" };
+            RecordingLdapClient changeClient = new();
+            global::FWO.Test.TestableLdap changeLdap = new(changeClient);
+
+            await loginLdap.GetLdapEntry(new UiUser { Name = "user", Password = encryptedPwd }, true);
+            await changeLdap.ChangePassword(kUserDn, encryptedPwd, "new");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loginClient.BindCalls.Single(call => call.User == kUserDn).Password, Is.EqualTo(encryptedPwd));
+                Assert.That(changeClient.BindCalls.Single(call => call.User == kUserDn).Password, Is.EqualTo(encryptedPwd));
+            });
         }
 
         [Test]
@@ -941,6 +1032,11 @@ namespace FWO.Test
             public Task ModifyAsync(string distinguishedName, LdapModification[] mods)
             {
                 throw new AssertionException("ModifyAsync was not expected in this test.");
+            }
+
+            public Task SetPasswordAsync(string userDn, string newPassword)
+            {
+                throw new AssertionException("SetPasswordAsync was not expected in this test.");
             }
 
             public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)

@@ -36,6 +36,8 @@ namespace FWO.Middleware.Server.Controllers
         private static readonly List<string> kNoGroups = [];
         private const string kStateChangeRefusalTitleKey = "actions";
         private const string kStateChangeRefusalMessageKey = "E8018";
+        // the state left by a transition whose origin the server cannot establish: no OnLeave action belongs to it
+        private const int kUnknownOriginStateId = -1;
 
         /// <summary>
         /// Constructor.
@@ -416,9 +418,11 @@ namespace FWO.Middleware.Server.Controllers
         /// A repeated request therefore executes nothing.
         /// The claim is keyed on the new state alone. The object is checked to stand in it before the
         /// claim is attempted, which makes it the only half of the transition the server has
-        /// established; the old state arrives in the request body and is recorded for the audit trail
-        /// only. Letting it take part in the comparison would let a replay re-arm the guard by naming
-        /// a different origin state for a transition that has already run.
+        /// established. The old state arrives in the request body; for callers other than admin it is
+        /// replaced before the claim by what the server has recorded (see BindOriginStateToRecord), so
+        /// the OnLeave actions run only for the state the object was last moved into. Letting it take
+        /// part in the comparison would let a replay re-arm the guard by naming a different origin
+        /// state for a transition that has already run.
         /// Comparing the state alone holds only while the record keeps up with the object, which is
         /// why ActionHandler.RecordStateChangeExecution writes it for every state change executed
         /// inside the middleware - the external request chain promotes request tasks without ever
@@ -460,6 +464,7 @@ namespace FWO.Middleware.Server.Controllers
             // its id in TicketId or ObjectId depending on the caller, and the key must not depend on
             // which of the two was filled in.
             long objectId = scope == WfObjectScopes.Ticket ? ticket.Id : parameters.ObjectId;
+            await BindOriginStateToRecord(actionApiConnection, parameters, scope, objectId);
             var claimVariables = new
             {
                 objectScope = scope.ToString(),
@@ -490,6 +495,36 @@ namespace FWO.Middleware.Server.Controllers
                 ErrorFlag = true
             });
             return false;
+        }
+
+        /// <summary>
+        /// Binds the state a transition leaves, whose OnLeave actions run, to the state the server recorded for the
+        /// object: the state its actions last ran for. A caller other than admin that names another state, or names one
+        /// for an object without a record, gets no OnLeave actions, as the request body alone must not choose which
+        /// state's actions run. Creation transitions leave no state and are not changed.
+        /// </summary>
+        private async Task BindOriginStateToRecord(ApiConnection actionApiConnection, WorkflowActionParameters parameters,
+            WfObjectScopes scope, long objectId)
+        {
+            if (parameters.StateChangedByCreation || CallerCanUseRole(User, parameters.ExecutionMode, Roles.Admin))
+            {
+                return;
+            }
+
+            List<WfStateChangeExecution> executions = await actionApiConnection.SendQueryAsync<List<WfStateChangeExecution>>(
+                RequestQueries.getStateChangeExecution, new { objectScope = scope.ToString(), objectId }) ?? [];
+            int? recordedStateId = executions.FirstOrDefault()?.ToStateId;
+            if (recordedStateId == parameters.OldStateId)
+            {
+                return;
+            }
+
+            string recordText = recordedStateId == null ? "no state change is recorded for it" : $"its recorded state is {recordedStateId}";
+            string warning = $"The request for {scope} {objectId} named state {parameters.OldStateId} as the state left, but {recordText}, " +
+                "so no OnLeave actions run for this transition.";
+            Log.WriteAudit("Workflow Actions", warning);
+            Log.WriteWarning("Workflow Actions", warning);
+            parameters.OldStateId = kUnknownOriginStateId;
         }
 
         private static bool ValidatePersistedStateTransition(WorkflowActionParameters parameters, WfStatefulObject statefulObject, WorkflowActionResult result)

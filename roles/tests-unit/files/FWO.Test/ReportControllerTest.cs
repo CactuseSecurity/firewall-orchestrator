@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 
 namespace FWO.Test
@@ -246,6 +247,75 @@ namespace FWO.Test
             MethodInfo method = typeof(ReportController).GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic)
                 ?? throw new MissingMethodException(typeof(ReportController).FullName, methodName);
             return (T)method.Invoke(null, arguments)!;
+        }
+
+        [Test]
+        public void BindRecertOwnersToCaller_LimitsRecertReportToOwnersOfCaller()
+        {
+            ReportTemplate template = CreateRecertTemplate([1, 2, 99]);
+            ClaimsPrincipal caller = CreateCaller(Roles.Recertifier,
+                new Claim("x-hasura-editable-owners", "{ 2,3 }"), new Claim("x-hasura-recertifiable-owners", "{ 3,4 }"));
+
+            ReportController.BindRecertOwnersToCaller(template, caller);
+
+            Assert.That(template.ReportParams.RecertFilter.RecertOwnerList, Is.EqualTo(new List<int> { 2, 3, 4 }));
+        }
+
+        [Test]
+        public void BindRecertOwnersToCaller_SelectsNoOwnerForCallerWithoutOwners()
+        {
+            ReportTemplate template = CreateRecertTemplate([]);
+
+            ReportController.BindRecertOwnersToCaller(template, CreateCaller(Roles.Reporter));
+
+            Assert.That(template.ReportParams.RecertFilter.RecertOwnerList, Is.EqualTo(new List<int> { -1 }));
+        }
+
+        [TestCase("admin")]
+        [TestCase("auditor")]
+        [TestCase("reporter-viewall")]
+        public void BindRecertOwnersToCaller_KeepsOwnerSelectionOfPrivilegedCaller(string role)
+        {
+            ReportTemplate template = CreateRecertTemplate([1, 99]);
+
+            ReportController.BindRecertOwnersToCaller(template, CreateCaller(role));
+
+            Assert.That(template.ReportParams.RecertFilter.RecertOwnerList, Is.EqualTo(new List<int> { 1, 99 }));
+        }
+
+        [Test]
+        public void BindRecertOwnersToCaller_IgnoresOtherReportTypes()
+        {
+            ReportTemplate template = CreateRecertTemplate([99]);
+            template.ReportParams.ReportType = (int)ReportType.Rules;
+
+            ReportController.BindRecertOwnersToCaller(template, CreateCaller(Roles.Reporter));
+
+            Assert.That(template.ReportParams.RecertFilter.RecertOwnerList, Is.EqualTo(new List<int> { 99 }));
+        }
+
+        [TestCase(null, new int[0])]
+        [TestCase("", new int[0])]
+        [TestCase("{}", new int[0])]
+        [TestCase("{ 1,2 }", new[] { 1, 2 })]
+        [TestCase("{1, x ,3}", new[] { 1, 3 })]
+        public void ParseOwnerClaim_ReadsOwnerIds(string? claimValue, int[] expected)
+        {
+            Assert.That(ReportController.ParseOwnerClaim(claimValue), Is.EqualTo(expected));
+        }
+
+        private static ReportTemplate CreateRecertTemplate(List<int> ownerIds)
+        {
+            ReportTemplate template = new();
+            template.ReportParams.ReportType = (int)ReportType.Recertification;
+            template.ReportParams.RecertFilter.RecertOwnerList = ownerIds;
+            return template;
+        }
+
+        private static ClaimsPrincipal CreateCaller(string role, params Claim[] claims)
+        {
+            ClaimsIdentity identity = new([new Claim(ClaimTypes.Role, role), .. claims], "test", ClaimTypes.Name, ClaimTypes.Role);
+            return new ClaimsPrincipal(identity);
         }
 
         private sealed class ReportControllerTestApiConnection : SimulatedApiConnection

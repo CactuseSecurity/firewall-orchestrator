@@ -801,26 +801,49 @@ namespace FWO.Services.Workflow
             return payload.GroupName;
         }
 
+        /// <summary>
+        /// Maps the names of the live Flow groups to their references, for request elements naming a group. Groups that
+        /// are not offered or no longer live are left out, as by id. A name shared by several live groups is ambiguous and
+        /// left out as well, so that it is not bound to whichever group comes last.
+        /// </summary>
         private static FlowGroupMaps BuildGroupMaps(FlowSyncFlowData context)
         {
             FlowGroupMaps maps = new();
-            foreach (FlowNwGroup group in context.NwGroups.Values.Where(group => !string.IsNullOrWhiteSpace(group.Name)))
+            foreach (IGrouping<string, FlowNwGroup> sameName in context.NwGroups.Values
+                .Where(group => FlowObjectEligibility.IsLive(group))
+                .GroupBy(group => group.Name, StringComparer.OrdinalIgnoreCase))
             {
-                FlowNetworkReference? reference = TryBuildNetworkGroupReference(group.Id, context);
+                FlowNetworkReference? reference = IsUniqueGroupName(sameName.Key, sameName.Count())
+                    ? TryBuildNetworkGroupReference(sameName.First().Id, context)
+                    : null;
                 if (reference != null)
                 {
-                    maps.NetworkGroups[group.Name] = reference;
+                    maps.NetworkGroups[sameName.Key] = reference;
                 }
             }
-            foreach (FlowSvcGroup group in context.SvcGroups.Values.Where(group => !string.IsNullOrWhiteSpace(group.Name)))
+            foreach (IGrouping<string, FlowSvcGroup> sameName in context.SvcGroups.Values
+                .Where(group => FlowObjectEligibility.IsLive(group))
+                .GroupBy(group => group.Name, StringComparer.OrdinalIgnoreCase))
             {
-                FlowServiceReference? reference = TryBuildServiceGroupReference(group.Id, context);
+                FlowServiceReference? reference = IsUniqueGroupName(sameName.Key, sameName.Count())
+                    ? TryBuildServiceGroupReference(sameName.First().Id, context)
+                    : null;
                 if (reference != null)
                 {
-                    maps.ServiceGroups[group.Name] = reference;
+                    maps.ServiceGroups[sameName.Key] = reference;
                 }
             }
             return maps;
+        }
+
+        private static bool IsUniqueGroupName(string groupName, int liveGroupCount)
+        {
+            if (liveGroupCount == 1)
+            {
+                return true;
+            }
+            Log.WriteWarning(LogMessageTitle, $"{liveGroupCount} live Flow groups are named '{groupName}', so a reference by this name is not resolved.");
+            return false;
         }
 
         private static string BuildNetworkObjectName(FlowObjectSnapshot snapshot)

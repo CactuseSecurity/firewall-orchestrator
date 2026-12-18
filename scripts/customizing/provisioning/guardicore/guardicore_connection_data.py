@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -41,6 +42,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     source_areas: nwgroup_connections(
@@ -53,6 +58,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     destination_approles: nwgroup_connections(
@@ -65,6 +74,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     destination_areas: nwgroup_connections(
@@ -77,9 +90,15 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     used_interface: connection {
+      removed
+      conn_prop
       source_approles: nwgroup_connections(
         where: {
           connection_field: { _eq: 1 },
@@ -90,6 +109,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       source_areas: nwgroup_connections(
@@ -102,6 +125,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       destination_approles: nwgroup_connections(
@@ -114,6 +141,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       destination_areas: nwgroup_connections(
@@ -126,6 +157,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       services: service_connections {
@@ -192,6 +227,40 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
   }
 }
 """.strip()
+
+# conn_prop key FWO sets on an interface that its owner has decommissioned (ConState.Decommissioned)
+CONN_PROP_DECOMMISSIONED: str = "Decommissioned"
+
+
+def is_decommissioned(conn_prop: object) -> bool:
+    """Return whether a conn_prop value (a JSON object of state names) marks the connection as decommissioned."""
+    if not isinstance(conn_prop, str) or not conn_prop.strip():
+        return False
+    try:
+        props: object = json.loads(conn_prop)
+    except ValueError:
+        return False
+    return isinstance(props, dict) and CONN_PROP_DECOMMISSIONED in props
+
+
+def get_provisioning_skip_reason(connection: JsonDict, include_unrequested: bool) -> str | None:
+    """
+    Return why a connection must not become a Guardicore rule, or None if it may.
+
+    Like on the firewalls, only connections that were requested through the FWO workflow are provisioned,
+    unless include_unrequested is set. A connection that uses an interface which was removed or
+    decommissioned is never provisioned, because it would keep the access the interface no longer grants.
+    """
+    if not include_unrequested and not connection.get("requested_on_fw"):
+        return "connection was not requested on the firewalls yet (use --include-unrequested to provision it)"
+    used_interface: object = connection.get("used_interface")
+    if isinstance(used_interface, dict):
+        interface: JsonDict = cast("JsonDict", used_interface)
+        if interface.get("removed"):
+            return "the used interface was removed"
+        if is_decommissioned(interface.get("conn_prop")):
+            return "the used interface is decommissioned"
+    return None
 
 
 def build_graphql_query(filter_by_app_ids: bool) -> str:

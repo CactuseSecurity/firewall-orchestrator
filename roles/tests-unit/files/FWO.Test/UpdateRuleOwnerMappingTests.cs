@@ -289,6 +289,7 @@ namespace FWO.Test
         [TestCase("CCFWOC123 CX123", "FWOC", 123)]
         [TestCase("FWOC999_test", "FWOC", 999)]
         [TestCase("FWOC123CX456", "FWOC", 123)]
+        [TestCase("FWOC-test FWOC123", "FWOC", 123)]
         public void ExtractNameFieldValue_ShouldExtractNumber_AfterMarker(string ruleName, string marker, int expected)
         {
             var rule = new Rule { Name = ruleName, Id = 1 };
@@ -305,6 +306,8 @@ namespace FWO.Test
         [TestCase("FWOC", "FWOC")]
         [TestCase("FWOCabc", "FWOC")]
         [TestCase("APP123", "FWOC")]
+        [TestCase("New connection: FWOC456 (FWOC123)", "FWOC")]
+        [TestCase("FWOC123 fwoc456", "FWOC")]
         public void ExtractNameFieldValue_ShouldReturnNull_WhenMarkerHasNoNumericMatch(string ruleName, string marker)
         {
             var rule = new Rule { Name = ruleName, Id = 1 };

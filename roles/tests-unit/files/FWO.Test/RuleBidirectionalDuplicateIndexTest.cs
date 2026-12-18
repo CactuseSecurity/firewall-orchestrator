@@ -285,6 +285,28 @@ namespace FWO.Test
             ClassicAssert.IsFalse(duplicateIndex.HasReverseDuplicate(rule));
         }
 
+        [TestCase("inform")]
+        [TestCase("client auth")]
+        public void HasReverseDuplicate_ShouldRegardEveryPermittingAction(string action)
+        {
+            var rule = TrivialityTestHelper.CreateRule(
+                [TrivialityTestHelper.CreateNetworkLocation(TrivialityTestHelper.CreateNetworkObject("Source", "10.1.2.3/32", "10.1.2.3/32"))],
+                [TrivialityTestHelper.CreateNetworkLocation(TrivialityTestHelper.CreateNetworkObject("Destination", "10.9.8.7/32", "10.9.8.7/32"))],
+                [TrivialityTestHelper.CreateProtocolService("Https", 6, 0, 0, 443, 443)],
+                id: 1001,
+                action: action);
+            var reverseRule = TrivialityTestHelper.CreateRule(
+                [TrivialityTestHelper.CreateNetworkLocation(TrivialityTestHelper.CreateNetworkObject("Destination", "10.9.8.7/32", "10.9.8.7/32"))],
+                [TrivialityTestHelper.CreateNetworkLocation(TrivialityTestHelper.CreateNetworkObject("Source", "10.1.2.3/32", "10.1.2.3/32"))],
+                [TrivialityTestHelper.CreateProtocolService("Https", 6, 0, 0, 443, 443)],
+                id: 1002,
+                action: action);
+
+            RuleBidirectionalDuplicateIndex duplicateIndex = new([rule, reverseRule]);
+
+            Assert.That(duplicateIndex.HasReverseDuplicate(rule), Is.True);
+        }
+
         [Test]
         public void HasReverseDuplicate_ShouldUseUidForSelfIdentificationWhenIdIsMissing()
         {

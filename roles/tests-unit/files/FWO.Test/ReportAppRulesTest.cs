@@ -250,6 +250,33 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SelectRulesTouchingOwnerKeepsOnlyRulesOfTheOwnersServers()
+        {
+            Rule matching = BuildRule(1, [Host(101, "10.0.0.1/32"), Host(102, "192.168.0.1/32")], [Host(103, "172.16.0.1/32")]);
+            Rule foreign = BuildRule(2, [Host(104, "192.168.0.2/32")], [Host(105, "172.16.0.2/32")]);
+            AppRulesApiConnection apiConnection = new(OwnerServers());
+
+            List<Rule> selected = await ReportAppRules.SelectRulesTouchingOwner([matching, foreign], new ModellingFilter(), apiConnection, kOwnerId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(selected.Select(rule => rule.Id), Is.EqualTo((List<long>)[1]));
+                Assert.That(selected[0].Froms.Select(from => from.Object.Id), Is.EqualTo((List<long>)[101]));
+                Assert.That(apiConnection.AppServerVariables!.GetType().GetProperty("appId")!.GetValue(apiConnection.AppServerVariables), Is.EqualTo(kOwnerId));
+            });
+        }
+
+        [Test]
+        public async Task SelectRulesTouchingOwnerWithoutAppServersSelectsNothing()
+        {
+            Rule rule = BuildRule(1, [Host(101, "10.0.0.1/32")], [Host(102, "10.0.1.1/32")]);
+
+            List<Rule> selected = await ReportAppRules.SelectRulesTouchingOwner([rule], new ModellingFilter(), new AppRulesApiConnection([]), kOwnerId);
+
+            Assert.That(selected, Is.Empty);
+        }
+
+        [Test]
         public async Task TheOwnersServersAreQueriedForTheGivenOwner()
         {
             AppRulesApiConnection apiConnection = new([]);

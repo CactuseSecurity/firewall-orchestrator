@@ -43,6 +43,25 @@ namespace FWO.Compliance
         }
 
         /// <summary>
+        /// Records a not-assessable violation of the matrix criterion for every object that no zone can stand for, with
+        /// the reason of each object.
+        /// </summary>
+        /// <param name="rule">Rule under test.</param>
+        /// <param name="criterion">Matrix criterion.</param>
+        /// <param name="objectsWithIssue">Objects with the reason why no zone can stand for them.</param>
+        /// <param name="isSource">Whether the objects are used as source of the rule.</param>
+        /// <returns>True when there is no such object.</returns>
+        private bool CreateIssueAssessabilityViolations(Rule rule, ComplianceCriterion criterion,
+            List<(NetworkObject networkObject, AssessabilityIssue issue)> objectsWithIssue, bool isSource)
+        {
+            foreach ((NetworkObject networkObject, AssessabilityIssue issue) in objectsWithIssue.DistinctBy(item => GetNetworkObjectIdentity(item.networkObject)))
+            {
+                CreateZoneAssessabilityViolation(rule, criterion, networkObject, isSource, issue);
+            }
+            return objectsWithIssue.Count == 0;
+        }
+
+        /// <summary>
         /// Returns a stable identity for persisted objects and a value identity for transient objects.
         /// </summary>
         private static string GetNetworkObjectIdentity(NetworkObject networkObject)

@@ -8,6 +8,7 @@ import requests
 
 import scripts.customizing.app_data_import.get_owner_data1_from_multiple_sources as source1
 import scripts.customizing.app_data_import.get_owner_data2_from_csvs as source2
+from scripts.customizing.fwo_custom_lib.basic_helpers import PathOutsideBaseDirError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -212,3 +213,43 @@ def test_source2_extract_app_data_exits_when_csv_cannot_be_read(
 
     with pytest.raises(SystemExit):
         source2.extract_app_data_from_csv_file("missing.csv", {}, contains_ip=False)
+
+
+def write_custom_config(tmp_path: Path, content: str) -> str:
+    config_file = tmp_path / "customizingConfig.json"
+    config_file.write_text(content, encoding="utf-8")
+    return str(config_file)
+
+
+def test_source1_resolve_rlm_verify_checks_certificates_without_setting(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config_file = write_custom_config(tmp_path, "{}")
+
+    with caplog.at_level(logging.WARNING):
+        verify = source1.resolve_rlm_verify(config_file, "https://rlm/api", logging.getLogger("rlm-test"))
+
+    assert verify is not False
+    assert "switched off" not in caplog.text
+
+
+def test_source1_resolve_rlm_verify_honours_explicit_opt_out(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    config_file = write_custom_config(tmp_path, '{"checkCertificates": false}')
+
+    with caplog.at_level(logging.WARNING):
+        verify = source1.resolve_rlm_verify(config_file, "https://rlm/api", logging.getLogger("rlm-test"))
+
+    assert verify is False
+    assert "switched off" in caplog.text
+
+
+def test_source2_refuses_csv_symlink_out_of_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    (tmp_path / "secret.csv").write_text("name,id\nsecret,APP-1\n", encoding="utf-8")
+    (repo_dir / "owners.csv").symlink_to(tmp_path / "secret.csv")
+    monkeypatch.setattr(source2, "repo_target_dir", str(repo_dir))
+    monkeypatch.setattr(source2, "logger", logging.getLogger("legacy-source2-test"))
+
+    with pytest.raises(PathOutsideBaseDirError):
+        source2.extract_app_data_from_csv_file("owners.csv", {}, contains_ip=False)

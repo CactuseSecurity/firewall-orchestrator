@@ -249,8 +249,20 @@ namespace FWO.Test
             IRenderedComponent<ReportRecertParamSelection> component = RenderSelection(context, recertFilter);
 
             Assert.That(recertFilter.ShowRulesWithoutOwner, Is.False);
-            Assert.That(recertFilter.RecertOwnerList, Is.Empty);
+            Assert.That(recertFilter.RecertOwnerList, Is.EqualTo(new List<int> { 11, 12 }));
             Assert.That(SelectedOwner(component)?.Id, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public async Task ReportRecertParamSelection_ANonAdminWithoutOwnersSelectsNoOwner()
+        {
+            SimulatedUserConfig userConfig = new() { User = { Roles = [Roles.Reporter] } };
+            await using BunitContext context = CreateContext(new ReportRecertParamSelectionTestApiConn(), userConfig);
+            RecertFilter recertFilter = new();
+
+            RenderSelection(context, recertFilter);
+
+            Assert.That(recertFilter.RecertOwnerList, Is.EqualTo(new List<int> { -2 }));
         }
 
         [Test]

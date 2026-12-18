@@ -218,6 +218,63 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_KeepsMissingAreasWhenASourceFileFailed()
+        {
+            string tempRoot = CreateTempRoot();
+            object? originalConfigData = null;
+            object? originalJwtPrivateKey = null;
+            object? originalJwtPublicKey = null;
+            bool configSnapshotTaken = false;
+            try
+            {
+                (originalConfigData, originalJwtPrivateKey, originalJwtPublicKey) = SnapshotConfigFileState();
+                configSnapshotTaken = true;
+                ConfigureAllowedCustomizationRoots(tempRoot);
+
+                string customizationRoot = Path.Combine(tempRoot, "etc");
+                Directory.CreateDirectory(customizationRoot);
+                string goodSource = Path.Combine(customizationRoot, "area-good");
+                string brokenSource = Path.Combine(customizationRoot, "area-broken");
+                WriteImportFile(goodSource, new ModellingImportNwData
+                {
+                    Areas = [new ModellingImportAreaData("Area One", "area-1") { IpData = [new ModellingImportAreaIpData { Name = "net-a", Ip = "192.0.2.10/24" }] }]
+                });
+                File.WriteAllText(brokenSource + ".json", "{");
+
+                GlobalConfig globalConfig = new()
+                {
+                    ImportSubnetDataPath = JsonSerializer.Serialize(new List<string> { goodSource, brokenSource })
+                };
+                AreaIpDataImportTestApiConnection apiConnection = new()
+                {
+                    ExistingAreasResponse = [CreateExistingArea(id: 102, idString: "area-of-broken-source", name: "Area Of Broken Source")]
+                };
+                AreaIpDataImport import = new(apiConnection, globalConfig);
+
+                List<string> failedImports = await import.Run();
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(failedImports, Is.EqualTo(new List<string> { brokenSource }));
+                    Assert.That(apiConnection.CallCounts.ContainsKey(ModellingQueries.getAreas), Is.True);
+                    Assert.That(apiConnection.CallCounts.ContainsKey(ModellingQueries.setNwGroupDeletedState), Is.False);
+                });
+            }
+            finally
+            {
+                if (configSnapshotTaken)
+                {
+                    RestoreConfigFileState(originalConfigData, originalJwtPrivateKey, originalJwtPublicKey);
+                }
+
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, true);
+                }
+            }
+        }
+
+        [Test]
         public async Task Run_CanceledBeforeSaving_NeitherSavesNorDeletesAreas()
         {
             string tempRoot = CreateTempRoot();
@@ -296,7 +353,7 @@ namespace FWO.Test
             ModellingImportNwData merged = new() { Areas = [new ModellingImportAreaData("New Area", "new")] };
             MethodInfo save = typeof(AreaIpDataImport).GetMethod("SaveMergedNwData", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            await (Task)save.Invoke(import, [merged, CancellationToken.None])!;
+            await (Task)save.Invoke(import, [merged, true, CancellationToken.None])!;
 
             Assert.That(apiConnection.CallCounts[MonitorQueries.addDataImportLogEntry], Is.EqualTo(3));
             Assert.That(apiConnection.Calls.Select(call => call.Query), Does.Contain(ModellingQueries.newArea));

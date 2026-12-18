@@ -288,7 +288,9 @@ namespace FWO.Middleware.Server.Controllers
         public async Task<ActionResult<List<string>>> GetMembers([FromBody] GroupMemberGetParameters parameters)
         {
             int maxLimit = MaxLimit;
-            if (!ListPaging.TryValidate(parameters, maxLimit, out ActionResult? pagingError))
+            Dictionary<string, string[]> inputErrors = [];
+            AddDnLengthError(inputErrors, "groupDn", parameters.GroupDn);
+            if (!ListPaging.TryValidate(parameters, maxLimit, inputErrors, out ActionResult? pagingError))
             {
                 return pagingError!;
             }
@@ -331,7 +333,10 @@ namespace FWO.Middleware.Server.Controllers
         public async Task<ActionResult<List<string>>> GetMemberships([FromBody] GroupMembershipGetParameters parameters)
         {
             int maxLimit = MaxLimit;
-            if (!ListPaging.TryValidate(parameters, maxLimit, out ActionResult? pagingError))
+            Dictionary<string, string[]> inputErrors = [];
+            AddDnLengthError(inputErrors, "userDn", parameters.UserDn);
+            AddDnLengthError(inputErrors, "userName", parameters.UserName);
+            if (!ListPaging.TryValidate(parameters, maxLimit, inputErrors, out ActionResult? pagingError))
             {
                 return pagingError!;
             }
@@ -441,7 +446,7 @@ namespace FWO.Middleware.Server.Controllers
             }
 
             int maxLimit = MaxLimit;
-            if (!ListPaging.TryValidate(parameters, maxLimit, out ActionResult? pagingError))
+            if (!ListPaging.TryValidate(parameters, maxLimit, ValidateResolveDns(parameters.Dns), out ActionResult? pagingError))
             {
                 return pagingError!;
             }
@@ -452,6 +457,38 @@ namespace FWO.Middleware.Server.Controllers
             AddDirectDns(parameters.Dns, resolved, GetGroupSearchPaths());
 
             return ListPaging.TakePage(HttpContext, OrderDns(resolved), parameters, maxLimit);
+        }
+
+        /// <summary>
+        /// Checks the dns of a resolve request: at most <see cref="GroupLookupLimits.kMaxResolveDns"/> entries of at most
+        /// <see cref="GroupLookupLimits.kMaxDnLength"/> characters. Entries of an oversized list are not checked one by one.
+        /// </summary>
+        /// <param name="dns">The requested dns.</param>
+        /// <returns>The errors by request path, empty if the dns are valid.</returns>
+        internal static Dictionary<string, string[]> ValidateResolveDns(List<string> dns)
+        {
+            Dictionary<string, string[]> errors = [];
+            if (dns.Count > GroupLookupLimits.kMaxResolveDns)
+            {
+                errors["dns"] = [$"'dns' must not contain more than {GroupLookupLimits.kMaxResolveDns} entries."];
+                return errors;
+            }
+            for (int index = 0; index < dns.Count; index++)
+            {
+                AddDnLengthError(errors, $"dns[{index}]", dns[index]);
+            }
+            return errors;
+        }
+
+        /// <summary>
+        /// Adds an error if a dn or name is longer than <see cref="GroupLookupLimits.kMaxDnLength"/> characters.
+        /// </summary>
+        private static void AddDnLengthError(Dictionary<string, string[]> errors, string path, string? value)
+        {
+            if (value != null && value.Length > GroupLookupLimits.kMaxDnLength)
+            {
+                errors[path] = [$"'{path}' must not be longer than {GroupLookupLimits.kMaxDnLength} characters."];
+            }
         }
 
         /// <summary>

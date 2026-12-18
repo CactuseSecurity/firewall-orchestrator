@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 from scripts.customizing.housekeeping import delete_unused_owners as module
 
@@ -315,3 +315,20 @@ def test_parse_args_owner_network_references_can_be_enabled() -> None:
     args = module.parse_args(["--include-owner-network-references"])
 
     assert args.include_owner_network_references is True
+
+
+def test_resolve_credentials_reads_password_file(tmp_path: Path) -> None:
+    password_file = tmp_path / "pw"
+    password_file.write_text("from-file\n", encoding="utf-8")
+    args = module.parse_args(["-u", "admin", "--password-file", str(password_file)])
+
+    assert module.resolve_credentials(args, module.get_logger(0)) == ("admin", "from-file")
+
+
+def test_resolve_credentials_fails_without_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(module.PASSWORD_ENV_VAR, raising=False)
+    monkeypatch.setattr(module.sys.stdin, "isatty", lambda: False)
+    args = module.parse_args(["-u", "admin"])
+
+    with pytest.raises(module.CustomizingError, match=module.PASSWORD_ENV_VAR):
+        module.resolve_credentials(args, module.get_logger(0))

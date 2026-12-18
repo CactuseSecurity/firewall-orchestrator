@@ -79,7 +79,7 @@ def test_create_network_object_from_alias_builds_nested_group() -> None:
     assert normalized["child-grp"].obj_typ == "group"
     assert normalized["h-10"].obj_typ == "host"
     assert normalized["n-24"].obj_typ == "network"
-    assert normalized["external-name"].obj_typ == "group"  # unresolved string -> placeholder group
+    assert normalized["external-name"].obj_typ == "dynamic_net_obj"  # unresolved string -> dynamic placeholder
 
 
 def test_update_network_objects_creates_placeholder_for_unknown_target() -> None:
@@ -91,8 +91,8 @@ def test_update_network_objects_creates_placeholder_for_unknown_target() -> None
     nw_objs: dict[str, NetworkObject] = {}
     _update_network_objects_from_access_rules(config, nw_objs)
 
-    # unknown network targets become placeholder groups instead of being skipped
-    assert nw_objs["unknown-target"].obj_typ == "group"
+    # unknown network targets become dynamic placeholders, never member-less groups that match nothing
+    assert nw_objs["unknown-target"].obj_typ == "dynamic_net_obj"
     assert nw_objs["unknown-target"].obj_name == "unknown-target"
 
 
@@ -582,7 +582,8 @@ def test_normalize_network_objects_adds_geoip_and_urltable_aliases() -> None:
 
     assert objects["geo-block"].obj_uid == "geo-uid"
     assert objects["geo-block"].obj_member_names == "DE|US"
-    assert objects["DE"].obj_typ == "group"
+    assert objects["DE"].obj_typ == "dynamic_net_obj"
+    assert objects["remote-list"].obj_typ == "dynamic_net_obj"
     assert objects["remote-list"].obj_uid == "url-uid"
     remote_list_comment = objects["remote-list"].obj_comment
     assert remote_list_comment is not None

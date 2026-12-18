@@ -89,7 +89,7 @@
         <SettingsTheme @ref="themeSettings" ConfigData="configData" />
         <hr />
         <SettingsRow LabelKey="elementsPerFetch" TooltipKey="H5412" Marked="true" LabelFor="elementsPerFetch">
-            <input id="elementsPerFetch" type="number" min="0" class="form-control form-control-sm settings-input-sm" @bind="configData!.ElementsPerFetch" />
+            <input id="elementsPerFetch" type="number" min="1" class="form-control form-control-sm settings-input-sm" @bind="configData!.ElementsPerFetch" />
         </SettingsRow>
         <SettingsRow LabelKey="autoFillRightSidebar" TooltipKey="H5414" LabelFor="cbx_auto_fill_right_sidebar">
             <div class="form-check form-switch">
@@ -203,11 +203,30 @@
             </Dropdown>
         </div>
     </SettingsRow>
+    <SettingsRow LabelKey="session_max_lifetime" TooltipKey="H5457a" LabelFor="sessionMaxLifetime">
+        <input id="sessionMaxLifetime" type="number" min="@DynamicSessionMaxLifetimeMinValue" class="form-control form-control-sm settings-input-sm" @bind="sessionMaxLifetimeValue" />
+        <div class="settings-input-md">
+            <Dropdown ElementType="TokenLifetimeUnit" SelectedElement="sessionMaxLifetimeUnit"
+                      SelectedElementChanged="SetSessionMaxLifetimeUnit" Elements="Enum.GetValues<TokenLifetimeUnit>()"
+                      ElementToString="@(unit => unit.ToString(userConfig))" InputClass="form-control form-control-sm">
+                <ElementTemplate Context="unit">
+                    @(unit.ToString(userConfig))
+                </ElementTemplate>
+            </Dropdown>
+        </div>
+    </SettingsRow>
     @if (!IsTokenLifetimeValid())
     {
         <div class="settings-row">
             <span></span>
             <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U9037"))</span>
+        </div>
+    }
+    @if (!IsSessionMaxLifetimeValid())
+    {
+        <div class="settings-row">
+            <span></span>
+            <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("U9051"))</span>
         </div>
     }
     <hr />
@@ -251,9 +270,12 @@ else
     private int refreshTokenLifetimeValue = 1;
     private TokenLifetimeUnit accessTokenLifetimeUnit = TokenLifetimeUnit.Hours;
     private TokenLifetimeUnit refreshTokenLifetimeUnit = TokenLifetimeUnit.Days;
+    private int sessionMaxLifetimeValue = 1;
+    private TokenLifetimeUnit sessionMaxLifetimeUnit = TokenLifetimeUnit.Days;
     private bool InitComplete = false;
     private int DynamicAccessTokenLifetimeMinValue = 1;
     private int DynamicRefreshTokenLifetimeMinValue = 1;
+    private int DynamicSessionMaxLifetimeMinValue = 1;
     private string certificatePem = "";
 
     protected override async Task OnInitializedAsync()
@@ -288,6 +310,10 @@ else
             refreshTokenLifetimeValue = configData.RefreshTokenLifetime;
             refreshTokenLifetimeUnit = configData.RefreshTokenLifetimeUnit;
             DynamicRefreshTokenLifetimeMinValue = GetTokenLifetimeMinValue(refreshTokenLifetimeUnit);
+
+            sessionMaxLifetimeValue = configData.SessionMaxLifetime;
+            sessionMaxLifetimeUnit = configData.SessionMaxLifetimeUnit;
+            DynamicSessionMaxLifetimeMinValue = GetTokenLifetimeMinValue(sessionMaxLifetimeUnit);
 
             InitComplete = true;
         }
@@ -378,6 +404,36 @@ else
         }
     }
 
+    /// <summary>
+    /// Updates the unit of the maximum session lifetime and enforces its minimum value.
+    /// </summary>
+    /// <param name="unit">The selected lifetime unit.</param>
+    private void SetSessionMaxLifetimeUnit(TokenLifetimeUnit unit)
+    {
+        if (sessionMaxLifetimeUnit != unit)
+        {
+            SetDynamicTokenLifetimeMinValue(unit, ref DynamicSessionMaxLifetimeMinValue,
+                ref sessionMaxLifetimeValue, ref sessionMaxLifetimeUnit);
+        }
+    }
+
+    /// <summary>
+    /// Checks that the maximum session lifetime reaches its minimum and is not shorter than the refresh token lifetime.
+    /// </summary>
+    private bool IsSessionMaxLifetimeValid()
+    {
+        if (configData == null)
+        {
+            return false;
+        }
+
+        int refreshTokenLifetimeInMinutes = ConvertTokenLifetimeToMinutes(refreshTokenLifetimeValue, refreshTokenLifetimeUnit);
+        int sessionMaxLifetimeInMinutes = ConvertTokenLifetimeToMinutes(sessionMaxLifetimeValue, sessionMaxLifetimeUnit);
+
+        return sessionMaxLifetimeValue >= GetTokenLifetimeMinValue(sessionMaxLifetimeUnit)
+            && sessionMaxLifetimeInMinutes >= refreshTokenLifetimeInMinutes;
+    }
+
     private bool IsTokenLifetimeValid()
     {
         if (configData == null)
@@ -418,6 +474,11 @@ else
                     DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U9037"), true);
                     return;
                 }
+                if (!IsSessionMaxLifetimeValid())
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U9051"), true);
+                    return;
+                }
                 if (!IsThemeValid())
                 {
                     DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("ui_theme_invalid_hex"), true);
@@ -429,6 +490,9 @@ else
 
                 configData.RefreshTokenLifetime = refreshTokenLifetimeValue;
                 configData.RefreshTokenLifetimeUnit = refreshTokenLifetimeUnit;
+
+                configData.SessionMaxLifetime = sessionMaxLifetimeValue;
+                configData.SessionMaxLifetimeUnit = sessionMaxLifetimeUnit;
 
                 configData.DefaultLanguage = selectedLanguage.Name;
                 configData.AutoDiscoverStartAt = autoDiscStartDate.Date.Add(autoDiscStartTime.TimeOfDay);

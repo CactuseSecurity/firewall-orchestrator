@@ -28,6 +28,17 @@ namespace FWO.Encoders
         }
 
         /// <summary>
+        /// Encodes a value for a "# ..." comment line in the header of a CSV export: line breaks and other control
+        /// characters are replaced by blanks, so that the value cannot start a new line or a data row.
+        /// </summary>
+        /// <param name="value">The value to write, null is treated as empty.</param>
+        /// <returns>The value on a single line.</returns>
+        public static string EncodeCommentText(string? value)
+        {
+            return string.Concat((value ?? "").Select(character => char.IsControl(character) ? ' ' : character));
+        }
+
+        /// <summary>
         /// Prefixes a value that a spreadsheet would read as a formula with a single quote, so that it is shown as
         /// text. Plain numbers such as "-5" and single characters cannot do harm and stay unchanged.
         /// </summary>

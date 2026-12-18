@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Logging;
+using FWO.Middleware.Server.Controllers;
 
 namespace FWO.Middleware.Server
 {
@@ -94,6 +95,37 @@ namespace FWO.Middleware.Server
         {
             List<int> userIds = [userId];
             return await RevokeSessions(userIds, reason);
+        }
+
+        /// <summary>
+        /// Revokes all refresh tokens of one local user except the one of the given session, so that the session
+        /// that made the change stays live while all others end. Failures are logged and not thrown.
+        /// </summary>
+        /// <param name="userId">Id of the local user.</param>
+        /// <param name="keptRefreshToken">Refresh token of the session to keep; empty to revoke all refresh tokens of the user.</param>
+        /// <param name="reason">Change that calls for the revocation, for the audit log.</param>
+        /// <returns>The number of revoked refresh tokens.</returns>
+        public async Task<int> RevokeOtherSessionsOfUser(int userId, string keptRefreshToken, string reason)
+        {
+            if (string.IsNullOrEmpty(keptRefreshToken))
+            {
+                return await RevokeSessionsOfUser(userId, reason);
+            }
+
+            try
+            {
+                string keptTokenHash = AuthManager.GenerateTokenHash(keptRefreshToken);
+                ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeOtherRefreshTokensOfUser,
+                    new { userId, keptTokenHash, revokedAt = DateTime.UtcNow });
+                Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} other session(s) of local user id {userId}.");
+                return revoked.AffectedRows;
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(kLogTitle, $"{reason}: could not end the other sessions of local user id {userId}. " +
+                    "They end when their refresh tokens expire.", exception);
+                return 0;
+            }
         }
 
         /// <summary>

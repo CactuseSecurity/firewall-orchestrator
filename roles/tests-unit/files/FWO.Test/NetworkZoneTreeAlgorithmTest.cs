@@ -237,6 +237,37 @@ internal class NetworkZoneTreeAlgorithmTest
         Assert.That(segments, Has.Count.EqualTo(4));
     }
 
+    /// <summary>
+    /// Verifies ranges with identical paths are combined only once, so a wide request does not cost the number of
+    /// zone ranges squared, while the devices found stay the same.
+    /// </summary>
+    [Test]
+    public void FindDevicesInPaths_CombinesRangesWithIdenticalPathsOnce()
+    {
+        const int extraRangeCount = 200;
+        MatrixData matrix = BuildMatrix();
+        for (int index = 0; index < extraRangeCount; index++)
+        {
+            int rangeId = 1000 + index;
+            matrix.IpRanges.Add(IpRange(rangeId, kZoneAId, $"10.5.{index}.0", $"10.5.{index}.255"));
+            matrix.RootPaths.Add(RootPathRow(rangeId, kAccessADeviceId, kAccessAName, 1));
+            matrix.RootPaths.Add(RootPathRow(rangeId, kCoreDeviceId, kCoreName, 2));
+            matrix.RootPaths.Add(RootPathRow(rangeId, kBorderDeviceId, kBorderName, 3));
+            matrix.InternetPaths.Add(InternetPathRow(rangeId, kAccessADeviceId, kAccessAName, 1));
+            matrix.InternetPaths.Add(InternetPathRow(rangeId, kEdgeDeviceId, kEdgeName, 2));
+        }
+        QueryInput input = new()
+        {
+            Sources = [IPAddressRange.Parse(kInZoneA), IPAddressRange.Parse("10.5.0.0-10.5.255.255")],
+            Destinations = [IPAddressRange.Parse(kInZoneC)]
+        };
+
+        List<PathSegment> segments = new NetworkZoneTreeAlgorithm(matrix).FindDevicesInPaths(input);
+
+        Assert.That(segments, Has.Count.EqualTo(1));
+        Assert.That(DeviceNames(segments[0]), Is.EqualTo(DeviceNames(Run(kInZoneA, kInZoneC)[0])));
+    }
+
     /// <summary>Verifies an input range that overlaps no zone range produces no segment at all.</summary>
     [Test]
     public void FindDevicesInPaths_WithInputOutsideEveryZone_ReturnsNoSegments()

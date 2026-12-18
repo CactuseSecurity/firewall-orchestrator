@@ -12,6 +12,7 @@ public static class ResolveZonesForObjectsRequestValidator
     private const int MaximumObjectDepth = 32;
     private const int MaximumObjectCount = 4096;
     private const int MaximumIpRangeCount = 2048;
+    private const int MaximumTextLength = 1024;
 
     private static readonly RequestRootValidationSchema RootSchema = new(
         EndpointName,
@@ -106,6 +107,13 @@ public static class ResolveZonesForObjectsRequestValidator
         ValidationStatistics validationStatistics,
         out ActionResult? errorResult)
     {
+        string? overlongKey = GetOverlongTextKey(node);
+        if (overlongKey != null)
+        {
+            errorResult = new BadRequestObjectResult($"'{context}' has a '{overlongKey}' longer than {MaximumTextLength} characters.");
+            return false;
+        }
+
         switch (node)
         {
             case ResolveZonesForObjectsRequest.GroupObjectRequest group:
@@ -116,6 +124,22 @@ public static class ResolveZonesForObjectsRequestValidator
                 errorResult = new BadRequestObjectResult($"'{context}' has an unsupported object node type.");
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Returns the key of the first text field of the node that exceeds the maximum text length, or null if none does.
+    /// </summary>
+    private static string? GetOverlongTextKey(ResolveZonesForObjectsRequest.ObjectRequest node)
+    {
+        if ((node.Name?.Length ?? 0) > MaximumTextLength)
+        {
+            return "name";
+        }
+        if (node is ResolveZonesForObjectsRequest.LeafObjectRequest { Type.Length: > MaximumTextLength })
+        {
+            return "type";
+        }
+        return null;
     }
 
     private static bool TryValidateGroup(

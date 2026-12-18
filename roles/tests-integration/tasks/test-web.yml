@@ -29,7 +29,7 @@
 # only readable by the FWO service account, hence become.
 - name: test api web server availability
   uri:
-    url: "https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/"
+    url: "https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/{{ '' if api_hasura_console | bool else 'healthz' }}"
     method: GET
     headers:
       Content-Type: html/text
@@ -52,6 +52,22 @@
   fail:
     msg: "url: {{ web_call_result.url }}, status: {{ web_call_result.status }}"
   when: "'apiserver' in group_names and web_call_result.status!=200"
+
+# without the console the admin apis of Hasura must not be reachable through Apache
+- name: test that the hasura metadata api is not forwarded
+  uri:
+    url: "https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/v1/metadata"
+    method: POST
+    body_format: json
+    body: {"type": "export_metadata", "args": {}}
+    validate_certs: true
+    ca_path: "{{ internalca_trust_bundle }}"
+    client_cert: "{{ internalca_client_certificate }}"
+    client_key: "{{ internalca_client_private_key }}"
+    status_code: 404
+  become: true
+  changed_when: false
+  when: "'apiserver' in group_names and not (api_hasura_console | bool)"
 
 - name: test ui web server availability
   uri:

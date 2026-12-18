@@ -89,3 +89,57 @@
         )
         | map(attribute='path') | unique | list
       }}
+
+# logrotate runs as root: its hooks must not run the fworch-owned lock scripts or open the fworch-owned lock files as root
+- name: read the logrotate configuration of {{ product_name }}
+  slurp:
+    src: "/etc/logrotate.d/{{ product_name }}"
+  register: logrotate_config_file
+  become: true
+
+- name: every logrotate hook must run as {{ fworch_user }}
+  assert:
+    that:
+      - logrotate_hook_lines | length > 0
+      - logrotate_root_hook_lines | length == 0
+    fail_msg: "logrotate hooks that do not drop to {{ fworch_user }}: {{ logrotate_root_hook_lines }}"
+  vars:
+    logrotate_hook_lines: >-
+      {{
+        (logrotate_config_file.content | b64decode)
+        | regex_findall('(?ms)^\s*(?:pre|post)rotate\s*$(.*?)^\s*endscript')
+        | map('split', '\n') | flatten | map('trim') | reject('equalto', '') | list
+      }}
+    logrotate_root_hook_lines: >-
+      {{ logrotate_hook_lines | reject('match', '/(usr/)?sbin/runuser -u ' ~ (fworch_user | regex_escape) ~ ' -- ') | list }}
+
+# a real rotation runs the hooks: as {{ fworch_user }} they must be able to write the lock files, or logrotate would hang
+- name: rotate the {{ product_name }} logs once
+  command: "logrotate --force /etc/logrotate.d/{{ product_name }}"
+  changed_when: true
+  timeout: 300
+  become: true
+
+- name: find the lock files of the log rotation
+  find:
+    paths: "{{ fworch_log_lock_dir }}"
+    file_type: any
+    hidden: true
+  register: log_lock_files
+  become: true
+
+- name: the lock files must be regular files of {{ fworch_user }}
+  assert:
+    that:
+      - log_lock_files.files | length > 0
+      - wrong_lock_files | length == 0
+    fail_msg: "lock files that are links or not owned by {{ fworch_user }}: {{ wrong_lock_files }}"
+  vars:
+    wrong_lock_files: >-
+      {{
+        (
+          (log_lock_files.files | rejectattr('isreg') | list)
+          + (log_lock_files.files | rejectattr('pw_name', 'equalto', fworch_user) | list)
+        )
+        | map(attribute='path') | unique | list
+      }}

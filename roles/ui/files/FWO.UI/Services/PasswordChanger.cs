@@ -12,10 +12,18 @@ namespace FWO.Ui.Services
     {
         private string errorMsg = "";
         private readonly MiddlewareClient middlewareClient;
+        private readonly TokenService? tokenService;
 
-        public PasswordChanger(MiddlewareClient MiddlewareClient)
+        /// <summary>
+        /// Creates the password changer.
+        /// </summary>
+        /// <param name="MiddlewareClient">Client of the middleware that changes the password.</param>
+        /// <param name="tokenService">Token store of the current session. A password change ends all other sessions of the user;
+        /// without it, the current session ends as well.</param>
+        public PasswordChanger(MiddlewareClient MiddlewareClient, TokenService? tokenService = null)
         {
             middlewareClient = MiddlewareClient;
+            this.tokenService = tokenService;
         }
 
         public async Task<string> ChangePassword(string oldPassword, string newPassword1, string newPassword2, UserConfig userConfig, GlobalConfig globalConfig)
@@ -25,7 +33,15 @@ namespace FWO.Ui.Services
                 if (doChecks(oldPassword, newPassword1, newPassword2, userConfig, globalConfig))
                 {
                     // Ldap call
-                    UserChangePasswordParameters parameters = new UserChangePasswordParameters { LdapId = userConfig.User.LdapConnection.Id, NewPassword = newPassword1, OldPassword = oldPassword, UserId = userConfig.User.DbId, ExecutionMode = userConfig.ExecutionMode };
+                    UserChangePasswordParameters parameters = new()
+                    {
+                        LdapId = userConfig.User.LdapConnection.Id,
+                        NewPassword = newPassword1,
+                        OldPassword = oldPassword,
+                        UserId = userConfig.User.DbId,
+                        ExecutionMode = userConfig.ExecutionMode,
+                        CurrentRefreshToken = await GetCurrentRefreshToken()
+                    };
                     RestResponse<string> middlewareServerResponse = await middlewareClient.ChangePassword(parameters);
                     if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null)
                     {
@@ -42,6 +58,16 @@ namespace FWO.Ui.Services
                 errorMsg = exception.Message;
             }
             return errorMsg;
+        }
+
+        private async Task<string> GetCurrentRefreshToken()
+        {
+            if (tokenService == null)
+            {
+                return "";
+            }
+            TokenPair? currentTokenPair = await tokenService.GetTokenPair();
+            return currentTokenPair?.RefreshToken ?? "";
         }
 
         private bool doChecks(string oldPassword, string newPassword1, string newPassword2, UserConfig userConfig, GlobalConfig globalConfig)

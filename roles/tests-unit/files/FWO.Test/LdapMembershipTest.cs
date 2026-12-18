@@ -216,6 +216,35 @@ namespace FWO.Test
 
             Assert.That(resolved, Is.EquivalentTo(kResolvedUsersExpected));
             Assert.That(client.ReadCalls, Is.EqualTo(new List<string> { kRootGroupDn, kNestedGroupDn }));
+            Assert.That(ldap.ConnectCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ResolveUsersFromDns_StopsExpandingAfterTheGroupLimit()
+        {
+            RecordingLdapClient client = new();
+            int chainLength = FWO.Middleware.Server.Ldap.kMaxResolvedGroups + 5;
+            for (int index = 0; index < chainLength; index++)
+            {
+                string groupDn = $"cn=g{index},{kGroupSearchPath}";
+                string nextGroupDn = $"cn=g{index + 1},{kGroupSearchPath}";
+                client.ReadResultsByDn[groupDn] = LdapTestSupport.CreateEntry(groupDn,
+                    new LdapAttribute("uniqueMember", [nextGroupDn, $"uid=u{index},{kUserSearchPath}"]));
+            }
+            TestableLdap ldap = new(client)
+            {
+                UserSearchPath = kUserSearchPath,
+                GroupSearchPath = kGroupSearchPath
+            };
+
+            List<string> resolved = await ldap.ResolveUsersFromDns([$"cn=g0,{kGroupSearchPath}"]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(client.ReadCalls, Has.Count.EqualTo(FWO.Middleware.Server.Ldap.kMaxResolvedGroups));
+                Assert.That(resolved, Has.Count.EqualTo(FWO.Middleware.Server.Ldap.kMaxResolvedGroups));
+                Assert.That(ldap.ConnectCount, Is.EqualTo(1));
+            });
         }
 
         [Test]
@@ -278,6 +307,37 @@ namespace FWO.Test
 
             Assert.That(groups, Is.EqualTo(kEscapedGroupCn));
             Assert.That(client.SearchCalls, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task GetRoles_DoesNotMatchAnEntryWhoseEscapedCommaImitatesTheMemberDn()
+        {
+            List<string> attackerDns = [@"uid=attacker,ou=users,dc=corp", @"cn=fwo-admins\,ou=fwo,ou=groups,dc=corp"];
+            RecordingLdapClient client = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(
+                    LdapTestSupport.CreateEntry(
+                        "cn=admin,ou=roles,dc=corp",
+                        new LdapAttribute("cn", "admin"),
+                        new LdapAttribute("uniqueMember", "cn=fwo-admins,ou=fwo,ou=groups,dc=corp")))
+            };
+            TestableLdap ldap = new(client)
+            {
+                RoleSearchPath = "ou=roles,dc=corp",
+                SearchUser = "cn=search,dc=corp",
+                SearchUserPwd = kSearchPassword
+            };
+
+            List<string> roles = [];
+            await InvokePrivateAsync(
+                ldap,
+                "SearchAndCollectMemberships",
+                client,
+                "ou=roles,dc=corp",
+                attackerDns,
+                roles, CancellationToken.None);
+
+            Assert.That(roles, Is.Empty);
         }
 
         [Test]

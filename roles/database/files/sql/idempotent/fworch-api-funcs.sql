@@ -70,40 +70,66 @@ BEGIN
 END;
 $BODY$;
 
-CREATE OR REPLACE FUNCTION public.filter_rule_nwobj_resolveds(management_row management, rule_ids bigint[], import_id bigint)
+-- The filter_rule_*_resolveds computed fields of management return the objects of caller-chosen rule ids, read from
+-- tables the tenant-scoped roles cannot select. They therefore return only the objects of rules the caller may read
+-- (session_readable_rule_ids); the previous signatures without the session are dropped, as Hasura does not support
+-- overloaded functions.
+DROP FUNCTION IF EXISTS public.filter_rule_nwobj_resolveds(management, bigint[], bigint);
+DROP FUNCTION IF EXISTS public.filter_rule_svc_resolveds(management, bigint[], bigint);
+DROP FUNCTION IF EXISTS public.filter_rule_user_resolveds(management, bigint[], bigint);
+
+CREATE OR REPLACE FUNCTION public.filter_rule_nwobj_resolveds(management_row management, rule_ids bigint[], import_id bigint,
+    hasura_session json)
  RETURNS SETOF firewall.nw_object
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
 AS $function$
+BEGIN
+  RETURN QUERY
   SELECT o.*
   FROM firewall.rule_nw_object_resolved r JOIN firewall.nw_object o ON (r.obj_id=o.obj_id)
-  WHERE r.mgm_id = management_row.mgm_id AND rule_id = any (rule_ids) AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
+  WHERE r.mgm_id = management_row.mgm_id
+    AND r.rule_id = any (public.session_readable_rule_ids(management_row.mgm_id, rule_ids, hasura_session))
+    AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
   GROUP BY o.obj_id
-  ORDER BY MAX(obj_name), o.obj_id
+  ORDER BY MAX(o.obj_name), o.obj_id;
+END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.filter_rule_svc_resolveds(management_row management, rule_ids bigint[], import_id bigint)
+CREATE OR REPLACE FUNCTION public.filter_rule_svc_resolveds(management_row management, rule_ids bigint[], import_id bigint,
+    hasura_session json)
  RETURNS SETOF firewall.nw_service
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
 AS $function$
+BEGIN
+  RETURN QUERY
   SELECT s.*
   FROM firewall.rule_nw_service_resolved r JOIN firewall.nw_service s ON (r.svc_id=s.svc_id)
-  WHERE r.mgm_id = management_row.mgm_id AND rule_id = any (rule_ids) AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
+  WHERE r.mgm_id = management_row.mgm_id
+    AND r.rule_id = any (public.session_readable_rule_ids(management_row.mgm_id, rule_ids, hasura_session))
+    AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
   GROUP BY s.svc_id
-  ORDER BY MAX(svc_name), s.svc_id
+  ORDER BY MAX(s.svc_name), s.svc_id;
+END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.filter_rule_user_resolveds(management_row management, rule_ids bigint[], import_id bigint)
+CREATE OR REPLACE FUNCTION public.filter_rule_user_resolveds(management_row management, rule_ids bigint[], import_id bigint,
+    hasura_session json)
  RETURNS SETOF firewall.nw_user
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
 AS $function$
+BEGIN
+  RETURN QUERY
   SELECT u.*
   FROM firewall.rule_nw_user_resolved r JOIN firewall.nw_user u ON (r.user_id=u.user_id)
-  WHERE r.mgm_id = management_row.mgm_id AND rule_id = any (rule_ids) AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
+  WHERE r.mgm_id = management_row.mgm_id
+    AND r.rule_id = any (public.session_readable_rule_ids(management_row.mgm_id, rule_ids, hasura_session))
+    AND r.created <= import_id AND (r.removed IS NULL OR r.removed > import_id)
   GROUP BY u.user_id
-  ORDER BY MAX(user_name), u.user_id
+  ORDER BY MAX(u.user_name), u.user_id;
+END;
 $function$;
 
 
@@ -395,6 +421,8 @@ RETURNS SETOF changelog_rule AS $$
 
         IF t_id IS NULL THEN
             RAISE EXCEPTION 'No tenant id found in hasura session';
+        ELSIF t_id != 1 AND t_id != tenant THEN
+            RAISE EXCEPTION 'A non-tenant-0 user was trying to generate a report for another tenant.';
         ELSIF tenant = 1 THEN
             RAISE EXCEPTION 'Tenant 1 (admin) cannot be simulated.';
         ELSE
@@ -414,6 +442,8 @@ RETURNS SETOF firewall.nw_object AS $$
 
         IF t_id IS NULL THEN
             RAISE EXCEPTION 'No tenant id found in hasura session'; --> only happens when using auth via x-hasura-admin-secret (no tenant id is set)
+        ELSIF t_id != 1 AND t_id != tenant THEN
+            RAISE EXCEPTION 'A non-tenant-0 user was trying to generate a report for another tenant.';
         ELSIF tenant = 1 THEN
             RAISE EXCEPTION 'Tenant 1 (admin) cannot be simulated.';
         ELSE
@@ -486,6 +516,26 @@ RETURNS boolean AS $$
         RETURN rule_fully_visible_to_tenant(rule, t_id)
             OR rule_froms_in_tenant_network(rule.rule_id, rule.rule_src_neg, t_id)
             OR rule_tos_in_tenant_network(rule.rule_id, rule.rule_dst_neg, t_id);
+    END;
+$$ LANGUAGE 'plpgsql' STABLE;
+
+-- the ids among rule_ids of rules of the management that the Hasura session may read: all of them for roles reading
+-- every rule, those relevant for the tenant for the report roles, none for other roles (e.g. requester)
+CREATE OR REPLACE FUNCTION public.session_readable_rule_ids(p_mgm_id integer, rule_ids bigint[], hasura_session json)
+RETURNS bigint[] AS $$
+    DECLARE
+        v_role text := COALESCE(hasura_session ->> 'x-hasura-role', '');
+        v_rule_ids bigint[];
+    BEGIN
+        IF v_role IN ('admin', 'auditor', 'reporter-viewall', 'middleware-server', 'importer') THEN
+            RETURN rule_ids;
+        ELSIF v_role NOT IN ('reporter', 'recertifier', 'modeller') THEN
+            RETURN '{}';
+        END IF;
+        SELECT COALESCE(array_agg(r.rule_id), '{}') INTO v_rule_ids
+            FROM rule r
+            WHERE r.rule_id = ANY (rule_ids) AND r.mgm_id = p_mgm_id AND rule_relevant_for_tenant(r, hasura_session);
+        RETURN v_rule_ids;
     END;
 $$ LANGUAGE 'plpgsql' STABLE;
 
@@ -576,6 +626,18 @@ $$ LANGUAGE 'plpgsql' STABLE;
 DROP FUNCTION IF EXISTS public.get_rules_for_owner(device, integer);
 
 DROP FUNCTION IF EXISTS public.get_rulebase_for_owner;
+
+-- true if the Hasura session may read the data of the given owner: roles that read every owner, or a responsible
+-- (editable or recertifiable owners claim) of that owner
+CREATE OR REPLACE FUNCTION public.session_may_read_owner(hasura_session json, ownerid integer)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $function$
+    SELECT COALESCE(hasura_session ->> 'x-hasura-role', '') IN ('admin', 'auditor', 'reporter-viewall', 'middleware-server')
+        OR ownerid = ANY (COALESCE(NULLIF(hasura_session ->> 'x-hasura-editable-owners', ''), '{}')::integer[])
+        OR ownerid = ANY (COALESCE(NULLIF(hasura_session ->> 'x-hasura-recertifiable-owners', ''), '{}')::integer[]);
+$function$;
 DROP VIEW IF EXISTS public.rule_api;
 CREATE OR REPLACE VIEW public.rule_api AS
     SELECT
@@ -593,15 +655,21 @@ CREATE OR REPLACE VIEW public.rule_api AS
 -- An "any" object (0.0.0.0-255.255.255.255 or ::-ffff:...:ffff) overlaps every owner network, so its rules are
 -- listed for every owner on purpose: the modelling rule report (ReportAppRules) shows such objects only with the
 -- option "show any match" (ModellingFilter.ShowAnyMatch) and drops a rule that matches the owner by "any" objects only.
+-- rule_api itself has no tenant predicate and is reachable for tenant-scoped roles only through this function, so it
+-- returns the rules of an owner only to roles that may read every owner, or to a responsible of that owner.
 CREATE OR REPLACE FUNCTION public.get_rulebase_for_owner(
     rulebase_row rulebase,
-    ownerid integer
+    ownerid integer,
+    hasura_session json
 )
 RETURNS SETOF rule_api
 LANGUAGE plpgsql
 STABLE
 AS $function$
 BEGIN
+    IF NOT public.session_may_read_owner(hasura_session, ownerid) THEN
+        RETURN;
+    END IF;
     RETURN QUERY
     WITH rulebase_rules AS (
         SELECT r.* FROM rule_api r

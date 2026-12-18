@@ -1,6 +1,7 @@
 from typing import Any
 
 import fwo_const
+import pytest
 from fw_modules.checkpointR8x import cp_const, cp_object_resolver
 from fw_modules.checkpointR8x.cp_network import normalize_network_objects
 
@@ -39,6 +40,26 @@ def test_updatable_object_has_no_static_ip_range():
     assert dynamic_object["obj_typ"] == "dynamic_net_obj"
     assert dynamic_object["obj_ip"] is None
     assert dynamic_object["obj_ip_end"] is None
+
+
+@pytest.mark.parametrize(
+    ("table_type", "object_type"),
+    [("dynamic-objects", "dynamic-object"), ("groups-with-exclusion", "group-with-exclusion")],
+)
+def test_objects_without_static_members_are_not_member_less_groups(table_type: str, object_type: str):
+    dynamic_object = normalize_checkpoint_object(table_type, object_type)
+
+    assert dynamic_object["obj_typ"] == "dynamic_net_obj"
+    assert dynamic_object["obj_ip"] is None
+    assert dynamic_object["obj_ip_end"] is None
+
+
+def test_security_zone_covers_all_addresses():
+    zone = normalize_checkpoint_object("security-zones", "security-zone")
+
+    assert zone["obj_typ"] == "network"
+    assert zone["obj_ip"] == fwo_const.ANY_IP_START
+    assert zone["obj_ip_end"] == fwo_const.ANY_IP_END
 
 
 def test_fqdn_object_has_no_static_ip_range():

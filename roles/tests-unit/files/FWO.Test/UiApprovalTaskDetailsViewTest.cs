@@ -472,6 +472,7 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
         WfReqTask formerObjectTask = new()
         {
             Id = 91,
+            StateId = 2,
             TaskType = WfTaskType.object_create.ToString(),
             Elements = [new WfReqElement { Id = 901, Field = ElemFieldType.time.ToString(), Name = "old" }]
         };
@@ -491,6 +492,8 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
             ActReqTask = selectedAccessTask,
             ActTicket = new WfTicket { Tasks = [formerObjectTask, selectedAccessTask] }
         };
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(),
+            new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
         ApprovalTaskDetailsView component = new();
         UiRequestWorkflowTest.SetMember(component, nameof(ApprovalTaskDetailsView.WfHandler), handler);
         UiRequestWorkflowTest.SetMember(component, "formerTimeObjectTask", formerObjectTask);
@@ -903,8 +906,8 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
         await using BunitContext context = CreateContext();
         WfReqTask accessTask = new() { Id = 101, TaskNumber = 1, StateId = 2, TaskType = WfTaskType.access.ToString() };
         WfHandler handler = new() { ActTicket = new WfTicket { Id = 11, Tasks = [accessTask] } };
-        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2 });
-        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
         IRenderedComponent<ApprovalTaskDetailsView> cut = context.Render<ApprovalTaskDetailsView>(parameters => parameters
             .Add(p => p.Display, true)
             .Add(p => p.WfHandler, handler));
@@ -940,7 +943,7 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
     public async Task ApprovalTaskDetailsView_SavingElementsOffersUnusedFormerObjectTaskForDeletion()
     {
         await using BunitContext context = CreateContext();
-        WfReqTask objectTask = new() { Id = 103, TaskNumber = 1, TaskType = WfTaskType.object_create.ToString() };
+        WfReqTask objectTask = new() { Id = 103, TaskNumber = 1, StateId = 2, TaskType = WfTaskType.object_create.ToString() };
         WfReqTask accessTask = new()
         {
             Id = 104,
@@ -950,6 +953,7 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
         };
         WfHandler handler = new() { ActTicket = new WfTicket { Id = 12, Tasks = [objectTask, accessTask] } };
         UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
         IRenderedComponent<ApprovalTaskDetailsView> cut = context.Render<ApprovalTaskDetailsView>(parameters => parameters
             .Add(p => p.Display, true)
             .Add(p => p.WfHandler, handler));
@@ -963,6 +967,43 @@ internal class UiApprovalTaskDetailsViewTest : UiSharedEditorTestBase
             Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "displayDeleteObjectTask"), Is.True);
             Assert.That(UiRequestWorkflowTest.GetMember<WfReqTask>(cut.Instance, "pendingObjectTask"), Is.SameAs(objectTask));
             Assert.That(UiRequestWorkflowTest.GetMember<object?>(cut.Instance, "editingElementsTask"), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_SavingElementsDoesNotOfferFormerObjectTaskWithImplementationTasks()
+    {
+        await using BunitContext context = CreateContext();
+        WfReqTask objectTask = new()
+        {
+            Id = 103,
+            TaskNumber = 1,
+            StateId = 2,
+            TaskType = WfTaskType.object_create.ToString(),
+            ImplementationTasks = [new WfImplTask { Id = 9 }]
+        };
+        WfReqTask accessTask = new()
+        {
+            Id = 104,
+            TaskNumber = 2,
+            TaskType = WfTaskType.access.ToString(),
+            Elements = [new WfReqElement { Id = 1041, Field = ElemFieldType.source.ToString(), TaskId = 104, ObjectTaskId = objectTask.Id, Name = "old" }]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Id = 12, Tasks = [objectTask, accessTask] } };
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        IRenderedComponent<ApprovalTaskDetailsView> cut = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.WfHandler, handler));
+        UiRequestWorkflowTest.SetMember(cut.Instance, "editingElementsTask", accessTask);
+
+        await cut.InvokeAsync(async () => await UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "SaveElementsCore",
+            WorkflowEditableFieldKeys.Source, Array.Empty<NwObjectElement>(), Array.Empty<NwObjectElement>(), Array.Empty<NwServiceElement>()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "displayDeleteObjectTask"), Is.False);
+            Assert.That(UiRequestWorkflowTest.GetMember<WfReqTask?>(cut.Instance, "pendingObjectTask"), Is.Null);
         });
     }
 

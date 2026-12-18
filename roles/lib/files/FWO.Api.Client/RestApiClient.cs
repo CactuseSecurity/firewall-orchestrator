@@ -82,7 +82,10 @@ namespace FWO.Api.Client
             RestClientOptions restClientOptions = new()
             {
                 Timeout = ResponseTimeout,
-                AutomaticDecompression = kAllowedDecompression
+                AutomaticDecompression = kAllowedDecompression,
+                // a redirect would forward session headers, cookies and login bodies to the redirect target;
+                // none of the APIs used redirect, so a 3xx answer is returned to the caller as an error
+                RedirectOptions = new RedirectOptions { FollowRedirects = false }
             };
             // Assigned, not combined: a multicast validation callback only ever returns the
             // result of its last delegate, which silently discards a rejection made earlier.

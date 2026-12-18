@@ -27,6 +27,9 @@ CONFIG_FILE_MAX_BYTES = 256 * 1024 * 1024  # decompressed; the database cannot s
 CONFIG_FILE_READ_TIMEOUT = 300  # max seconds to wait for the next chunk of a config file download
 CONFIG_FILE_TOTAL_TIMEOUT = 1800  # max seconds for a complete config file download
 CONFIG_FILE_CHUNK_SIZE = 1024 * 1024
+# max pages a paginated firewall API listing may return, so an endpoint that keeps reporting more data
+# cannot keep an importer worker fetching forever
+MAX_PAGINATION_PAGES = 100_000
 IMPORTER_USER_NAME = "importer"  # TODO: move to config file?
 FWO_CONFIG_FILENAME = BASE_DIR + "/etc/fworch.json"
 MAIN_KEY_FILE = BASE_DIR + "/etc/secrets/main_key"

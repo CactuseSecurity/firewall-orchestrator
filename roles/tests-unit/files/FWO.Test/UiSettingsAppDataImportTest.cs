@@ -381,9 +381,9 @@ internal sealed class UiSettingsAppDataImportTest
                 $"backup type ({userConfig.GetText("inactive")})",
                 "Owner type"
             }));
-            Assert.That(page.Find("#cbx_type_2_auditor").HasAttribute("disabled"), Is.True);
-            Assert.That(page.Find("#cbx_type_1_auditor").HasAttribute("disabled"), Is.False);
-            Assert.That(page.Find("#cbx_type_1_auditor").HasAttribute("checked"), Is.True);
+            Assert.That(page.Find("#cbx_type_2_reporter").HasAttribute("disabled"), Is.True);
+            Assert.That(page.Find("#cbx_type_1_reporter").HasAttribute("disabled"), Is.False);
+            Assert.That(page.Find("#cbx_type_1_reporter").HasAttribute("checked"), Is.True);
         });
     }
 
@@ -399,7 +399,7 @@ internal sealed class UiSettingsAppDataImportTest
         {
             ImportAppDataPath = "[\"/usr/local/fworch/scripts/customizing/apps\"]",
             ImportSubnetDataPath = "[\"/usr/local/fworch/etc/subnets\"]",
-            RolesWithAppDataImport = "{\"1\":[\"auditor\"]}",
+            RolesWithAppDataImport = "{\"1\":[\"reporter\"]}",
             ImportAppDataStartAt = new DateTime(2026, 1, 2, 3, 4, 0),
             ImportSubnetDataStartAt = new DateTime(2026, 2, 3, 4, 5, 0)
         };
@@ -416,7 +416,7 @@ internal sealed class UiSettingsAppDataImportTest
                 [
                     new RoleGetReturnParameters { Role = "cn=admin,ou=roles,dc=fworch,dc=internal" },
                     new RoleGetReturnParameters { Role = "cn=anonymous,ou=roles,dc=fworch,dc=internal" },
-                    new RoleGetReturnParameters { Role = "cn=auditor,ou=roles,dc=fworch,dc=internal" }
+                    new RoleGetReturnParameters { Role = "cn=reporter,ou=roles,dc=fworch,dc=internal" }
                 ],
                 ResponseStatus = ResponseStatus.Completed,
                 IsSuccessStatusCode = true

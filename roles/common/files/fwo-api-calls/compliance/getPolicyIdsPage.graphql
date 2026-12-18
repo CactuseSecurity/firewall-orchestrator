@@ -1,0 +1,11 @@
+query getPolicyIdsPage($limit: Int!, $offset: Int!) {
+  compliance_policy(
+    where: { disabled: { _eq: false } }
+    order_by: [{ name: asc }, { id: asc }]
+    limit: $limit
+    offset: $offset
+  ) {
+    id
+    name
+  }
+}

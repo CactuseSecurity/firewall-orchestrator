@@ -447,6 +447,35 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Reloads the active ticket and returns the current version of one of its request tasks if that task can still
+        /// be changed in the current phase. Guards the writes of the approval editor against a view that is out of date,
+        /// e.g. because another user promoted the task after the view was loaded.
+        /// </summary>
+        /// <param name="reqTaskId">Id of the request task.</param>
+        /// <param name="forDeletion">Also require that the task can be deleted, see <see cref="CanDeleteReqTaskInCurrentPhase"/>.</param>
+        /// <returns>The reloaded task, or null if the ticket could not be reloaded or the task can no longer be changed.
+        /// A ticket that is not stored (or without database access) cannot be reloaded; its tasks are checked as they are.</returns>
+        public async Task<WfReqTask?> ReloadReqTaskChangeableInCurrentPhase(long reqTaskId, bool forDeletion)
+        {
+            TicketReloadResult reloadResult = await TryReloadActTicket();
+            if (reloadResult == TicketReloadResult.ReadFailed)
+            {
+                return null;
+            }
+            WfReqTask? currentTask = reloadResult is TicketReloadResult.Refreshed or TicketReloadResult.NotReloadable
+                ? ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTaskId)
+                : null;
+            bool changeable = currentTask != null
+                && (forDeletion ? CanDeleteReqTaskInCurrentPhase(currentTask) : CanActOnReqTaskInCurrentPhase(currentTask));
+            if (!changeable)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("save_request"), userConfig.GetText("E8022"), true);
+                return null;
+            }
+            return currentTask;
+        }
+
+        /// <summary>
         /// Keeps the stored compliance results of the ticket's access tasks up to date after a change of the ticket's tasks:
         /// if the checked content changed and the ticket already has stored results, all access tasks are checked again,
         /// as a changed object or group task can affect other tasks, and the results that changed are stored.

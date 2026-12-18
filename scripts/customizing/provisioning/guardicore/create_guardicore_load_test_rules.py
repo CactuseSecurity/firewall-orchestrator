@@ -16,16 +16,20 @@ try:
         HTTP_CONTENT_TYPE_JSON,
         GuardicoreConfig,
         JsonDict,
+        add_secret_argument,
         apply_ssl_settings,
         login_guardicore,
+        resolve_secret_argument,
     )
 except ModuleNotFoundError:
     from guardicore_lib import (  # type: ignore[import-not-found]
         HTTP_CONTENT_TYPE_JSON,
         GuardicoreConfig,
         JsonDict,
+        add_secret_argument,
         apply_ssl_settings,
         login_guardicore,
+        resolve_secret_argument,
     )
 try:
     from scripts.customizing.provisioning.guardicore.guardicore_publish import publish_guardicore_revision
@@ -50,7 +54,7 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
     parser = argparse.ArgumentParser(description="Create Guardicore load-test rules for two IP labels")
     parser.add_argument("--guardicore-url", required=True, help="Guardicore base URL, e.g. https://x.y.z")
     parser.add_argument("--guardicore-user", required=True, help="Guardicore username")
-    parser.add_argument("--guardicore-password", required=True, help="Guardicore password")
+    add_secret_argument(parser, "--guardicore-password", "GUARDICORE_PASSWORD", "Guardicore password")
     parser.add_argument("--ip-a", required=True, help="Source IP address")
     parser.add_argument("--label-a", required=True, help="Source label value")
     parser.add_argument("--ip-b", required=True, help="Destination IP address")
@@ -62,11 +66,23 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
     return parser.parse_args()
 
 
+def resolve_secret_arguments(args: argparse.Namespace) -> None:
+    """Read the secrets from their files, environment variables or a prompt when not given on the command line."""
+    resolve_secret_argument(args, "--guardicore-password", "GUARDICORE_PASSWORD", "Guardicore password: ")
+
+
+def resolve_guardicore_verify(args: argparse.Namespace) -> bool | str:
+    """Verify the Guardicore certificate unless verification was turned off explicitly."""
+    if args.insecure or args.guardicore_insecure:
+        return False
+    return args.guardicore_ca_cert or True
+
+
 def build_guardicore_config(args: argparse.Namespace, token: str) -> GuardicoreConfig:
     return GuardicoreConfig(
         base_url=args.guardicore_url,
         token=token,
-        verify_ssl=False,
+        verify_ssl=resolve_guardicore_verify(args),
         timeout_seconds=args.timeout,
     )
 
@@ -129,11 +145,15 @@ def build_ip_label_payload(label_value: str, ip_address: str) -> JsonDict:
 
 # Step 1. Auth
 def auth(args: argparse.Namespace) -> str:
+    if not args.guardicore_password:
+        raise GuardicoreLoadTestError(
+            "Missing Guardicore password: use --guardicore-password-file or GUARDICORE_PASSWORD"
+        )
     return login_guardicore(
         args.guardicore_user,
         args.guardicore_password,
         args.guardicore_url,
-        verify_ssl=False,
+        verify_ssl=resolve_guardicore_verify(args),
         timeout=args.timeout,
         error_cls=GuardicoreLoadTestError,
     )
@@ -208,6 +228,7 @@ def main() -> int:  # pragma: no cover
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     logger = logging.getLogger(__name__)
     args = parse_args()
+    resolve_secret_arguments(args)
 
     start_time = time.time()
 

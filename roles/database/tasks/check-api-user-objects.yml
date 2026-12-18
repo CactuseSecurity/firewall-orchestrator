@@ -1,0 +1,52 @@
+# Before this release the Hasura database user could create functions, operators and
+# schemas and could put triggers on every table. The upgrade runs its SQL as the superuser
+# postgres, under which such objects would run - so the upgrade stops before that SQL if the
+# Hasura user owns any of them outside its own schema hdb_catalog. Hasura itself creates
+# objects only in hdb_catalog (and Hasura 1 in hdb_views), and there are no Hasura event
+# triggers on the tables.
+- name: look for functions, operators, schemas, tables and triggers of the Hasura database user outside hdb_catalog
+  postgresql_query:
+    db: "{{ fworch_db_name }}"
+    query: |
+      WITH api AS (SELECT oid FROM pg_roles WHERE rolname = %(api_user)s)
+      SELECT 'function ' || p.oid::regprocedure::text AS object
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE p.proowner IN (SELECT oid FROM api) AND n.nspname NOT IN ('hdb_catalog', 'hdb_views')
+      UNION ALL
+      SELECT 'operator ' || o.oid::regoperator::text
+        FROM pg_operator o
+        WHERE o.oprowner IN (SELECT oid FROM api)
+      UNION ALL
+      SELECT 'schema ' || quote_ident(n.nspname)
+        FROM pg_namespace n
+        WHERE n.nspowner IN (SELECT oid FROM api) AND n.nspname NOT IN ('hdb_catalog', 'hdb_views')
+      UNION ALL
+      SELECT 'table ' || c.oid::regclass::text
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relowner IN (SELECT oid FROM api) AND n.nspname NOT IN ('hdb_catalog', 'hdb_views')
+          AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      UNION ALL
+      SELECT 'trigger ' || quote_ident(t.tgname) || ' on ' || t.tgrelid::regclass::text
+        FROM pg_trigger t
+          JOIN pg_proc p ON p.oid = t.tgfoid
+          JOIN pg_class c ON c.oid = t.tgrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT t.tgisinternal AND p.proowner IN (SELECT oid FROM api) AND n.nspname NOT IN ('hdb_catalog', 'hdb_views')
+      ORDER BY 1
+    named_args:
+      api_user: "{{ api_user }}"
+  register: api_user_foreign_objects
+  changed_when: false
+  become: true
+  become_user: postgres
+
+- name: stop the upgrade if the Hasura database user owns objects outside hdb_catalog
+  fail:
+    msg: >-
+      The Hasura database user {{ api_user }} owns objects outside its schema hdb_catalog,
+      which {{ product_name }} never creates: {{ api_user_foreign_objects.query_result | map(attribute='object') | join(', ') }}.
+      The upgrade SQL runs as the database superuser and could run them, so the upgrade
+      stops here. Check how they were created (they may have been planted through the
+      Hasura admin secret or the database password of {{ api_user }}), drop them as
+      postgres, change both secrets, and run the upgrade again.
+  when: api_user_foreign_objects.query_result | length > 0

@@ -102,6 +102,50 @@
       fileCreateMode="{{ fworch_log_file_mode }}"
   become: true
 
+# logrotate runs the hooks as root, but the lock scripts and the lock directory belong to {{ fworch_user }}:
+# the hooks therefore run as {{ fworch_user }}, so that a changed script or a planted link never runs or writes as root
+- name: find runuser to run the logrotate hooks as {{ fworch_user }}
+  stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/sbin/runuser
+    - /sbin/runuser
+  register: fworch_runuser_candidates
+
+- name: use the first runuser found
+  set_fact:
+    fworch_runuser_found: "{{ fworch_runuser_candidates.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+- name: runuser (util-linux) is needed to run the logrotate hooks unprivileged
+  assert:
+    that:
+      - fworch_runuser_found | length > 0
+    fail_msg: "neither /usr/sbin/runuser nor /sbin/runuser exists; install util-linux"
+
+- name: set the runuser binary for the logrotate hooks
+  set_fact:
+    fworch_runuser_binary: "{{ fworch_runuser_found | first }}"
+
+# earlier versions ran the hooks as root, which left lock files that {{ fworch_user }} cannot write
+- name: find the lock files of the log rotation
+  find:
+    paths: "{{ fworch_log_lock_dir }}"
+    file_type: file
+    hidden: true
+  register: fworch_log_lock_files
+  become: true
+
+- name: give the lock files of the log rotation to {{ fworch_user }}
+  file:
+    path: "{{ item.path }}"
+    owner: "{{ fworch_user }}"
+    group: "{{ fworch_group }}"
+    follow: false
+  loop: "{{ fworch_log_lock_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  become: true
+
 - name: edit logrotate
   blockinfile:
     path: "/etc/logrotate.d/{{ product_name }}"
@@ -116,10 +160,10 @@
           copytruncate
           sharedscripts
               prerotate
-                {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_mw_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_mw_lockfile }} >/dev/null 2>&1
               endscript
               postrotate
-                {{ fworch_home }}/scripts/release_lock.py {{ fworch_mw_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/release_lock.py {{ fworch_mw_lockfile }} >/dev/null 2>&1
               endscript
       }
 
@@ -132,10 +176,10 @@
           copytruncate
           sharedscripts
               prerotate
-                {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_ui_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_ui_lockfile }} >/dev/null 2>&1
               endscript
               postrotate
-                {{ fworch_home }}/scripts/release_lock.py {{ fworch_ui_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/release_lock.py {{ fworch_ui_lockfile }} >/dev/null 2>&1
               endscript
       }
 
@@ -151,10 +195,10 @@
           copytruncate
           sharedscripts
               prerotate
-                {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_api_importer_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/acquire_lock.py {{ fworch_api_importer_lockfile }} >/dev/null 2>&1
               endscript
               postrotate
-                {{ fworch_home }}/scripts/release_lock.py {{ fworch_api_importer_lockfile }} >/dev/null 2>&1
+                {{ fworch_runuser_binary }} -u {{ fworch_user }} -- {{ fworch_home }}/scripts/release_lock.py {{ fworch_api_importer_lockfile }} >/dev/null 2>&1
               endscript
       }
       {{ fworch_log_dir }}/audit.log

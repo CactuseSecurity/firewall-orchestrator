@@ -16,6 +16,11 @@ namespace FWO.Middleware.Server
     /// </summary>
     public partial class Ldap : LdapConnectionBase
     {
+        /// <summary>
+        /// Result of <see cref="ChangePassword"/> when the old password is wrong.
+        /// </summary>
+        public const string kWrongOldPassword = "wrong old password";
+
         // The following properties are retrieved from the database api:
         // ldap_server ldap_port ldap_search_user ldap_tls ldap_tenant_level ldap_connection_id ldap_search_user_pwd ldap_searchpath_for_users ldap_searchpath_for_roles    
         private static readonly char[] kInvalidLoginCharacters = { '*', '\\', '\0', '(', ')' };
@@ -343,6 +348,32 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Finds the users whose name attributes (those of the user search) equal the identifier. Wildcards are not
+        /// allowed, so an identifier with '*' or an empty one finds nothing.
+        /// </summary>
+        /// <param name="identifier">User identifier, e.g. from an import.</param>
+        /// <returns>The distinct distinguished names of the matching users; empty if none matches or the search fails.</returns>
+        public async Task<List<string>> GetUserDnsByExactName(string identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('*'))
+            {
+                return [];
+            }
+            try
+            {
+                using ILdapClient connection = await GetBoundConnection(SearchUser, SearchUserPwd, followReferrals: true);
+                List<LdapEntry> entries = [];
+                await SearchUserName(identifier.Trim(), entries, connection, false, CancellationToken.None);
+                return [.. entries.Select(entry => entry.Dn).Distinct(StringComparer.OrdinalIgnoreCase)];
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError($"Non-LDAP exception \"{Host()}\"", "Unexpected error while trying to find users by name", exception);
+                return [];
+            }
+        }
+
+        /// <summary>
         /// Builds an exact filter for the canonical login attribute.
         /// </summary>
         private string GetLoginSearchFilter(string userName)
@@ -405,8 +436,9 @@ namespace FWO.Middleware.Server
             {
                 Log.WriteDebug("User Validation", $"Trying to validate user with distinguished name: \"{dn}\" ...");
 
-                // Try to authenticate as user with given password
-                if (await TryBind(connection, dn, password, cancellationToken: cancellationToken))
+                // Try to authenticate as user with given password; a password entered by a user is used as it is,
+                // never decrypted, so a stored ciphertext cannot stand in for the password it protects
+                if (await TryBind(connection, dn, password, decryptPassword: false, cancellationToken: cancellationToken))
                 {
                     // Return ldap dn
                     Log.WriteDebug("User Validation", $"\"{dn}\" successfully authenticated in {Host()}.");
@@ -544,34 +576,45 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Change the password of the given user
+        /// Change the password of the given user: the old password is checked with a bind as the user, the new one is
+        /// set by the write user, as users have no write access to their own password in the directory (so that the
+        /// password policy of the middleware cannot be bypassed).
         /// </summary>
         /// <returns>error message if not successful</returns>
         public async Task<string> ChangePassword(string userDn, string oldPassword, string newPassword)
         {
             try
             {
-                using ILdapClient connection = await Connect();
-                // Try to authenticate as user with old password
-                if (await TryBind(connection, userDn, oldPassword))
+                using (ILdapClient connection = await Connect())
                 {
-                    // authentication was successful (user is bound): set new password
-                    LdapAttribute attribute = new("userPassword", newPassword);
-                    LdapModification[] mods = [new LdapModification(LdapModification.Replace, attribute)];
-
-                    await connection.ModifyAsync(userDn, mods);
-                    Log.WriteDebug("Change password", $"Password for user {userDn} changed in {Host()}");
+                    // Try to authenticate as user with the old password as it was entered (never decrypted)
+                    if (!await OldPasswordValid(connection, userDn, oldPassword))
+                    {
+                        return kWrongOldPassword;
+                    }
                 }
-                else
-                {
-                    return "wrong old password";
-                }
+                return await SetPassword(userDn, newPassword);
             }
             catch (Exception exception)
             {
                 return exception.Message;
             }
-            return "";
+        }
+
+        /// <summary>
+        /// Checks the old password of a password change with a bind as the user. Invalid credentials are a wrong old
+        /// password, not an error, so that the caller can count them like a failed login.
+        /// </summary>
+        private static async Task<bool> OldPasswordValid(ILdapClient connection, string userDn, string oldPassword)
+        {
+            try
+            {
+                return await TryBind(connection, userDn, oldPassword, decryptPassword: false);
+            }
+            catch (LdapException exception) when (exception.ResultCode == LdapException.InvalidCredentials)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -586,10 +629,7 @@ namespace FWO.Middleware.Server
                 if (connection.Bound)
                 {
                     // authentication was successful: set new password
-                    LdapAttribute attribute = new("userPassword", newPassword);
-                    LdapModification[] mods = [new LdapModification(LdapModification.Replace, attribute)];
-
-                    await connection.ModifyAsync(userDn, mods);
+                    await SetUserPassword(connection, userDn, newPassword);
                     Log.WriteDebug("Change password", $"Password for user {userDn} changed in {Host()}");
                 }
                 else
@@ -602,6 +642,25 @@ namespace FWO.Middleware.Server
                 return exception.Message;
             }
             return "";
+        }
+
+        /// <summary>
+        /// Sets the password of a user with the Password Modify extended operation, so that the directory stores it
+        /// hashed. Directories without that operation get the password as plain modification of userPassword.
+        /// </summary>
+        private async Task SetUserPassword(ILdapClient connection, string userDn, string newPassword)
+        {
+            try
+            {
+                await connection.SetPasswordAsync(userDn, newPassword);
+            }
+            catch (LdapException exception) when (exception.ResultCode is LdapException.ProtocolError or LdapException.UnwillingToPerform)
+            {
+                Log.WriteWarning("Set password", $"{Host()} does not support the password modify operation ({exception.Message}); "
+                    + "the password is written as it is, so the directory has to hash it itself.");
+                LdapAttribute attribute = new("userPassword", newPassword);
+                await connection.ModifyAsync(userDn, [new LdapModification(LdapModification.Replace, attribute)]);
+            }
         }
 
         /// <summary>
@@ -662,7 +721,6 @@ namespace FWO.Middleware.Server
                     new LdapAttribute("sn", userName),
                     new LdapAttribute("cn", userName),
                     new LdapAttribute("uid", userName),
-                    new LdapAttribute("userPassword", password),
                     new LdapAttribute("mail", email)
                 ];
 
@@ -670,9 +728,9 @@ namespace FWO.Middleware.Server
 
                 try
                 {
-                    //Add the entry to the directory
+                    //Add the entry to the directory; the password is set afterwards, so that the directory stores it hashed
                     await connection.AddAsync(newEntry);
-                    userAdded = true;
+                    userAdded = await SetPasswordOfNewUser(connection, userDn, password);
                     Log.WriteDebug("Add user", $"User {userName} added in {Host()}");
                 }
                 catch (Exception exception)
@@ -685,6 +743,26 @@ namespace FWO.Middleware.Server
                 Log.WriteError($"Non-LDAP exception {Host()}", "Unexpected error while trying to add user", exception);
             }
             return userAdded;
+        }
+
+        /// <summary>
+        /// Sets the password of a user that was just added; if that fails the user is removed again, so that no user
+        /// without password is left behind.
+        /// </summary>
+        /// <returns>True if the password was set.</returns>
+        private async Task<bool> SetPasswordOfNewUser(ILdapClient connection, string userDn, string password)
+        {
+            try
+            {
+                await SetUserPassword(connection, userDn, password);
+                return true;
+            }
+            catch (LdapException exception)
+            {
+                Log.WriteInfo("Add User", $"couldn't set the password of the new user in LDAP {Host()}: {exception.Message}");
+                await connection.DeleteAsync(userDn);
+                return false;
+            }
         }
 
         /// <summary>

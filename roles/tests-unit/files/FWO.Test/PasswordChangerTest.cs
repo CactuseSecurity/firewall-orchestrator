@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using NUnit.Framework;
@@ -72,6 +73,40 @@ namespace FWO.Test
                 Assert.That(middlewareClient.LastChangePasswordRequest.NewPassword, Is.EqualTo(newInput));
                 Assert.That(middlewareClient.LastChangePasswordRequest.ExecutionMode, Is.EqualTo(Roles.Admin));
             });
+        }
+
+        [Test]
+        public async Task ChangePasswordSendsTheRefreshTokenOfTheCurrentSession()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                ChangePasswordResponse = CreateStringResponse(HttpStatusCode.OK, "")
+            };
+            TokenService tokenService = new(middlewareClient, new MockProtectedSessionStorage());
+            await tokenService.SetTokenPair(new TokenPair { AccessToken = "access", RefreshToken = "current-session-token" });
+            PasswordChanger changer = new(middlewareClient, tokenService);
+
+            string result = await changer.ChangePassword(BuildInput('O'), BuildInput('N'), BuildInput('N'), CreateUserConfig(), CreateGlobalConfig());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Empty);
+                Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.EqualTo("current-session-token"));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordWithoutSessionSendsNoRefreshToken()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                ChangePasswordResponse = CreateStringResponse(HttpStatusCode.OK, "")
+            };
+            PasswordChanger changer = new(middlewareClient, new TokenService(middlewareClient, new MockProtectedSessionStorage()));
+
+            await changer.ChangePassword(BuildInput('O'), BuildInput('N'), BuildInput('N'), CreateUserConfig(), CreateGlobalConfig());
+
+            Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.Empty);
         }
 
         [TestCase(HttpStatusCode.InternalServerError, "error", "internal error")]

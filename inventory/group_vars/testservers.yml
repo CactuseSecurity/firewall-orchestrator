@@ -1,3 +1,5 @@
 # Integration test user configuration
-integration_test_user_pw: testpassword
+# Random: the user lives in tenant0 of the installed system while the tests run.
+# The CI passes a known value with -e to log in with it.
+integration_test_user_pw: "{{ randomly_generated_pwd }}"
 integration_test_user_name: integration_user_jwt_refresh_test

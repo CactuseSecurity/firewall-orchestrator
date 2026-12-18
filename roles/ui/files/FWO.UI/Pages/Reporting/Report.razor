@@ -369,6 +369,7 @@
         }
     }
     List<FwoOwner> owners = [];
+    private List<FwoOwner>? ownAppsOfUser = null;
     private bool InitDone = false;
     private int? injectedAppId = null;
     private bool autoGenerateReport = false;
@@ -500,12 +501,7 @@
             await EnsureRulebaseManagementsLoadedIfShown();
             if(parsedAppId != null && reportVisibility.ModellingRelated)
             {
-                owners = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getEditableOwners, new { appIds = parsedAppId.Value });
-                if(owners.Count > 0)
-                {
-                    actReportFilters.ModellingFilter.SelectedOwner = owners.First();
-                    autoGenerateReport = true;
-                }
+                await SelectInjectedApp(parsedAppId.Value);
             }
             RefreshAvailableOwnerAddInfoNames();
             InitDone = true;
@@ -514,6 +510,47 @@
         catch(Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("object_fetch"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Selects the app of the address and generates its report, but only if it is one of the user's own apps.
+    /// Any other app id is ignored, so that the address cannot open the report of a foreign app.
+    /// </summary>
+    private async Task SelectInjectedApp(int appId)
+    {
+        List<FwoOwner> ownApps = await GetOwnApps();
+        owners = ownApps.Where(owner => owner.Id == appId).ToList();
+        if(owners.Count > 0)
+        {
+            actReportFilters.ModellingFilter.SelectedOwner = owners.First();
+            autoGenerateReport = true;
+        }
+        else
+        {
+            injectedAppId = null;
+        }
+    }
+
+    /// <summary>
+    /// Loads the apps the user may report on once: all apps for admin, auditor and reporter-viewall, the editable apps otherwise.
+    /// </summary>
+    private async Task<List<FwoOwner>> GetOwnApps()
+    {
+        ownAppsOfUser ??= await ModellingHandlerBase.GetOwnApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi);
+        return ownAppsOfUser;
+    }
+
+    /// <summary>
+    /// Removes every selected owner that is not one of the user's own apps from a modelling report, whatever set it
+    /// (address, template or parameter selection).
+    /// </summary>
+    private async Task RestrictModellingOwnersToOwnApps()
+    {
+        // an empty selection needs no check, which spares users without apps the wait for their ownerships
+        if(actReportFilters.ReportType.IsModellingReport() && actReportFilters.ModellingFilter.SelectedOwners.Count > 0)
+        {
+            actReportFilters.ModellingFilter.RestrictSelectedOwnersTo(await GetOwnApps());
         }
     }
 
@@ -630,7 +667,8 @@
         else
         {
             FwoOwner selectedTemplateOwner = template.ReportParams.ModellingFilter.SelectedTemplateOwner;
-            FwoOwner selectedOwner = owners.FirstOrDefault(owner => owner.Id == selectedTemplateOwner.Id) ?? selectedTemplateOwner;
+            FwoOwner selectedOwner = owners.FirstOrDefault(owner => owner.Id == selectedTemplateOwner.Id)
+                ?? (await GetOwnApps()).FirstOrDefault(owner => owner.Id == selectedTemplateOwner.Id) ?? new FwoOwner();
             template.ReportParams.ModellingFilter.SelectedOwner = selectedOwner;
         }
         filterInput = template.Filter;
@@ -721,6 +759,7 @@
             apiConnection.SetBestRoleForReport(authenticationStateTask!.Result.User, actReportFilters.ReportType,
                 userConfig.GetExplicitlyDeniedRoles(actReportFilters.ReportType));
             await PrepareReportGeneration();
+            await RestrictModellingOwnersToOwnApps();
             ReportTemplate temp = ConstructReportTemplate();
             // somebody is waiting for this report, so a short wait for the rule_owner mapping
             // beats falling back to the much slower marker query
@@ -833,6 +872,7 @@
             template.ReportParams.ModellingFilter.SelectedTemplateOwner = actReportFilters.ModellingFilter.SelectedOwner;
         }
         template.ReportParams.ComplianceFilter.ShowNonImpactRules = _showAnyRulesInComplianceReport;
+        template.ReportParams.ComplianceFilter.FilterOutInitialViolations = _filterInitialViolations;
         return template;
     }
 
@@ -864,10 +904,7 @@
 
     private void ToggleFilterInitialViolations(ChangeEventArgs e)
     {
+        // a report option of this session (see ConstructReportTemplate), never written to the shared global config
         _filterInitialViolations = (bool)e.Value!;
-        if (userConfig.GlobalConfig?.ComplianceFilterOutInitialViolations != null)
-        {
-            userConfig.GlobalConfig.ComplianceFilterOutInitialViolations = _filterInitialViolations;
-        }
     }
 }

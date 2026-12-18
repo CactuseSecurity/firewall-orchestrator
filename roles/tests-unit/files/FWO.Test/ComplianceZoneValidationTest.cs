@@ -460,6 +460,60 @@ internal class ComplianceZoneValidationTest
         });
     }
 
+    [TestCase(1025, 7, "'name'")]
+    [TestCase(4, 1025, "'type'")]
+    public void ResolveZonesForObjects_RejectsOverlongLeafText(int nameLength, int typeLength, string expectedKey)
+    {
+        ResolveZonesForObjectsRequest request = new()
+        {
+            Objects =
+            [
+                new ResolveZonesForObjectsRequest.LeafObjectRequest
+                {
+                    Name = new string('n', nameLength),
+                    Type = new string('t', typeLength),
+                    IpHost = "10.0.0.1"
+                }
+            ]
+        };
+
+        bool valid = ResolveZonesForObjectsRequestValidator.TryValidate(request, out ActionResult? errorResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(errorResult, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(((BadRequestObjectResult)errorResult!).Value?.ToString(), Does.Contain($"has a {expectedKey} longer than 1024 characters"));
+        });
+    }
+
+    [Test]
+    public void ResolveZonesForObjects_RejectsOverlongGroupName()
+    {
+        ResolveZonesForObjectsRequest request = new()
+        {
+            Objects =
+            [
+                new ResolveZonesForObjectsRequest.GroupObjectRequest
+                {
+                    Name = new string('g', 1025),
+                    Members =
+                    [
+                        new ResolveZonesForObjectsRequest.LeafObjectRequest { Name = "Leaf", Type = "host", IpHost = "10.0.0.1" }
+                    ]
+                }
+            ]
+        };
+
+        bool valid = ResolveZonesForObjectsRequestValidator.TryValidate(request, out ActionResult? errorResult);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(((BadRequestObjectResult)errorResult!).Value?.ToString(), Does.Contain("has a 'name' longer than 1024 characters"));
+        });
+    }
+
     [Test]
     public void ResolveZonesForObjects_RejectsMissingType()
     {

@@ -10,6 +10,7 @@ using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using FWO.Report;
 using System.Security.Authentication;
 using System.Security.Claims;
@@ -61,6 +62,8 @@ namespace FWO.Middleware.Server.Controllers
         /// Retry-After if the directories are busy or did not answer; 500 if the report could not be generated</returns>
         [HttpPost("Report")]
         [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
+        [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+        [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
         [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(RequestValidationErrorResponse), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(string), StatusCodes.Status401Unauthorized)]
@@ -69,6 +72,16 @@ namespace FWO.Middleware.Server.Controllers
         [ProducesResponseType(typeof(string), StatusCodes.Status503ServiceUnavailable)]
         public async Task<ActionResult<string>> Get([FromBody] ComplianceReportParameters parameters)
         {
+            if (parameters.ManagementIds.Count > ComplianceReportParameters.kMaxManagementIds)
+            {
+                RequestValidationErrorResponse sizeError = new();
+                sizeError.Errors.Add(new()
+                {
+                    Path = "managementIds",
+                    Message = $"'managementIds' must not contain more than {ComplianceReportParameters.kMaxManagementIds} entries."
+                });
+                return BadRequest(sizeError);
+            }
             try
             {
                 AuthManager authManager = new(jwtWriter, ldaps, apiConnection);

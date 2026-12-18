@@ -25,5 +25,9 @@ OOMPolicy=stop
 SyslogIdentifier={{ middleware_server_syslog_id }}
 User={{ fworch_user }}
 Environment="PYTHONPATH={{ fworch_home }}"
+# shared hardening, see fworch_systemd_hardening in inventory/group_vars/all.yml
+{% for directive in fworch_systemd_hardening %}
+{{ directive }}
+{% endfor %}
 [Install]
 WantedBy=multi-user.target

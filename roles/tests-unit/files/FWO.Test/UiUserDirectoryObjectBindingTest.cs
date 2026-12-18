@@ -442,7 +442,7 @@ namespace FWO.Test
                 }
                 if (query == AuthQueries.getRefreshToken)
                 {
-                    RefreshTokenInfo[] tokens = RefreshTokenUserId > 0 ? [new() { UserId = RefreshTokenUserId }] : [];
+                    RefreshTokenInfo[] tokens = RefreshTokenUserId > 0 ? [new() { UserId = RefreshTokenUserId, CreatedAt = DateTime.UtcNow }] : [];
                     return tokens;
                 }
                 return AnswerMutation(query, variables) ?? EmptyResult(resultType);

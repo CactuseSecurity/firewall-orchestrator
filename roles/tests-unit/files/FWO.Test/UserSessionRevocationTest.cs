@@ -1,5 +1,6 @@
 using FWO.Data;
 using FWO.Middleware.Server;
+using FWO.Middleware.Server.Controllers;
 using NUnit.Framework;
 using Novell.Directory.Ldap;
 using MiddlewareLdap = FWO.Middleware.Server.Ldap;
@@ -124,6 +125,50 @@ namespace FWO.Test
             await revocation.RevokeSessionsOfUser(7, kReason);
 
             Assert.That(apiConnection.RevokedUserIds, Is.EqualTo(new List<List<int>> { new() { 7 } }));
+        }
+
+        [Test]
+        public async Task RevokeOtherSessionsOfUser_KeepsOnlyTheGivenSession()
+        {
+            SessionRevocationApiConnection apiConnection = CreateApiConnection();
+            UserSessionRevocation revocation = new(apiConnection, []);
+
+            int revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(revoked, Is.EqualTo(1));
+                Assert.That(apiConnection.KeptSessionRevocations,
+                    Is.EqualTo(new List<(int, string)> { (7, AuthManager.GenerateTokenHash("current-session-token")) }));
+                Assert.That(apiConnection.RevokedUserIds, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task RevokeOtherSessionsOfUser_WithoutSessionToKeepRevokesAllSessions()
+        {
+            SessionRevocationApiConnection apiConnection = CreateApiConnection();
+            UserSessionRevocation revocation = new(apiConnection, []);
+
+            await revocation.RevokeOtherSessionsOfUser(7, "", kReason);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RevokedUserIds, Is.EqualTo(new List<List<int>> { new() { 7 } }));
+                Assert.That(apiConnection.KeptSessionRevocations, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task RevokeOtherSessionsOfUser_DoesNotThrowWhenTheRevocationFails()
+        {
+            SessionRevocationApiConnection apiConnection = CreateApiConnection();
+            apiConnection.RevocationException = new InvalidOperationException("api down");
+            UserSessionRevocation revocation = new(apiConnection, []);
+
+            int revoked = await revocation.RevokeOtherSessionsOfUser(7, "current-session-token", kReason);
+
+            Assert.That(revoked, Is.Zero);
         }
 
         [Test]

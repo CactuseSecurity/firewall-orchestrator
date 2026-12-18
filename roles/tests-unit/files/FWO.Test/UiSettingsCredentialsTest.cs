@@ -10,6 +10,7 @@ using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Ai;
 using FWO.Data.Middleware;
+using FWO.Encryption;
 using FWO.Middleware.Client;
 using FWO.Middleware.Server;
 using FWO.Test.Mocks;
@@ -52,7 +53,8 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.Queries, Has.Count.EqualTo(1));
-                Assert.That(apiConnection.Queries[0], Is.EqualTo(DeviceQueries.getCredentials));
+                Assert.That(apiConnection.Queries[0], Is.EqualTo(DeviceQueries.getCredentialsWithoutSecrets));
+                Assert.That(GetMember<List<Credential>>(component, "credentials").Select(credential => credential.Secret), Is.All.Empty);
                 Assert.That(GetMember<List<Credential>>(component, "credentials"), Has.Count.EqualTo(3));
                 Assert.That(GetMember<List<Credential>>(component, "sampleCredentials"), Has.Count.EqualTo(2));
                 Assert.That(GetMember<bool>(component, "showCleanupButton"), Is.True);
@@ -86,7 +88,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(messages, Is.Empty);
-                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentials }));
+                Assert.That(setup.ApiConnection.Queries, Is.EqualTo(new List<string> { DeviceQueries.getCredentialsWithoutSecrets }));
                 Assert.That(GetMember<List<Credential>>(setup.Component, "credentials"), Has.Count.EqualTo(3));
             });
         }
@@ -432,13 +434,56 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(keyTextareas, Is.EqualTo(new List<string> { "secret-two", "public-two" }));
+                Assert.That(keyTextareas, Is.EqualTo(new List<string> { "", "public-two" }));
+                Assert.That(setup.ApiConnection.Queries, Does.Contain(DeviceQueries.getCredentialById));
+                Assert.That(AesEnc.TryDecrypt((string)setup.ApiConnection.LastNewCredentialVariables["secret"]!), Is.EqualTo("secret-two"));
                 Assert.That(setup.ApiConnection.LastNewCredentialVariables["credential_name"], Is.EqualTo("cred-two copy"));
                 Assert.That(setup.ApiConnection.LastNewCredentialVariables["isKeyPair"], Is.EqualTo(true));
                 Assert.That(setup.ApiConnection.LastNewCredentialVariables["sshPublicKey"], Is.EqualTo("public-two"));
                 Assert.That(messages.Select(message => message.Message), Is.EqualTo(new List<string> { userConfig.GetText("U0001") }));
                 Assert.That(setup.Rendered.FindAll(".modal-body"), Is.Empty);
                 Assert.That(GetMember<List<Credential>>(setup.Component, "credentials").Select(credential => credential.Id), Does.Contain(10));
+            });
+        }
+
+        [Test]
+        public async Task Edit_WithoutNewSecretKeepsStoredSecret()
+        {
+            using TestMainKeyScope mainKeyScope = new("0123456789abcdef0123456789abcdef");
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin);
+            UserConfig userConfig = setup.Context.Services.GetRequiredService<UserConfig>();
+            await setup.Rendered.InvokeAsync(() => FindRowButton(setup, "cred-three", userConfig.GetText("edit")).Click());
+            string passwordValue = setup.Rendered.Find(".modal-body input[type='password']").GetAttribute("value") ?? "";
+            string placeholder = setup.Rendered.Find(".modal-body input[type='password']").GetAttribute("placeholder") ?? "";
+
+            await setup.Rendered.InvokeAsync(() => FindFooterButton(setup, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(passwordValue, Is.Empty);
+                Assert.That(placeholder, Is.EqualTo(userConfig.GetText("pwd_unchanged")));
+                Assert.That(setup.ApiConnection.Queries, Does.Contain(DeviceQueries.getCredentialById));
+                Assert.That(AesEnc.TryDecrypt((string)setup.ApiConnection.LastUpdateCredentialVariables["secret"]!), Is.EqualTo("secret-three"));
+            });
+        }
+
+        [Test]
+        public async Task Edit_SwitchingTypeWithoutNewSecretIsRefused()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using RenderSetup setup = await CreateRenderedSetup(CreateApiConnection(), Roles.Admin, messages);
+            UserConfig userConfig = setup.Context.Services.GetRequiredService<UserConfig>();
+            await setup.Rendered.InvokeAsync(() => FindRowButton(setup, "cred-three", userConfig.GetText("edit")).Click());
+            Credential editedCredential = GetMember<Credential>(setup.Component, "actCredential");
+            editedCredential.IsKeyPair = true;
+            editedCredential.PublicKey = "public-three";
+
+            await setup.Component.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages.Any(message => message.Message == userConfig.GetText("E5102") && message.IsError), Is.True);
+                Assert.That(setup.ApiConnection.Queries, Has.None.EqualTo(DeviceQueries.updateCredential));
             });
         }
 
@@ -841,6 +886,14 @@ namespace FWO.Test
                 {
                     List<Credential> sanitized = Credentials.Select(item => new Credential(item) { Secret = "" }).ToList();
                     return Task.FromResult((QueryResponseType)(object)sanitized);
+                }
+
+                if (query == DeviceQueries.getCredentialById && typeof(QueryResponseType) == typeof(Credential))
+                {
+                    PropertyInfo? idProperty = variables?.GetType().GetProperty("id");
+                    int id = idProperty == null ? 0 : Convert.ToInt32(idProperty.GetValue(variables));
+                    Credential? stored = Credentials.FirstOrDefault(item => item.Id == id);
+                    return Task.FromResult((QueryResponseType)(object)(stored == null ? null! : new Credential(stored)));
                 }
 
                 if (query == DeviceSpecificSettingsQueries.getNodesUsingCredential && typeof(QueryResponseType) == typeof(List<DeviceSpecificConfigNodeData>))

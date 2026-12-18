@@ -1,0 +1,31 @@
+# every fworch service on this host must run with the shared hardening of fworch_systemd_hardening
+
+- name: list the fworch services on this host
+  command: systemctl list-unit-files "{{ product_name }}-*.service" --no-legend --plain
+  register: fworch_service_unit_files
+  changed_when: false
+
+- name: read the hardening settings of the fworch services
+  command: systemctl show --property=NoNewPrivileges,RestrictSUIDSGID,ProtectKernelModules "{{ item.split()[0] }}"
+  loop: "{{ fworch_service_unit_files.stdout_lines | select('match', '\\S+\\.service') | list }}"
+  register: fworch_service_hardening
+  changed_when: false
+
+- name: the fworch services must run hardened
+  assert:
+    that:
+      - fworch_service_hardening.results | length > 0
+      - unhardened_services | length == 0
+    fail_msg: "fworch services without the shared systemd hardening: {{ unhardened_services }}"
+  vars:
+    unhardened_services: >-
+      {{
+        fworch_service_hardening.results
+        | rejectattr('stdout', 'search', 'NoNewPrivileges=yes')
+        | map(attribute='item') | list
+        + (
+          fworch_service_hardening.results
+          | rejectattr('stdout', 'search', 'RestrictSUIDSGID=yes')
+          | map(attribute='item') | list
+        )
+      }}

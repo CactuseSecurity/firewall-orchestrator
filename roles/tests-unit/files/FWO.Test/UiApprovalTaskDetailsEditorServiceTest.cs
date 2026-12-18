@@ -436,7 +436,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             ReqDisplayBundledTasksAsOne = true,
             ReqConsiderBundling = true
         };
-        WfReqTask formerObjectTask = new() { Id = 70, TaskType = WfTaskType.object_create.ToString() };
+        WfReqTask formerObjectTask = new() { Id = 70, StateId = 2, TaskType = WfTaskType.object_create.ToString() };
         WfReqTask selectedTask = new() { Id = 71, StateId = 2, TaskType = WfTaskType.access.ToString() };
         WfReqTask bundledTask = new() { Id = 72, StateId = 2, TaskType = WfTaskType.access.ToString() };
         WfReqTask differentStateTask = new() { Id = 73, StateId = 3, TaskType = WfTaskType.access.ToString() };
@@ -447,6 +447,8 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         {
             ActTicket = new WfTicket { Tasks = [formerObjectTask, selectedTask, bundledTask, differentStateTask] }
         };
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(),
+            new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
         ApprovalTaskDetailsEditorContext context = new();
         ApprovalTaskDetailsEditorState state = new()
         {
@@ -463,6 +465,14 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         Assert.That(editor.GetTasksToUpdate(selectedTask).Select(task => task.Id), Is.EquivalentTo(expectedTaskIds));
         Assert.That(editor.ShouldOfferFormerTimeObjectDeletion(new TargetDatesEditorModel { FlowTimeObjectId = 11 }),
             Is.True);
+        formerObjectTask.ImplementationTasks.Add(new WfImplTask { Id = 9 });
+        Assert.That(editor.ShouldOfferFormerTimeObjectDeletion(new TargetDatesEditorModel { FlowTimeObjectId = 11 }),
+            Is.False, "a former task with implementation tasks must not be offered for deletion");
+        formerObjectTask.ImplementationTasks.Clear();
+        formerObjectTask.StateId = 5;
+        Assert.That(editor.ShouldOfferFormerTimeObjectDeletion(new TargetDatesEditorModel { FlowTimeObjectId = 11 }),
+            Is.False, "a former task that left the phase must not be offered for deletion");
+        formerObjectTask.StateId = 2;
         selectedTask.Elements.Add(new WfReqElement
         {
             Field = ElemFieldType.time.ToString(),
@@ -625,10 +635,10 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
     [Test]
     public async Task ElementsEditor_DeletesPendingObjectTaskAndClearsEditorState()
     {
-        WfReqTask objectTask = new() { Id = 100, TaskType = WfTaskType.object_create.ToString() };
+        WfReqTask objectTask = new() { Id = 100, StateId = 1, TaskType = WfTaskType.object_create.ToString() };
         WfTicket ticket = new() { Id = 10, Tasks = [objectTask] };
         WfHandler handler = new() { ActTicket = ticket };
-        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 1 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 1, LowestEndState = 5 });
         ApprovalTaskDetailsEditorContext context = new();
         ApprovalTaskDetailsEditorState state = new()
         {
@@ -645,6 +655,124 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             Assert.That(ticket.Tasks, Is.Empty);
             Assert.That(state.PendingObjectTask, Is.Null);
             Assert.That(state.DisplayDeleteObjectTask, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task ElementsEditor_KeepsObjectTaskWhenItLeftThePhaseOrHasImplementationTasks()
+    {
+        string taskType = WfTaskType.object_create.ToString();
+        WfReqTask promotedTask = new() { Id = 100, StateId = 5, TaskType = taskType };
+        WfReqTask implementedTask = new() { Id = 101, StateId = 1, TaskType = taskType, ImplementationTasks = [new WfImplTask { Id = 9 }] };
+        WfTicket ticket = new() { Tasks = [promotedTask, implementedTask] };
+        WfHandler handler = new() { ActTicket = ticket };
+        List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+        UiRequestWorkflowTest.SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 1, LowestEndState = 5 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new() { PendingObjectTask = promotedTask, DisplayDeleteObjectTask = true };
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsElementsEditor editor = new(context, state, () => Task.CompletedTask);
+
+        await editor.DeleteObjectTaskCore();
+        state.PendingObjectTask = implementedTask;
+        state.DisplayDeleteObjectTask = true;
+        await editor.DeleteObjectTaskCore();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticket.Tasks, Is.EquivalentTo((List<WfReqTask>)[promotedTask, implementedTask]));
+            Assert.That(state.PendingObjectTask, Is.Null);
+            Assert.That(state.DisplayDeleteObjectTask, Is.False);
+            Assert.That(messages, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task ElementsEditor_DoesNotAddObjectTaskWhenEditedTaskLeftThePhase()
+    {
+        string accessType = WfTaskType.access.ToString();
+        WfReqTask promotedAccessTask = new() { Id = 140, TaskNumber = 1, StateId = 5, TaskType = accessType, ManagementId = 7 };
+        WfTicket ticket = new() { Tasks = [promotedAccessTask] };
+        WfHandler handler = new() { ActTicket = ticket };
+        List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+        UiRequestWorkflowTest.SetMatrix(handler, accessType, new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new()
+        {
+            EditingElementsTask = promotedAccessTask,
+            DisplayObjectTaskEditor = true,
+            DisplayElementsEditor = true
+        };
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsElementsEditor editor = new(context, state, () => Task.CompletedTask);
+
+        bool reloaded = await editor.ReloadEditingElementsTask();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reloaded, Is.False);
+            Assert.That(state.EditingElementsTask, Is.Null);
+            Assert.That(ticket.Tasks, Has.Count.EqualTo(1));
+            Assert.That(messages, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task TimeObjectEditor_DoesNotCreateTimeObjectTaskWhenEditedTaskLeftThePhase()
+    {
+        string accessType = WfTaskType.access.ToString();
+        WfReqTask promotedAccessTask = new() { Id = 140, TaskNumber = 1, StateId = 5, TaskType = accessType, ManagementId = 7 };
+        WfTicket ticket = new() { Tasks = [promotedAccessTask] };
+        WfHandler handler = new() { ActTicket = ticket };
+        List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+        UiRequestWorkflowTest.SetMatrix(handler, accessType, new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new()
+        {
+            EditingTargetDatesTask = promotedAccessTask,
+            DisplayTimeObjectTaskEditor = true,
+            DisplayTargetDatesEditor = true
+        };
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsLookupService lookup = new(context, state);
+        ApprovalTaskDetailsTimeObjectEditor editor = new(context, state, lookup, (_, _) => true, () => Task.CompletedTask);
+
+        await editor.CreateTimeObjectTaskCore(new TargetDatesEditorModel { FlowTimeObjectName = "maintenance" });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticket.Tasks, Has.Count.EqualTo(1));
+            Assert.That(state.EditingTargetDatesTask, Is.Null);
+            Assert.That(state.DisplayTimeObjectTaskEditor, Is.False);
+            Assert.That(state.DisplayTargetDatesEditor, Is.False);
+            Assert.That(messages, Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task TimeObjectEditor_KeepsFormerTimeObjectTaskWithImplementationTasks()
+    {
+        string taskType = WfTaskType.object_create.ToString();
+        WfReqTask implementedTask = new() { Id = 150, StateId = 2, TaskType = taskType, ImplementationTasks = [new WfImplTask { Id = 9 }] };
+        WfTicket ticket = new() { Tasks = [implementedTask] };
+        WfHandler handler = new() { ActTicket = ticket };
+        List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+        UiRequestWorkflowTest.SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new() { PendingFormerTimeObjectTask = implementedTask };
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsLookupService lookup = new(context, state);
+        ApprovalTaskDetailsTimeObjectEditor editor = new(context, state, lookup, (_, _) => true, () => Task.CompletedTask);
+
+        await editor.DeleteFormerTimeObjectTaskCore();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticket.Tasks, Has.Count.EqualTo(1));
+            Assert.That(state.PendingFormerTimeObjectTask, Is.Null);
+            Assert.That(messages, Has.Count.EqualTo(1));
         });
     }
 
@@ -802,7 +930,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             ActTicket = ticket,
             ActStateMatrix = new StateMatrix { LowestInputState = 2 }
         };
-        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2, LowestEndState = 5 });
         UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2 });
         ApprovalTaskDetailsEditorContext context = new();
         ApprovalTaskDetailsEditorState state = new() { EditingTargetDatesTask = accessTask };

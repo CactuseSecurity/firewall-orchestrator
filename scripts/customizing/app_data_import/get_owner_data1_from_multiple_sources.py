@@ -36,6 +36,7 @@ from scripts.customizing.fwo_custom_lib.basic_helpers import (
     get_logger,
     read_custom_config,
     read_custom_config_with_default,
+    resolve_path_inside,
     resolve_requests_verify,
 )
 from scripts.customizing.fwo_custom_lib.git_helpers import update_git_repo
@@ -246,13 +247,35 @@ def rlm_get_owners(token: str, api_url: str, rlm_version: float = 2.5, verify: b
         raise ApiFailureError(f"api: ERROR: could not get owners, api_url: {api_url!s}, status code: {response!s}")
 
 
+def resolve_rlm_verify(config_file: str, rlm_api_url: str, logger: logging.Logger) -> bool | str:
+    """
+    Return the requests verify value for the RLM API: checked against the host trust store by default.
+
+    Only "checkCertificates": false in the config switches checking off, and that is logged on every run.
+    """
+    rlm_check_certificates: bool = bool(
+        read_custom_config_with_default(config_file, "checkCertificates", default_value=True, logger=logger)
+    )
+    if not rlm_check_certificates:
+        logger.warning(
+            "certificate checking is switched off for %s: the RLM credentials can be intercepted; "
+            'add the issuing CA to the host trust store and set "checkCertificates": true in %s',
+            rlm_api_url,
+            config_file,
+        )
+    return resolve_requests_verify(rlm_check_certificates)
+
+
 if __name__ == "__main__":  # pragma: no cover
     parser = argparse.ArgumentParser(description="Read configuration from FW management via API calls")
     parser.add_argument(
         "-c", "--config", default=default_config_file_name, help="Filename of custom config file for modelling imports"
     )
     parser.add_argument(
-        "-s", "--suppress_certificate_warnings", action="store_true", default=True, help="suppress certificate warnings"
+        "-s",
+        "--suppress_certificate_warnings",
+        action="store_true",
+        help="suppress certificate warnings (only relevant with checkCertificates switched off)",
     )
     parser.add_argument(
         "-l",
@@ -282,18 +305,7 @@ if __name__ == "__main__":  # pragma: no cover
     git_password: str = read_custom_config(args.config, "gitpassword", logger=logger)
     rlm_version: str = read_custom_config(args.config, "rlmVersion", logger=logger)
     csv_files: list[str] = read_custom_config(args.config, "csvFiles", logger=logger)
-    # config files written before this setting existed keep their unchecked behaviour
-    rlm_check_certificates: bool = bool(
-        read_custom_config_with_default(args.config, "checkCertificates", default_value=False, logger=logger)
-    )
-    if not rlm_check_certificates and rlm_api_url.startswith("http"):
-        logger.warning(
-            "certificate checking is switched off for %s: the RLM credentials can be intercepted; "
-            'add the issuing CA to the host trust store and set "checkCertificates": true in %s',
-            rlm_api_url,
-            args.config,
-        )
-    rlm_verify: bool | str = resolve_requests_verify(rlm_check_certificates)
+    rlm_verify: bool | str = resolve_rlm_verify(args.config, rlm_api_url, logger)
 
     ######################################################
     # 1. get all owners
@@ -305,8 +317,7 @@ if __name__ == "__main__":  # pragma: no cover
     df_all_apps: list[list[str]] = []
     csv_file: str
     for csv_file in csv_files:
-        csv_file_path: str = f"{repo_target_dir}/{csv_file}"  # add directory to csv files
-
+        csv_file_path: Path = resolve_path_inside(repo_target_dir, csv_file)
         try:
             with open(csv_file_path, newline="", encoding="utf-8") as csv_file_handle:
                 reader = csv.reader(csv_file_handle)

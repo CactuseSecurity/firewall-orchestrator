@@ -1,0 +1,11 @@
+# GraphQL mutation to consume a refresh token for a rotation: it is revoked and marked as rotated, so that presenting
+# it again can be recognized as reuse
+
+mutation rotateRefreshToken($tokenHash: String!, $rotatedAt: timestamptz!) {
+    update_refresh_token(
+        where: {token_hash: {_eq: $tokenHash}, revoked_at: {_is_null: true}},
+        _set: {revoked_at: $rotatedAt, rotated_at: $rotatedAt}
+    ) {
+        affected_rows
+    }
+}

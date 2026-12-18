@@ -3365,9 +3365,9 @@ namespace FWO.Test
             Assert.That(result, Is.True);
         }
 
-        [TestCase(WfTaskType.object_create)]
-        [TestCase(WfTaskType.object_modify)]
-        public async Task ExecutePolicyCheck_ReturnsTrueForObjectOnlyTicket(WfTaskType taskType)
+        [TestCase(WfTaskType.object_create, true)]
+        [TestCase(WfTaskType.object_modify, false)]
+        public async Task ExecutePolicyCheck_ChecksObjectOnlyTicket(WfTaskType taskType, bool expected)
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler(), null, true);
             WfTicket ticket = CreateTicket(new WfReqTask
@@ -3386,7 +3386,26 @@ namespace FWO.Test
             Task<bool> task = (Task<bool>)GetPrivateMethod("ExecutePolicyCheck").Invoke(handler, arguments.ToArray())!;
             bool result = await task;
 
-            Assert.That(result, Is.True);
+            Assert.That(result, Is.EqualTo(expected));
+        }
+
+        [TestCase(RequestAction.create, false)]
+        [TestCase(RequestAction.delete, true)]
+        public async Task ExecutePolicyCheck_GroupChangeOnlyTicketIsCompliantOnlyForRemovals(RequestAction memberAction, bool expected)
+        {
+            ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler(), null, true);
+            WfTicket ticket = CreateTicket(new WfReqTask
+            {
+                Id = 27,
+                TaskType = WfTaskType.group_modify.ToString(),
+                AdditionalInfo = "{\"GrpName\":\"app-servers\"}",
+                Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), RequestAction = memberAction.ToString(), IpString = "10.0.0.1/32" }]
+            });
+            List<object?> arguments = [new List<int> { 5 }, "policy_check", ticket, WfObjectScopes.Ticket];
+
+            bool result = await (Task<bool>)GetPrivateMethod("ExecutePolicyCheck").Invoke(handler, arguments.ToArray())!;
+
+            Assert.That(result, Is.EqualTo(expected));
         }
 
         [Test]
@@ -3648,6 +3667,14 @@ namespace FWO.Test
             ActionHandler handler = new(apiConn, wfHandler, null, true);
             await handler.Init();
             WfReqTask eligibleTask = CreateEligibleRequestTask(15);
+            // the requested rule uses the modified group, so the group change is covered by the check
+            eligibleTask.Elements.Add(new WfReqElement
+            {
+                Field = ElemFieldType.source.ToString(),
+                IpString = "192.0.2.10/32",
+                Name = "app-server-1",
+                GroupName = "app-servers"
+            });
             WfReqTask ineligibleTask = new()
             {
                 Id = 16,

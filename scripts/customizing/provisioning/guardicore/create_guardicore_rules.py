@@ -20,10 +20,13 @@ try:
         GuardicoreConfig,
         JsonDict,
         JsonList,
+        add_secret_argument,
         apply_ssl_settings,
+        build_policy_label_value,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
+        resolve_secret_argument,
         resolve_ssl_verification_settings,
         run_graphql_query,
     )
@@ -34,10 +37,13 @@ except ModuleNotFoundError:
         GuardicoreConfig,
         JsonDict,
         JsonList,
+        add_secret_argument,
         apply_ssl_settings,
+        build_policy_label_value,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
+        resolve_secret_argument,
         resolve_ssl_verification_settings,
         run_graphql_query,
     )
@@ -68,6 +74,7 @@ try:
         collect_ports_and_protocols_by_protocol,
         extract_connection_policy_groups,
         extract_services,
+        get_provisioning_skip_reason,
     )
 except ModuleNotFoundError:
     from guardicore_connection_data import (  # type: ignore[import-not-found]
@@ -76,6 +83,7 @@ except ModuleNotFoundError:
         collect_ports_and_protocols_by_protocol,
         extract_connection_policy_groups,
         extract_services,
+        get_provisioning_skip_reason,
     )
 
 DEFAULT_GUARDICORE_API_V4_BASE_ENDPOINT: str = "/api/v4.0/"
@@ -98,6 +106,7 @@ class RuleBuildResult:
 class AppRoleResolution:
     label_ids: list[str]
     missing_labels: list[str]
+    ambiguous_labels: list[str]
 
 
 def parse_app_ids(value: str) -> list[str]:
@@ -125,9 +134,9 @@ def parse_app_ids(value: str) -> list[str]:
 def parse_args() -> argparse.Namespace:  # pragma: no cover
     parser = argparse.ArgumentParser(description="Create Guardicore rules from FWO active connections")
     parser.add_argument("--fwo-graphql-url", required=True, help="Hasura GraphQL endpoint URL")
-    parser.add_argument("--fwo-jwt", help="JWT for FWO GraphQL calls (skips login if provided)")
+    add_secret_argument(parser, "--fwo-jwt", "FWO_JWT", "JWT for FWO GraphQL calls (skips login if provided)")
     parser.add_argument("--fwo-user", help="FWO username (used if --fwo-jwt not provided)")
-    parser.add_argument("--fwo-password", help="FWO password (used if --fwo-jwt not provided)")
+    add_secret_argument(parser, "--fwo-password", "FWO_PASSWORD", "FWO password (used if --fwo-jwt not provided)")
     parser.add_argument("--fwo-middleware-url", help="FWO middleware base URL for login")
     parser.add_argument("--fwo-role", default=DEFAULT_FWO_ROLE, help="Hasura role for the GraphQL call")
     parser.add_argument(
@@ -140,11 +149,13 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
         required=True,
         help="Guardicore base URL, e.g. https://x.y.z",
     )
-    parser.add_argument("--guardicore-token", help="Bearer token for Guardicore API")
+    add_secret_argument(parser, "--guardicore-token", "GUARDICORE_TOKEN", "Bearer token for Guardicore API")
     parser.add_argument("--guardicore-user", help="Guardicore username (used if --guardicore-token not provided)")
-    parser.add_argument(
+    add_secret_argument(
+        parser,
         "--guardicore-password",
-        help="Guardicore password (used if --guardicore-token not provided)",
+        "GUARDICORE_PASSWORD",
+        "Guardicore password (used if --guardicore-token not provided)",
     )
     parser.add_argument(
         "--default-ip-protocol",
@@ -160,6 +171,11 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
         "--action",
         default="ALLOW",
         help="Guardicore action value",
+    )
+    parser.add_argument(
+        "--include-unrequested",
+        action="store_true",
+        help="Also provision connections that were not requested on the firewalls through the FWO workflow",
     )
     parser.add_argument(
         "--dry-run",
@@ -198,6 +214,15 @@ def parse_args() -> argparse.Namespace:  # pragma: no cover
     )
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="HTTP timeout in seconds")
     return parser.parse_args()
+
+
+def resolve_secret_arguments(args: argparse.Namespace) -> None:
+    """Read the secrets from their files, environment variables or a prompt when not given on the command line."""
+    fwo_jwt = resolve_secret_argument(args, "--fwo-jwt", "FWO_JWT")
+    resolve_secret_argument(args, "--fwo-password", "FWO_PASSWORD", None if fwo_jwt else "FWO password: ")
+    guardicore_token = resolve_secret_argument(args, "--guardicore-token", "GUARDICORE_TOKEN")
+    guardicore_prompt = None if guardicore_token else "Guardicore password: "
+    resolve_secret_argument(args, "--guardicore-password", "GUARDICORE_PASSWORD", guardicore_prompt)
 
 
 def require_login_fields(args: argparse.Namespace) -> None:
@@ -321,30 +346,41 @@ def resolve_approle_labels(
     connection_approles: list[JsonDict],
     approle_id_map: dict[str, list[str]],
 ) -> AppRoleResolution:
+    """
+    Return the Guardicore label ids of the given AppRoles and NetworkAreas of a connection.
+
+    A group is found only by the full label value built from its owner, name and id string (see
+    build_policy_label_value), never by its name or id string alone: these are free text of the modellers and could
+    equal those of another application. Groups without label are listed as missing, groups whose value names more than
+    one label as ambiguous.
+    """
     label_ids: set[str] = set()
     missing_labels: set[str] = set()
+    ambiguous_labels: set[str] = set()
 
     for connection_approle in connection_approles:
         nwgroup = connection_approle.get("nwgroup")
         if not isinstance(nwgroup, dict):
             continue
         nwgroup_dict = cast("JsonDict", nwgroup)
-        id_string = nwgroup_dict.get("id_string")
-        name = nwgroup_dict.get("name")
-
-        matched_label_ids: list[str] | None = None
-        if isinstance(id_string, str) and id_string.strip():
-            matched_label_ids = approle_id_map.get(id_string.strip())
-        if not matched_label_ids and isinstance(name, str) and name.strip():
-            matched_label_ids = approle_id_map.get(name.strip())
-        if matched_label_ids:
+        label_value = build_policy_label_value(nwgroup_dict.get("owner"), nwgroup_dict)
+        matched_label_ids: set[str] = set(approle_id_map.get(label_value, [])) if label_value else set()
+        if len(matched_label_ids) == 1:
             label_ids.update(matched_label_ids)
+        elif matched_label_ids:
+            ambiguous_labels.add(cast("str", label_value))
         else:
-            identifier = format_approle_identifier(name, id_string)
+            identifier = label_value or format_approle_identifier(
+                nwgroup_dict.get("name"), nwgroup_dict.get("id_string")
+            )
             if identifier:
                 missing_labels.add(identifier)
 
-    return AppRoleResolution(label_ids=sorted(label_ids), missing_labels=sorted(missing_labels))
+    return AppRoleResolution(
+        label_ids=sorted(label_ids),
+        missing_labels=sorted(missing_labels),
+        ambiguous_labels=sorted(ambiguous_labels),
+    )
 
 
 def to_guardicore_or_labels(label_ids: list[str]) -> list[dict[str, list[str]]]:
@@ -397,6 +433,17 @@ def build_rule_payload(
         destination_approles,
         approle_id_map,
     )
+
+    source_ambiguous = source_resolution.ambiguous_labels
+    destination_ambiguous = destination_resolution.ambiguous_labels
+    if source_ambiguous or destination_ambiguous:
+        return RuleBuildResult(
+            payloads=[],
+            skip_reason=(
+                "ambiguous Guardicore AppRole/NetworkArea labels (more than one label with this value): "
+                f"source={source_ambiguous}, destination={destination_ambiguous}"
+            ),
+        )
 
     source_missing = source_resolution.missing_labels
     destination_missing = destination_resolution.missing_labels
@@ -624,6 +671,11 @@ def process_connections(
     skipped = 0
     created_rulesets: set[str] = set()
     for connection in connections:
+        provisioning_skip_reason: str | None = get_provisioning_skip_reason(connection, args.include_unrequested)
+        if provisioning_skip_reason:
+            skipped += 1
+            log_skipped_connection(logger, connection, provisioning_skip_reason)
+            continue
         result = build_rule_payload(
             connection=connection,
             approle_id_map=approle_id_map,
@@ -667,6 +719,7 @@ def main() -> int:  # pragma: no cover
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     logger = logging.getLogger(__name__)
     args = parse_args()
+    resolve_secret_arguments(args)
 
     try:
         require_login_fields(args)

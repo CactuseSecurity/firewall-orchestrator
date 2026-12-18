@@ -9,13 +9,34 @@
 # so they are set here: without them a strict validator - a TLS inspection
 # appliance or an embedded stack - may refuse this anchor, which is precisely the
 # kind of peer internalca_key_type exists to accommodate.
+#
+# A new CA gets pathlen:0: it only signs leaves, so a certificate it issued can never act as
+# a CA itself. An existing CA keeps the constraints it was created with - changing them would
+# re-issue the trust anchor of every installation on upgrade; a reset re-creates it with pathlen:0.
+- name: Check for an existing CA certificate to keep its constraints
+  stat:
+    path: "{{ internalca_generate_ca_certificate }}"
+  register: internalca_generate_ca_existing_certificate
+  become: true
+
+- name: Read the constraints of the existing CA certificate
+  community.crypto.x509_certificate_info:
+    path: "{{ internalca_generate_ca_certificate }}"
+  register: internalca_generate_ca_existing_info
+  become: true
+  when:
+    - internalca_generate_ca_existing_certificate.stat.exists
+    - not (internalca_generate_ca_force | bool)
+
 - name: Generate internal CA signing request
   community.crypto.openssl_csr:
     path: "{{ internalca_generate_ca_csr }}"
     privatekey_path: "{{ internalca_generate_ca_private_key }}"
     common_name: "{{ internalca_generate_ca_common_name }}"
-    basic_constraints:
-      - CA:TRUE
+    basic_constraints: >-
+      {{ internalca_generate_ca_existing_info.basic_constraints
+         if internalca_generate_ca_existing_info.basic_constraints is defined
+         else ['CA:TRUE', 'pathlen:0'] }}
     basic_constraints_critical: true
     key_usage:
       - keyCertSign

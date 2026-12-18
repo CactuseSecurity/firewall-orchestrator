@@ -199,10 +199,7 @@ namespace FWO.Services.Workflow
             foreach (var implTask in ActReqTask.ImplementationTasks)
             {
                 implTask.StateId = ActReqTask.StateId;
-                if (dbAcc != null)
-                {
-                    await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket);
-                }
+                await PersistImplTaskState(implTask, null, triggerActions, storedTicket);
             }
         }
 

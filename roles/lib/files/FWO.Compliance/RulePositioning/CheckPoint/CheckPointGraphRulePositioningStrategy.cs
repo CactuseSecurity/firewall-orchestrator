@@ -18,6 +18,7 @@ namespace FWO.Compliance.RulePositioning.CheckPoint;
 /// <summary>Calculates the generic graph-only Check Point rule position.</summary>
 public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStrategy
 {
+    private const string kCalculationWorkKind = "check point graph position";
     private readonly IRulebaseGraphSnapshotReader graphReader;
     private readonly ICheckPointGraphPositioningRecipeCatalog recipeCatalog;
     /// <summary>Executes validated graph-only recipes.</summary>
@@ -70,35 +71,11 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
                 return MapGraphFailure(graphResult);
             }
 
-            CheckPointGraphRecipeSelectionResult selectionResult = recipeCatalog.SelectRecipe(algorithm);
-            if (!selectionResult.TryGetValue(out PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>? recipe))
-            {
-                return MapSelectionFailure(selectionResult);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            CheckPointPositioningContext checkPointContext = new(context, graphValue.Snapshot);
-            PositioningBlockResult<CheckPointBlockValue> executionResult = await recipeExecutor.ExecuteAsync(
-                recipe,
-                checkPointContext,
+            // the position depends only on the graph and the settings, so gateways sharing the graph get it once
+            return await RulePositioningOperationScope.ShareAsync(
+                (kCalculationWorkKind, RulePositioningCalculationKey.Build(context, graphValue)),
+                sharedToken => CalculateForGraphAsync(context, graphValue, sharedToken),
                 cancellationToken);
-            if (executionResult is not PositioningBlockSuccess<CheckPointBlockValue> executionSuccess)
-            {
-                return CheckPointRulePositioningFailureMapper.MapExecutionFailure(
-                    "graph recipe execution",
-                    executionResult);
-            }
-            if (executionSuccess.Value is not CheckPointPositionValue positionValue
-                || positionValue.Position.PositioningAlgorithm != algorithm)
-            {
-                return CheckPointRulePositioningFailureMapper.KnownFailure(
-                    "graph recipe execution result",
-                    RulePositioningFailureCategory.CalculationFailed,
-                    CheckPointStrategyFailureCategory.UnexpectedPositionResult,
-                    "The positioning recipe returned an unexpected result.");
-            }
-
-            return new RulePositioningSuccess(positionValue.Position);
         }
         catch (OperationCanceledException exception)
             when (cancellationToken.IsCancellationRequested
@@ -110,6 +87,45 @@ public sealed class CheckPointGraphRulePositioningStrategy : IRulePositioningStr
         {
             return Failure(RulePositioningFailureCategory.CalculationFailed);
         }
+    }
+
+    /// <summary>Selects and executes the graph-only recipe on the gateway's rulebase graph.</summary>
+    private async Task<RulePositioningResult> CalculateForGraphAsync(
+        RulePositioningContext context,
+        RulebaseGraphReadValue graphValue,
+        CancellationToken cancellationToken)
+    {
+        ProvisioningPositioningAlgorithm algorithm = context.EffectiveSettings.PositioningAlgorithm;
+        CheckPointGraphRecipeSelectionResult selectionResult = recipeCatalog.SelectRecipe(algorithm);
+        if (!selectionResult.TryGetValue(out PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>? recipe))
+        {
+            return MapSelectionFailure(selectionResult);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        CheckPointPositioningContext checkPointContext = new(context, graphValue.Snapshot);
+        PositioningBlockResult<CheckPointBlockValue> executionResult;
+        using (RulePositioningStepTracker.Step("graph recipe execution"))
+        {
+            executionResult = await recipeExecutor.ExecuteAsync(recipe, checkPointContext, cancellationToken);
+        }
+        if (executionResult is not PositioningBlockSuccess<CheckPointBlockValue> executionSuccess)
+        {
+            return CheckPointRulePositioningFailureMapper.MapExecutionFailure(
+                "graph recipe execution",
+                executionResult);
+        }
+        if (executionSuccess.Value is not CheckPointPositionValue positionValue
+            || positionValue.Position.PositioningAlgorithm != algorithm)
+        {
+            return CheckPointRulePositioningFailureMapper.KnownFailure(
+                "graph recipe execution result",
+                RulePositioningFailureCategory.CalculationFailed,
+                CheckPointStrategyFailureCategory.UnexpectedPositionResult,
+                "The positioning recipe returned an unexpected result.");
+        }
+
+        return new RulePositioningSuccess(positionValue.Position);
     }
 
     /// <summary>Maps graph-reader failures to the public positioning contract.</summary>

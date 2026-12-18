@@ -82,19 +82,55 @@ namespace FWO.Services.Flow
 
         /// <summary>
         /// Writes the name changes in batches. A change is only written if the flow object still has the old name, so a
-        /// name changed by someone else since the plan was computed stays. Every rename of a named flow object gets an
-        /// audit log line.
+        /// name changed by someone else since the plan was computed stays. Renames of named flow objects get one audit
+        /// log line per call (<see cref="DescribeAudit"/>); filling in missing names is not audited.
         /// </summary>
         /// <returns>Number of flow objects whose name was written.</returns>
         public async Task<int> ApplyChangesAsync(IReadOnlyList<FlowRenameChange> changes, FlowRenameAudit audit)
         {
-            int updatedCount = 0;
+            List<FlowRenameChange> writtenChanges = [];
             foreach (KindDefinition kind in kKinds)
             {
                 List<FlowRenameChange> changesOfKind = [.. changes.Where(change => change.Kind == kind.Kind)];
-                updatedCount += await SendUpdatesAsync(kind, changesOfKind, audit);
+                writtenChanges.AddRange(await SendUpdatesAsync(kind, changesOfKind));
             }
-            return updatedCount;
+
+            string? auditText = DescribeAudit(writtenChanges, audit);
+            if (auditText != null)
+            {
+                Log.WriteAudit(kLogTitle, auditText, audit.UserName, audit.UserDn, WithSeparatorLine: false);
+            }
+            return writtenChanges.Count;
+        }
+
+        /// <summary>
+        /// Builds the audit text for written name changes: the old and new name if a single named flow object was
+        /// renamed, otherwise one summary with the counts per kind, so a bulk rename does not write thousands of lines.
+        /// </summary>
+        /// <returns>The audit text, or null if no named flow object was renamed.</returns>
+        internal static string? DescribeAudit(IReadOnlyList<FlowRenameChange> writtenChanges, FlowRenameAudit audit)
+        {
+            List<FlowRenameChange> renames = [.. writtenChanges.Where(change => change.Reason != FlowRenameReason.MissingName)];
+            if (renames.Count == 0)
+            {
+                return null;
+            }
+            if (renames.Count == 1)
+            {
+                FlowRenameChange rename = renames[0];
+                return $"Flow {GetDefinition(rename.Kind).Label} {rename.Id} renamed from \"{rename.OldName}\" to \"{rename.NewName}\" " +
+                    $"(name {DescribeReason(rename.Reason)}, {audit.Trigger})";
+            }
+
+            List<string> countsPerKind = [.. kKinds
+                .Select(kind => (kind.Label, Count: renames.Count(change => change.Kind == kind.Kind)))
+                .Where(item => item.Count > 0)
+                .Select(item => $"{item.Count} {item.Label}s")];
+            int chosenByHandCount = renames.Count(change => change.Reason == FlowRenameReason.ChosenByHand);
+            int filledCount = writtenChanges.Count - renames.Count;
+            string filledText = filledCount > 0 ? $"; {filledCount} missing names filled in" : "";
+            return $"{renames.Count} flow objects renamed ({string.Join(", ", countsPerKind)}; " +
+                $"{chosenByHandCount} of them had a name chosen by hand{filledText}, {audit.Trigger})";
         }
 
         /// <summary>
@@ -208,11 +244,14 @@ namespace FWO.Services.Flow
             return fromMappedObject ? FlowRenameReason.FromMappedObject : FlowRenameReason.ChosenByHand;
         }
 
-        private async Task<int> SendUpdatesAsync(KindDefinition kind, List<FlowRenameChange> changes, FlowRenameAudit audit)
+        /// <summary>
+        /// Sends the name changes of one kind and returns those that were written.
+        /// </summary>
+        private async Task<List<FlowRenameChange>> SendUpdatesAsync(KindDefinition kind, List<FlowRenameChange> changes)
         {
             if (changes.Count == 0)
             {
-                return 0;
+                return [];
             }
 
             List<object> payload = [.. changes.Select(change => CreateUpdate(kind, change))];
@@ -227,16 +266,15 @@ namespace FWO.Services.Flow
                 kind.Mutation, new { updates = payload }, chunkingOptions: chunkingOptions) ?? [];
 
             // update_*_many answers one result per update, in the order of the updates
-            int updatedCount = 0;
+            List<FlowRenameChange> writtenChanges = [];
             for (int index = 0; index < changes.Count && index < results.Count; index++)
             {
                 if (results[index].AffectedRows > 0)
                 {
-                    updatedCount += results[index].AffectedRows;
-                    WriteAuditLine(kind, changes[index], audit);
+                    writtenChanges.Add(changes[index]);
                 }
             }
-            return updatedCount;
+            return writtenChanges;
         }
 
         /// <summary>
@@ -252,18 +290,6 @@ namespace FWO.Services.Flow
                 [kNameColumn] = nameCondition
             };
             return new { where, _set = new { name = change.NewName } };
-        }
-
-        private static void WriteAuditLine(KindDefinition kind, FlowRenameChange change, FlowRenameAudit audit)
-        {
-            if (change.Reason == FlowRenameReason.MissingName)
-            {
-                return;
-            }
-            Log.WriteAudit(kLogTitle,
-                $"Flow {kind.Label} {change.Id} renamed from \"{change.OldName}\" to \"{change.NewName}\" " +
-                $"(name {DescribeReason(change.Reason)}, {audit.Trigger})",
-                audit.UserName, audit.UserDn, WithSeparatorLine: false);
         }
 
         private static string DescribeReason(FlowRenameReason reason)

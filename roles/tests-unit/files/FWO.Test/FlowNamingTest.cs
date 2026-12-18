@@ -228,6 +228,46 @@ namespace FWO.Test
         }
 
         [Test]
+        public void DescribeAudit_FillingMissingNamesIsNotAudited()
+        {
+            List<FlowRenameChange> written = [new(FlowNamingKind.NetworkObject, 1, null, "from-3", FlowRenameReason.MissingName, 3)];
+
+            Assert.That(FlowNaming.DescribeAudit(written, kAudit), Is.Null);
+            Assert.That(FlowNaming.DescribeAudit([], kAudit), Is.Null);
+        }
+
+        [Test]
+        public void DescribeAudit_SingleRenameNamesOldAndNewName()
+        {
+            List<FlowRenameChange> written =
+            [
+                new(FlowNamingKind.NetworkObject, 1, null, "from-3", FlowRenameReason.MissingName, 3),
+                new(FlowNamingKind.ServiceGroup, 42, "my-name", "web", FlowRenameReason.ChosenByHand, 3)
+            ];
+
+            string? text = FlowNaming.DescribeAudit(written, kAudit);
+
+            Assert.That(text, Is.EqualTo("Flow service group 42 renamed from \"my-name\" to \"web\" (name chosen by hand, test)"));
+        }
+
+        [Test]
+        public void DescribeAudit_BulkRenameWritesOneSummary()
+        {
+            List<FlowRenameChange> written =
+            [
+                new(FlowNamingKind.NetworkObject, 1, null, "a", FlowRenameReason.MissingName, 3),
+                new(FlowNamingKind.NetworkObject, 2, "old-2", "b", FlowRenameReason.FromMappedObject, 3),
+                new(FlowNamingKind.NetworkObject, 3, "old-3", "c", FlowRenameReason.ChosenByHand, 3),
+                new(FlowNamingKind.TimeObject, 4, "old-4", "d", FlowRenameReason.FromMappedObject, 3)
+            ];
+
+            string? text = FlowNaming.DescribeAudit(written, kAudit);
+
+            Assert.That(text, Is.EqualTo("3 flow objects renamed (2 network objects, 1 time objects; " +
+                "1 of them had a name chosen by hand; 1 missing names filled in, test)"));
+        }
+
+        [Test]
         public async Task ApplyChanges_DoesNotCountObjectsRenamedInTheMeantime()
         {
             FlowNamingTestApiConn apiConn = CreateMixedApiConn();

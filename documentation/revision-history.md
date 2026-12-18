@@ -17,7 +17,7 @@
 - flow naming feature: existing flow objects can be renamed after a ranking or leading-object change (#5902)
   - "Rename flow objects" on Settings > Flow > General (replaces "Recalculate flow names") lists the name changes of the ranking shown, with the count per mode: soft renames only flow objects whose name equals the name of a mapped object, hard also names chosen by hand and asks first; after saving a changed ranking the dialog opens by itself if names would change
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
-  - a name is only written if the flow object still has the old name, and every rename of a named flow object is written to the audit log; the flow sync still only fills missing names
+  - a name is only written if the flow object still has the old name, and renaming named flow objects writes one audit log line (old and new name for a single object, otherwise a summary with the counts per kind); the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
 
 ## 10.3.0 - Unreleased

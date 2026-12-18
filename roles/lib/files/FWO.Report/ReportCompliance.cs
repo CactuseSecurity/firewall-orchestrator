@@ -629,7 +629,7 @@ namespace FWO.Report
         {
             bool showRule = true;
 
-            if (rule.Compliance == ComplianceViolationType.None || rule.Action != RuleActions.Accept)
+            if (rule.Compliance == ComplianceViolationType.None || !RuleActions.IsPermittingAction(rule.Action))
             {
                 showRule = false;
             }

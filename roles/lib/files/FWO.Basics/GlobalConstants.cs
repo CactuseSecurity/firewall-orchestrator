@@ -283,11 +283,26 @@ namespace FWO.Basics
         public const string Drop = "drop";
 
         /// <summary>
+        /// Check Point parent rule that hands matching traffic to an inline layer; the rules of that layer decide.
+        /// </summary>
+        public const string InnerLayer = "inner layer";
+
+        /// <summary>
         /// Returns whether the normalized action name blocks traffic.
         /// </summary>
         public static bool IsDropAction(string? action)
         {
             return action == Drop || action == Reject || action == Deny;
+        }
+
+        /// <summary>
+        /// Returns whether a rule with this normalized action lets matching traffic pass, as accept does. Besides accept these
+        /// are e.g. inform, ask, client auth or permit. Drop actions do not, nor does an inner layer parent rule, whose
+        /// inline layer decides; a rule without action is not regarded as permitting either.
+        /// </summary>
+        public static bool IsPermittingAction(string? action)
+        {
+            return !string.IsNullOrEmpty(action) && !IsDropAction(action) && action != InnerLayer;
         }
     }
 

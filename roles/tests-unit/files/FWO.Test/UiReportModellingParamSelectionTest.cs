@@ -205,6 +205,57 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task AUserWithoutOwnAppsKeepsNoPreselectedForeignOwner()
+        {
+            await using BunitContext context = CreateModellerContext([]);
+            ModellingFilter modellingFilter = new() { SelectedOwner = new FwoOwner { Id = 2, Name = "foreign app" } };
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderSelection(context, modellingFilter, 2);
+
+            // the owner dropdown may put back its empty placeholder, but never the foreign owner
+            ReportModellingParamSelection selection = wrapper.FindComponent<ReportModellingParamSelection>().Instance;
+            wrapper.WaitForState(() => (bool)typeof(ReportModellingParamSelection)
+                .GetField("Initialized", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(selection)!, TimeSpan.FromSeconds(5));
+            Assert.That(modellingFilter.SelectedOwners.Select(owner => owner.Id), Is.Empty.Or.All.EqualTo(0));
+        }
+
+        [Test]
+        public async Task APreselectedForeignOwnerIsReplacedByAnOwnApp()
+        {
+            await using BunitContext context = CreateModellerContext([new() { Id = 1, Name = "own app" }]);
+            ModellingFilter modellingFilter = new() { SelectedOwner = new FwoOwner { Id = 2, Name = "foreign app" } };
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderSelection(context, modellingFilter, 2);
+
+            wrapper.WaitForAssertion(() => Assert.That(modellingFilter.SelectedOwners.Select(owner => owner.Id), Is.EqualTo((List<int>)[1])));
+        }
+
+        private static BunitContext CreateModellerContext(List<FwoOwner> ownApps)
+        {
+            BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Modeller));
+            context.Services.AddSingleton<ApiConnection>(new ReportModellingParamSelectionTestApiConn(ownApps));
+            context.Services.AddScoped<DomEventService>();
+            SimulatedUserConfig userConfig = new() { User = { Roles = [Roles.Modeller] } };
+            userConfig.User.Ownerships = [.. ownApps.Select(owner => owner.Id)];
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            return context;
+        }
+
+        private static IRenderedComponent<CascadingAuthenticationState> RenderSelection(BunitContext context, ModellingFilter modellingFilter, int? injectedAppId)
+        {
+            return context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<ReportModellingParamSelection>(childParameters => childParameters
+                    .Add(p => p.ModellingFilter, modellingFilter)
+                    .Add(p => p.InjectedAppId, injectedAppId)
+                    .Add(p => p.ReportType, ReportType.Connections)));
+        }
+
         private static object? InvokePrivateMethod(object instance, string methodName, params object?[] args)
         {
             MethodInfo? method = instance.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance);

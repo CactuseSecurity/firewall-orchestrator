@@ -91,5 +91,29 @@ namespace FWO.Test
                 Assert.That(fallback, Is.EqualTo(TimeSpan.FromHours(1)));
             });
         }
+
+        [TestCase(3, "Days", 72)]
+        [TestCase(4, "Hours", 12)]
+        public async Task GetSessionMaxLifetimeAsync_IsNeverShorterThanTheRefreshTokenLifetime(int configuredValue, string configuredUnit, int expectedHours)
+        {
+            ApiConnection apiConnection = Substitute.For<ApiConnection>();
+            apiConnection.SendQueryAsync<List<ConfExpirationTime>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { ExpirationValue = configuredValue }]);
+            apiConnection.SendQueryAsync<List<ConfigItem>>(Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<string?>())
+                .Returns([new() { Value = configuredUnit }]);
+            TokenLifetimeProvider provider = new TwelveHourRefreshLifetimeProvider();
+
+            TimeSpan sessionLifetime = await provider.GetSessionMaxLifetimeAsync(apiConnection);
+
+            Assert.That(sessionLifetime, Is.EqualTo(TimeSpan.FromHours(expectedHours)));
+        }
+
+        private sealed class TwelveHourRefreshLifetimeProvider : TokenLifetimeProvider
+        {
+            public override Task<TimeSpan> GetRefreshTokenLifetimeAsync(ApiConnection apiConnection)
+            {
+                return Task.FromResult(TimeSpan.FromHours(12));
+            }
+        }
     }
 }

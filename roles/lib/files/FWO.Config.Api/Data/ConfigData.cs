@@ -43,8 +43,23 @@ namespace FWO.Config.Api.Data
         [JsonProperty("maxMessages"), JsonPropertyName("maxMessages"), UserConfigData]
         public int MaxMessages { get; set; } = 3;
 
+        /// <summary>
+        /// Page size used when no positive elements per fetch is configured.
+        /// </summary>
+        public const int kDefaultElementsPerFetch = 100;
+
+        private int elementsPerFetch = kDefaultElementsPerFetch;
+
+        /// <summary>
+        /// Number of elements fetched with one query when paging. A value below 1 is replaced by
+        /// <see cref="kDefaultElementsPerFetch"/>, as a page size of 0 would never advance the paging.
+        /// </summary>
         [JsonProperty("elementsPerFetch"), JsonPropertyName("elementsPerFetch"), UserConfigData]
-        public int ElementsPerFetch { get; set; } = 100;
+        public int ElementsPerFetch
+        {
+            get => elementsPerFetch;
+            set => elementsPerFetch = value > 0 ? value : kDefaultElementsPerFetch;
+        }
 
         [JsonProperty("maxInitialFetchesRightSidebar"), JsonPropertyName("maxInitialFetchesRightSidebar")]
         public int MaxInitialFetchesRightSidebar { get; set; } = 10;
@@ -372,6 +387,17 @@ namespace FWO.Config.Api.Data
 
         [JsonProperty("refreshTokenLifetimeUnit"), JsonPropertyName("refreshTokenLifetimeUnit")]
         public TokenLifetimeUnit RefreshTokenLifetimeUnit { get; set; } = TokenLifetimeUnit.Days;
+
+        /// <summary>
+        /// Maximum duration of a session from its login, together with <see cref="SessionMaxLifetimeUnit"/>: refreshing
+        /// the tokens does not extend a session beyond it. Never shorter than the refresh-token lifetime.
+        /// </summary>
+        [JsonProperty("sessionMaxLifetime"), JsonPropertyName("sessionMaxLifetime")]
+        public int SessionMaxLifetime { get; set; } = 1;
+
+        /// <summary>Unit of <see cref="SessionMaxLifetime"/>.</summary>
+        [JsonProperty("sessionMaxLifetimeUnit"), JsonPropertyName("sessionMaxLifetimeUnit")]
+        public TokenLifetimeUnit SessionMaxLifetimeUnit { get; set; } = TokenLifetimeUnit.Days;
 
         [JsonProperty("reportingPersonalPreferredCollapseState"), JsonPropertyName("reportingPersonalPreferredCollapseState"), UserConfigData]
         public PreferredCollapseState ReportingPersonalPreferredCollapseState { get; set; } = PreferredCollapseState.Collapsed;

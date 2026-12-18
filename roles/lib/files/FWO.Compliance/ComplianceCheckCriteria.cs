@@ -29,9 +29,9 @@ namespace FWO.Compliance
             resolvedSources = TryFilterDynamicAndDomainObjects(resolvedSources);
             resolvedDestinations = TryFilterDynamicAndDomainObjects(resolvedDestinations);
 
-            // Check only accept rules for assessability.
+            // Check only rules that let traffic pass for assessability.
 
-            if (rule.Action == RuleActions.Accept)
+            if (RuleActions.IsPermittingAction(rule.Action))
             {
                 foreach (NetworkObject networkObject in resolvedSources.Concat(resolvedDestinations))
                 {
@@ -84,7 +84,8 @@ namespace FWO.Compliance
         {
             bool ruleIsCompliant = true;
 
-            if (rule.Action == RuleActions.Accept)
+            // every action that lets traffic pass (accept, inform, ask, client auth, ...) has to meet the criteria
+            if (RuleActions.IsPermittingAction(rule.Action))
             {
                 // Resolve network locations
 

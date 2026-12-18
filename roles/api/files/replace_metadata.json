@@ -22190,7 +22190,8 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at"
                     ]
                   },
                   "comment": ""
@@ -22206,7 +22207,8 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at"
                     ],
                     "filter": {}
                   },
@@ -22218,7 +22220,11 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
-                      "revoked_at"
+                      "revoked_at",
+                      "token_hash",
+                      "created_at",
+                      "expires_at",
+                      "session_started_at"
                     ],
                     "filter": {},
                     "check": {}
@@ -25102,7 +25108,20 @@
                     "computed_fields": [
                       "rule_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        },
+                        {
+                          "rule_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -25307,7 +25326,23 @@
                       "rule_id",
                       "rule_uid"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "_and": [
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        },
+                        {
+                          "rule_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
+                    "computed_fields": [
+                      "rule_relevant_for_tenant"
+                    ]
                   },
                   "comment": ""
                 }
@@ -26141,7 +26176,22 @@
                     "computed_fields": [
                       "rule_from_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "rule": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "rule_from_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -28071,7 +28121,22 @@
                     "computed_fields": [
                       "rule_to_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "rule": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "rule_to_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -40150,6 +40215,21 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "workflow_configuration_phases",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "task_type": "task_type"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "workflow_configuration_phase",
+                        "schema": "request"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -40178,6 +40258,46 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
                           }
                         }
                       ]
@@ -40836,6 +40956,51 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "_not": {
+                            "impltasks": {}
                           }
                         }
                       ]

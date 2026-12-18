@@ -105,6 +105,9 @@
 - name: certificate ownership testing
   import_tasks: test-certificate-ownership.yml
 
+- name: installer settings location testing
+  import_tasks: test-install-settings-location.yml
+
 - name: internal CA reset testing
   import_tasks: test-internal-ca-reset.yml
   when:

@@ -1,6 +1,7 @@
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using NUnit.Framework;
@@ -74,9 +75,44 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task ChangePasswordSendsTheRefreshTokenOfTheCurrentSession()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                ChangePasswordResponse = CreateStringResponse(HttpStatusCode.OK, "")
+            };
+            TokenService tokenService = new(middlewareClient, new MockProtectedSessionStorage());
+            await tokenService.SetTokenPair(new TokenPair { AccessToken = "access", RefreshToken = "current-session-token" });
+            PasswordChanger changer = new(middlewareClient, tokenService);
+
+            string result = await changer.ChangePassword(BuildInput('O'), BuildInput('N'), BuildInput('N'), CreateUserConfig(), CreateGlobalConfig());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.Empty);
+                Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.EqualTo("current-session-token"));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordWithoutSessionSendsNoRefreshToken()
+        {
+            MockMiddlewareClient middlewareClient = new()
+            {
+                ChangePasswordResponse = CreateStringResponse(HttpStatusCode.OK, "")
+            };
+            PasswordChanger changer = new(middlewareClient, new TokenService(middlewareClient, new MockProtectedSessionStorage()));
+
+            await changer.ChangePassword(BuildInput('O'), BuildInput('N'), BuildInput('N'), CreateUserConfig(), CreateGlobalConfig());
+
+            Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.Empty);
+        }
+
+        [TestCase(HttpStatusCode.FailedDependency, "error", "E5416")]
         [TestCase(HttpStatusCode.InternalServerError, "error", "internal error")]
         [TestCase(HttpStatusCode.OK, null, "internal error")]
-        public async Task ChangePasswordReturnsInternalErrorForFailedOrEmptyMiddlewareResponse(HttpStatusCode statusCode, string? responseData, string expectedError)
+        public async Task ChangePasswordReportsFailedOrEmptyMiddlewareResponse(HttpStatusCode statusCode, string? responseData, string expectedError)
         {
             MockMiddlewareClient middlewareClient = new()
             {

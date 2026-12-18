@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
@@ -39,18 +40,12 @@ namespace FWO.Middleware.Server.Controllers
         private const string kRevokeLogCategory = "Token Revoke";
         private const string kSessionCheckLogCategory = "Session Check";
         private static readonly string[] kRefreshTokenErrors = [SessionCheckParameters.kRefreshTokenDescription];
+        private const string kSessionExpiredMessage = "The session has reached its maximum lifetime, please log in again";
         private static readonly string[] kClientAddressErrors = [AuthenticationTokenGetOptions.kClientAddressDescription];
         private const string kClientAddressPath = "options.clientAddress";
         private const string kLoginLogCategory = "User Authentication";
         private const string kTokenGenerationLogCategory = "Token Generation";
         private const string kLoginParametersRequired = "Login parameters are required.";
-
-        private enum RefreshTokenConsumptionState
-        {
-            NotAttempted,
-            MayBeConsumed,
-            Consumed
-        }
 
         /// <summary>
         /// Constructor needing jwt writer, ldap list, connection and the login throttle
@@ -548,18 +543,15 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="refreshToken">Raw refresh token supplied by the caller.</param>
         /// <returns>
         /// The new token pair, 401 if the token is invalid or already consumed, or 503 if
-        /// the API could not be reached before the token was consumed.
+        /// the API could not be reached before or during rotation.
         /// </returns>
         private async Task<ActionResult<TokenPair>> RefreshTokenCore(string refreshToken)
         {
-            // Track the consuming call separately from confirmed consumption because a
-            // connection failure during the mutation cannot reveal whether it committed.
-            RefreshTokenConsumptionState consumptionState = RefreshTokenConsumptionState.NotAttempted;
+            // Only a transport failure during the conditional update leaves the rotation outcome unknown.
+            string? rotatingUser = null;
 
-            // Captured as soon as the user is known so that the audit trail can name whose
-            // session ended even when the failure happens later, outside the scope the user
-            // is declared in.
-            string auditIdentity = "";
+            // Owner of the token, known once it is validated, so that a disabled account can end all of its sessions.
+            int tokenUserId = 0;
 
             try
             {
@@ -571,6 +563,15 @@ namespace FWO.Middleware.Server.Controllers
                 if (tokenInfo == null)
                 {
                     return Unauthorized("Invalid or expired refresh token");
+                }
+                tokenUserId = tokenInfo.UserId;
+
+                // refreshing must not extend a session beyond its maximum lifetime counted from the login
+                if (await authManager.GetSessionEnd(tokenInfo.SessionStart) <= DateTime.UtcNow)
+                {
+                    await authManager.RevokeRefreshToken(refreshToken);
+                    WriteAudit(nameof(RefreshToken), $"Refresh refused for local user id {tokenUserId}: the session started at {tokenInfo.SessionStart:u} has reached its maximum lifetime.");
+                    return Unauthorized(kSessionExpiredMessage);
                 }
 
                 UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getUserByDbId, new { userId = tokenInfo.UserId });
@@ -588,30 +589,26 @@ namespace FWO.Middleware.Server.Controllers
                     return Unauthorized("User could not be reconstructed for refresh");
                 }
 
-                auditIdentity = $"User \"{user.Name}\" with DN: \"{user.Dn}\"";
-
-                // Consume the old refresh token exactly once before minting a new pair.
-                consumptionState = RefreshTokenConsumptionState.MayBeConsumed;
-                int revokedTokens = await authManager.RevokeRefreshToken(refreshToken);
-
-                if (revokedTokens != 1)
+                TokenPair newTokens = await authManager.PrepareTokenPair(user, tokenInfo.SessionStart);
+                rotatingUser = $"User \"{user.Name}\" with DN: \"{user.Dn}\"";
+                if (!await authManager.RotateRefreshToken(tokenInfo, refreshToken, newTokens))
                 {
-                    WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} was already consumed or revoked.");
-
+                    WriteAudit(nameof(RefreshToken), $"Refresh token for {rotatingUser} was already consumed, revoked or expired.");
                     return Unauthorized("Invalid or expired refresh token");
                 }
 
-                consumptionState = RefreshTokenConsumptionState.Consumed;
-
-                TokenPair newTokens = await authManager.CreateTokenPair(user);
-
-                WriteAudit(nameof(RefreshToken), $"Successfully rotated auth tokens for {auditIdentity}.");
-
+                WriteAudit(nameof(RefreshToken), $"Successfully rotated auth tokens for {rotatingUser}.");
                 return Ok(newTokens);
             }
             catch (Exception exception) when (ApiReachability.IndicatesUnreachableApi(exception))
             {
-                return UnreachableApiRefreshResult(exception, consumptionState, auditIdentity);
+                Log.WriteError(kRefreshLogCategory, "Could not reach the API while refreshing a token", exception);
+                if (rotatingUser != null)
+                {
+                    WriteAudit(nameof(RefreshToken), $"Refresh token for {rotatingUser} may have been consumed because the API became unreachable during the operation.");
+                }
+                return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                    "The API could not be reached while refreshing the token. Please retry.");
             }
             catch (LoginCapacityException exception)
             {
@@ -619,11 +616,18 @@ namespace FWO.Middleware.Server.Controllers
                 // token that still works and must be told to retry rather than to log in again.
                 return CapacityResult(new LoginCapacityException(exception.Message, StatusCodes.Status503ServiceUnavailable));
             }
+            catch (AccountDisabledException exception)
+            {
+                // The directory disabled, locked or expired the account: no session of the user may continue.
+                WriteAudit(nameof(RefreshToken), $"Refresh refused for local user id {tokenUserId}: {exception.Message}");
+                await new UserSessionRevocation(apiConnection, ldaps).RevokeSessionsOfUser(tokenUserId, $"Account of local user id {tokenUserId} is no longer usable");
+                return Unauthorized(exception.Message);
+            }
             catch (AuthenticationException exception)
             {
                 // The stored user could not be authenticated again in its directory, e.g. because its dn now names
                 // another directory entry. The session has ended, so the client has to log in again.
-                WriteAudit(nameof(RefreshToken), $"Refresh refused for {(auditIdentity == "" ? "a stored user" : auditIdentity)}: {exception.Message}");
+                WriteAudit(nameof(RefreshToken), $"Refresh refused for {(rotatingUser ?? "a stored user")}: {exception.Message}");
                 return Unauthorized(exception.Message);
             }
             catch (Exception ex)
@@ -631,43 +635,6 @@ namespace FWO.Middleware.Server.Controllers
                 Log.WriteError(kRefreshLogCategory, "Failed to refresh token", ex);
                 return BadRequest("The refresh could not be completed.");
             }
-        }
-
-        /// <summary>
-        /// Answers a refresh that failed because the API could not be reached.
-        /// </summary>
-        /// <param name="exception">The failure that indicates the unreachable API.</param>
-        /// <param name="consumptionState">How far the consumption of the refresh token got.</param>
-        /// <param name="auditIdentity">The user of the token for the audit trail, empty if not known yet.</param>
-        /// <returns>401 if the token was consumed, otherwise 503 inviting a retry.</returns>
-        private ObjectResult UnreachableApiRefreshResult(Exception exception, RefreshTokenConsumptionState consumptionState, string auditIdentity)
-        {
-            // The API could not be reached, which is not the caller's fault: answering
-            // 400 tells a client its request was malformed and must not be repeated,
-            // while the truthful answer is that this attempt could not be completed.
-            // Whether it may be repeated depends on how far it got, so say which.
-            Log.WriteError(kRefreshLogCategory, "Could not reach the API while refreshing a token", exception);
-
-            if (consumptionState == RefreshTokenConsumptionState.Consumed)
-            {
-                // Audited like every other terminal outcome of this endpoint: a token
-                // was spent and a session ended, which is exactly what the trail is for.
-                WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} was consumed, but no new token pair could be issued because the API could not be reached.");
-
-                // The token is spent, so it genuinely is invalid now, and 401 is both the
-                // truthful answer and the one a client can act on: a 503 here reads as
-                // retryable, so the client would hold on to a token that cannot work and
-                // reach the login one refresh cycle later than it needs to.
-                return Unauthorized("The refresh token was consumed, but the API could not be reached to issue a new token pair. Please log in again.");
-            }
-
-            if (consumptionState == RefreshTokenConsumptionState.MayBeConsumed)
-            {
-                WriteAudit(nameof(RefreshToken), $"Refresh token for {auditIdentity} may have been consumed because the API became unreachable during the operation.");
-            }
-
-            return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                "The API could not be reached while refreshing the token. Please retry.");
         }
 
         /// <summary>

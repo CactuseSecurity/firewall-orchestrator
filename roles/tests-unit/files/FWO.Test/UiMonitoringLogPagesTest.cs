@@ -148,6 +148,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task MonitorAll_UpdatesPageSizeThroughComponentCallback()
+        {
+            using TestSetup<MonitorAll> setup = RenderComponent<MonitorAll>(RenderApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorAll_ShowsLoadingWhenQueryFails()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.FailQuery = MonitorQueries.getLogEntrys;
+
+            using TestSetup<MonitorAll> setup = RenderComponent<MonitorAll>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastQuery, Is.EqualTo(MonitorQueries.getLogEntrys));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public void MonitorEmailLog_LoadsNotificationLogEntries()
         {
             MonitorTestApiConn apiConn = RenderApiConn();
@@ -355,6 +381,10 @@ namespace FWO.Test
         {
             MonitorTestApiConn apiConn = RenderApiConn();
             apiConn.Alerts.Add(CreateAlert(1));
+            Alert matchedAlert = CreateAlert(2);
+            matchedAlert.AcknowledgedBy = 42;
+            matchedAlert.ManagementId = 7;
+            apiConn.Alerts.Add(matchedAlert);
             apiConn.UiUsers.Add(CreateUiUser(42, "user"));
             apiConn.Managements.Add(CreateManagement(7, "mgm"));
 
@@ -368,10 +398,40 @@ namespace FWO.Test
                 Assert.That(apiConn.LastQueries, Does.Contain(MonitorQueries.getAlerts));
                 Assert.That(apiConn.LastQueries, Does.Contain(AuthQueries.getUsers));
                 Assert.That(apiConn.LastQueries, Does.Contain(DeviceQueries.getManagementNames));
-                Assert.That(GetPrivateField<List<Alert>>(setup.Component, "alertEntrys"), Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<List<Alert>>(setup.Component, "alertEntrys"), Has.Count.EqualTo(2));
                 Assert.That(GetPrivateField<List<UiUser>>(setup.Component, "uiUsers"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<List<Management>>(setup.Component, "managements"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+                Assert.That(setup.Rendered.Markup, Does.Contain("mgm"));
+                Assert.That(setup.Rendered.Markup, Does.Contain("user"));
+            });
+        }
+
+        [Test]
+        public async Task MonitorAlerts_UpdatesPageSizeThroughComponentCallback()
+        {
+            using TestSetup<MonitorAlerts> setup = RenderComponent<MonitorAlerts>(RenderApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorAlerts_ShowsLoadingWhenManagementQueryFails()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.FailQuery = DeviceQueries.getManagementNames;
+
+            using TestSetup<MonitorAlerts> setup = RenderComponent<MonitorAlerts>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.AlertQueryCount, Is.EqualTo(1));
+                Assert.That(apiConn.UserQueryCount, Is.EqualTo(1));
+                Assert.That(apiConn.LastQuery, Is.EqualTo(DeviceQueries.getManagementNames));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
             });
         }
 
@@ -389,6 +449,32 @@ namespace FWO.Test
                 Assert.That(apiConn.LastQuery, Is.EqualTo(MonitorQueries.getImportLogEntrys));
                 Assert.That(GetPrivateField<List<LogEntry>>(setup.Component, "logEntrys"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task MonitorImportLog_UpdatesPageSizeThroughComponentCallback()
+        {
+            using TestSetup<MonitorImportLog> setup = RenderComponent<MonitorImportLog>(RenderApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorImportLog_ShowsLoadingWhenQueryFails()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.FailQuery = MonitorQueries.getImportLogEntrys;
+
+            using TestSetup<MonitorImportLog> setup = RenderComponent<MonitorImportLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastQuery, Is.EqualTo(MonitorQueries.getImportLogEntrys));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
             });
         }
 
@@ -411,6 +497,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task MonitorAppDataImportLog_UpdatesPageSizeThroughComponentCallback()
+        {
+            using TestSetup<MonitorAppDataImportLog> setup = RenderComponent<MonitorAppDataImportLog>(RenderApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorAppDataImportLog_ShowsLoadingWhenQueryFails()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.FailQuery = MonitorQueries.getDataImportLogEntrys;
+
+            using TestSetup<MonitorAppDataImportLog> setup = RenderComponent<MonitorAppDataImportLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastSource, Is.EqualTo(GlobalConst.kImportAppData));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public void MonitorAreaIpDataImportLog_UsesAreaSubnetSource()
         {
             MonitorTestApiConn apiConn = RenderApiConn();
@@ -425,6 +537,32 @@ namespace FWO.Test
                 Assert.That(apiConn.LastSource, Is.EqualTo(GlobalConst.kImportAreaSubnetData));
                 Assert.That(GetPrivateField<List<LogEntry>>(setup.Component, "logEntrys"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task MonitorAreaIpDataImportLog_UpdatesPageSizeThroughComponentCallback()
+        {
+            using TestSetup<MonitorAreaIpDataImportLog> setup = RenderComponent<MonitorAreaIpDataImportLog>(RenderApiConn());
+
+            await setup.Rendered.InvokeAsync(() => setup.Rendered.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+
+            Assert.That(GetPrivateProperty<int>(setup.Component, "PageSize"), Is.EqualTo(35));
+        }
+
+        [Test]
+        public void MonitorAreaIpDataImportLog_ShowsLoadingWhenQueryFails()
+        {
+            MonitorTestApiConn apiConn = RenderApiConn();
+            apiConn.FailQuery = MonitorQueries.getDataImportLogEntrys;
+
+            using TestSetup<MonitorAreaIpDataImportLog> setup = RenderComponent<MonitorAreaIpDataImportLog>(apiConn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.LastSource, Is.EqualTo(GlobalConst.kImportAreaSubnetData));
+                Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
+                Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
             });
         }
 
@@ -504,11 +642,21 @@ namespace FWO.Test
         public string? LastQuery { get; private set; }
         public string? LastSource { get; private set; }
         public bool ThrowNotificationLogQuery { get; set; }
+        public string? FailQuery { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             LastQueries.Add(query);
             LastQuery = query;
+
+            if (query == FailQuery)
+            {
+                if (query == MonitorQueries.getDataImportLogEntrys)
+                {
+                    LastSource = GetVariable<string>(variables, "source");
+                }
+                throw new InvalidOperationException("monitor query failed");
+            }
 
             if (typeof(QueryResponseType) == typeof(List<LogEntry>) && query == MonitorQueries.getLogEntrys)
             {

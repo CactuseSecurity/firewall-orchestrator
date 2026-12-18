@@ -1,8 +1,17 @@
+using Bunit;
+using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Ui.Shared;
+using FWO.Ui.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using NUnit.Framework;
 using System.Reflection;
 using System.Text.Json;
@@ -20,11 +29,20 @@ namespace FWO.Test
             public List<Management> Managements { get; set; } = [];
             public Alert? AlertToReturn { get; set; }
             public int UpdatedId { get; set; }
+            public int DeletedId { get; set; }
+            public int NewId { get; set; }
+            public bool ReturnNullIds { get; set; }
+            public string? ThrowOnQuery { get; set; }
+            public List<Device> Devices { get; set; } = [];
             public List<string> Queries { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
+                if (query == ThrowOnQuery)
+                {
+                    throw new InvalidOperationException("simulated API failure");
+                }
                 object? result = null;
                 if (query == DeviceQueries.getManagementsDetails)
                 {
@@ -37,6 +55,26 @@ namespace FWO.Test
                 else if (query == DeviceQueries.changeManagementState || query == DeviceQueries.changeDeviceState)
                 {
                     result = new ReturnId { UpdatedId = UpdatedId };
+                }
+                else if (query == DeviceQueries.getDeviceDetails)
+                {
+                    result = Devices;
+                }
+                else if (query == DeviceQueries.newManagement || query == DeviceQueries.newDevice)
+                {
+                    result = new ReturnIdWrapper { ReturnIds = ReturnNullIds ? null : [new ReturnId { NewId = NewId }] };
+                }
+                else if (query == DeviceQueries.deleteManagement || query == DeviceQueries.deleteDevice)
+                {
+                    result = new ReturnId { DeletedId = DeletedId };
+                }
+                else if (query == AuthQueries.addDeviceToTenant)
+                {
+                    result = new ReturnIdWrapper();
+                }
+                else if (query == MonitorQueries.acknowledgeAlert)
+                {
+                    result = new ReturnId();
                 }
                 return Task.FromResult((QueryResponseType)result!);
             }
@@ -93,6 +131,173 @@ namespace FWO.Test
         };
 
         private static string ManagementJson(Management management) => JsonSerializer.Serialize(management);
+
+        private static BunitContext CreateRenderContext(AutoDiscoveryApi api, string role = Roles.Admin)
+        {
+            BunitContext context = new();
+            SimulatedUserConfig userConfig = new() { ModIconify = false };
+            userConfig.User.DbId = 7;
+            userConfig.User.Roles = [role];
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddSingleton<ApiConnection>(api);
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<DomEventService>();
+            context.Services.AddLocalization();
+            context.Services.AddAuthorizationCore();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(role));
+            return context;
+        }
+
+        private static Task InvokeRendered(IRenderedComponent<AutoDiscovery> page, string method)
+        {
+            return page.InvokeAsync(async () => await (Task)UiRequestWorkflowTest.GetPrivateMethod(typeof(AutoDiscovery), method).Invoke(page.Instance, null)!);
+        }
+
+        private static IRenderedComponent<AutoDiscovery> RenderDiscovery(BunitContext context, params ActionItem[] actions)
+        {
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            return context.Render<AutoDiscovery>(parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.Actions, actions.ToList())
+                .AddCascadingValue(authState));
+        }
+
+        [Test]
+        public async Task Render_ActionRowsAndClose_UseTheDisplayedDiscoveryState()
+        {
+            AutoDiscoveryApi api = new();
+            using BunitContext context = CreateRenderContext(api);
+            List<bool> closing = [];
+            ActionItem action = Action(ActionCode.AddManagement, json: new Management
+            {
+                Name = "new-management",
+                DeviceType = new DeviceType { Name = "FortiGate" },
+                Devices = [new Device { Name = "new-gateway" }]
+            });
+            Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
+            IRenderedComponent<AutoDiscovery> page = context.Render<AutoDiscovery>(parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.Actions, [action])
+                .Add(p => p.Closing, (bool value) => closing.Add(value))
+                .AddCascadingValue(authState));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain("new-management"));
+                Assert.That(page.Markup, Does.Contain("new-gateway"));
+                Assert.That(api.Queries, Does.Contain(DeviceQueries.getDeviceDetails));
+                Assert.That(api.Queries, Does.Contain(DeviceQueries.getManagementsDetails));
+            });
+            string cancel = context.Services.GetRequiredService<UserConfig>().GetText("cancel");
+            await page.InvokeAsync(() => page.FindAll("button").Single(button => button.TextContent.Trim() == cancel).Click());
+            Assert.That(closing.Single(), Is.False);
+            Assert.That(page.Instance.Display, Is.False);
+        }
+
+        [Test]
+        public void Render_ManagementDeleteStates_ShowWaitingAuthorizedAndDisabledActions()
+        {
+            Management waiting = new() { Id = 4, Name = "waiting-management", Devices = [new Device { Name = "pending-gateway" }] };
+            AutoDiscoveryApi waitingApi = new() { Managements = [waiting] };
+            using (BunitContext context = CreateRenderContext(waitingApi))
+            {
+                ActionItem action = Action(ActionCode.DeleteManagement);
+                action.ManagementId = 4;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("waiting-management"));
+                Assert.That(page.FindAll("button").Count(button => button.HasAttribute("disabled")), Is.GreaterThanOrEqualTo(2));
+            }
+
+            Management deletable = new() { Id = 5, Name = "deletable-management" };
+            AutoDiscoveryApi deletableApi = new() { Managements = [deletable] };
+            using (BunitContext context = CreateRenderContext(deletableApi))
+            {
+                ActionItem action = Action(ActionCode.DeleteManagement);
+                action.ManagementId = 5;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("deletable-management"));
+                Assert.That(page.FindAll("button").Count(button => button.HasAttribute("disabled")), Is.LessThan(2));
+            }
+
+            AutoDiscoveryApi auditorApi = new() { Managements = [new Management { Id = 6, Name = "auditor-management" }] };
+            using (BunitContext context = CreateRenderContext(auditorApi, Roles.Auditor))
+            {
+                ActionItem action = Action(ActionCode.DeleteManagement);
+                action.ManagementId = 6;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("auditor-management"));
+                Assert.That(page.FindAll("button").Count(button => button.HasAttribute("disabled")), Is.GreaterThanOrEqualTo(2));
+            }
+        }
+
+        [Test]
+        public void Render_GatewayActionStates_ShowDeleteWaitingAndAddControls()
+        {
+            Device existingGateway = new() { Id = 8, Name = "delete-gateway" };
+            AutoDiscoveryApi deletionApi = new() { Managements = [new Management { Id = 4, Name = "existing-management", Devices = [existingGateway] }] };
+            using (BunitContext context = CreateRenderContext(deletionApi))
+            {
+                ActionItem action = Action(ActionCode.DeleteGateway);
+                action.ManagementId = 4;
+                action.DeviceId = 8;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("delete-gateway"));
+            }
+
+            using (BunitContext context = CreateRenderContext(new AutoDiscoveryApi()))
+            {
+                ActionItem management = Action(ActionCode.AddManagement, 1, new Management { Name = "new-management" });
+                ActionItem gateway = Action(ActionCode.AddGatewayToNewManagement, 2, new Device { Name = "waiting-gateway" });
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, management, gateway);
+                Assert.That(page.Markup, Does.Contain("waiting-gateway"));
+                Assert.That(page.FindAll("button").Any(button => button.HasAttribute("disabled")), Is.True);
+            }
+
+            AutoDiscoveryApi additionApi = new() { Managements = [new Management { Id = 9, Name = "add-to-management" }] };
+            using (BunitContext context = CreateRenderContext(additionApi, Roles.Auditor))
+            {
+                ActionItem action = Action(ActionCode.AddGatewayToExistingManagement, json: new Device { Name = "auditor-gateway" });
+                action.ManagementId = 9;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("auditor-gateway"));
+                Assert.That(page.FindAll("button").Any(button => button.HasAttribute("disabled")), Is.True);
+            }
+        }
+
+        [Test]
+        public void Render_EmptyReferenceAndAlertStates_ShowAppropriateFooter()
+        {
+            using (BunitContext context = CreateRenderContext(new AutoDiscoveryApi()))
+            {
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context);
+                Assert.That(page.Markup, Does.Contain(context.Services.GetRequiredService<UserConfig>().GetText("nothing_more_to_change")));
+            }
+
+            using (BunitContext context = CreateRenderContext(new AutoDiscoveryApi()))
+            {
+                ActionItem action = Action(ActionCode.AddGatewayToNewManagement, json: new Device { Name = "orphan" });
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain(context.Services.GetRequiredService<UserConfig>().GetText("E7004")));
+            }
+
+            using (BunitContext context = CreateRenderContext(new AutoDiscoveryApi(), Roles.Auditor))
+            {
+                ActionItem action = Action(ActionCode.AddManagement, json: new Management { Name = "alert-management" });
+                action.AlertId = 12;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("alert-management"));
+                Assert.That(page.FindAll("button").Any(button => button.HasAttribute("disabled")), Is.True);
+            }
+
+            using (BunitContext context = CreateRenderContext(new AutoDiscoveryApi()))
+            {
+                ActionItem action = Action(ActionCode.AddManagement, json: new Management { Name = "admin-alert" });
+                action.AlertId = 13;
+                IRenderedComponent<AutoDiscovery> page = RenderDiscovery(context, action);
+                Assert.That(page.Markup, Does.Contain("admin-alert"));
+            }
+        }
 
         [Test]
         public async Task AnalyzeActions_AddManagement_DisplaysNewManagementAndFlagsActionId()
@@ -190,6 +395,25 @@ namespace FWO.Test
                 Assert.That(h.Get<bool>("somethingToDo"), Is.False);
                 Assert.That(h.Messages, Is.Empty);
             });
+        }
+
+        [TestCase(ActionCode.DiscoveryQueryFailed)]
+        [TestCase(ActionCode.DiscoveryProcessingFailed)]
+        public async Task AnalyzeActions_DiscoveryFailure_ShowsManagementAndError(ActionCode code)
+        {
+            Harness h = new();
+            ActionItem failedAction = Action(code, json: "Could not retrieve domains");
+            failedAction.Supermanager = "Supermanagement: mds-1";
+            h.SetActions(failedAction);
+
+            await h.Call("AnalyzeActions");
+
+            Assert.That(h.Messages.Single().Message,
+                Is.EqualTo(string.Format(h.UserConfig.GetText("autodiscovery_query_failed"), "mds-1", failedAction.JsonData)));
+            Assert.That(h.Messages.Single().Message, Does.Contain("mds-1"));
+            Assert.That(h.Messages.Single().Message, Does.Not.Contain("Supermanagement:"));
+            Assert.That(h.Messages.Single().Message, Does.Contain("Could not retrieve domains"));
+            Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("autodiscovery")));
         }
 
         [TestCase(null)]
@@ -733,6 +957,368 @@ namespace FWO.Test
             await h.Call("doAllChanges");
 
             Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("do_all_changes")));
+        }
+
+        [Test]
+        public async Task ConfirmManagement_NewManagement_InsertsLogsAndReleasesWaitingGateway()
+        {
+            Harness h = new() { Api = { NewId = 42 } };
+            Device gateway = new() { Name = "gateway", AwaitMgmt = true, Relevant = true };
+            Management management = new() { Name = "discovered", ActionId = 1, Devices = [gateway] };
+            ActionItem addManagement = Action(ActionCode.AddManagement, 1);
+            ActionItem addGateway = Action(ActionCode.AddGatewayToNewManagement, 2);
+            h.SetActions(addManagement, addGateway);
+            h.Displayed.Add(management);
+
+            await h.Call("ConfirmManagement", management);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(h.Api.Queries, Does.Contain(DeviceQueries.newManagement));
+                Assert.That(management.Id, Is.EqualTo(42));
+                Assert.That(management.Ignore, Is.True);
+                Assert.That(h.Existing, Does.Contain(management));
+                Assert.That(gateway.AwaitMgmt, Is.False);
+                Assert.That(gateway.Management.Id, Is.EqualTo(42));
+                Assert.That(addGateway.ActionType, Is.EqualTo(ActionCode.AddGatewayToExistingManagement.ToString()));
+                Assert.That(addManagement.Done, Is.True);
+                Assert.That(h.Messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ConfirmManagement_NullInsertResultAndApiFailure_ReportExpectedState()
+        {
+            Harness noId = new() { Api = { ReturnNullIds = true } };
+            Management management = new() { Name = "missing-id", ActionId = 1 };
+            noId.Displayed.Add(management);
+            noId.SetActions(Action(ActionCode.AddManagement));
+            await noId.Call("ConfirmManagement", management);
+
+            Harness failed = new() { Api = { ThrowOnQuery = DeviceQueries.newManagement } };
+            await failed.Call("ConfirmManagement", new Management { Name = "failed" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(noId.Existing, Is.Empty);
+                Assert.That(noId.Displayed, Is.Empty);
+                Assert.That(noId.Component.Actions.Single().Done, Is.True);
+                Assert.That(failed.Messages.Single().Title, Is.EqualTo(failed.UserConfig.GetText("save_management")));
+                Assert.That(failed.Messages.Single().Exception, Is.TypeOf<InvalidOperationException>());
+            });
+        }
+
+        [Test]
+        public async Task ConfirmDevice_NewGateway_InsertsWithNameUidAndAddsDefaultTenant()
+        {
+            Harness h = new() { Api = { NewId = 31 } };
+            Device gateway = new() { Name = "new-gateway", ActionId = 2, Relevant = true };
+            gateway.Management.Id = 4;
+            Management management = new() { Id = 4, Ignore = true, Devices = [gateway] };
+            h.Displayed.Add(management);
+            h.SetActions(Action(ActionCode.AddGatewayToExistingManagement, 2));
+
+            await h.Call("ConfirmDevice", gateway);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(gateway.Uid, Is.EqualTo("new-gateway"));
+                Assert.That(gateway.Id, Is.EqualTo(31));
+                Assert.That(h.Api.Queries, Is.EqualTo(new List<string> { DeviceQueries.newDevice, AuthQueries.addDeviceToTenant }));
+                Assert.That(h.Displayed, Is.Empty);
+                Assert.That(h.Get<bool>("somethingToDo"), Is.False);
+                Assert.That(h.Component.Actions.Single().Done, Is.True);
+                Assert.That(h.Messages, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ConfirmDevice_NullInsertResultAndApiFailure_ReportErrors()
+        {
+            Harness noId = new() { Api = { ReturnNullIds = true } };
+            Device gateway = new() { Name = "no-id", Uid = "original" };
+            await noId.Call("ConfirmDevice", gateway);
+
+            Harness failed = new() { Api = { ThrowOnQuery = DeviceQueries.newDevice } };
+            await failed.Call("ConfirmDevice", new Device { Name = "failed" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(gateway.Uid, Is.EqualTo("original"));
+                Assert.That(noId.Messages.Single().Message, Is.EqualTo(noId.UserConfig.GetText("E5112")));
+                Assert.That(failed.Messages.Single().Title, Is.EqualTo(failed.UserConfig.GetText("save_gateway")));
+            });
+        }
+
+        [Test]
+        public async Task ChangeManagementState_DisablesAndAcknowledgesOnlyMatchingUpdate()
+        {
+            Harness h = new() { Api = { UpdatedId = 4 } };
+            Management management = new() { Id = 4, Name = "manager", ActionId = 1 };
+            h.Displayed.Add(management);
+            h.SetActions(Action(ActionCode.DeleteManagement));
+
+            await h.Call("ChangeManagementState", management, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(h.Displayed, Is.Empty);
+                Assert.That(h.Get<bool>("somethingToDo"), Is.False);
+                Assert.That(h.Component.Actions.Single().Done, Is.True);
+                Assert.That(h.Api.Queries, Is.EqualTo(new List<string> { DeviceQueries.changeManagementState }));
+            });
+
+            Harness mismatch = new() { Api = { UpdatedId = 99 } };
+            await mismatch.Call("ChangeManagementState", management, true);
+            Assert.That(mismatch.Messages, Is.Empty);
+
+            Harness failed = new() { Api = { ThrowOnQuery = DeviceQueries.changeManagementState } };
+            await failed.Call("ChangeManagementState", management, false);
+            Assert.That(failed.Messages.Single().Title, Is.EqualTo(failed.UserConfig.GetText("change_management_state")));
+        }
+
+        [Test]
+        public async Task ChangeDeviceState_DisablesGatewayAndUpdatesDisplayedManagement()
+        {
+            Harness h = new() { Api = { UpdatedId = 8 } };
+            Device gateway = new() { Id = 8, Name = "gateway", ActionId = 2, Relevant = true };
+            gateway.Management.Id = 4;
+            Management management = new() { Id = 4, Ignore = true, Devices = [gateway] };
+            h.SetExistingManagements(management);
+            h.SetExistingDevices(gateway);
+            h.Displayed.Add(management);
+            h.SetActions(Action(ActionCode.DeleteGateway, 2));
+
+            await h.Call("ChangeDeviceState", gateway, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(gateway.ImportDisabled, Is.True);
+                Assert.That(h.Displayed, Is.Empty);
+                Assert.That(h.Component.Actions.Single().Done, Is.True);
+                Assert.That(h.Api.Queries, Is.EqualTo(new List<string> { DeviceQueries.changeDeviceState }));
+            });
+
+            Harness failed = new() { Api = { ThrowOnQuery = DeviceQueries.changeDeviceState } };
+            await failed.Call("ChangeDeviceState", gateway, false);
+            Assert.That(failed.Messages.Single().Title, Is.EqualTo(failed.UserConfig.GetText("change_management_state")));
+        }
+
+        [Test]
+        public async Task ConfirmDevice_ExistingActiveGateway_ReactivatesAndKeepsOtherRelevantGateway()
+        {
+            Harness h = new() { Api = { UpdatedId = 8 } };
+            Device discovered = new() { Name = "gateway", ActionId = 2, Relevant = true };
+            discovered.Management.Id = 4;
+            Device existing = new() { Id = 8, Name = "gateway" };
+            existing.Management.Id = 4;
+            Device other = new() { Name = "other", Relevant = true };
+            Management management = new() { Id = 4, Devices = [discovered, other] };
+            h.Displayed.Add(management);
+            h.SetExistingDevices(existing);
+            h.SetActions(Action(ActionCode.ReactivateGateway, 2));
+
+            await h.Call("ConfirmDevice", discovered);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(h.Api.Queries, Does.Contain(DeviceQueries.changeDeviceState));
+                Assert.That(discovered.Relevant, Is.False);
+                Assert.That(h.Displayed, Does.Contain(management));
+                Assert.That(h.Component.Actions.Single().Done, Is.True);
+            });
+        }
+
+        [Test]
+        public void DeleteRequests_SetConfirmationStateAndLocalizedMessages()
+        {
+            Harness h = new();
+            Management management = new() { Name = "manager" };
+            Device gateway = new() { Name = "gateway" };
+
+            h.CallSync("RequestDeleteManagement", management);
+            Assert.That(h.Get<bool>("DeleteManagementMode"), Is.True);
+            Assert.That(h.Get<string>("deleteMessage"), Does.Contain("manager"));
+            h.CallSync("RequestDeleteDevice", gateway);
+            Assert.That(h.Get<bool>("DeleteDeviceMode"), Is.True);
+            Assert.That(h.Get<string>("deleteMessage"), Does.Contain("gateway"));
+        }
+
+        [Test]
+        public async Task AcknowledgeCurrentPrompt_DismissesSingleActionAndAcknowledgesItsAlert()
+        {
+            Harness h = new();
+            ActionItem action = Action(ActionCode.AddManagement, 7);
+            action.AlertId = 19;
+            h.SetActions(action);
+
+            await h.Call("AcknowledgeCurrentPrompt");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(action.Done, Is.True);
+                Assert.That(h.Api.Queries, Does.Contain(MonitorQueries.acknowledgeAlert));
+                Assert.That(h.Messages, Is.Empty);
+            });
+
+            await h.Component.AcknowledgeAlert(null);
+            Assert.That(h.Api.Queries.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AcknowledgeAlert_ApiFailureIsShown()
+        {
+            Harness h = new() { Api = { ThrowOnQuery = MonitorQueries.acknowledgeAlert } };
+            await h.Component.AcknowledgeAlert(12);
+            Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("acknowledge_alert")));
+        }
+
+        [Test]
+        public async Task DeleteManagement_GuardsGatewaysAndRemovesDeletedManagement()
+        {
+            AutoDiscoveryApi api = new() { DeletedId = 4 };
+            using BunitContext context = CreateRenderContext(api);
+            List<string> messages = [];
+            IRenderedComponent<AutoDiscovery> page = context.Render<AutoDiscovery>(parameters => parameters
+                .AddCascadingValue((Action<Exception?, string, string, bool>)((_, title, _, _) => messages.Add(title))));
+            Management management = new() { Id = 4, Name = "manager", Devices = [new Device()] };
+            await page.InvokeAsync(() => UiRequestWorkflowTest.SetMember(page.Instance, "actManagement", management));
+
+            await InvokeRendered(page, "DeleteManagement");
+            Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.deleteManagement));
+            Assert.That(messages, Does.Contain(context.Services.GetRequiredService<UserConfig>().GetText("delete_management")));
+
+            management.Devices = [];
+            UiRequestWorkflowTest.SetMember(page.Instance, "existingManagements", new List<Management> { management });
+            UiRequestWorkflowTest.SetMember(page.Instance, "managementsToDisplay", new List<Management> { management });
+            UiRequestWorkflowTest.SetMember(page.Instance, "DeleteManagementMode", true);
+            await InvokeRendered(page, "DeleteManagement");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.Queries, Does.Contain(DeviceQueries.deleteManagement));
+                Assert.That((List<Management>)typeof(AutoDiscovery).GetProperty("existingManagements", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page.Instance)!, Is.Empty);
+                Assert.That((bool)typeof(AutoDiscovery).GetField("DeleteManagementMode", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page.Instance)!, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task DeleteDevice_RemovesGatewayAndClosesConfirmation()
+        {
+            AutoDiscoveryApi api = new() { DeletedId = 8 };
+            using BunitContext context = CreateRenderContext(api);
+            IRenderedComponent<AutoDiscovery> page = context.Render<AutoDiscovery>();
+            Device gateway = new() { Id = 8, Name = "gateway" };
+            gateway.Management.Id = 4;
+            Management management = new() { Id = 4, Ignore = true, Devices = [gateway] };
+            UiRequestWorkflowTest.SetMember(page.Instance, "actDevice", gateway);
+            UiRequestWorkflowTest.SetMember(page.Instance, "existingManagements", new List<Management> { management });
+            UiRequestWorkflowTest.SetMember(page.Instance, "existingDevices", new List<Device> { gateway });
+            UiRequestWorkflowTest.SetMember(page.Instance, "managementsToDisplay", new List<Management> { management });
+            UiRequestWorkflowTest.SetMember(page.Instance, "DeleteDeviceMode", true);
+
+            await InvokeRendered(page, "DeleteDevice");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.Queries, Does.Contain(DeviceQueries.deleteDevice));
+                Assert.That(management.Devices, Is.Empty);
+                Assert.That((bool)typeof(AutoDiscovery).GetField("DeleteDeviceMode", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page.Instance)!, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task OnInitializedAsync_ApiFailureIsShown()
+        {
+            Harness h = new() { Api = { ThrowOnQuery = DeviceQueries.getDeviceDetails } };
+            await h.Call("OnInitializedAsync");
+            Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("autodiscovery")));
+        }
+
+        [Test]
+        public async Task DeleteActions_ApiFailuresAreShown()
+        {
+            AutoDiscoveryApi api = new() { ThrowOnQuery = DeviceQueries.deleteManagement };
+            using BunitContext context = CreateRenderContext(api);
+            List<string> messages = [];
+            IRenderedComponent<AutoDiscovery> page = context.Render<AutoDiscovery>(parameters => parameters
+                .AddCascadingValue((Action<Exception?, string, string, bool>)((_, title, _, _) => messages.Add(title))));
+            UiRequestWorkflowTest.SetMember(page.Instance, "actManagement", new Management { Id = 4 });
+            await InvokeRendered(page, "DeleteManagement");
+
+            api.ThrowOnQuery = DeviceQueries.deleteDevice;
+            UiRequestWorkflowTest.SetMember(page.Instance, "actDevice", new Device { Id = 8 });
+            await InvokeRendered(page, "DeleteDevice");
+
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            Assert.That(messages, Is.EqualTo(new List<string> { userConfig.GetText("delete_management"), userConfig.GetText("delete_gateway") }));
+        }
+
+        [Test]
+        public async Task AddDeviceToDefaultTenant_ApiFailureIsShown()
+        {
+            Harness h = new() { Api = { ThrowOnQuery = AuthQueries.addDeviceToTenant } };
+            await h.Call("addDeviceToTenant0", 8);
+            Assert.That(h.Messages.Single().Title, Is.EqualTo(h.UserConfig.GetText("add_device_to_tenant0")));
+        }
+
+        [Test]
+        public async Task AcknowledgeCurrentPrompt_UnmappedAndInvalidStatesAreHandled()
+        {
+            Harness unmapped = new();
+            ActionItem action = Action(ActionCode.WaitForTempLoginFailureToPass);
+            unmapped.SetActions(action);
+            await unmapped.Call("AcknowledgeCurrentPrompt");
+            Assert.That(action.Done, Is.True);
+
+            Harness invariant = new();
+            invariant.SetActions(Action(ActionCode.DeleteGateway, 1), Action(ActionCode.DeleteGateway, 2));
+            invariant.SetMember("actAlertId", (long?)12);
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await invariant.Call("AcknowledgeCurrentPrompt"));
+
+            Harness failed = new();
+            failed.SetMember("Actions", null);
+            Type reasonType = typeof(AutoDiscovery).GetNestedType("AutodiscoveryAcknowledgeReason", BindingFlags.NonPublic)!;
+            await failed.Call("AcknowledgeAction", 1L, Enum.Parse(reasonType, "Dismissed"));
+            Assert.That(failed.Messages.Single().Title, Is.EqualTo(failed.UserConfig.GetText("acknowledge_action")));
+        }
+
+        [Test]
+        public void RemoveFromDisplayedManagement_ReleasesPendingManagementDelete()
+        {
+            Harness h = new();
+            Device gateway = new() { Id = 8 };
+            gateway.Management.Id = 4;
+            Management management = new() { Id = 4, AwaitDevice = true, Devices = [gateway] };
+            h.Displayed.Add(management);
+
+            h.CallSync("removeFromDisplayedMgmt", gateway);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(management.Devices, Is.Empty);
+                Assert.That(management.AwaitDevice, Is.False);
+                Assert.That(h.Displayed, Does.Contain(management));
+            });
+        }
+
+        [Test]
+        public async Task DoManagementChanges_IgnoredManagement_ConfirmsRelevantAdditions()
+        {
+            Harness h = new() { Api = { NewId = 31 } };
+            Device gateway = new() { Name = "new-gateway", Relevant = true, ActionId = 2 };
+            Management management = new() { Id = 4, Ignore = true, Devices = [gateway] };
+            h.Displayed.Add(management);
+            h.SetActions(Action(ActionCode.AddGatewayToExistingManagement, 2));
+
+            await h.Call("DoManagementChanges", management);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(gateway.Management.Id, Is.EqualTo(4));
+                Assert.That(h.Api.Queries, Does.Contain(DeviceQueries.newDevice));
+                Assert.That(h.Component.Actions.Single().Done, Is.True);
+            });
         }
     }
 }

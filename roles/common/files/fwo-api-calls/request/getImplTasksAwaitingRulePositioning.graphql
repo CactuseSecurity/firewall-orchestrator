@@ -1,0 +1,27 @@
+query getImplTasksAwaitingRulePositioning(
+  $staleBefore: timestamptz!
+  $maxAttempts: Int!
+  $limit: Int!
+) {
+  request_impltask(
+    where: {
+      rule_position: { _is_null: true }
+      rule_positioning_attempts: { _lt: $maxAttempts }
+      _or: [
+        { rule_positioning_status: { _eq: "timed_out" } }
+        {
+          rule_positioning_status: { _eq: "pending" }
+          rule_positioning_time: { _lt: $staleBefore }
+        }
+      ]
+    }
+    order_by: [{ rule_positioning_time: asc }, { id: asc }]
+    limit: $limit
+  ) {
+    id
+    reqtask_id
+    reqtask {
+      ticket_id
+    }
+  }
+}

@@ -136,6 +136,77 @@ namespace FWO.Data.Flow
         }
 
         /// <summary>
+        /// Explains why a Flow network object fails <see cref="IsLive(FlowNwObject?)"/>.
+        /// </summary>
+        /// <param name="nwObject">The Flow network object to explain.</param>
+        /// <returns>Every failed condition, separated by semicolons, for log and validation messages.</returns>
+        public static string DescribeWhyNotLive(FlowNwObject nwObject)
+        {
+            return JoinReasons(GetLifecycleReasons(nwObject.ShowInRequestModule, nwObject.State, nwObject.RemovedDate));
+        }
+
+        /// <summary>
+        /// Explains why a Flow service object fails <see cref="IsLive(FlowSvcObject?)"/>.
+        /// </summary>
+        /// <param name="svcObject">The Flow service object to explain.</param>
+        /// <returns>Every failed condition, separated by semicolons, for log and validation messages.</returns>
+        public static string DescribeWhyNotLive(FlowSvcObject svcObject)
+        {
+            return JoinReasons(GetLifecycleReasons(svcObject.ShowInRequestModule, svcObject.State, svcObject.RemovedDate));
+        }
+
+        /// <summary>
+        /// Explains why a Flow group fails <see cref="IsLive(FlowGroup?)"/>.
+        /// </summary>
+        /// <param name="group">The Flow network or service group to explain.</param>
+        /// <returns>Every failed condition, separated by semicolons, for log and validation messages.</returns>
+        public static string DescribeWhyNotLive(FlowGroup group)
+        {
+            List<string> reasons = [];
+            if (string.IsNullOrWhiteSpace(group.Name))
+            {
+                reasons.Add("it has no name");
+            }
+            reasons.AddRange(GetLifecycleReasons(group.ShowInRequestModule, group.State, group.RemovedDate));
+            return JoinReasons(reasons);
+        }
+
+        /// <summary>
+        /// Lists the failed conditions of the lifecycle part of the eligibility predicate.
+        /// </summary>
+        /// <param name="showInRequestModule">Whether the entry is offered in the request module.</param>
+        /// <param name="state">The entry state.</param>
+        /// <param name="removedDate">When the entry was retired, null while it is live.</param>
+        /// <returns>One reason per failed condition.</returns>
+        private static List<string> GetLifecycleReasons(bool showInRequestModule, string state, DateTime? removedDate)
+        {
+            List<string> reasons = [];
+            if (!showInRequestModule)
+            {
+                reasons.Add("it is hidden from the request module");
+            }
+            if (removedDate != null || state == FlowState.Removed)
+            {
+                reasons.Add("it was removed");
+            }
+            else if (!kLiveStates.Contains(state))
+            {
+                reasons.Add($"its state is '{state}'");
+            }
+            return reasons;
+        }
+
+        /// <summary>
+        /// Joins the reasons into one text. A fallback covers an entry for which no reason is known.
+        /// </summary>
+        /// <param name="reasons">The failed conditions.</param>
+        /// <returns>The reasons separated by semicolons.</returns>
+        private static string JoinReasons(List<string> reasons)
+        {
+            return reasons.Count > 0 ? string.Join("; ", reasons) : "it is no longer live";
+        }
+
+        /// <summary>
         /// Applies the lifecycle part of the eligibility predicate that every flow catalog table shares.
         /// </summary>
         /// <param name="showInRequestModule">Whether the entry is offered in the request module.</param>

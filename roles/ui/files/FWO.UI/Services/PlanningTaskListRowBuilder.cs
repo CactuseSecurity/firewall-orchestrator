@@ -340,7 +340,7 @@ namespace FWO.Ui.Services
             {
                 return;
             }
-            cells[kRulePosition] = ReadOnly(RulePositionDisplayHelper.Format(implementationTask.RulePosition, userConfig));
+            cells[kRulePosition] = ReadOnly(RulePositionDisplayHelper.FormatForTask(implementationTask, userConfig));
             cells[ApprovalTaskListRowBuilder.kRuleAction] = ReadOnly(implLogic.RuleActionName(implementationTask));
             cells[ApprovalTaskListRowBuilder.kTrack] = ReadOnly(implLogic.TrackingName(implementationTask));
             cells[ApprovalTaskListRowBuilder.kSource] = Values(implLogic.NetworkDisplayRows(implementationTask, ElemFieldType.source));

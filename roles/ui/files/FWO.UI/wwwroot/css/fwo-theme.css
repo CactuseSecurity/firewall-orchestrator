@@ -58,6 +58,14 @@
     --fwo-code-scrollbar: #5172b3;
     --fwo-code-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 
+    /* BeO, the AI assistant: its logo (Shared/BeoLogo.razor) keeps the colours of the bird, a hill myna, in every
+       preset; a ring in the surrounding text colour keeps the black bird visible on dark surfaces */
+    --fwo-beo-plumage: #16161d;
+    --fwo-beo-gloss: #2c3150;
+    --fwo-beo-bill: #f2791c;
+    --fwo-beo-wattle: #f7c82a;
+    --fwo-beo-eye: #ffffff;
+
     /* shape and type */
     --fwo-radius-control: 7px;
     --fwo-radius-surface: 9px;

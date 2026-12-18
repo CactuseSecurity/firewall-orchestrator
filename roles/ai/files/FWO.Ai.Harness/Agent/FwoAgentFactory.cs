@@ -28,6 +28,7 @@ public sealed class FwoAgentFactory : IDisposable
     private readonly AgentSettings agentSettings;
     private readonly ILoggerFactory? loggerFactory;
     private readonly Func<HttpMessageHandler>? mcpHandlerFactory;
+    private readonly ToolApprovalStore localApprovals = new();
     private bool disposed;
 
     /// <summary>
@@ -87,6 +88,13 @@ public sealed class FwoAgentFactory : IDisposable
     /// <exception cref="ObjectDisposedException">The factory has been disposed.</exception>
     public FwoUserAgent CreateUserAgent(McpConnectionSettings userConnection, IReadOnlyCollection<string> userRoles, RunStop? runStop = null)
     {
+        return CreateUserAgent(userConnection, userRoles, runStop, null, null);
+    }
+
+    /// <summary>Creates a user agent with the approval scope of its chat and the optional external MCP connections.</summary>
+    internal FwoUserAgent CreateUserAgent(McpConnectionSettings userConnection, IReadOnlyCollection<string> userRoles, RunStop? runStop,
+        ToolApprovalScope? approvalScope, ExternalMcpRun? externalMcp)
+    {
         ArgumentNullException.ThrowIfNull(userConnection);
         ArgumentNullException.ThrowIfNull(userRoles);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(userConnection.MaxConcurrentToolCalls);
@@ -94,7 +102,8 @@ public sealed class FwoAgentFactory : IDisposable
         RunStop stop = runStop ?? new RunStop(TimeSpan.Zero);
         IChatClient agentLoopClient = CreateAgentLoopClient(new StoppableModelClient(providerClient, stop), agentSettings, loggerFactory);
         ChatClientAgent runAgent = new(agentLoopClient, CreateAgentOptions(), loggerFactory);
-        UserRunContext userRun = new([.. userRoles], userConnection, stop);
+        ToolApprovalScope scope = approvalScope ?? new(localApprovals, new ToolApprovalOwner(Guid.NewGuid().ToString("N"), ""));
+        UserRunContext userRun = new([.. userRoles], userConnection, stop, scope, externalMcp);
         return new FwoUserAgent(runAgent, historyReducer, agentSettings, userRun, mcpHandlerFactory, loggerFactory);
     }
 
@@ -184,9 +193,9 @@ public sealed class FwoAgentFactory : IDisposable
     /// tools are set per run, see <see cref="FwoUserAgent"/>.
     /// </summary>
     /// <remarks>
-    /// The binding of approval answers to the approval requests recorded in the session is disabled: the harness keeps
-    /// no session between runs, so the binding would drop every answer. The harness trusts the answers of the client
-    /// instead, an approved call runs as the answer names it, with the tools and the JWT of the user. The bypass of
+    /// The framework's session-based binding is disabled because the harness creates a new agent session for each turn.
+    /// <see cref="RunToolApprovals"/> checks client answers against the harness's short-lived approval store before
+    /// passing them to the agent. The bypass of
     /// read-only tools stays: in a response that also calls a tool requiring approval, only that tool is asked for,
     /// and the read-only calls of that response are dropped, as their stored approval does not outlive the run; the
     /// model may call them again.

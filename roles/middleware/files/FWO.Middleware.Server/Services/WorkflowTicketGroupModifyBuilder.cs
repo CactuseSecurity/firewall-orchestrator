@@ -39,7 +39,7 @@ internal static class WorkflowTicketGroupModifyBuilder
         }
         if (!FlowObjectEligibility.IsLive(flowGroup))
         {
-            AddError(taskContext, $"{groupPath}.id", BuildNotOfferedMessage("network", group.Id));
+            AddError(taskContext, $"{groupPath}.id", BuildNotOfferedMessage("network", flowGroup));
             return null;
         }
 
@@ -77,7 +77,7 @@ internal static class WorkflowTicketGroupModifyBuilder
         }
         if (!FlowObjectEligibility.IsLive(flowGroup))
         {
-            AddError(taskContext, $"{groupPath}.id", BuildNotOfferedMessage("service", group.Id));
+            AddError(taskContext, $"{groupPath}.id", BuildNotOfferedMessage("service", flowGroup));
             return null;
         }
 
@@ -259,13 +259,15 @@ internal static class WorkflowTicketGroupModifyBuilder
 
     /// <summary>
     /// Builds the message for a Flow group that is hidden from the request module, removed or has no name.
+    /// The message names every reason why the group is not offered.
     /// </summary>
     /// <param name="kind">The kind of the group, network or service.</param>
-    /// <param name="groupId">The id of the Flow group.</param>
+    /// <param name="group">The Flow group that failed the eligibility check.</param>
     /// <returns>The validation message.</returns>
-    private static string BuildNotOfferedMessage(string kind, long groupId)
+    private static string BuildNotOfferedMessage(string kind, FlowGroup group)
     {
-        return $"Flow {kind} group id {groupId} is not offered in the request module or no longer live, so it cannot be modified.";
+        string reasons = FlowObjectEligibility.DescribeWhyNotLive(group);
+        return $"Flow {kind} group id {group.Id} is not offered in the request module, so it cannot be modified: {reasons}.";
     }
 
     /// <summary>

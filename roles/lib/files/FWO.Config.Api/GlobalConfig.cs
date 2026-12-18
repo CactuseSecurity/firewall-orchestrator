@@ -20,16 +20,32 @@ namespace FWO.Config.Api
         public Dictionary<string, Dictionary<string, string>> LangDict { get; set; }
         public Dictionary<string, Dictionary<string, string>> OverDict { get; set; }
 
-        /// <summary>
-        /// create a config collection (used centrally once in a UI server for all users)
-        /// </summary>
-        public static async Task<GlobalConfig> ConstructAsync(string jwt, bool loadLanguageData = true, bool withSubscription = false)
+        /// <summary>Creates a config collection used centrally once in a UI server for all users.</summary>
+        /// <param name="jwt">JWT used for the API connection.</param>
+        /// <param name="loadLanguageData">Whether language and translation data should be loaded.</param>
+        /// <param name="withSubscription">Whether the config change subscription should be opened.</param>
+        /// <param name="exitOnFailure">Whether a language-loading failure should terminate the process; set false for request-scoped callers.</param>
+        public static async Task<GlobalConfig> ConstructAsync(string jwt, bool loadLanguageData = true, bool withSubscription = false, bool exitOnFailure = true)
         {
             ApiConnection apiConnection = new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
-            return await ConstructAsync(apiConnection, loadLanguageData, withSubscription, owningApiConnection: true);
+            try
+            {
+                return await ConstructAsync(apiConnection, loadLanguageData, withSubscription, owningApiConnection: true, exitOnFailure: exitOnFailure);
+            }
+            catch
+            {
+                apiConnection.Dispose();
+                throw;
+            }
         }
 
-        public static async Task<GlobalConfig> ConstructAsync(ApiConnection apiConnection, bool loadLanguageData = true, bool withSubscription = false, bool owningApiConnection = false)
+        /// <summary>Creates a global config collection using an existing API connection.</summary>
+        /// <param name="apiConnection">API connection used to load the config.</param>
+        /// <param name="loadLanguageData">Whether language and translation data should be loaded.</param>
+        /// <param name="withSubscription">Whether the config change subscription should be opened.</param>
+        /// <param name="owningApiConnection">Whether the returned config disposes the API connection.</param>
+        /// <param name="exitOnFailure">Whether a language-loading failure should terminate the process; set false for request-scoped callers.</param>
+        public static async Task<GlobalConfig> ConstructAsync(ApiConnection apiConnection, bool loadLanguageData = true, bool withSubscription = false, bool owningApiConnection = false, bool exitOnFailure = true)
         {
             string productVersion = ConfigFile.ProductVersion;
 
@@ -47,7 +63,11 @@ namespace FWO.Config.Api
                 catch (Exception exception)
                 {
                     Log.WriteError("ApiConfig connection", $"Could not connect to API server to get languages.", exception);
-                    Environment.Exit(1); // Exit with error
+                    if (exitOnFailure)
+                    {
+                        Environment.Exit(1); // Exit with error
+                    }
+                    throw;
                 }
                 try
                 {
@@ -61,7 +81,11 @@ namespace FWO.Config.Api
                 catch (Exception exception)
                 {
                     Log.WriteError("ApiConfig connection", $"Could not connect to API server.", exception);
-                    Environment.Exit(1); // Exit with error
+                    if (exitOnFailure)
+                    {
+                        Environment.Exit(1); // Exit with error
+                    }
+                    throw;
                 }
             }
 

@@ -7,10 +7,12 @@ using FWO.Data;
 using FWO.Data.Enums;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator.Interfaces;
+using FWO.Services.EventMediator.Events;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
+using FWO.Ui.Services.Theme;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -290,7 +292,93 @@ namespace FWO.Test
             });
         }
 
-        private static BunitContext CreateContext()
+        [Test]
+        public async Task SettingsDefaults_InitializationFailures_KeepLoadingAndRejectSave()
+        {
+            await using BunitContext context = CreateContext(new ThrowingCertificateProvider());
+            SimulatedGlobalConfig globalConfig = (SimulatedGlobalConfig)context.Services.GetRequiredService<GlobalConfig>();
+            globalConfig.Dispose();
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            RecordingMessageSink sink = new();
+            SetPrivateField(component, "DisplayMessageInUi", sink.Handler);
+
+            Assert.That(GetPrivateField<ConfigData?>(component, "configData"), Is.Null);
+            Assert.That(wrapper.FindAll("pre"), Is.Empty);
+            await InvokePrivateAsync(component, "Save");
+            Assert.That(sink.Messages[^1].IsError, Is.True);
+
+            MethodInfo? isValid = typeof(SettingsDefaults).GetMethod("IsTokenLifetimeValid", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.That(isValid, Is.Not.Null);
+            Assert.That(isValid!.Invoke(component, null), Is.False);
+        }
+
+        [Test]
+        public async Task SettingsDefaults_FileUploadOutcomes_UpdateLogoOrReportError()
+        {
+            await using BunitContext context = CreateContext();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            SettingsDefaults component = wrapper.FindComponent<SettingsDefaults>().Instance;
+            RecordingMessageSink sink = new();
+            SetPrivateField(component, "DisplayMessageInUi", sink.Handler);
+
+            InvokePrivate(component, "OnFileUploadEvent", (object?)null);
+            InvokePrivate(component, "OnFileUploadEvent", new FileUploadEventArgs(false, "logo.png",
+                new ErrorBaseModel { Message = "broken logo", InternalException = new IOException("bad file") }));
+            Assert.That(sink.Messages[^1].Message, Is.EqualTo("broken logo"));
+            Assert.That(sink.Messages[^1].IsError, Is.True);
+
+            InvokePrivate(component, "OnFileUploadEvent", new FileUploadEventArgs(true, "logo.png") { Data = "encoded-logo" });
+            Assert.That(GetPrivateField<ConfigData>(component, "configData").CustomLogoData, Is.EqualTo("encoded-logo"));
+        }
+
+        [Test]
+        public async Task SettingsDefaults_FailedSaveAndInvalidLifetime_ShowErrors()
+        {
+            await using BunitContext context = CreateSavingContext(out _, out SimulatedGlobalConfig globalConfig);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            IRenderedComponent<SettingsDefaults> rendered = wrapper.FindComponent<SettingsDefaults>();
+            SettingsDefaults component = rendered.Instance;
+            RecordingMessageSink sink = new();
+
+            SetPrivateField(component, "accessTokenLifetimeValue", 0);
+            rendered.Render();
+            Assert.That(rendered.Markup, Does.Contain(new SimulatedUserConfig().GetText("U9037")));
+
+            SetPrivateField(component, "DisplayMessageInUi", sink.Handler);
+            SetPrivateField(component, "accessTokenLifetimeValue", 1);
+            globalConfig.Dispose();
+            await InvokePrivateAsync(component, "Save");
+            Assert.That(sink.Messages[^1].IsError, Is.True);
+        }
+
+        [Test]
+        public async Task SettingsDefaults_AuditorSeesSelectionsButCannotSave()
+        {
+            await using BunitContext context = CreateContext(role: Roles.Auditor);
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+            wrapper.FindComponent<Dropdown<Language>>().Find("input").Focus();
+            wrapper.FindComponent<Dropdown<UiThemePreset>>().Find("input").Focus();
+            wrapper.FindComponent<Dropdown<RuleOwnershipMode>>().Find("input").Focus();
+
+            Assert.That(wrapper.FindAll("div.settings-actions button.btn-primary[disabled]"), Has.Count.EqualTo(1));
+            Assert.That(wrapper.FindAll("button.dropdown-item"), Is.Not.Empty);
+        }
+
+        [Test]
+        public void SettingsDefaults_UnknownLifetimeUnitsUseSafeFallbacks()
+        {
+            MethodInfo? toMinutes = typeof(SettingsDefaults).GetMethod("ConvertTokenLifetimeToMinutes", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? minimum = typeof(SettingsDefaults).GetMethod("GetTokenLifetimeMinValue", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(toMinutes, Is.Not.Null);
+            Assert.That(minimum, Is.Not.Null);
+
+            Assert.That(toMinutes!.Invoke(null, [0, (TokenLifetimeUnit)999]), Is.EqualTo(1));
+            Assert.That(minimum!.Invoke(null, [(TokenLifetimeUnit)999]), Is.EqualTo(1));
+        }
+
+        private static BunitContext CreateContext(IInternalCaCertificateProvider? certificateProvider = null, string role = Roles.Admin)
         {
             SimulatedGlobalConfig globalConfig = new()
             {
@@ -305,14 +393,14 @@ namespace FWO.Test
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
-            context.Services.AddSingleton<AuthenticationStateProvider>(new DefaultsSettingsAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<AuthenticationStateProvider>(new DefaultsSettingsAuthStateProvider(role));
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton<IEventMediator>(new RecordingEventMediator());
             context.Services.AddSingleton<ApiConnection>(new RecordingSettingsApiConn());
             context.Services.AddSingleton<MiddlewareClient>(new MiddlewareClient("http://localhost/"));
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
-            context.Services.AddSingleton<IInternalCaCertificateProvider>(new TestCertificateProvider());
+            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig { User = { Roles = [role] } });
+            context.Services.AddSingleton<IInternalCaCertificateProvider>(certificateProvider ?? new TestCertificateProvider());
             return context;
         }
 
@@ -437,6 +525,14 @@ namespace FWO.Test
             public Task<string> GetAsync()
             {
                 return Task.FromResult(kCertificatePem);
+            }
+        }
+
+        private sealed class ThrowingCertificateProvider : IInternalCaCertificateProvider
+        {
+            public Task<string> GetAsync()
+            {
+                return Task.FromException<string>(new IOException("certificate unavailable"));
             }
         }
     }

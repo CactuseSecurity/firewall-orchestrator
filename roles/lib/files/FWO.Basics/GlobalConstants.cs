@@ -205,6 +205,8 @@ namespace FWO.Basics
         public const string DESTINATIONS = "@@DESTINATIONS@@";
         public const string FAIL_NUMBER = "@@FAIL_NUMBER@@";
         public const string GROUPNAME = "@@GROUPNAME@@";
+        public const string IMPLTASK_ID = "@@IMPLTASK_ID@@";
+        public const string IMPLTASK_TITLE = "@@IMPLTASK_TITLE@@";
         public const string INTERFACE_LINK = "@@INTERFACE_LINK@@";
         public const string INTERFACE_NAME = "@@INTERFACE_NAME@@";
         public const string IP = "@@IP@@";
@@ -229,6 +231,8 @@ namespace FWO.Basics
         public const string REQUESTER = "@@REQUESTER@@";
         public const string REQUESTING_APPNAME = "@@REQUESTING_APPNAME@@";
         public const string REQUESTING_APPID = "@@REQUESTING_APPID@@";
+        public const string REQTASK_ID = "@@REQTASK_ID@@";
+        public const string REQTASK_TITLE = "@@REQTASK_TITLE@@";
         public const string RULE_NUMBER = "@@RULE_NUMBER@@";
         public const string RULE_TABLE = "@@RULE_TABLE@@";
         public const string SERVICENAME = "@@SERVICENAME@@";
@@ -238,7 +242,9 @@ namespace FWO.Basics
         public const string STATUS = "@@STATUS@@";
         public const string TASKCOMMENT = "@@TASKCOMMENT@@";
         public const string TASKS = "@@TASKS@@";
+        public const string TICKET_ID = "@@TICKET_ID@@";
         public const string TICKET_SUBJECT = "@@TICKET_SUBJECT@@";
+        public const string TICKET_TITLE = "@@TICKET_TITLE@@";
         public const string TIME_INTERVAL = "@@TIME_INTERVAL@@";
         public const string TYPE = "@@TYPE@@";
         public const string USER_NAME = "@@USER_NAME@@";

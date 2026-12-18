@@ -32,6 +32,10 @@ fragment reqTaskOverview on request_reqtask {
     start
     stop
     rule_position
+    rule_positioning_status
+    rule_positioning_failure
+    rule_positioning_attempts
+    rule_positioning_time
   }
   request_approvals: approvals {
     id

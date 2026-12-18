@@ -22,7 +22,7 @@ public sealed class GetPolicyIdsRequest : IRequestWithRootAdditionalData, IPaged
     public int? Offset { get; set; }
 
     /// <summary>
-    /// Gets the AdditionalData value.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

@@ -6,14 +6,14 @@ apache_fwo_api_timeout: 14400
 api_user_email: "{{ api_user }}@{{ api_network_listening_ip_address }}"
 api_home: "{{ fworch_home }}/api"
 api_hasura_cli_bin: "{{ fworch_home }}/api/bin/hasura"
-api_hasura_version: "v2.50.3"
+api_hasura_version: "v2.51.10"
 # Pins belonging to api_hasura_version - update all of them together with the version:
 # the image index digest (multi-arch) is enforced by podman, the cli checksums by get_url before the binary is used
-api_hasura_image_digest: "sha256:521ace33b50ce9e65e7dc28e2c3311ae75ab8889c514510c647d486243ee0168"
+api_hasura_image_digest: "sha256:49a553e18f2d16403ba80df38ecef74cd3b4ac5a9e7d6f6c167dc854eae102ca"
 api_hasura_image: "docker.io/hasura/graphql-engine:{{ api_hasura_version }}@{{ api_hasura_image_digest }}"
 api_hasura_cli_sha256:
-  amd64: "6636c2d01f0cee00732910f3a8e789d32008ca1323c69aef35a0f22224603671"
-  arm64: "1ac120058ab6d47a079a2a064fc0740686761373d79922fc895734fba0d3a15d"
+  amd64: "d945ccccb49f24dd491c931fb1ffbd3030f1649153ad0797de3eccfc908a9596"
+  arm64: "289d9176f2ef95c9d233a86ea3b9018bf23ee096963d00746fa5f654238aed2a"
 api_hasura_startup_timeout: 180
 api_project_name: api
 api_no_metadata: false

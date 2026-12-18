@@ -166,15 +166,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Groups_RejectServiceMembersAndMissingNames()
+        public void Groups_RejectMixedMembersAndMissingNames()
         {
-            WfImplTask withService = Task(WfTaskType.group_create, Service("svc", kTcp, 80));
+            WfImplTask withService = Task(WfTaskType.group_create, Service("svc", kTcp, 80), Network("h1", "10.0.0.1"));
             WfImplTask withoutName = Task(WfTaskType.group_create, Network(null, "10.0.0.1"));
             withoutName.Title = "";
             WfImplTask unnamedMember = Task(WfTaskType.group_create, Network(null, null, action: RequestAction.unchanged));
             using (Assert.EnterMultipleScope())
             {
-                AssertKind(FirewallWriteErrorKind.Unsupported, () => Plan(withService));
+                AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(withService));
                 AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(withoutName));
                 AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(unnamedMember));
             }

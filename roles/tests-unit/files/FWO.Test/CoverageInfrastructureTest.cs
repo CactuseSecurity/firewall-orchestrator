@@ -167,6 +167,18 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(ActionCode.DiscoveryQueryFailed)]
+        [TestCase(ActionCode.DiscoveryProcessingFailed)]
+        [TestCase(ActionCode.WaitForTempLoginFailureToPass)]
+        public void AutodiscoveryLogMapper_SkipsPromptLogForDiscoveryFailures(ActionCode code)
+        {
+            bool mapped = AutodiscoveryLogMapper.TryMapPromptAction(new ActionItem { ActionType = code.ToString() },
+                out AutodiscoveryLogMapper.PromptLogData? logData);
+
+            Assert.That(mapped, Is.True);
+            Assert.That(logData, Is.Null);
+        }
+
         [Test]
         public async Task ChangeLogHelper_FormatsAndLogsAllSupportedValues()
         {

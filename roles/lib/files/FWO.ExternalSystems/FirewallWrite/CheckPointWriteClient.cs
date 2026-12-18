@@ -8,9 +8,9 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// Check Point management API session: login (into the domain of an MDS management), session id header, discard on
-    /// error and logout. Object creation that fails only because of a duplicate address warning is retried with
-    /// ignore-warnings, and an object that already exists as requested counts as created, like the existing Check Point
-    /// ticket handling does.
+    /// error and logout. Object creation that fails only because of a duplicate address warning, or a service whose port
+    /// another service already uses, is retried with ignore-warnings, and an object that already exists as requested
+    /// counts as created, like the existing Check Point ticket handling does.
     /// </summary>
     public class CheckPointWriteClient : FirewallWriteClient
     {
@@ -18,13 +18,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kIgnoreWarnings = "ignore-warnings";
         private const string kShowAccessLayer = "show-access-layer";
 
-        private static readonly List<FirewallWriteOperation> RetryableOperations =
-            [FirewallWriteOperation.HostCreate, FirewallWriteOperation.NetworkCreate, FirewallWriteOperation.AddressRangeCreate];
-        private static readonly List<string> DuplicateAddressWarnings =
+        private static readonly IReadOnlyList<string> DuplicateAddressWarnings =
         [
             "multiple IP", "same IP address", "same IPv4 address", "same IPv6 address", "More than one object has the same",
             "More than one network has the same", "More than one host has the same", "More than one address range has the same"
         ];
+
+        /// <summary>
+        /// Warning of a service whose port is already used by another one, e.g. "The port is already used by another service."
+        /// for tcp_22 next to the predefined ssh: FWO creates its services under generated names and does not reuse
+        /// predefined or foreign services.
+        /// </summary>
+        private static readonly IReadOnlyList<string> DuplicateServiceWarnings = ["already used by another service"];
 
         /// <summary>Command reading the object of a create operation, to check whether it is already present as requested.</summary>
         private static readonly Dictionary<FirewallWriteOperation, string> ShowCommands = new()
@@ -35,8 +40,14 @@ namespace FWO.ExternalSystems.FirewallWrite
             [FirewallWriteOperation.Ipv6NetworkCreate] = "show-network",
             [FirewallWriteOperation.AddressRangeCreate] = "show-address-range",
             [FirewallWriteOperation.Ipv6AddressRangeCreate] = "show-address-range",
-            [FirewallWriteOperation.GroupCreate] = "show-group"
+            [FirewallWriteOperation.GroupCreate] = "show-group",
+            [FirewallWriteOperation.ProtocolServiceCreate] = "show-service-other",
+            [FirewallWriteOperation.ServiceGroupCreate] = "show-service-group",
+            [FirewallWriteOperation.TimeCreate] = "show-time"
         };
+
+        private const string kAddCommandPrefix = "add-";
+        private const string kShowCommandPrefix = "show-";
 
         private const string kDuplicateNameMessage = "More than one object named";
         private const string kInternalErrorPrefix = "generic_internal";
@@ -101,7 +112,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return await AwaitPublishTask(result);
             }
-            if (result.Success || !RetryableOperations.Contains(request.Operation) || !IsDuplicateAddressWarning(result.Message))
+            if (result.Success || !IsIgnorableWarning(request.Operation, result.Message))
             {
                 return result;
             }
@@ -158,12 +169,14 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Reads the object of the same name and compares it with the requested one, see <see cref="CheckPointObjectComparison"/>:
-        /// hosts, networks and address ranges must have the requested addresses, a group exactly the requested members.
-        /// Other operations are never treated as present.
+        /// hosts, networks and address ranges must have the requested addresses, groups and service groups exactly the
+        /// requested members, services the requested ports or protocol and no protocol type, time objects the requested
+        /// period without recurrence. Other operations are never treated as present.
         /// </summary>
         protected override async Task<bool> IsDesiredStatePresent(RenderedFirewallRequest request)
         {
-            if (!ShowCommands.TryGetValue(request.Operation, out string? showCommand))
+            string? showCommand = ShowCommand(request);
+            if (showCommand == null)
             {
                 return false;
             }
@@ -181,14 +194,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return false;
             }
-            return request.Operation switch
+            return CheckPointObjectComparison.Matches(request.Operation, requested, existing);
+        }
+
+        /// <summary>
+        /// The command reading the object of a create call. A TCP or UDP service is read with the show command of its
+        /// add command ("add-service-tcp" is read by "show-service-tcp").
+        /// </summary>
+        private static string? ShowCommand(RenderedFirewallRequest request)
+        {
+            if (ShowCommands.TryGetValue(request.Operation, out string? showCommand))
             {
-                FirewallWriteOperation.HostCreate or FirewallWriteOperation.Ipv6HostCreate => CheckPointObjectComparison.HostMatches(requested, existing),
-                FirewallWriteOperation.NetworkCreate or FirewallWriteOperation.Ipv6NetworkCreate => CheckPointObjectComparison.NetworkMatches(requested, existing),
-                FirewallWriteOperation.AddressRangeCreate or FirewallWriteOperation.Ipv6AddressRangeCreate => CheckPointObjectComparison.AddressRangeMatches(requested, existing),
-                FirewallWriteOperation.GroupCreate => CheckPointObjectComparison.GroupMatches(requested, existing),
-                _ => false
-            };
+                return showCommand;
+            }
+            string command = request.Path.TrimStart('/');
+            return request.Operation == FirewallWriteOperation.ServiceCreate && command.StartsWith(kAddCommandPrefix, StringComparison.Ordinal)
+                ? kShowCommandPrefix + command[kAddCommandPrefix.Length..]
+                : null;
         }
 
         /// <summary>
@@ -265,8 +287,19 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Waits between two reads of a running publish task. Unit tests override this to run without delay.</summary>
         protected virtual Task WaitBeforeNextPoll() => Task.Delay(PublishPollInterval);
 
-        private static bool IsDuplicateAddressWarning(string content) =>
-            DuplicateAddressWarnings.Any(warning => content.Contains(warning, StringComparison.OrdinalIgnoreCase));
+        /// <summary>
+        /// Whether a create call failed with a warning that is retried with ignore-warnings: hosts, networks and address
+        /// ranges with an address another object has, services with a port or protocol another service has.
+        /// </summary>
+        private static bool IsIgnorableWarning(FirewallWriteOperation operation, string content) =>
+            IgnorableWarnings(operation).Any(warning => content.Contains(warning, StringComparison.OrdinalIgnoreCase));
+
+        private static IReadOnlyList<string> IgnorableWarnings(FirewallWriteOperation operation) => operation switch
+        {
+            FirewallWriteOperation.HostCreate or FirewallWriteOperation.NetworkCreate or FirewallWriteOperation.AddressRangeCreate => DuplicateAddressWarnings,
+            FirewallWriteOperation.ServiceCreate or FirewallWriteOperation.ProtocolServiceCreate => DuplicateServiceWarnings,
+            _ => []
+        };
 
         /// <summary>Sends a session call; failures are only logged, because they run during cleanup.</summary>
         private async Task SessionCall(string command)

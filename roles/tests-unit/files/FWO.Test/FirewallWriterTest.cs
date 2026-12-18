@@ -123,6 +123,50 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckPoint_RetriesServiceWithAPortOfAnotherServiceWithIgnoreWarnings()
+        {
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(Context(FirewallVendors.kCheckPointR8x));
+            int serviceCalls = 0;
+            simulation.Handler = request => request.Resource switch
+            {
+                "login" => Ok(kCheckPointLogin),
+                "add-service-tcp" when serviceCalls++ == 0 => Response(HttpStatusCode.BadRequest,
+                    "{\"code\":\"err_validation_failed\",\"message\":\"Validation failed with 1 warning\",\"warnings\":[{\"message\":\"The port is already used by another service.\"}]}"),
+                _ => Ok("{}")
+            };
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(Task(WfTaskType.object_create, Service("tcp_22", 6, 22)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(simulation.Requests[2].Resource, Is.EqualTo("add-service-tcp"));
+                Assert.That(JsonNode.Parse(simulation.Requests[2].Body!)!["ignore-warnings"]!.GetValue<bool>(), Is.True);
+            }
+        }
+
+        [Test]
+        public async Task CheckPoint_DoesNotRetryOtherServiceWarnings()
+        {
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(Context(FirewallVendors.kCheckPointR8x));
+            simulation.Handler = request => request.Resource switch
+            {
+                "login" => Ok(kCheckPointLogin),
+                "add-service-tcp" => Response(HttpStatusCode.BadRequest,
+                    "{\"code\":\"err_validation_failed\",\"message\":\"Validation failed with 1 warning\",\"warnings\":[{\"message\":\"Something else.\"}]}"),
+                _ => Ok("{}")
+            };
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(Task(WfTaskType.object_create, Service("tcp_22", 6, 22)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(simulation.Requests.Count(request => request.Resource == "add-service-tcp"), Is.EqualTo(1));
+            }
+        }
+
+        [Test]
         public async Task CheckPoint_LoginFailureIsReportedAndNothingIsWritten()
         {
             (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(Context(FirewallVendors.kCheckPointR8x));

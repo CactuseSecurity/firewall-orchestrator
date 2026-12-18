@@ -1,0 +1,20 @@
+# State of the managements that decides whether a firewall change check is enough or an import has to run:
+# - latest_config.import_id is the last import that actually imported the management (also without changes),
+# - a gateway whose import setting does not match its active rulebase links was changed in FWO since then.
+query getChangeDetectionState($mgmIds: [Int!]!) {
+  latest_config(where: { mgm_id: { _in: $mgmIds } }) {
+    mgm_id
+    import_id
+  }
+  device(where: { mgm_id: { _in: $mgmIds } }) {
+    dev_id
+    dev_name
+    mgm_id
+    do_not_import
+    active_rulebase_links: rulebase_links_aggregate(where: { removed: { _is_null: true } }) {
+      aggregate {
+        count
+      }
+    }
+  }
+}

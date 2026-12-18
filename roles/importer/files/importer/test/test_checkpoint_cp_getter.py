@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
@@ -138,7 +139,7 @@ class TestChangeTasks:
         assert cp_getter.process_single_task(task) == ("succeeded", 0)
 
     def test_process_single_task_failed_in_progress_and_unknown(self):
-        assert cp_getter.process_single_task({"status": "failed"}) == ("failed", 0)
+        assert cp_getter.process_single_task({"status": "failed"}) == ("failed", -1)
         assert cp_getter.process_single_task({"status": "in progress"}) == ("in progress", 0)
         assert cp_getter.process_single_task({"status": "bogus"}) == (cp_getter.STATUS_FAILED, -1)
 
@@ -161,15 +162,16 @@ class TestChangeTasks:
         with patch.object(cp_getter, "cp_api_call", return_value={"tasks": [{"status": "in progress"}]}):
             assert cp_getter.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1") == -1
 
-    def test_get_changes_truncates_microseconds(self):
+    def test_get_changes_sends_instant_with_offset_without_microseconds(self):
+        from_time = datetime(2026, 7, 1, 10, 0, 0, 123456, tzinfo=timezone.utc)
         with (
             patch.object(cp_getter, "cp_api_call", return_value={"task-id": "t1"}) as api_call,
             patch.object(cp_getter, "process_changes_task", return_value=1) as process_task,
         ):
-            result = cp_getter.get_changes("sid-1", "mgm.invalid", "443", "2026-07-01T10:00:00.123456")
+            result = cp_getter.get_changes("sid-1", "mgm.invalid", "443", from_time)
 
         assert result == 1
-        assert api_call.call_args.args[2]["from-date"] == "2026-07-01T10:00:00"
+        assert api_call.call_args.args[2]["from-date"] == "2026-07-01T10:00:00+00:00"
         assert process_task.call_args.args == ("https://mgm.invalid:443/web_api/", {"task-id": "t1"}, "sid-1")
 
 

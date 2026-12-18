@@ -83,7 +83,8 @@ class FwConfigImport:
     def import_management_set(self, service_provider: ServiceProvider, mgr_set: FwConfigManagerListController) -> None:
         self.import_state.state.rollback_required = True
         paused_sub_manager_uids = self.get_paused_sub_manager_uids()
-        for manager in sorted(mgr_set.ManagerSet, key=lambda m: not getattr(m, "IsSuperManager", False)):
+        # the super manager goes first: its config is the global config the sub-manager configs refer to
+        for manager in sorted(mgr_set.ManagerSet, key=lambda m: not m.is_super_manager):
             if manager.manager_uid in paused_sub_manager_uids:
                 FWOLogger.info(f"skipping sub-manager {manager.manager_uid} as its import is disabled")
                 continue

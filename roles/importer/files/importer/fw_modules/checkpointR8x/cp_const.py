@@ -18,6 +18,12 @@ internet_obj_uid = "f99b1488-7510-11e2-8668-87656188709b"
 original_obj_uid = "85c0f50f-6d8a-4528-88ab-5fb11d8fe16c"
 # used for nat only (both svc and nw obj)
 
+# special objects added to the object tables of these types (in this order), see add_special_objects_to_global_domain
+special_obj_uids_per_obj_type: dict[str, list[str]] = {
+    "networks": [original_obj_uid, any_obj_uid, none_obj_uid, internet_obj_uid],
+    "services-other": [original_obj_uid, any_obj_uid, none_obj_uid],
+}
+
 local_nw_obj_table_names = [
     "hosts",
     "networks",

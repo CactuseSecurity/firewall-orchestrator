@@ -162,6 +162,20 @@ class TestImportManagementSet:
         assert imported_uids == ["super", "active"]
         removed_updater.assert_called_once_with(mgr_set.ManagerSet)
 
+    def test_imports_super_manager_before_its_sub_managers(
+        self, importer: FwConfigImport, service_provider: ServiceProvider
+    ) -> None:
+        set_sub_managers(importer, paused_uids=[], active_uids=["domain-a", "domain-b"])
+        mgr_set = make_manager_set("domain-a", "super", "domain-b")
+        with (
+            patch.object(FwConfigImport, "import_config") as config_importer,
+            patch.object(FwConfigImport, "update_removed_managers"),
+        ):
+            importer.import_management_set(service_provider, mgr_set)
+
+        imported_uids = [call.args[1].manager_uid for call in config_importer.call_args_list]
+        assert imported_uids == ["super", "domain-a", "domain-b"]
+
     def test_forced_import_imports_sub_managers_whose_import_is_disabled(
         self, importer: FwConfigImport, service_provider: ServiceProvider
     ) -> None:

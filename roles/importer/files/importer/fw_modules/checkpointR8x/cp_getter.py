@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import time
 from contextlib import contextmanager
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import fwo_const
@@ -26,6 +25,7 @@ from services.service_provider import ServiceProvider
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from datetime import datetime
 
     from model_controllers.management_controller import ManagementController
 
@@ -135,8 +135,9 @@ def process_single_task(task: dict[str, Any]) -> tuple[str, int]:
         result = check_task_details_for_changes(task)
         return status, result
     if status == STATUS_FAILED:
-        FWOLogger.debug("show-changes - status: failed -> no changes found")
-        return status, 0
+        # a failed change check cannot rule out changes, so the import runs
+        FWOLogger.info("show-changes - status: failed -> changes could not be determined")
+        return status, -1
     if status == STATUS_IN_PROGRESS:
         FWOLogger.debug("status: in progress")
         return status, 0
@@ -180,12 +181,15 @@ def check_task_details_for_changes(task: dict[str, Any]) -> int:
     return 0
 
 
-def get_changes(sid: str, api_host: str, api_port: str, fromdate: str) -> int:
-    dt_object = datetime.fromisoformat(fromdate)
-    dt_truncated = dt_object.replace(microsecond=0)  # Truncate microseconds
-    fromdate = dt_truncated.isoformat()
+def get_changes(sid: str, api_host: str, api_port: str, from_time: datetime) -> int:
+    """
+    Return 1 if Check Point reports changes since from_time in the domain of the session, 0 if not,
+    and -1 if this could not be determined.
+    """
+    # ISO 8601 with offset, so that the management does not read the time in its own time zone
+    from_date = from_time.replace(microsecond=0).isoformat()
 
-    payload = {"from-date": fromdate, "details-level": "uid"}
+    payload = {"from-date": from_date, "details-level": "uid"}
     FWOLogger.debug("payload: " + json.dumps(payload))
     base_url = "https://" + api_host + ":" + str(api_port) + "/web_api/"
     task_id = cp_api_call(base_url, "show-changes", payload, sid)
@@ -207,9 +211,9 @@ def get_policy_structure(
     current = 0
     total = current + 1
 
-    show_params_policy_structure.update({"offset": current})
-
     while current < total:
+        # the next chunk starts where the previous one ended
+        show_params_policy_structure.update({"offset": current})
         packages, current, total = get_show_packages_via_api(api_v_url, sid, show_params_policy_structure)
 
         for package in packages["packages"]:
@@ -348,7 +352,12 @@ def log_global_assignments_error(
 
 
 def parse_global_assignment(assignment: dict[str, Any]) -> dict[str, Any]:
-    """Parse a single global assignment object."""
+    """
+    Parse a single global assignment object.
+
+    An assignment that only assigns a global threat prevention policy has no global access policy;
+    its "global-access-policy" is None then.
+    """
     if "type" not in assignment or assignment["type"] != "global-assignment":
         raise FwoImporterError("global assignment with unexpected type")
 
@@ -359,17 +368,18 @@ def parse_global_assignment(assignment: dict[str, Any]) -> dict[str, Any]:
             "uid": assignment["dependent-domain"]["uid"],
             "name": assignment["dependent-domain"]["name"],
         },
-        "global-access-policy": assignment["global-access-policy"],
+        "global-access-policy": assignment.get("global-access-policy"),
     }
 
 
 def get_global_assignments(api_v_url: str, sid: str, show_params_policy_structure: dict[str, Any]) -> list[Any]:
     current = 0
     total = current + 1
-    show_params_policy_structure.update({"offset": current})
     global_assignments: list[dict[str, Any]] = []
 
     while current < total:
+        # the next chunk starts where the previous one ended
+        show_params_policy_structure.update({"offset": current})
         assignments, current, total = fetch_global_assignments_chunk(api_v_url, sid, show_params_policy_structure)
 
         # parse global assignments

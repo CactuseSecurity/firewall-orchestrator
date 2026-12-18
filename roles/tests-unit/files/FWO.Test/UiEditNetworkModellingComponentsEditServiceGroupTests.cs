@@ -65,6 +65,8 @@ namespace FWO.Test
                 Assert.That(handlerChangedCalls, Is.EqualTo(1));
                 Assert.That(displayChanged, Is.False);
                 Assert.That(group.Id, Is.EqualTo(77));
+                Assert.That(group.IdString, Is.EqualTo("SG1"));
+                Assert.That(component.Markup, Does.Contain("value=\"SG\""));
                 Assert.That(group.Services.Select(item => item.Content.Id), Is.EquivalentTo(new List<long> { service.Id }));
                 Assert.That(availableSvcElems, Has.Count.EqualTo(1));
                 Assert.That(apiConn.NewServiceGroupCalls, Is.EqualTo(1));

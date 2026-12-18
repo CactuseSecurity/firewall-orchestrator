@@ -21,7 +21,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         [
             FirewallWriteOperation.HostDelete, FirewallWriteOperation.NetworkDelete, FirewallWriteOperation.AddressRangeDelete,
             FirewallWriteOperation.Ipv6HostDelete, FirewallWriteOperation.Ipv6NetworkDelete, FirewallWriteOperation.Ipv6AddressRangeDelete,
-            FirewallWriteOperation.ServiceDelete, FirewallWriteOperation.GroupDelete, FirewallWriteOperation.LabelDelete
+            FirewallWriteOperation.ServiceDelete, FirewallWriteOperation.ProtocolServiceDelete, FirewallWriteOperation.GroupDelete,
+            FirewallWriteOperation.TimeDelete, FirewallWriteOperation.LabelDelete
         ];
 
         /// <summary>

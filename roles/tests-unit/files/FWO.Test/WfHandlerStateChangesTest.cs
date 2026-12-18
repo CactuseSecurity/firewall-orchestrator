@@ -242,7 +242,8 @@ namespace FWO.Test
             {
                 LowestInputState = 0,
                 LowestStartedState = 2,
-                LowestEndState = 5
+                LowestEndState = 5,
+                ImplementationLowestEndState = 5
             };
             handler.ActReqTask = new WfReqTask { Id = 7, TicketId = 10, StateId = 0 };
             handler.ActTicket = new WfTicket { Id = 10, Tasks = { handler.ActReqTask } };

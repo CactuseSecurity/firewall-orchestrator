@@ -715,6 +715,29 @@ namespace FWO.Test
                 Assert.That(firstTask?.StateId, Is.Zero, "the state is left as it is");
                 Assert.That(firstTask?.Start, Is.Not.Null);
                 Assert.That(StoredStarts(localApiConnection, FirstTaskId()), Has.Some.Not.Null);
+                Assert.That(firstTask?.CurrentHandler, Is.Null, "without a state change the task gets no handler");
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeRequestedIntoAWorkingStateMakesTheMiddlewareUserTheHandler()
+        {
+            const int kMiddlewareUserId = 42;
+            SimulatedUserConfig localUserConfig = new();
+            localUserConfig.User.DbId = kMiddlewareUserId;
+            ExtTicketHandlerTestApiConn localApiConnection = new();
+            using ExternalRequestHandler handler = new(localUserConfig, localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqRequested));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.StateId, Is.EqualTo(kRequestedStateId));
+                Assert.That(firstTask?.Start, Is.Not.Null);
+                Assert.That(firstTask?.CurrentHandler?.DbId, Is.EqualTo(kMiddlewareUserId));
+                Assert.That(localApiConnection.ReqTaskHandlerUpdates.Where(update => update.Id == FirstTaskId()).Select(update => update.Handler),
+                    Has.Some.EqualTo(kMiddlewareUserId), "the handler is stored with the start");
             });
         }
 
@@ -738,6 +761,45 @@ namespace FWO.Test
                 Assert.That(firstTask?.Stop, Is.Not.Null);
                 Assert.That(storedStart, Is.EqualTo(sentAt));
                 Assert.That(storedStop, Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeDoneWithoutRecordedStartRecordsTheStopAndTheHandlerButNoStart()
+        {
+            const int kMiddlewareUserId = 42;
+            SimulatedUserConfig localUserConfig = new();
+            localUserConfig.User.DbId = kMiddlewareUserId;
+            ExtTicketHandlerTestApiConn localApiConnection = new();
+            using ExternalRequestHandler handler = new(localUserConfig, localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqDone));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.StateId, Is.EqualTo(kDoneStateId));
+                Assert.That(firstTask?.Start, Is.Null, "the begin of the work is unknown");
+                Assert.That(firstTask?.Stop, Is.Not.Null);
+                Assert.That(firstTask?.CurrentHandler?.DbId, Is.EqualTo(kMiddlewareUserId), "the handler is set as before");
+            });
+        }
+
+        [Test]
+        public async Task HandleStateChangeDoneMappedBelowTheFinishedStatesRecordsNoStop()
+        {
+            ExtTicketHandlerTestApiConn localApiConnection = new() { ExtReqDoneStateId = kInProgressStateId };
+            using ExternalRequestHandler handler = new(new SimulatedUserConfig(), localApiConnection, null) { SCTemplateSource = TestSCTemplates };
+
+            await handler.HandleStateChange(RequestOfFirstTask(ExtStates.ExtReqDone));
+
+            WfReqTask? firstTask = ExtTicketHandlerTestApiConn.GetReqTaskByNumber(1);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstTask?.StateId, Is.EqualTo(kInProgressStateId));
+                Assert.That(firstTask?.Stop, Is.Null, "the task is not finished yet");
+                Assert.That(localApiConnection.ReqTaskTimeUpdates.Where(update => update.Id == FirstTaskId()).Select(update => update.Stop),
+                    Has.All.Null);
             });
         }
 

@@ -71,13 +71,6 @@ namespace FWO.Middleware.Server
             ExtStates.ExtReqInProgress.ToString()
         ];
 
-        /// <summary>External states that finish a request.</summary>
-        private static readonly IReadOnlyCollection<string> kExternallyFinishedStates =
-        [
-            ExtStates.ExtReqDone.ToString(),
-            ExtStates.ExtReqRejected.ToString()
-        ];
-
         /// <summary>
         /// constructor for object with all data necessary for request handling
         /// </summary>
@@ -451,8 +444,8 @@ namespace FWO.Middleware.Server
                     {
                         await wfHandler.SetAddInfoInReqTask(updatedTask, AdditionalInfoKeys.ExtIcketId, extReq.ExtTicketId);
                     }
-                    await RecordExternalProcessingTimes(updatedTask, extReq.ExtRequestState);
                     await UpdateTaskState(ticket, updatedTask, extReq.ExtRequestState);
+                    await RecordExternalStart(ticket, updatedTask.Id, extReq.ExtRequestState);
 
                     if (extReq.ExtRequestState == ExtStates.ExtReqDone.ToString())
                     {
@@ -471,22 +464,24 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Records the start of a request task when the external ticket system has taken it over, i.e. it was sent or is
-        /// reported in progress, and its stop when its request is done or rejected. Times already recorded are kept. The
-        /// start is stored at once, as these states often leave the state of the task unchanged; the stop is stored with the
-        /// state the task is promoted to.
+        /// Records the start of a request task the external ticket system has taken over, i.e. that was sent or is reported in
+        /// progress, unless already recorded. Called after the state is taken over: a promotion into a working state records the
+        /// start itself, together with the handler. The start is stored here if the state of the task stayed as it was, as
+        /// often for these states.
         /// </summary>
-        /// <param name="reqTask">The request task of the request.</param>
+        /// <param name="ticket">Ticket of the task. Holds the task as promoted, as the promotion works on a copy of it.</param>
+        /// <param name="reqTaskId">Id of the request task of the request.</param>
         /// <param name="extReqState">The state of the request.</param>
-        private async Task RecordExternalProcessingTimes(WfReqTask reqTask, string extReqState)
+        private async Task RecordExternalStart(WfTicket ticket, long reqTaskId, string extReqState)
         {
-            if (kExternallyProcessedStates.Contains(extReqState))
+            if (!kExternallyProcessedStates.Contains(extReqState))
             {
-                await wfHandler.RecordProcessingStart(reqTask);
+                return;
             }
-            else if (kExternallyFinishedStates.Contains(extReqState))
+            WfReqTask? currentTask = ticket.Tasks.FirstOrDefault(task => task.Id == reqTaskId);
+            if (currentTask != null)
             {
-                reqTask.Stop ??= DateTime.UtcNow;
+                await wfHandler.RecordProcessingStart(currentTask);
             }
         }
 

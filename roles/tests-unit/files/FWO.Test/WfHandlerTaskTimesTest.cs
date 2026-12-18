@@ -268,6 +268,48 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task PromoteReqTask_IntoAWorkingState_RecordsTheStartAndTheHandler()
+        {
+            RecordingWorkflowApiConn apiConn = new();
+            WfHandler handler = CreateHandler(apiConn);
+            WfReqTask reqTask = CreateReqTask(kApproved);
+            SetTicket(handler, reqTask);
+            handler.SetReqTaskEnv(reqTask);
+            reqTask.StateId = kInImplementation;
+
+            await handler.PromoteReqTask(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.StateId, Is.EqualTo(kInImplementation));
+                Assert.That(handler.ActReqTask.Start, Is.Not.Null);
+                Assert.That(handler.ActReqTask.Stop, Is.Null);
+                Assert.That(handler.ActReqTask.CurrentHandler, Is.SameAs(handler.userConfig.User));
+            });
+        }
+
+        [Test]
+        public async Task PromoteReqTask_StraightIntoAFinishedState_RecordsTheStopAndTheHandlerButNoStart()
+        {
+            RecordingWorkflowApiConn apiConn = new();
+            WfHandler handler = CreateHandler(apiConn);
+            WfReqTask reqTask = CreateReqTask(kApproved);
+            SetTicket(handler, reqTask);
+            handler.SetReqTaskEnv(reqTask);
+            reqTask.StateId = kRejected;
+
+            await handler.PromoteReqTask(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.StateId, Is.EqualTo(kRejected));
+                Assert.That(handler.ActReqTask.Start, Is.Null, "the begin of the work is unknown");
+                Assert.That(handler.ActReqTask.Stop, Is.Not.Null);
+                Assert.That(handler.ActReqTask.CurrentHandler, Is.SameAs(handler.userConfig.User), "the handler is set as before");
+            });
+        }
+
+        [Test]
         public async Task RequestTaskFinishedFromApprovals_ImplementationTasksFollowingIntoTheEndGetAStop()
         {
             RecordingWorkflowApiConn apiConn = new();

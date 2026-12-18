@@ -232,7 +232,11 @@ namespace FWO.Services.Workflow
             reqTask.StateId = targetStateId;
             if (setStartedHandler && reqTask.Start == null && reqTask.StateId >= reqTaskMatrix.LowestStartedState)
             {
-                reqTask.Start = DateTime.UtcNow;
+                // a task moved straight into a finished state keeps an empty start, as the begin of its work is unknown
+                if (reqTask.StateId < reqTaskMatrix.ImplementationLowestEndState)
+                {
+                    reqTask.Start = DateTime.UtcNow;
+                }
                 reqTask.CurrentHandler = userConfig.User;
             }
             else if (setStartedHandler && WorkMakesUserHandler)

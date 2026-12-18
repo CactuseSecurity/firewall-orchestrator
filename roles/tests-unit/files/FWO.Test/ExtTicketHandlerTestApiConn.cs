@@ -26,6 +26,9 @@ namespace FWO.Test
         /// <summary>Internal state ExtReqRejected maps to; no mapping if null.</summary>
         public int? ExtReqRejectedStateId { get; set; }
 
+        /// <summary>Internal state ExtReqDone maps to.</summary>
+        public int ExtReqDoneStateId { get; set; } = 631;
+
         /// <summary>Internal state ExtReqInProgress maps to; no mapping if null.</summary>
         public int? ExtReqInProgressStateId { get; set; }
 
@@ -34,6 +37,9 @@ namespace FWO.Test
 
         /// <summary>Start and stop of the request tasks as sent with their state updates.</summary>
         public List<(long Id, DateTime? Start, DateTime? Stop)> ReqTaskTimeUpdates { get; } = [];
+
+        /// <summary>Handlers (user ids) of the request tasks as sent with their state updates.</summary>
+        public List<(long Id, int? Handler)> ReqTaskHandlerUpdates { get; } = [];
         public bool ApprovalPhaseActive { get; set; }
         public bool ApprovalPhaseActiveForMasterOnly { get; set; }
         public bool ApprovalPhaseActiveForTaskTypesOnly { get; set; }
@@ -204,6 +210,7 @@ namespace FWO.Test
             {
                 reqTask.Start = null;
                 reqTask.Stop = null;
+                reqTask.CurrentHandler = null;
             }
             reqTask1.StateId = 0;
             reqTask1.AdditionalInfo = "{\"ConnId\":\"1\"}";
@@ -316,7 +323,7 @@ namespace FWO.Test
                     extStates.Add(new() { Id = 2, Name = "ExtReqRequested", StateId = 3 });
                 }
 
-                extStates.Add(new() { Id = 3, Name = "ExtReqDone", StateId = 631 });
+                extStates.Add(new() { Id = 3, Name = "ExtReqDone", StateId = ExtReqDoneStateId });
                 if (ExtReqRejectedStateId != null)
                 {
                     extStates.Add(new() { Id = 4, Name = "ExtReqRejected", StateId = ExtReqRejectedStateId });
@@ -478,6 +485,7 @@ namespace FWO.Test
                     ReqTaskTimeUpdates.Add((reqTaskId,
                         (DateTime?)variables.GetType().GetProperty("start")?.GetValue(variables),
                         (DateTime?)variables.GetType().GetProperty("stop")?.GetValue(variables)));
+                    ReqTaskHandlerUpdates.Add((reqTaskId, (int?)variables.GetType().GetProperty("handler")?.GetValue(variables)));
 
                     WfReqTask? task = FindReqTaskById(reqTaskId);
                     if (task != null)

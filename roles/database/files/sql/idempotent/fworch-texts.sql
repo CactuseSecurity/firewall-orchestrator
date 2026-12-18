@@ -708,6 +708,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Workflow: Die neue ger&auml;tespezifische Einstellung &quot;Neue Regeln deaktiviert bereitstellen&quot; schreibt neue Regeln (Zugriffs-Auftr&auml;ge) z.B. in einer Pilotphase deaktiviert auf Check Point und Guardicore; ein Firewall-Administrator aktiviert sie von Hand. Bei manueller Umsetzung oder externem Ticketsystem weist ein Kommentar am Antrags-Auftrag darauf hin. Solange die Einstellung aktiv ist, lassen &Auml;nderungen bestehender Regeln deren Aktivierungszustand unver&auml;ndert.</li>
     <li>Workflow-Review: Beim automatischen Schreiben auf die Firewall wird die Uid jeder geschriebenen Regel aus der Antwort der Firewall gelesen und im Implementierungs-Auftrag gespeichert; die Listenansicht der Review-Phase zeigt sie in einer eigenen Spalte am linken Rand der Tabelle.</li>
     <li>Post-Quanten-Kryptografie: Die Webschnittstellen von Firewall Orchestrator (UI, API, Middleware) und auf Red Hat / Rocky auch LDAPS handeln auf Servern mit OpenSSL ab 3.5 einen hybriden, quantensicheren Schl&uuml;sselaustausch (X25519MLKEM768) aus, wenn der Client ihn unterst&uuml;tzt; &auml;ltere Clients und Server verwenden weiter den klassischen Schl&uuml;sselaustausch. Der Schl&uuml;ssel, mit dem die Middleware die Anmelde-Token (JWT) signiert, hat nun mindestens 3072 Bit; ein k&uuml;rzerer Schl&uuml;ssel wird beim Upgrade ersetzt, danach melden sich alle Benutzer einmal neu an.</li>
+    <li>Netzwerk-Matrix: Die automatisch berechnete Undefiniert-Intern-Zone funktioniert unabh&auml;ngig von der Internetzone und kann beim Matrix-Import mit Kommunikationen, aber ohne Subnetze angegeben werden. Kommunikationen der automatisch berechneten Zonen bleiben bei &Auml;nderungen an Zonen erhalten.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -728,6 +729,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Workflow: the new device specific setting &quot;Provision new rules disabled&quot; writes new rules (access tasks) disabled to Check Point and Guardicore, e.g. in a pilot phase; a firewall administrator enables them by hand. With manual implementation or an external ticket system a comment on the request task points this out. While the setting is on, changes of existing rules keep their enabled state.</li>
     <li>Workflow review: when a task is written to the firewall automatically, the uid of every written rule is read from the answer of the firewall and stored in the implementation task; the list view of the review phase shows it in a separate column at the left of the table.</li>
     <li>Post-quantum cryptography: on servers with OpenSSL 3.5 or newer the web endpoints of Firewall Orchestrator (UI, API, middleware), and LDAPS on Red Hat / Rocky, negotiate a hybrid, quantum-safe key exchange (X25519MLKEM768) with every client that supports it; older clients and servers keep using the classical key exchange. The key the middleware signs the login tokens (JWT) with now has at least 3072 bits; a shorter key is replaced during the upgrade, after which all users log in once again.</li>
+    <li>Network matrix: the auto-calculated undefined-internal zone works independently of the Internet zone and can be given communications, but no subnets, in a matrix import. Communications of the auto-calculated zones are kept when zones change.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -4213,14 +4215,12 @@ INSERT INTO txt VALUES ('autoCalcInternetZone','German', 'Internetzone automatis
 INSERT INTO txt VALUES ('autoCalcInternetZone','English','Auto-calculate internet zone');
 INSERT INTO txt VALUES ('add_auto_calculated_internet_zone', 'German', 'Auto-berechnete Internetzone hinzuf&uuml;gen');
 INSERT INTO txt VALUES ('add_auto_calculated_internet_zone', 'English', 'Add auto-calculated internet zone');
-INSERT INTO txt VALUES ('auto_calculated_zone_communications_warning', 'German', 'Nach dieser &Auml;nderung werden die automatisch berechneten Zonen neu berechnet. Konfigurierte Kommunikationen mit diesen Zonen werden entfernt und m&uuml;ssen erneut &uuml;berpr&uuml;ft werden.');
-INSERT INTO txt VALUES ('auto_calculated_zone_communications_warning', 'English', 'This change recalculates the auto-calculated zones. Configured communications involving these zones are removed and must be reviewed again.');
 INSERT INTO txt VALUES ('auto_calculated_zone_recalculation_failed', 'German', 'Die Zone wurde gespeichert, aber die Neuberechnung der automatischen Zonen ist fehlgeschlagen. Der angezeigte Matrixzustand wurde neu geladen und muss &uuml;berpr&uuml;ft werden.');
 INSERT INTO txt VALUES ('auto_calculated_zone_recalculation_failed', 'English', 'The zone was saved, but recalculation of the auto-calculated zones failed. The matrix state was reloaded and must be reviewed.');
 INSERT INTO txt VALUES ('autoCalcUndefinedInternalZone','German', 'Undefiniert-intern Zone automatisch berechnen');
 INSERT INTO txt VALUES ('autoCalcUndefinedInternalZone','English','Auto-calculate undefined-internal zone');
-INSERT INTO txt VALUES ('excludeFromInternetZone','German', 'Von Internetzonenberechnung ausschlie&szlig;en');
-INSERT INTO txt VALUES ('excludeFromInternetZone','English','Exclude from internet zone calculation');
+INSERT INTO txt VALUES ('excludeFromInternetZone','German', 'Interne Adressbereiche');
+INSERT INTO txt VALUES ('excludeFromInternetZone','English','Internal address ranges');
 INSERT INTO txt VALUES ('privateAdressSpace','German', 'Privater Adressbereich');
 INSERT INTO txt VALUES ('privateAdressSpace','English','Private address space');
 INSERT INTO txt VALUES ('loopbackLocal','German', 'Loopback / local');
@@ -9417,14 +9417,14 @@ INSERT INTO txt VALUES ('H5815', 'German',  'Wenn aktiviert, werden Netzwerkzone
 INSERT INTO txt VALUES ('H5815', 'English', 'When enabled, network zone matrices are sorted by zone ID (default: sorted by name).');
 INSERT INTO txt VALUES ('H5816', 'German',  'Durch Komma getrennte Liste von relevanten Management IDs.');
 INSERT INTO txt VALUES ('H5816', 'English', 'Comma-separated list of relevant management IDs.');
-INSERT INTO txt VALUES ('H5817', 'German',  'Wenn aktiviert, wird bei &Auml;nderungen in Netzwerk Matrizen automatisch eine "Internetzone" hinzugef&uuml;gt, die alle Adressbereiche beinhaltet, die nicht in anderen Zonen definiert sind.');
-INSERT INTO txt VALUES ('H5817', 'English', 'If enabled, changes to network matrices will automatically add an "Internetzone" that includes all address ranges not defined in other zones.');
-INSERT INTO txt VALUES ('H5817a', 'German', 'F&uuml;gt die automatisch berechnete Internetzone zur aktuellen, manuell angelegten Matrix hinzu. Die Zone enth&auml;lt alle IPv4-Adressbereiche, die nicht durch eine konfigurierte Zone oder einen ausgeschlossenen Bereich abgedeckt sind.');
-INSERT INTO txt VALUES ('H5817a', 'English', 'Adds the auto-calculated Internet zone to the current manually created matrix. The zone contains all IPv4 address ranges not covered by a configured zone or an excluded range.');
-INSERT INTO txt VALUES ('H5818', 'German',  'Adressbereiche, die aus der Berechnung der Internetzone ausgeschlossen werden sollen.');
-INSERT INTO txt VALUES ('H5818', 'English', 'Address ranges that should be excluded from the Internet zone calculation.');
-INSERT INTO txt VALUES ('H5819', 'German',  'Wenn aktiviert, wird bei &Auml;nderungen in Netzwerk-Matrizen automatisch eine "Undefiniert-Intern-Zone" hinzugef&uuml;gt, die alle Adressbereiche beinhaltet, die nicht in anderen Zonen definiert sind und von der Internetzone ausgeschlossen wurden.');
-INSERT INTO txt VALUES ('H5819', 'English', 'When enabled, changes to network matrices automatically add an "Undefined Internal Zone" that includes all address ranges not defined in other zones and excluded from the Internet zone.');
+INSERT INTO txt VALUES ('H5817', 'German',  'Wenn aktiviert, wird bei &Auml;nderungen in Netzwerk-Matrizen automatisch eine "Internetzone" hinzugef&uuml;gt, die alle IPv4-Adressbereiche enth&auml;lt, die weder in anderen Zonen definiert sind noch zu den ausgew&auml;hlten internen Adressbereichen geh&ouml;ren.');
+INSERT INTO txt VALUES ('H5817', 'English', 'If enabled, changes to network matrices automatically add an "Internet zone" that contains all IPv4 address ranges neither defined in other zones nor part of the selected internal address ranges.');
+INSERT INTO txt VALUES ('H5817a', 'German', 'F&uuml;gt die automatisch berechnete Internetzone zur aktuellen, manuell angelegten Matrix hinzu. Die Zone enth&auml;lt alle IPv4-Adressbereiche, die nicht durch eine konfigurierte Zone oder einen ausgew&auml;hlten internen Adressbereich abgedeckt sind. Ist die Undefiniert-Intern-Zone aktiviert, wird sie dabei ebenfalls neu berechnet.');
+INSERT INTO txt VALUES ('H5817a', 'English', 'Adds the auto-calculated Internet zone to the current manually created matrix. The zone contains all IPv4 address ranges not covered by a configured zone or a selected internal address range. If the undefined-internal zone is enabled, it is recalculated as well.');
+INSERT INTO txt VALUES ('H5818', 'German',  'Interne Adressbereiche f&uuml;r die automatisch berechneten Zonen: Sie geh&ouml;ren nie zur Internetzone, und ihre nicht durch andere Zonen abgedeckten Teile bilden die Undefiniert-Intern-Zone.');
+INSERT INTO txt VALUES ('H5818', 'English', 'Internal address ranges used by the auto-calculated zones: they never belong to the Internet zone, and their parts not covered by other zones form the undefined-internal zone.');
+INSERT INTO txt VALUES ('H5819', 'German',  'Wenn aktiviert, wird bei &Auml;nderungen in Netzwerk-Matrizen automatisch eine "Undefiniert-Intern-Zone" hinzugef&uuml;gt, die alle Teile der ausgew&auml;hlten internen Adressbereiche enth&auml;lt, die nicht in anderen Zonen definiert sind. Unabh&auml;ngig von der Internetzone; beim Matrix-Import k&ouml;nnen Kommunikationen, aber keine Subnetze f&uuml;r sie angegeben werden.');
+INSERT INTO txt VALUES ('H5819', 'English', 'When enabled, changes to network matrices automatically add an "Undefined internal zone" that contains all parts of the selected internal address ranges not defined in other zones. Independent of the Internet zone; a matrix import may define communications for it, but no subnets.');
 INSERT INTO txt VALUES ('H5820', 'German',  'Teilbereich des privaten Adressbereichs gem&auml;&szlig; RFC 1918');
 INSERT INTO txt VALUES ('H5820', 'English', 'Part of the private address range according to RFC 1918');
 INSERT INTO txt VALUES ('H5821', 'German',  'Spezialbereich f&uuml;r „diese“ Netzwerke, Quelle unbekannt (unspezifische Adresse).');

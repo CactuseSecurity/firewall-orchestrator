@@ -1,0 +1,5 @@
+query getTimeObjectsByEndDate($endDate: date!) {
+  modelling_time_object(where: { end_date: { _eq: $endDate } }, order_by: { name: asc }) {
+    ...timeObjectDetails
+  }
+}

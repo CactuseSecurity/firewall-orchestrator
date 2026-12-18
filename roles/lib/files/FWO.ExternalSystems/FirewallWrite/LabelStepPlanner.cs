@@ -64,9 +64,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 nameof(WfTaskType.group_create) => [LabelWriteStep(implTask, context, true)],
                 nameof(WfTaskType.group_modify) => [LabelWriteStep(implTask, context, false)],
                 nameof(WfTaskType.group_delete) => [LabelDeleteStep(implTask, context)],
-                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) => profile.WritesLabelRules
-                    ? LabelRuleStepPlanner.Plan(implTask, context, profile)
-                    : throw Unsupported(context, $"Rules cannot be written to {context.Vendor} yet; implement task {implTask.Id} manually."),
+                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) => PlanRule(implTask, context, profile),
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"Task type '{implTask.TaskType}' cannot be written to a firewall that segments by labels.")
             };
@@ -81,6 +79,24 @@ namespace FWO.ExternalSystems.FirewallWrite
         internal static string EntriesJson(FirewallVendor vendor, IEnumerable<IpInterval> members) => vendor == FirewallVendor.Illumio
             ? IllumioIpRanges.CreationJson(members)
             : GuardicoreLabelCriteria.CreationJson(members);
+
+        /// <summary>
+        /// Plans a rule task. Vendors that write no label rules yet refuse it. Rules of these vendors have no time objects,
+        /// so a rule that is to be restricted in time is refused instead of being written without its restriction; a rule
+        /// to delete may name any time.
+        /// </summary>
+        private static List<FirewallWriteStep> PlanRule(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile)
+        {
+            if (!profile.WritesLabelRules)
+            {
+                throw Unsupported(context, $"Rules cannot be written to {context.Vendor} yet; implement task {implTask.Id} manually.");
+            }
+            if (implTask.TaskType != nameof(WfTaskType.rule_delete))
+            {
+                FirewallTimeValues.EnsureNoRuleTime(implTask, "a firewall that segments by labels");
+            }
+            return LabelRuleStepPlanner.Plan(implTask, context, profile);
+        }
 
         /// <summary>
         /// Returns the label a group task writes: the label its request names for an app role, app zone or network area,

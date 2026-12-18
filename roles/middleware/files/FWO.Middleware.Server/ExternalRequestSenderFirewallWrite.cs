@@ -94,6 +94,7 @@ namespace FWO.Middleware.Server
                 return false;
             }
             Log.WriteInfo(kFirewallWriteLogTitle, $"Writing implementation task {implTask.Id} of {RequestInfo(request)}");
+            await extReqHandler.RecordWriteStart(implTask);
             request.Attempts++;
             string gatewaysNote = await EnforcingGatewaysNote(implTask, await extReqHandler.ResolveImplTaskManagementId(implTask));
             List<int>? installOnGatewayIds = ExternalRequestHandler.ExtQueryVariable(request, ExternalVarKeys.InstallOnGateways);

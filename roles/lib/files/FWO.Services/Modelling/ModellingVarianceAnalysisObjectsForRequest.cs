@@ -31,6 +31,8 @@ namespace FWO.Services.Modelling
             AnalyseRules(conn);
             if (varianceResult.ConnsNotImplemented.Count > 0 || IsMissingOnLabelWriter(mgt, conn))
             {
+                ReqElements = DistinctServiceElements(ReqElements);
+                RequestMissingServiceObjects(conn, mgt, ReqElements);
                 AddAccessTaskList.Add(ConstructCreateTask(mgt, conn));
             }
             else if (varianceResult.RuleDifferences.Count > 0)
@@ -39,7 +41,9 @@ namespace FWO.Services.Modelling
                 // a management that writes labels writes all rules of the connection with one task, see LabelRuleStepPlanner
                 foreach (var rule in WritesLabelRules(mgt) ? differingRules.Take(1) : differingRules)
                 {
-                    ChangeAccessTaskList.Add(ConstructRuleTask(mgt, rule, conn, false, ReqElements));
+                    List<WfReqElement> ruleElements = DistinctServiceElements(KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule, mgt, conn));
+                    RequestMissingServiceObjects(conn, mgt, ruleElements);
+                    ChangeAccessTaskList.Add(ConstructRuleTask(mgt, rule, conn, false, ruleElements));
                 }
             }
         }
@@ -675,66 +679,39 @@ namespace FWO.Services.Modelling
             {
                 if (ResolvesServiceGroups(mgt))
                 {
-                    AddResolvedServiceGroup(svcGrp);
+                    AddResolvedServiceGroup(svcGrp, mgt);
                     continue;
                 }
 
-                if ((!userConfig.ModRequestOnlyOwnObjects || svcGrp.AppId == owner.Id) && !IsExcluded(mgt, ModellingTypes.ModObjectType.ServiceGroup) &&
-                    TaskList.FirstOrDefault(x => x.Title == userConfig.GetText("new_svc_grp") + svcGrp.Name && x.OnManagement?.Id == mgt.Id) == null)
+                if ((!userConfig.ModRequestOnlyOwnObjects || svcGrp.AppId == owner.Id) && !IsExcluded(mgt, ModellingTypes.ModObjectType.ServiceGroup))
                 {
-                    RequestNewServiceGroup(svcGrp, mgt);
+                    RequestServiceGroup(svcGrp, mgt);
                 }
 
                 ReqElements.Add(new()
                 {
                     RequestAction = RequestAction.create.ToString(),
                     Field = ElemFieldType.service.ToString(),
-                    GroupName = svcGrp.Name
+                    GroupName = svcGrp.FirewallName()
                 });
             }
         }
 
-        private void AddResolvedServiceGroup(ModellingServiceGroup svcGrp)
+        private void AddResolvedServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
             foreach (ModellingService svc in ModellingServiceWrapper.Resolve(svcGrp.Services))
             {
-                ReqElements.Add(new()
-                {
-                    RequestAction = RequestAction.create.ToString(),
-                    Field = ElemFieldType.service.ToString(),
-                    Name = svc.Name,
-                    Port = svc.Port,
-                    PortEnd = svc.PortEnd,
-                    ProtoId = svc.ProtoId
-                });
+                ReqElements.Add(ServiceElement(svc, RequestAction.create, null, mgt));
             }
         }
 
         private void RequestNewServiceGroup(ModellingServiceGroup svcGrp, Management mgt)
         {
-            List<WfReqElement> groupMembers = [];
-            foreach (ModellingService svc in ModellingServiceWrapper.Resolve(svcGrp.Services))
-            {
-                groupMembers.Add(new()
-                {
-                    RequestAction = RequestAction.create.ToString(),
-                    Field = ElemFieldType.service.ToString(),
-                    Name = svc.Name,
-                    Port = svc.Port,
-                    PortEnd = svc.PortEnd,
-                    ProtoId = svc.ProtoId,
-                    GroupName = svcGrp.Name
-                });
-            }
-            Dictionary<string, string>? addInfo = new()
-            {
-                { AdditionalInfoKeys.GrpName, svcGrp.Name },
-                { AdditionalInfoKeys.GrpType, nameof(ModellingTypes.ModObjectType.ServiceGroup) },
-                { AdditionalInfoKeys.SvcGrpId, svcGrp.Id.ToString() }
-            };
+            List<WfReqElement> groupMembers = NewServiceGroupMembers(ModellingServiceWrapper.Resolve(svcGrp.Services), svcGrp.FirewallName(), mgt);
+            Dictionary<string, string> addInfo = ServiceGroupAddInfo(svcGrp);
             TaskList.Add(new()
             {
-                Title = userConfig.GetText("new_svc_grp") + svcGrp.Name,
+                Title = userConfig.GetText("new_svc_grp") + svcGrp.FirewallName(),
                 TaskType = WfTaskType.group_create.ToString(),
                 ManagementId = mgt.Id,
                 OnManagement = mgt,
@@ -743,19 +720,11 @@ namespace FWO.Services.Modelling
             });
         }
 
-        private void AnalyseServicesForRequest(ModellingConnection conn)
+        private void AnalyseServicesForRequest(ModellingConnection conn, Management mgt)
         {
             foreach (ModellingService svc in ModellingServiceWrapper.Resolve(conn.Services))
             {
-                ReqElements.Add(new()
-                {
-                    RequestAction = RequestAction.create.ToString(),
-                    Field = ElemFieldType.service.ToString(),
-                    Name = svc.Name,
-                    Port = svc.Port,
-                    PortEnd = svc.PortEnd,
-                    ProtoId = svc.ProtoId
-                });
+                ReqElements.Add(ServiceElement(svc, RequestAction.create, null, mgt));
             }
         }
     }

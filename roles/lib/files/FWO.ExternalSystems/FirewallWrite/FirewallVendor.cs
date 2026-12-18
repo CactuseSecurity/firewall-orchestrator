@@ -88,6 +88,16 @@ namespace FWO.ExternalSystems.FirewallWrite
             return vendor != FirewallVendor.Unsupported && FirewallVendorProfile.For(vendor).WritesRules;
         }
 
+        /// <summary>
+        /// Whether time objects and the time of rules are written to a management of the device type (Check Point), see
+        /// <see cref="FirewallVendorProfile.AnyTimeName"/>.
+        /// </summary>
+        public static bool WritesTimeObjects(int deviceTypeId)
+        {
+            FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);
+            return vendor != FirewallVendor.Unsupported && FirewallVendorProfile.For(vendor).AnyTimeName != null;
+        }
+
         /// <summary>Whether a new rule needs a calculated position for a management of the device type, see <see cref="FirewallVendorProfile.NewRulesNeedPosition"/>.</summary>
         public static bool NewRulesNeedPosition(int deviceTypeId)
         {

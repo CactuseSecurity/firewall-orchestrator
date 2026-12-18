@@ -149,6 +149,14 @@ namespace FWO.Data.Modelling
             set => interfacePermission = value ?? InterfacePermissions.Public.ToString();
         }
 
+        /// <summary>Id of the time object that limits the validity of the connection; null if it is valid at all times.</summary>
+        [JsonProperty("time_object_id"), JsonPropertyName("time_object_id")]
+        public int? TimeObjectId { get; set; }
+
+        /// <summary>The time object that limits the validity of the connection, as loaded with it.</summary>
+        [JsonProperty("time_object"), JsonPropertyName("time_object")]
+        public ModellingTimeObject? TimeObject { get; set; }
+
         [JsonProperty("permitted_owners"), JsonPropertyName("permitted_owners")]
         public List<PermittedOwnerWrapper> PermittedOwnerWrappers
         {
@@ -231,6 +239,8 @@ namespace FWO.Data.Modelling
             InterfaceIsDecommissioned = conn.InterfaceIsDecommissioned;
             InterfaceNoPermission = conn.InterfaceNoPermission;
             InterfacePermission = conn.InterfacePermission;
+            TimeObjectId = conn.TimeObjectId;
+            TimeObject = conn.TimeObject == null ? null : new ModellingTimeObject(conn.TimeObject);
             PermittedOwnerWrappers = conn.PermittedOwnerWrappers;
             PermittedOwners = conn.PermittedOwners;
             if (includeLists)

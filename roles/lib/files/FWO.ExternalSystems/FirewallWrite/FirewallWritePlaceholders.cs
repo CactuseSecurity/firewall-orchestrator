@@ -45,6 +45,17 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string PortEnd = "@@PORT_END@@";
         public const string PortRange = "@@PORT_RANGE@@";
 
+        // time objects: clock time of the management's time zone, as the importer reads it; "true"/"false" for start now and end never
+        public const string TimeName = "@@TIME_NAME@@";
+        public const string TimeStartNow = "@@TIME_START_NOW@@";
+        public const string TimeStartDate = "@@TIME_START_DATE@@";
+        public const string TimeStartTime = "@@TIME_START_TIME@@";
+        public const string TimeStartIso = "@@TIME_START_ISO@@";
+        public const string TimeEndNever = "@@TIME_END_NEVER@@";
+        public const string TimeEndDate = "@@TIME_END_DATE@@";
+        public const string TimeEndTime = "@@TIME_END_TIME@@";
+        public const string TimeEndIso = "@@TIME_END_ISO@@";
+
         // groups
         public const string GroupName = "@@GROUP_NAME@@";
         public const string GroupNameInUrl = "@@GROUP_NAME_IN_URL@@";
@@ -83,6 +94,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string RuleAction = "@@RULE_ACTION@@";
         public const string RuleTracking = "@@RULE_TRACKING@@";
         public const string RuleComment = "@@RULE_COMMENT@@";
+
+        // time objects of a rule (JSON list): the requested ones, or the vendor's "any" time if the rule has none
+        public const string RuleTimes = "@@RULE_TIMES@@";
+
+        // time field of a rule change, e.g. ,"time":["fwoT1"] (Check Point): only if the task adds or removes a time
+        // object, else empty, so that a change of other fields keeps the time of the rule
+        public const string RuleTimeField = "@@RULE_TIME_FIELD@@";
 
         // ports of the one protocol of a rule (Guardicore): JSON lists of port numbers and of ranges {"start":..,"end":..}
         public const string RulePorts = "@@RULE_PORTS@@";

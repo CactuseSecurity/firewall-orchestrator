@@ -53,11 +53,20 @@ namespace FWO.Data.Labelling
         /// <param name="uid">Uid of the network object group.</param>
         public static string? AssetIdOfUid(string? uid)
         {
-            string? prefix = uid == null ? null
-                : uid.StartsWith(kAssetUidPrefix, StringComparison.Ordinal) ? kAssetUidPrefix
-                : uid.StartsWith(kWorkloadUidPrefix, StringComparison.Ordinal) ? kWorkloadUidPrefix
-                : null;
-            string assetId = prefix == null ? "" : uid![prefix.Length..];
+            if (uid == null)
+            {
+                return null;
+            }
+            string? prefix = null;
+            if (uid.StartsWith(kAssetUidPrefix, StringComparison.Ordinal))
+            {
+                prefix = kAssetUidPrefix;
+            }
+            else if (uid.StartsWith(kWorkloadUidPrefix, StringComparison.Ordinal))
+            {
+                prefix = kWorkloadUidPrefix;
+            }
+            string assetId = prefix == null ? "" : uid[prefix.Length..];
             return assetId.Length > 0 ? assetId : null;
         }
     }

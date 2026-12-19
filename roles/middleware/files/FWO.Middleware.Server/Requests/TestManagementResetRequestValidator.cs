@@ -107,9 +107,15 @@ public static class TestManagementResetRequestValidator
         for (int index = 0; index < objectIds!.Count; index++)
         {
             string id = objectIds[index];
-            string? itemProblem = string.IsNullOrWhiteSpace(id) || id.Length > TestManagementResetLimits.kMaxObjectIdLength
-                ? "is empty or too long"
-                : seen.Add(id) ? null : "repeats an earlier id";
+            string? itemProblem = null;
+            if (string.IsNullOrWhiteSpace(id) || id.Length > TestManagementResetLimits.kMaxObjectIdLength)
+            {
+                itemProblem = "is empty or too long";
+            }
+            else if (!seen.Add(id))
+            {
+                itemProblem = "repeats an earlier id";
+            }
             if (itemProblem != null)
             {
                 string path = $"{Schema.kObjectIdsPath}[{index}]";

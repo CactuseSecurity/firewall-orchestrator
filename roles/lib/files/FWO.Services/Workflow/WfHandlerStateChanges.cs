@@ -397,8 +397,7 @@ namespace FWO.Services.Workflow
                     SetTicketEnv((WfTicket)statefulObject);
                     return await PromoteTicketOrTasksAndTicket(statefulObject);
                 case WfObjectScopes.RequestTask:
-                    await PromoteRequestTask(statefulObject);
-                    break;
+                    return await PromoteRequestTask(statefulObject);
                 case WfObjectScopes.ImplementationTask:
                     await PromoteImplementationTask(statefulObject);
                     break;
@@ -446,9 +445,28 @@ namespace FWO.Services.Workflow
             return true;
         }
 
-        private async Task PromoteRequestTask(WfStatefulObject statefulObject)
+        /// <summary>
+        /// Promotes the request task into the state set on it, with the request tasks of its bundle still below that state;
+        /// their pending approvals and the ticket follow. Like <see cref="PromoteReqTask"/>, a person's auto-forward does not
+        /// move them past an implementation task the provisioning is writing (see
+        /// <see cref="RefusesReqTaskPromotionAsImplementedAutomatically"/>); the auto-forward of a state event is not refused.
+        /// </summary>
+        /// <param name="statefulObject">The request task, holding the target state.</param>
+        /// <returns>False if the promotion was refused: nothing was written and the request task holds the state it was read in.</returns>
+        private async Task<bool> PromoteRequestTask(WfStatefulObject statefulObject)
         {
+            int readStateId = statefulObject.StateChanged() ? statefulObject.ChangedFrom() : statefulObject.StateId;
             SetReqTaskEnv((WfReqTask)statefulObject);
+            if (await RefusesReqTaskPromotionAsImplementedAutomatically(
+                [.. GetBundledRequestTasks(ActReqTask).Where(reqTask => reqTask.Id == ActReqTask.Id || reqTask.StateId < statefulObject.StateId)],
+                statefulObject.StateId))
+            {
+                statefulObject.StateId = readStateId;
+                statefulObject.ResetStateChanged();
+                ActReqTask.StateId = readStateId;
+                ActReqTask.ResetStateChanged();
+                return false;
+            }
             ActReqTask.StateId = statefulObject.StateId;
             ActReqTask.CurrentHandler = statefulObject.CurrentHandler;
             await UpdateActReqTaskState();
@@ -459,6 +477,7 @@ namespace FWO.Services.Workflow
             await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler);
             await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
+            return true;
         }
 
         private async Task PromoteImplementationTask(WfStatefulObject statefulObject)

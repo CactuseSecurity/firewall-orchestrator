@@ -127,32 +127,59 @@ namespace FWO.Test
 
         private static bool IsPending(JsonObject item) => item[kUpdateType] != null;
 
+        /// <summary>Answers a call by the kind of object it addresses.</summary>
         private RestResponse Answer(RecordedFirewallRequest request)
         {
             string resource = request.Resource;
             return (request.Method, resource) switch
             {
-                (Method.Get, kIpListsPath) => List(DraftIpLists.Values.Where(ipList => Text(ipList["name"]).Contains(Query(request, "name"), StringComparison.Ordinal))),
-                (Method.Post, kIpListsPath) => Create(DraftIpLists, kIpListsPath, request.Body),
-                (Method.Put, _) when resource.StartsWith(kIpListsPath + "/", StringComparison.Ordinal) => Update(DraftIpLists, resource, request.Body),
-                (Method.Delete, _) when resource.StartsWith(kIpListsPath + "/", StringComparison.Ordinal) => DeleteIpList(resource),
-                (Method.Get, kRuleSetsPath) => List(DraftRuleSets.Values),
-                (Method.Post, kRuleSetsPath) => CreateRuleSet(request.Body),
-                (Method.Post, _) when resource.StartsWith(kRuleSetsPath, StringComparison.Ordinal) && resource.EndsWith(kRulesSegment, StringComparison.Ordinal) =>
-                    CreateRule(resource[..^kRulesSegment.Length], request.Body),
-                (_, _) when resource.StartsWith(kRuleSetsPath + "/", StringComparison.Ordinal) && resource.Contains(kRulesSegment + "/", StringComparison.Ordinal) =>
-                    RuleCall(request),
-                (Method.Get, kLabelsPath) => List(Labels.Values.Where(label => Text(label["key"]) == Query(request, "key")
-                    && Text(label["value"]).Contains(Query(request, "value"), StringComparison.Ordinal))),
-                (Method.Post, kLabelsPath) => CreateLabel(request.Body),
-                (Method.Put, _) when resource.StartsWith(kLabelsPath + "/", StringComparison.Ordinal) => Change(Labels, resource, request.Body),
-                (Method.Get, kWorkloadsPath) => List(Workloads.Values),
-                (Method.Put, _) when resource.StartsWith(kWorkloadsPath + "/", StringComparison.Ordinal) => Change(Workloads, resource, request.Body),
+                _ when resource.StartsWith(kIpListsPath, StringComparison.Ordinal) => IpListCall(request),
+                _ when resource.StartsWith(kRuleSetsPath, StringComparison.Ordinal) => RuleSetCall(request),
+                _ when resource.StartsWith(kLabelsPath, StringComparison.Ordinal) || resource.StartsWith(kWorkloadsPath, StringComparison.Ordinal) =>
+                    ObjectCall(request),
                 (Method.Post, kProvisionPath) => Provision(request.Body),
                 (Method.Put, kRevertPath) => Revert(request.Body),
-                _ => throw new InvalidOperationException($"Unexpected call {request.Method} {resource}")
+                _ => Unexpected(request)
             };
         }
+
+        /// <summary>Answers a call on the IP lists of the draft policy.</summary>
+        private RestResponse IpListCall(RecordedFirewallRequest request) => (request.Method, request.Resource) switch
+        {
+            (Method.Get, kIpListsPath) => List(DraftIpLists.Values.Where(ipList => Text(ipList["name"]).Contains(Query(request, "name"), StringComparison.Ordinal))),
+            (Method.Post, kIpListsPath) => Create(DraftIpLists, kIpListsPath, request.Body),
+            (Method.Put, _) => Update(DraftIpLists, request.Resource, request.Body),
+            (Method.Delete, _) => DeleteIpList(request.Resource),
+            _ => Unexpected(request)
+        };
+
+        /// <summary>Answers a call on the rule sets of the draft policy and their rules.</summary>
+        private RestResponse RuleSetCall(RecordedFirewallRequest request)
+        {
+            string resource = request.Resource;
+            return (request.Method, resource) switch
+            {
+                (Method.Get, kRuleSetsPath) => List(DraftRuleSets.Values),
+                (Method.Post, kRuleSetsPath) => CreateRuleSet(request.Body),
+                (Method.Post, _) when resource.EndsWith(kRulesSegment, StringComparison.Ordinal) => CreateRule(resource[..^kRulesSegment.Length], request.Body),
+                _ when resource.Contains(kRulesSegment + "/", StringComparison.Ordinal) => RuleCall(request),
+                _ => Unexpected(request)
+            };
+        }
+
+        /// <summary>Answers a call on labels or workloads, which have no draft.</summary>
+        private RestResponse ObjectCall(RecordedFirewallRequest request) => (request.Method, request.Resource) switch
+        {
+            (Method.Get, kLabelsPath) => List(Labels.Values.Where(label => Text(label["key"]) == Query(request, "key")
+                && Text(label["value"]).Contains(Query(request, "value"), StringComparison.Ordinal))),
+            (Method.Post, kLabelsPath) => CreateLabel(request.Body),
+            (Method.Get, kWorkloadsPath) => List(Workloads.Values),
+            (Method.Put, _) => Change(request.Resource.StartsWith(kLabelsPath, StringComparison.Ordinal) ? Labels : Workloads, request.Resource, request.Body),
+            _ => Unexpected(request)
+        };
+
+        private static RestResponse Unexpected(RecordedFirewallRequest request) =>
+            throw new InvalidOperationException($"Unexpected call {request.Method} {request.Resource}");
 
         private RestResponse Create(Dictionary<string, JsonObject> objects, string collection, string? body)
         {

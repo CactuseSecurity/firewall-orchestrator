@@ -99,3 +99,24 @@ WHERE id_string IS NULL OR id_string = '';
 -- switch it on; new installations get it switched on (fworch-fill-config.sql)
 INSERT INTO config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'false', 0) ON CONFLICT DO NOTHING;
 INSERT INTO config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0) ON CONFLICT DO NOTHING;
+
+-- Report templates and archived reports keep JSON copies of owners and recertifications. 10.3.0 made
+-- next_recert_date and decomm_date calendar dates, but the copies still hold date-time readings, which
+-- the readers refuse (#6098). Keep the calendar day of the reading, as 10.3.0 did for the columns.
+-- report_json holds the export as a JSON string; a JSON value in its place is rewritten as well.
+DO $$
+DECLARE
+    legacy_reading CONSTANT text := '"(next_recert_date|decomm_date)"(\s*):(\s*)"(\d{4}-\d{2}-\d{2})T[^"]*"';
+    calendar_day CONSTANT text := '"\1"\2:\3"\4"';
+BEGIN
+    UPDATE report_template
+    SET report_parameters = regexp_replace(report_parameters::text, legacy_reading, calendar_day, 'g')::json
+    WHERE report_parameters::text ~ legacy_reading;
+
+    UPDATE report
+    SET report_json = CASE json_typeof(report_json)
+            WHEN 'string' THEN to_json(regexp_replace(report_json #>> '{}', legacy_reading, calendar_day, 'g'))
+            ELSE regexp_replace(report_json::text, legacy_reading, calendar_day, 'g')::json
+        END
+    WHERE (report_json #>> '{}') ~ legacy_reading;
+END $$;

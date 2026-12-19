@@ -28,6 +28,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kProtoField = "proto";
         private const string kPortField = "port";
         private const string kToPortField = "to_port";
+        private const int kTcpProtocol = 6;
+        private const int kUdpProtocol = 17;
 
         /// <summary>Plans the steps of an access, rule_modify or rule_delete task of Illumio.</summary>
         private static List<FirewallWriteStep> PlanIpListRule(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile, string marker)
@@ -125,8 +127,8 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// The ingress services of the rule: one entry per protocol and port or port range, {"proto":6,"port":8080,"to_port":8090};
-        /// a service without port (and every service of a protocol without ports, e.g. ICMP) allows all ports of its protocol,
-        /// which makes the other entries of the protocol needless.
+        /// a service without port (and every service of a protocol other than TCP and UDP, e.g. ICMP, which the PCE accepts
+        /// only without ports) allows all ports of its protocol, which makes the other entries of the protocol needless.
         /// </summary>
         /// <exception cref="FirewallWriteException">Thrown for a task without service or a service without protocol.</exception>
         private static string IngressServicesJson(List<WfImplElement> elements, WfImplTask implTask)
@@ -139,7 +141,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                     throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                         $"Implementation task {implTask.Id}: the service '{service.Name}' has no protocol.");
                 }
-                int port = service.Port is int first && first > 0 ? first : 0;
+                bool hasPorts = protoId is kTcpProtocol or kUdpProtocol;
+                int port = hasPorts && service.Port is int first && first > 0 ? first : 0;
                 int toPort = port > 0 && service.PortEnd is int last && last > port ? last : 0;
                 entries.Add((protoId, port, toPort));
             }
@@ -152,6 +155,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             return services.ToJsonString();
         }
 
+        /// <summary>One ingress service: the protocol, and the port and end of the port range if it has them.</summary>
         private static JsonNode IngressService((int Proto, int Port, int ToPort) entry)
         {
             JsonObject service = new() { [kProtoField] = entry.Proto };

@@ -140,6 +140,16 @@ namespace FWO.Test
                 Is.EqualTo("""[{"proto":6,"port":22},{"proto":6,"port":8000,"to_port":8010},{"proto":17},{"proto":50}]"""));
         }
 
+        /// <summary>The PCE accepts ports only for TCP and UDP: an ICMP or ESP service that carries a port is written without it.</summary>
+        [Test]
+        public void PortsOfProtocolsOtherThanTcpAndUdp_AreLeftOut()
+        {
+            List<FirewallWriteStep> steps = Plan(AccessTask(Service(kIcmp, 8), Service(kEsp, 500, 510), Service(kTcp, 443)));
+
+            FirewallWriteStep rule = steps.Single(step => step.Operation == FirewallWriteOperation.RuleCreate);
+            Assert.That(Value(rule, FirewallWritePlaceholders.RuleServices), Is.EqualTo("""[{"proto":1},{"proto":6,"port":443},{"proto":50}]"""));
+        }
+
         [Test]
         public void ServiceWithoutProtocol_IsRefused()
         {

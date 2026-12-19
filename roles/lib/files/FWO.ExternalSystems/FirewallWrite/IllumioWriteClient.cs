@@ -79,6 +79,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>The rule sets (draft hrefs) the session changed or found pending, and has not provisioned yet.</summary>
         public IReadOnlyList<string> ChangedRuleSets => changedRuleSets;
 
+        /// <summary>The number of draft objects (IP lists and rule sets) the task changed so far.</summary>
         private int ChangeCount => changedIpLists.Count + changedRuleSets.Count;
 
         /// <summary>
@@ -449,9 +450,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             string id = href.StartsWith(ipListPathPrefix, StringComparison.Ordinal) ? href[ipListPathPrefix.Length..] : "";
             if (id.Length == 0 || !id.All(char.IsAsciiDigit))
             {
-                string shownHref = href.Length > kMaxHrefLengthInMessage ? href[..kMaxHrefLengthInMessage] + "..." : href;
                 throw new FirewallWriteException(FirewallWriteErrorKind.FirewallError,
-                    $"The PCE named '{shownHref}' as IP list, which is no draft IP list of org path '{orgPath}'.");
+                    $"The PCE named '{Shortened(href)}' as IP list, which is no draft IP list of org path '{orgPath}'.");
             }
             return href;
         }

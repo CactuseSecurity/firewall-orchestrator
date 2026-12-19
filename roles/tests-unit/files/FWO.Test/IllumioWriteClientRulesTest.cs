@@ -286,7 +286,6 @@ namespace FWO.Test
             Pce pce = PceWithLists();
             pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO");
             pce.AddRuleSet("APP-OLD", kRuleSetsPath + "/3", "FWO", null, WrittenRule(kRuleSetsPath + "/3/sec_rules/4", kIpListsPath + "/18"));
-            pce.AddRuleSet("Foreign", kRuleSetsPath + "/2", "other", null, WrittenRule(kRuleSetsPath + "/2/sec_rules/9", kIpListsPath + "/18"));
             ModifyFirewallResult result = await Write(pce, AccessTask(WfTaskType.rule_modify));
 
             RecordedFirewallRequest provision = Single(pce, Method.Post, resource => resource == kProvisionPath);
@@ -516,6 +515,10 @@ namespace FWO.Test
         /// <summary>A job the PCE names outside the org is not followed, so that no call and no credentials go elsewhere.</summary>
         [TestCase("https://elsewhere.test/orgs/1/jobs/1")]
         [TestCase("/orgs/1/../2/jobs/1")]
+        [TestCase("/orgs/1/%2e%2e/2/jobs/1")]
+        [TestCase("/orgs/1/jobs/1?org=2")]
+        [TestCase("/orgs/1//jobs/1")]
+        [TestCase("/orgs/1/")]
         [TestCase("")]
         public async Task JobOutsideTheOrg_IsNotFollowed(string location)
         {
@@ -545,9 +548,12 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task FailedJob_FailsTheTask()
+        /// <summary>A failed job fails the task; its path, which the PCE names, is quoted shortened.</summary>
+        [TestCase("78")]
+        [TestCase("78-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+        public async Task FailedJob_FailsTheTask(string jobId)
         {
+            string jobPath = kOrg + "/jobs/" + jobId;
             Pce pce = PceWithLists();
             for (int index = 0; index < 500; index++)
             {
@@ -561,9 +567,9 @@ namespace FWO.Test
                     StatusCode = HttpStatusCode.Accepted,
                     IsSuccessStatusCode = true,
                     ResponseStatus = ResponseStatus.Completed,
-                    Headers = [new HeaderParameter("Location", kOrg + "/jobs/78")]
+                    Headers = [new HeaderParameter("Location", jobPath)]
                 },
-                { Resource: kOrg + "/jobs/78" } => FirewallWriteTestSupport.Ok("""{"status":"failed"}"""),
+                _ when request.Resource == jobPath => FirewallWriteTestSupport.Ok("""{"status":"failed"}"""),
                 _ => answer(request)
             };
             ModifyFirewallResult result = await Write(pce, AccessTask());
@@ -572,6 +578,7 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.Message, Does.Contain("failed"));
+                Assert.That(result.Message, Does.Contain(jobPath.Length > 200 ? jobPath[..200] + "..." : jobPath));
             });
         }
 
@@ -610,16 +617,119 @@ namespace FWO.Test
             });
         }
 
-        /// <summary>A rule already deleted by someone else counts as deleted.</summary>
+        /// <summary>
+        /// A rule already deleted by someone else counts as deleted, as reading it answers "not found" too; its rule set, which
+        /// FWO did not change, is not provisioned.
+        /// </summary>
         [Test]
         public async Task RuleAlreadyGone_CountsAsDeleted()
         {
             Pce pce = PceWithLists();
             pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, WrittenRule(kRuleHref, kIpListsPath + "/18"));
             pce.Overrides[(Method.Delete, kRuleHref)] = FirewallWriteTestSupport.Response(HttpStatusCode.NotFound, "");
+            pce.Overrides[(Method.Get, kRuleHref)] = FirewallWriteTestSupport.Response(HttpStatusCode.NotFound, "");
             ModifyFirewallResult result = await Write(pce, FirewallWriteTestSupport.Task(WfTaskType.rule_delete));
 
-            Assert.That(result.Success, Is.True, result.Message);
+            RecordedFirewallRequest provision = Single(pce, Method.Post, resource => resource == kProvisionPath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(Step(result, FirewallWriteOperation.RuleDelete).RuleUids, Is.EqualTo(new List<string> { kOrg + "/sec_policy/active/rule_sets/5/sec_rules/7" }));
+                Assert.That(ChangeSubset(provision, "rule_sets"), Is.Empty);
+            });
+        }
+
+        /// <summary>
+        /// A delete call that answers "not found" for a rule that still exists (e.g. a rule delete template with a wrong
+        /// endpoint) fails the step: the rule must not count as deleted.
+        /// </summary>
+        [Test]
+        public async Task NotFoundForARuleThatStillExists_FailsTheStep()
+        {
+            Pce pce = PceWithLists();
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, WrittenRule(kRuleHref, kIpListsPath + "/18"));
+            pce.Overrides[(Method.Delete, kRuleHref)] = FirewallWriteTestSupport.Response(HttpStatusCode.NotFound, "");
+            ModifyFirewallResult result = await Write(pce, FirewallWriteTestSupport.Task(WfTaskType.rule_delete));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Step(result, FirewallWriteOperation.RuleDelete).Message, Does.Contain("still exists"));
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Resource == kProvisionPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A rule with the marker of the connection in a rule set FWO did not create (e.g. a connection implemented by hand)
+        /// fails the task before any rule is written or deleted, and the rule set is named: FWO does not touch it, but the
+        /// variance analysis counts it.
+        /// </summary>
+        [TestCase(WfTaskType.access)]
+        [TestCase(WfTaskType.rule_delete)]
+        public async Task MarkedRuleInAForeignRuleSet_FailsTheTaskBeforeWritingRules(WfTaskType taskType)
+        {
+            Pce pce = PceWithLists();
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, WrittenRule(kRuleHref, kIpListsPath + "/18"));
+            pce.AddRuleSet("Billing", kRuleSetsPath + "/3", null, null, WrittenRule(kRuleSetsPath + "/3/sec_rules/4", kIpListsPath + "/18"));
+            pce.AddRuleSet("Other", kRuleSetsPath + "/6", null, null, WrittenRule(kRuleSetsPath + "/6/sec_rules/8", kIpListsPath + "/18", description: "FWOC123"));
+            WfImplTask task = taskType == WfTaskType.access ? AccessTask() : FirewallWriteTestSupport.Task(taskType);
+            ModifyFirewallResult result = await Write(pce, task);
+
+            FirewallStepResult failed = result.Steps.Single(step => !step.Success);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(failed.Message, Does.Contain("'Billing'"));
+                Assert.That(failed.Message, Does.Not.Contain("'Other'"));
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Method != Method.Get && request.Resource.Contains("/rule_sets", StringComparison.Ordinal)), Is.False);
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Resource == kProvisionPath), Is.False);
+            });
+        }
+
+        /// <summary>A rule that fails after its rule set was created reverts the rule set with the IP lists of the task.</summary>
+        [Test]
+        public async Task FailedRuleAfterTheRuleSetWasCreated_RevertsTheRuleSet()
+        {
+            Pce pce = new();
+            pce.AddIpList(kAppRoleList, kAppRoleListHref, "FWO", null, "10.0.1.0/24");
+            pce.Overrides[(Method.Post, kRuleSetsPath + "/52/sec_rules")] = FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """[{"token":"invalid_rule"}]""");
+            ModifyFirewallResult result = await Write(pce, AccessTask());
+
+            RecordedFirewallRequest revert = Single(pce, Method.Put, resource => resource == kRevertPath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Step(result, FirewallWriteOperation.RuleCreate).Success, Is.False);
+                Assert.That(ChangeSubset(revert, "rule_sets"), Is.EqualTo(new List<string> { kRuleSetsPath + "/52" }));
+                Assert.That(ChangeSubset(revert, "ip_lists"), Is.EqualTo(new List<string> { kIpListsPath + "/50" }));
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Resource == kProvisionPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A rule the PCE refuses to change fails the task, which reverts the IP list it changed before; the rule set, which
+        /// the failed call did not change, is not reverted.
+        /// </summary>
+        [Test]
+        public async Task FailedRuleChange_RevertsOnlyWhatTheTaskChanged()
+        {
+            Pce pce = new();
+            pce.AddIpList(kAppRoleList, kAppRoleListHref, "FWO", null, "10.0.1.0/24");
+            pce.AddIpList(kProvidersList, kIpListsPath + "/18", "FWO", null, "10.0.0.6");
+            JsonObject existing = WrittenRule(kRuleHref, kIpListsPath + "/18");
+            existing["ingress_services"] = JsonNode.Parse("""[{"proto":6,"port":80}]""");
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, existing);
+            pce.Overrides[(Method.Put, kRuleHref)] = FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """[{"token":"invalid_rule"}]""");
+            ModifyFirewallResult result = await Write(pce, AccessTask());
+
+            RecordedFirewallRequest revert = Single(pce, Method.Put, resource => resource == kRevertPath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(ChangeSubset(revert, "rule_sets"), Is.Empty);
+                Assert.That(ChangeSubset(revert, "ip_lists"), Is.EqualTo(new List<string> { kIpListsPath + "/18" }));
+            });
         }
     }
 }

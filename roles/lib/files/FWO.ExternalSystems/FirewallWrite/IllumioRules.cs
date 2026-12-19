@@ -63,6 +63,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             };
         }
 
+        /// <summary>
+        /// The canonical form of a JSON value: strings quoted, numbers in invariant form (so that 6 and 6.0 are equal), true as
+        /// is; null for false, an empty string and null, which the PCE leaves out.
+        /// </summary>
         private static string? CanonicalValue(JsonValue value)
         {
             if (value.TryGetValue(out bool flag))
@@ -81,6 +85,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             return json == kNull ? null : json;
         }
 
+        /// <summary>The items joined and enclosed, or null for no items (an empty list or object counts as missing).</summary>
         private static string? Joined(char open, List<string> items, char close) =>
             items.Count == 0 ? null : open + string.Join(',', items) + close;
     }

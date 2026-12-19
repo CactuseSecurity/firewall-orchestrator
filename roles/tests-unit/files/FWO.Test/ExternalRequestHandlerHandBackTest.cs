@@ -8,8 +8,9 @@ using NUnit.Framework;
 namespace FWO.Test
 {
     /// <summary>
-    /// Tests that the external request handler marks the implementation tasks the provisioning writes itself also while
-    /// another request of the ticket runs, and removes the marks of the tasks it hands back to a person while the
+    /// Tests that the external request handler marks the implementation tasks the provisioning writes itself in the whole
+    /// ticket, also while another request of the ticket runs, and the single task written by its own action, and removes
+    /// the marks of the tasks it hands back to a person while the
     /// provisioning goes on (#6040). A provisioning that stops leaves its marks behind, as they count only while a request
     /// of the ticket carries the provisioning on (impltask_provisioning_running).
     /// </summary>
@@ -24,6 +25,8 @@ namespace FWO.Test
         private const long kOtherImplTaskId = 81;
         private const int kOpenStateId = 210;
         private const string kSingleImplTaskVariables = "{\"ManagementId\":[1],\"SingleImplTask\":[1]}";
+        private const long kSecondReqTaskId = 602;
+        private static readonly long[] kSecondReqTaskImplTaskIds = [kImplTaskId + 10, kOtherImplTaskId + 10];
 
         /// <summary>A ticket with a request task of two open implementation tasks, both marked as written automatically.</summary>
         private static WfTicket MarkedTicket(bool marked = true)
@@ -55,6 +58,34 @@ namespace FWO.Test
                 reqTask.ImplementationTasks.Add(implTask);
             }
             return new WfTicket { Id = kTicketId, Title = "Ticket", StateId = kOpenStateId, Tasks = [reqTask] };
+        }
+
+        /// <summary>
+        /// The ticket of <see cref="MarkedTicket"/> with a second request task of two open implementation tasks
+        /// (<see cref="kSecondReqTaskImplTaskIds"/>), marked alike.
+        /// </summary>
+        private static WfTicket TicketWithSecondRequestTask(bool marked)
+        {
+            WfTicket ticket = MarkedTicket(marked);
+            WfReqTask first = ticket.Tasks[0];
+            WfReqTask second = new()
+            {
+                Id = kSecondReqTaskId,
+                Title = "Second group",
+                TicketId = kTicketId,
+                TaskNumber = 2,
+                TaskType = first.TaskType,
+                ManagementId = first.ManagementId,
+                StateId = kOpenStateId
+            };
+            second.ImplementationTasks.AddRange(first.ImplementationTasks.Select(implTask => new WfImplTask(implTask)
+            {
+                Id = implTask.Id + 10,
+                ReqTaskId = kSecondReqTaskId,
+                TicketId = kTicketId
+            }));
+            ticket.Tasks.Add(second);
+            return ticket;
         }
 
         private static ExternalRequest Request(string state, string extQueryVariables = "{\"ManagementId\":[1]}")
@@ -97,6 +128,82 @@ namespace FWO.Test
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty, "the running request goes first");
                 Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
                 Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// Started for a request task, the provisioning marks the tasks of the whole ticket it writes, as it goes on in the
+        /// ticket scope after the first request.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_RequestTaskScope_MarksTheTasksOfTheWholeTicket()
+        {
+            WfTicket ticket = TicketWithSecondRequestTask(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.StartProvisioning(kTicketId, kReqTaskId);
+
+            List<object> createdRequests = apiConnection.VariablesOf(ExtRequestQueries.addExtRequest);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(createdRequests, Has.Count.EqualTo(1));
+                Assert.That(WaitForPersonTestApiConn.Variable(createdRequests.FirstOrDefault(), "implTaskId"), Is.EqualTo(kImplTaskId), "the scope goes first");
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True);
+                Assert.That(kSecondReqTaskImplTaskIds.Select(implTaskId => IsMarked(ticket, implTaskId)), Is.All.True, "written after the first request");
+            }
+        }
+
+        /// <summary>
+        /// A mark an earlier run left on a task outside the request task scope that the provisioning no longer writes, here
+        /// a task on a manual target outside the scope a button released, is removed at the start, so that it does not
+        /// count again while this run writes the scope.
+        /// </summary>
+        [Test]
+        public async Task StartProvisioning_RequestTaskScope_RemovesTheStaleMarksOutsideTheScope()
+        {
+            WfTicket ticket = TicketWithSecondRequestTask(true);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = new ExternalRequestHandler(new SimulatedUserConfig(), apiConnection, null)
+                .WithProvisioningSettings(new GlobalDeviceSpecificSettings { ImplementationMode = ProvisioningImplementationMode.Manual });
+
+            bool result = await handler.StartProvisioning(kTicketId, kReqTaskId, writeManualTargets: true);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Has.Count.EqualTo(1));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True, "released by the button");
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.True, "released by the button");
+                Assert.That(kSecondReqTaskImplTaskIds.Select(implTaskId => IsMarked(ticket, implTaskId)), Is.All.False, "left to a person");
+            }
+        }
+
+        /// <summary>
+        /// A single implementation task written by its own action is marked before its request is created, so that it is
+        /// shown read-only while the request runs (impltask_provisioning_running counts that request for the task); the
+        /// other tasks of the ticket are left as they are.
+        /// </summary>
+        [Test]
+        public async Task ProvisionImplTask_MarksTheWrittenTaskBeforeItsRequest()
+        {
+            WfTicket ticket = MarkedTicket(false);
+            WaitForPersonTestApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            bool result = await handler.ProvisionImplTask(kTicketId, kImplTaskId, true);
+
+            List<string> queries = [.. apiConnection.Calls.Select(call => call.Query)];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result, Is.True);
+                Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Has.Count.EqualTo(1));
+                Assert.That(IsMarked(ticket, kImplTaskId), Is.True);
+                Assert.That(IsMarked(ticket, kOtherImplTaskId), Is.False);
+                Assert.That(queries.IndexOf(RequestQueries.updateImplementationTaskAdditionalInfo),
+                    Is.LessThan(queries.IndexOf(ExtRequestQueries.addExtRequest)).And.GreaterThanOrEqualTo(0));
             }
         }
 

@@ -661,12 +661,7 @@ namespace FWO.Services.Workflow
             foreach (WfReqTask reqtask in requestTasks)
             {
                 StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[reqtask.TaskType];
-                List<int> synchronizationTicketStates = [synchronizationTicketStateId];
-                int newReqTaskState = reqTaskMatrix.getDerivedStateFromSubStates(synchronizationTicketStates);
-                if (Phase == WorkflowPhases.approval && synchronizationTicketStateId >= reqTaskMatrix.LowestEndState)
-                {
-                    newReqTaskState = synchronizationTicketStateId;
-                }
+                int newReqTaskState = ReqTaskStateFromTicketState(reqTaskMatrix, synchronizationTicketStateId);
                 int oldReqTaskState = reqtask.StateId;
                 Log.WriteDebug("UpdateRequestTasksFromTicket", $"Ticket {ActTicket.Id} state {synchronizationTicketStateId}: request task {reqtask.Id} ({reqtask.TaskType}) state {reqtask.StateId} -> {newReqTaskState}.");
                 await UpdateReqTaskAndApprovalStatesFromTicket(reqtask, reqTaskMatrix, newReqTaskState, triggerActions,
@@ -678,6 +673,21 @@ namespace FWO.Services.Workflow
                 }
             }
             return requestTaskActionsChangedState;
+        }
+
+        /// <summary>
+        /// The state a request task follows a state of its ticket into: the state its matrix derives from the ticket state;
+        /// in the approval phase a ticket state at or above the end state of the phase is taken over as it is.
+        /// </summary>
+        /// <param name="reqTaskMatrix">State matrix of the request task type.</param>
+        /// <param name="ticketStateId">State of the ticket.</param>
+        private int ReqTaskStateFromTicketState(StateMatrix reqTaskMatrix, int ticketStateId)
+        {
+            if (Phase == WorkflowPhases.approval && ticketStateId >= reqTaskMatrix.LowestEndState)
+            {
+                return ticketStateId;
+            }
+            return reqTaskMatrix.getDerivedStateFromSubStates([ticketStateId]);
         }
 
         private async Task UpdateReqTaskAndApprovalStatesFromTicket(WfReqTask reqTask, StateMatrix reqTaskMatrix, int newReqTaskState,

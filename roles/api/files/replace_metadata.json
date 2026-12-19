@@ -37652,8 +37652,7 @@
                       "name": "impltask_provisioning_running",
                       "schema": "public"
                     }
-                  },
-                  "comment": "Whether an external request of the ticket of the task carries the provisioning on; only then does the mark ImplementedAutomatically count"
+                  }
                 }
               ],
               "insert_permissions": [

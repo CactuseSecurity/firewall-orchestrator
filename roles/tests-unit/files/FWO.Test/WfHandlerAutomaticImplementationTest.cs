@@ -531,6 +531,33 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A task of a request task in the work list without a firewall write of its own, e.g. as its request task is handed
+        /// to an external ticket system as a whole since the settings changed, loses the mark an earlier run left; a task of
+        /// a request task outside the work list keeps its mark.
+        /// </summary>
+        [Test]
+        public async Task MarkAutomaticImplTasks_TaskWithoutAWriteOfItsOwn_LosesTheMarkOfAnEarlierRun()
+        {
+            WfImplTask handedOver = ImplTask(10, true);
+            WfImplTask outside = ImplTask(20, true);
+            WfReqTask externalReqTask = ReqTask(1, handedOver);
+            WfTicket ticket = Ticket(externalReqTask, ReqTask(2, outside));
+            MarkRecordingApiConn api = new(ticket);
+            ProvisioningWorkList workList = new();
+            workList.Items.Add(new(ProvisioningWay.ExternalTicketSystem, externalReqTask, null, FWO.Data.DeviceSpecificSettings.ExternalTicketSystemKind.TufinSecureChange, false));
+
+            int written = await CreateMiddlewareHandler(api).MarkAutomaticImplTasks(ticket, workList);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(written, Is.EqualTo(1));
+                Assert.That(api.UpdatedImplTaskIds, Is.EqualTo(new List<long> { 10 }));
+                Assert.That(handedOver.IsImplementedAutomatically(), Is.False);
+                Assert.That(outside.IsImplementedAutomatically(), Is.True);
+            }
+        }
+
+        /// <summary>
         /// A task whose stored additional info is no JSON object of strings, e.g. written by an integration over the API,
         /// cannot be marked; the tasks after it are marked all the same.
         /// </summary>

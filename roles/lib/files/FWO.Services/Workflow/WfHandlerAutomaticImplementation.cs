@@ -16,22 +16,43 @@ namespace FWO.Services.Workflow
         private const string kAutomaticImplementationLogTitle = "Automatic Implementation";
 
         /// <summary>
-        /// Stores with each open implementation task of the work list whether the provisioning writes it to the firewall
-        /// itself, see <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>. A task whose request task is still being
-        /// planned is not marked yet, as the planner works on it; it is marked when the provisioning reaches it after the
-        /// planning. Only changed marks are written; a task outside the work list, e.g. outside the request task scope,
-        /// keeps its mark. A failure is only logged, as the provisioning goes on without the marks.
+        /// Stores with each open implementation task of the request tasks in the work list whether the provisioning writes
+        /// it to the firewall itself, see <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>: only a firewall write
+        /// of the work list is marked, a task left to a person or to an external ticket system loses the mark an earlier
+        /// run left. A task whose request task is still being planned is not marked yet, as the planner works on it; it is
+        /// marked when the provisioning reaches it after the planning. Only changed marks are written; the tasks of request
+        /// tasks outside the work list keep their marks, which is why the provisioning marks with the work list of the whole
+        /// ticket. A failure is only logged, as the provisioning goes on without the marks.
         /// </summary>
         /// <param name="ticket">Ticket the work list was built for, holding the stored marks.</param>
         /// <param name="workList">Work list just built from the current settings.</param>
         /// <returns>The number of marks written.</returns>
         public async Task<int> MarkAutomaticImplTasks(WfTicket ticket, ProvisioningWorkList workList)
         {
+            HashSet<long> automaticImplTaskIds = [.. workList.Items
+                .Where(item => item.Way == ProvisioningWay.FirewallWrite && item.ImplTask != null && !item.IsFinished && !item.WaitsForPlanning)
+                .Select(item => item.ImplTask!.Id)];
             List<(WfImplTask ImplTask, bool Automatic)> changes = [.. workList.Items
-                .Where(item => item.ImplTask != null && !item.IsFinished)
-                .Select(item => (ImplTask: item.ImplTask!, Automatic: item.Way == ProvisioningWay.FirewallWrite && !item.WaitsForPlanning))
+                .Select(item => item.ReqTask)
+                .DistinctBy(reqTask => reqTask.Id)
+                .SelectMany(reqTask => reqTask.ImplementationTasks)
+                .Where(implTask => !IsImplTaskFinished(implTask))
+                .Select(implTask => (ImplTask: implTask, Automatic: automaticImplTaskIds.Contains(implTask.Id)))
                 .Where(change => change.ImplTask.IsImplementedAutomatically() != change.Automatic)];
             return await WriteMarks(ticket.Id, changes);
+        }
+
+        /// <summary>
+        /// Marks an implementation task its own action writes to the firewall, so that it is shown read-only while its
+        /// request runs, see <see cref="WfImplTask.ProvisioningRunning"/>. A failure is only logged, as the task is written
+        /// without the mark as well.
+        /// </summary>
+        /// <param name="ticket">Ticket of the task, just read.</param>
+        /// <param name="implTask">The implementation task to write.</param>
+        /// <returns>True if the mark was written.</returns>
+        public async Task<bool> MarkImplTaskWrittenByItsAction(WfTicket ticket, WfImplTask implTask)
+        {
+            return !implTask.IsImplementedAutomatically() && await WriteMarks(ticket.Id, [(implTask, true)]) > 0;
         }
 
         /// <summary>

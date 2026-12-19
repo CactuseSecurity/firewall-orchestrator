@@ -131,7 +131,7 @@ namespace FWO.Services.Workflow
         private async Task<bool> AutoPromoteManualTasks(WfStatefulObject statefulObject, WfObjectScopes scope, int? toStateId)
         {
             bool supportedScope = scope == WfObjectScopes.Ticket || scope == WfObjectScopes.RequestTask;
-            if (toStateId == null || !supportedScope || statefulObject.StateId < MasterStateMatrix.ApprovalLowestEndState)
+            if (toStateId == null || !supportedScope || statefulObject.StateId < ApprovalEndStateOf(statefulObject))
             {
                 Log.WriteWarning(kSelectivePromotionLogTitle, "The task selection \"manual\" needs a fixed target state, the scope ticket or " +
                     $"request task and an object past the approval; {scope} {GetStatefulObjectId(statefulObject)} in state {statefulObject.StateId} is not promoted.");
@@ -148,6 +148,18 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// The end state of the approval an object of the auto-forward has to have reached: of the matrix of its task type
+        /// for a request task, otherwise of the ticket matrix. A request task of an unknown task type is held to the ticket
+        /// matrix.
+        /// </summary>
+        private int ApprovalEndStateOf(WfStatefulObject statefulObject)
+        {
+            return statefulObject is WfReqTask reqTask && stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix)
+                ? reqTaskMatrix.ApprovalLowestEndState
+                : MasterStateMatrix.ApprovalLowestEndState;
+        }
+
+        /// <summary>
         /// Promotes the tasks of a request task a person implements, and those of the request tasks bundled with it, so
         /// that the bundle stays together; the request tasks and the ticket follow. A failure, e.g. as the device specific
         /// settings cannot be read, is reported like in the ticket scope and promotes nothing, so that the other actions of
@@ -160,7 +172,7 @@ namespace FWO.Services.Workflow
             int promotedCount;
             try
             {
-                promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId);
+                promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId, false);
             }
             catch (Exception exception)
             {
@@ -183,7 +195,7 @@ namespace FWO.Services.Workflow
         {
             // the ticket follows its tasks, so the requested state it may already hold is dropped
             RestoreActTicketReadState(request.ReadStateId);
-            int promotedCount = await PromoteManuallyImplementedTasks([.. ActTicket.Tasks], request.TargetStateId, request.Comment);
+            int promotedCount = await PromoteManuallyImplementedTasks([.. ActTicket.Tasks], request.TargetStateId, true, request.Comment);
             if (promotedCount == 0)
             {
                 ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
@@ -284,7 +296,9 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Gets the request tasks with an implementation task below the target state that the promotion may not move: one
         /// the loaded ticket leaves out (see <see cref="AllImplTasksOf"/>), one the acting user does not see, or one the
-        /// provisioning is writing. Set to the target state as a whole, they would pass it.
+        /// provisioning is writing. Set to the target state as a whole, they would pass it. Whether the provisioning is
+        /// writing a task is decided by its stored version, as the page may have loaded it before it was marked or before
+        /// the provisioning started, like in the promotion of a request task.
         /// </summary>
         /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
         /// <param name="reqTasks">Loaded request tasks.</param>
@@ -297,8 +311,9 @@ namespace FWO.Services.Workflow
             foreach (WfReqTask reqTask in reqTasks)
             {
                 HashSet<long> loadedIds = [.. reqTask.ImplementationTasks.Select(implTask => implTask.Id)];
-                if (AllImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < targetStateId && (!loadedIds.Contains(implTask.Id)
-                    || !IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds) || IsLeftToTheProvisioning(implTask))))
+                bool notMovable = AllImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < targetStateId
+                    && (!loadedIds.Contains(implTask.Id) || !IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds)));
+                if (notMovable || StoredImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < targetStateId && IsLeftToTheProvisioning(implTask)))
                 {
                     taskIds.Add(reqTask.Id);
                 }
@@ -340,7 +355,7 @@ namespace FWO.Services.Workflow
                     Log.WriteWarning(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has the unknown task type {reqTask.TaskType}; it is not promoted.");
                     continue;
                 }
-                int implTaskTargetStateId = reqTaskMatrix.getDerivedStateFromSubStates([targetStateId]);
+                int implTaskTargetStateId = ReqTaskStateFromTicketState(reqTaskMatrix, targetStateId);
                 Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has implementation tasks the promotion may not move; only the " +
                     $"others are promoted to state {implTaskTargetStateId}, and the request task follows all of them.");
                 if (await PromoteManualImplTasks(reqTask, FrozenSet<long>.Empty, implTaskTargetStateId, exclusiveVisibilityGroupIds) > 0)
@@ -369,11 +384,15 @@ namespace FWO.Services.Workflow
         /// follow once after all tasks.
         /// </summary>
         /// <param name="scopeTasks">Request tasks in the scope of the promotion.</param>
-        /// <param name="targetStateId">Target state of the tasks.</param>
+        /// <param name="targetStateId">Target state of the tasks, or of the ticket.</param>
+        /// <param name="targetIsTicketState">True if the target is a state of the ticket: each request task and its
+        /// implementation tasks are promoted into the state the request task follows it into, like in the promotion of the
+        /// whole ticket, see <see cref="ReqTaskStateFromTicketState"/>.</param>
         /// <param name="approvalComment">Comment written to approvals decided by the promotion.</param>
         /// <returns>The number of promoted tasks.</returns>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved; nothing is promoted.</exception>
-        private async Task<int> PromoteManuallyImplementedTasks(List<WfReqTask> scopeTasks, int targetStateId, string? approvalComment = null)
+        private async Task<int> PromoteManuallyImplementedTasks(List<WfReqTask> scopeTasks, int targetStateId, bool targetIsTicketState,
+            string? approvalComment = null)
         {
             ResetImplTaskList();
             // the loaded tasks may leave out what the user does not see; the work list and the decision whether a request
@@ -394,9 +413,12 @@ namespace FWO.Services.Workflow
                     continue;
                 }
                 bool hasImplTasks = reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0;
+                int taskTargetStateId = targetIsTicketState && stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix)
+                    ? ReqTaskStateFromTicketState(reqTaskMatrix, targetStateId)
+                    : targetStateId;
                 promotedCount += hasImplTasks
-                    ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, targetStateId, exclusiveVisibilityGroupIds)
-                    : await PromoteManualReqTask(reqTask, targetStateId, exclusiveVisibilityGroupIds, approvalComment);
+                    ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, taskTargetStateId, exclusiveVisibilityGroupIds)
+                    : await PromoteManualReqTask(reqTask, taskTargetStateId, exclusiveVisibilityGroupIds, approvalComment);
             }
             return promotedCount;
         }

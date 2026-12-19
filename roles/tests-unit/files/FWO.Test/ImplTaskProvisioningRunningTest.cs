@@ -7,7 +7,7 @@ namespace FWO.Test
 {
     /// <summary>
     /// Guards the computed field provisioning_running of request.impltask (#6040): the mark of a task as written by the
-    /// provisioning counts only while a request of its ticket carries the provisioning on. Every role reading
+    /// provisioning counts only while a request of its ticket carries the provisioning on or writes the task. Every role reading
     /// implementation tasks loads the field with the shared fragment, so a role without the grant would fail to load any
     /// ticket; the users implementing tasks get the field instead of access to the external requests. Checked statically,
     /// like the other Hasura permissions, as the unit tests run without Hasura.
@@ -65,8 +65,9 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// The function is defined in the idempotent SQL run on every installation and upgrade, and recognizes the requests
-        /// carrying the provisioning on by the same keys the middleware writes.
+        /// The function is defined in the idempotent SQL run on every installation and upgrade, recognizes the requests
+        /// carrying the provisioning on by the same keys the middleware writes, and counts the write of a single task for
+        /// that task.
         /// </summary>
         [Test]
         public void ApiFunctions_DefineTheFunctionWithTheKeysOfTheMiddleware()
@@ -82,6 +83,7 @@ namespace FWO.Test
                 Assert.That(definition, Does.Contain("finish_date IS NULL"));
                 Assert.That(definition, Does.Contain($"'\"{ExternalVarKeys.SingleImplTask}\"'"));
                 Assert.That(definition, Does.Contain($"'\"{ExternalVarKeys.ResumeProvisioning}\"'"));
+                Assert.That(definition, Does.Contain("ext_req.impltask_id = impltask_row.id"));
                 Assert.That(definition, Does.Contain("STABLE"));
             }
         }

@@ -55,9 +55,10 @@ namespace FWO.Data.Workflow
         public long TicketId { get; set; }
 
         /// <summary>
-        /// Whether an external request of the ticket of the task carried the provisioning on when the task was read: only
-        /// then does the mark <see cref="AdditionalInfoKeys.ImplementedAutomatically"/> count, so that the marks a stopped
-        /// provisioning left behind need no cleanup. Read only, computed by the database (provisioning_running).
+        /// Whether an external request of the ticket of the task carried the provisioning on when the task was read, or
+        /// wrote this single task started by its own action: only then does the mark
+        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/> count, so that the marks a stopped provisioning left
+        /// behind need no cleanup. Read only, computed by the database (provisioning_running).
         /// </summary>
         [JsonProperty("provisioning_running"), JsonPropertyName("provisioning_running")]
         public bool ProvisioningRunning { get; set; }

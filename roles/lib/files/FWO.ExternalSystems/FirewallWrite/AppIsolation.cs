@@ -85,8 +85,15 @@ namespace FWO.ExternalSystems.FirewallWrite
                     throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, $"The client of management '{management.Name}' cannot isolate workloads.");
                 }
                 await client.Login();
-                WorkloadIsolationResult result = await isolationClient.SetIsolation(appLabel, isolate);
-                return new AppIsolationResult(listed.Id, listed.Name, result.Success, result.Changed, result.Unchanged, result.Failed, result.Message);
+                try
+                {
+                    WorkloadIsolationResult result = await isolationClient.SetIsolation(appLabel, isolate);
+                    return new AppIsolationResult(listed.Id, listed.Name, result.Success, result.Changed, result.Unchanged, result.Failed, result.Message);
+                }
+                finally
+                {
+                    await Logout(client, listed);
+                }
             }
             catch (FirewallWriteException exception)
             {
@@ -98,6 +105,19 @@ namespace FWO.ExternalSystems.FirewallWrite
                 // e.g. a transport failure: the details stay in the log, the caller learns that it failed
                 Log.WriteError(kLogCategory, $"Isolation of '{appLabel.Name}' on '{listed.Name}' failed.", exception);
                 return new AppIsolationResult(listed.Id, listed.Name, false, 0, 0, 0, $"The isolation on '{listed.Name}' failed unexpectedly; see the middleware log.");
+            }
+        }
+
+        /// <summary>Logs out after the isolation; a failed logout is only logged, it does not change the result.</summary>
+        private static async Task Logout(FirewallWriteClient client, Management listed)
+        {
+            try
+            {
+                await client.Logout();
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kLogCategory, $"Logout from '{listed.Name}' after the isolation failed: {exception.Message}");
             }
         }
     }

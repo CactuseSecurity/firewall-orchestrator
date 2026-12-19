@@ -42,9 +42,23 @@ namespace FWO.Test
                 AppLabelHref = Pce.AddLabel(AppLabel.Key, AppLabel.Value);
             }
 
-            public AppIsolation Isolation() => new(Api, new SimulatedFirewallWriteClientFactory(Pce.Simulation));
+            /// <summary>The clients the isolations created.</summary>
+            public List<FirewallWriteClient> Clients { get; } = [];
+
+            public AppIsolation Isolation() => new(Api, new RecordingClientFactory(new SimulatedFirewallWriteClientFactory(Pce.Simulation), Clients));
 
             public int BulkUpdates => Pce.Writes().Count(request => request.Resource == kBulkUpdatePath);
+        }
+
+        /// <summary>Keeps the clients it creates, so that a test can look at them afterwards.</summary>
+        private sealed class RecordingClientFactory(IFirewallWriteClientFactory factory, List<FirewallWriteClient> created) : IFirewallWriteClientFactory
+        {
+            public FirewallWriteClient Create(FirewallWriteContext context)
+            {
+                FirewallWriteClient client = factory.Create(context);
+                created.Add(client);
+                return client;
+            }
         }
 
         private static Management Management(int id, string name, int deviceTypeId) => new()
@@ -95,6 +109,26 @@ namespace FWO.Test
                 Assert.That((result.Success, result.Changed, result.Unchanged), Is.EqualTo((true, 1, 1)));
                 Assert.That(setup.Pce.EnforcementModeOf(isolated), Is.EqualTo(kVisibilityOnly));
                 Assert.That(setup.Pce.EnforcementModeOf(added), Is.EqualTo(kVisibilityOnly));
+            }
+        }
+
+        [TestCase("selective")]
+        [TestCase("idle")]
+        public async Task Revert_LeavesAModeSetInThePceAsItIs(string mode)
+        {
+            Setup setup = new();
+            string isolated = setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
+            string enforcedInThePce = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], setup.AppLabelHref);
+            await setup.Isolation().SetIsolation(AppLabel, true);
+            setup.Pce.Workloads[enforcedInThePce]["enforcement_mode"] = mode;
+
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false)).Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((result.Success, result.Changed, result.Unchanged), Is.EqualTo((true, 1, 1)));
+                Assert.That(setup.Pce.EnforcementModeOf(isolated), Is.EqualTo(kVisibilityOnly));
+                Assert.That(setup.Pce.EnforcementModeOf(enforcedInThePce), Is.EqualTo(mode));
             }
         }
 
@@ -178,8 +212,50 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(result.Success, Is.False);
+                Assert.That((result.Success, result.Changed, result.Failed), Is.EqualTo((false, 0, 1)));
                 Assert.That(result.Message, Does.Contain("enforcement mode").And.Contain("500"));
+            }
+        }
+
+        [Test]
+        public async Task FailedLaterBulkUpdate_CountsTheEarlierWorkloadsAsChanged()
+        {
+            Setup setup = new();
+            List<string> workloads = [.. Enumerable.Range(0, IllumioWriteClient.kMaxBulkUpdateWorkloads + 1)
+                .Select(index => setup.Pce.AddWorkload($"srv-{index}", [$"10.1.{index / 256}.{index % 256}"], setup.AppLabelHref))];
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            int bulkUpdates = 0;
+            setup.Pce.Simulation.Handler = request => request.Resource == kBulkUpdatePath && ++bulkUpdates > 1
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.InternalServerError, """{"error":"down"}""")
+                : answer(request);
+
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((result.Success, result.Changed, result.Failed), Is.EqualTo((false, IllumioWriteClient.kMaxBulkUpdateWorkloads, 1)));
+                Assert.That(result.Message, Does.Contain("500").And.Contain("1 workload(s) were not written"));
+                Assert.That(workloads.Count(workload => setup.Pce.EnforcementModeOf(workload) == kFull), Is.EqualTo(IllumioWriteClient.kMaxBulkUpdateWorkloads));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Isolation_LogsOutAlsoAfterAFailure(bool failing)
+        {
+            Setup setup = new();
+            setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            setup.Pce.Simulation.Handler = request => failing && request.Resource.StartsWith(SimulatedIllumio.kOrg + "/workloads", StringComparison.Ordinal)
+                ? throw new HttpRequestException("connection reset")
+                : answer(request);
+
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.EqualTo(!failing));
+                Assert.That(setup.Clients.Cast<SimulatedIllumioWriteClient>().Select(client => client.Logouts), Is.EqualTo((List<int>)[1]));
             }
         }
 

@@ -9,10 +9,12 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// The isolation of an app on an Illumio PCE: the workloads carrying the App label of the app get the enforcement mode
-    /// <c>full</c> (they enforce the whole policy, so only the flows of rules pass), or back <c>visibility_only</c>. The
-    /// modes are set by bulk update in calls of at most <see cref="kMaxBulkUpdateWorkloads"/> workloads. Workloads have no
-    /// draft: the change applies at once. Only workloads carrying the label itself change; a workload the PCE refuses to
-    /// change (e.g. an unmanaged one) is named in the result.
+    /// <c>full</c> (they enforce the whole policy, so only the flows of rules pass), or back <c>visibility_only</c>. A
+    /// revert only changes workloads in <c>full</c>, the mode isolation sets: a mode such as <c>selective</c> set in the
+    /// PCE stays. The modes are set by bulk update in calls of at most <see cref="kMaxBulkUpdateWorkloads"/> workloads.
+    /// Workloads have no draft: the change applies at once. Only workloads carrying the label itself change; a workload
+    /// the PCE refuses to change (e.g. an unmanaged one) is named in the result. If a call fails, the workloads of the
+    /// calls before it stay changed and are counted as changed, the others as failed.
     /// </summary>
     public partial class IllumioWriteClient : IWorkloadIsolationClient
     {
@@ -45,18 +47,30 @@ namespace FWO.ExternalSystems.FirewallWrite
             string? labelHref = await FindLabelHref(request, appLabel);
             if (labelHref == null)
             {
-                return IsolationResult(false, 0, 0, [], $"The PCE has no label '{Shortened(appLabel.Name)}', so no workload carries it.");
+                return IsolationResult(false, 0, 0, 0, $"The PCE has no label '{Shortened(appLabel.Name)}', so no workload carries it.");
             }
             List<JsonObject> carriers = await WorkloadsCarrying(request, labelHref);
-            List<JsonObject> toChange = [.. carriers.Where(workload => Text(workload[kEnforcementModeField]) != mode)];
-            List<string> refused = await BulkUpdateEnforcementMode(request, toChange, mode);
-            int changed = toChange.Count - refused.Count;
-            string message = $"{changed} workload(s) of '{Shortened(appLabel.Name)}' set to {mode}, {carriers.Count - toChange.Count} already in it." +
-                (refused.Count > 0 ? $" The PCE refused {refused.Count}: {string.Join(", ", refused.Take(kMaxNamesInMessage))}." : "");
-            return IsolationResult(refused.Count == 0, changed, carriers.Count - toChange.Count, refused, message);
+            List<JsonObject> toChange = [.. carriers.Where(workload => NeedsChange(Text(workload[kEnforcementModeField]), isolate))];
+            BulkUpdateOutcome outcome = await BulkUpdateEnforcementMode(request, toChange, mode);
+            int failed = outcome.Refused.Count + outcome.NotWritten;
+            int changed = toChange.Count - failed;
+            int unchanged = carriers.Count - toChange.Count;
+            string message = $"{changed} workload(s) of '{Shortened(appLabel.Name)}' set to {mode}, {unchanged} left as they are." +
+                (outcome.Refused.Count > 0 ? $" The PCE refused {outcome.Refused.Count}: {string.Join(", ", outcome.Refused.Take(kMaxNamesInMessage))}." : "") +
+                (outcome.Failure != null ? $" {outcome.Failure} {outcome.NotWritten} workload(s) were not written." : "");
+            return IsolationResult(failed == 0, changed, unchanged, failed, message);
         }
 
-        private WorkloadIsolationResult IsolationResult(bool success, int changed, int unchanged, List<string> refused, string message)
+        /// <summary>
+        /// Whether a workload in the mode has to change: isolation changes every mode but <c>full</c>, a revert only
+        /// <c>full</c>, so that a revert never lowers a mode set in the PCE such as <c>selective</c>.
+        /// </summary>
+        private static bool NeedsChange(string currentMode, bool isolate) => isolate ? currentMode != kIsolatedMode : currentMode == kIsolatedMode;
+
+        /// <summary>The names of the workloads the PCE refused, and the workloads not written after a failed call.</summary>
+        private sealed record BulkUpdateOutcome(List<string> Refused, int NotWritten, string? Failure);
+
+        private WorkloadIsolationResult IsolationResult(bool success, int changed, int unchanged, int failed, string message)
         {
             if (success)
             {
@@ -66,7 +80,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 Log.WriteWarning(kLogCategory, $"Isolation on '{Management.Name}': {message}");
             }
-            return new WorkloadIsolationResult(success, changed, unchanged, refused.Count, message);
+            return new WorkloadIsolationResult(success, changed, unchanged, failed, message);
         }
 
         /// <summary>
@@ -83,12 +97,13 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Sets the enforcement mode of the workloads by bulk update and returns the names of the workloads the PCE refused
-        /// to change. A failed call fails the whole isolation.
+        /// to change. A failed call stops the update: the workloads of the calls before it stay changed, those of the failed
+        /// call and after it are counted as not written.
         /// </summary>
-        /// <exception cref="FirewallWriteException">Thrown if a bulk update call fails.</exception>
-        private async Task<List<string>> BulkUpdateEnforcementMode(RenderedFirewallRequest request, List<JsonObject> workloads, string mode)
+        private async Task<BulkUpdateOutcome> BulkUpdateEnforcementMode(RenderedFirewallRequest request, List<JsonObject> workloads, string mode)
         {
             List<string> refused = [];
+            int written = 0;
             foreach (JsonObject[] chunk in workloads.Chunk(kMaxBulkUpdateWorkloads))
             {
                 Dictionary<string, string> names = chunk.ToDictionary(workload => ValidWorkloadHref(Text(workload[kHrefField])), WorkloadName, StringComparer.Ordinal);
@@ -99,14 +114,16 @@ namespace FWO.ExternalSystems.FirewallWrite
                 if (!response.IsSuccessful)
                 {
                     FirewallWriteError error = ClassifyFailure(response, request.Operation);
-                    throw new FirewallWriteException(error, $"Setting the enforcement mode of {names.Count.ToString(CultureInfo.InvariantCulture)} workload(s) " +
-                        $"on '{Management.Name}' failed ({error.Kind}): {(int)response.StatusCode}");
+                    return new BulkUpdateOutcome(refused, workloads.Count - written,
+                        $"Setting the enforcement mode of {names.Count.ToString(CultureInfo.InvariantCulture)} workload(s) on '{Management.Name}' " +
+                        $"failed ({error.Kind}): {(int)response.StatusCode}.");
                 }
                 HashSet<string> updated = [.. (ParseJson(response.Content) as JsonArray ?? []).OfType<JsonObject>()
                     .Where(result => Text(result[kStatusField]) == kUpdatedStatus).Select(result => Text(result[kHrefField]))];
                 refused.AddRange(names.Where(entry => !updated.Contains(entry.Key)).Select(entry => entry.Value));
+                written += chunk.Length;
             }
-            return refused;
+            return new BulkUpdateOutcome(refused, 0, null);
         }
 
         private static string WorkloadName(JsonObject workload)

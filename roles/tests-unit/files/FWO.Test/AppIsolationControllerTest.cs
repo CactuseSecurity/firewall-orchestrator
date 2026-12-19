@@ -70,8 +70,9 @@ namespace FWO.Test
         {
             List<Claim> claims = [.. roles.Select(role => new Claim(ClaimTypes.Role, role))];
             claims.Add(new Claim(ApplicationAddressQueryBuilder.kEditableOwnersClaim, editableOwners));
-            claims.Add(new Claim(ClaimTypes.Name, "tester"));
-            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", ClaimTypes.Name, ClaimTypes.Role));
+            claims.Add(new Claim(JwtClaimTypes.kName, "tester"));
+            // the claims as the middleware keeps them: unmapped, with the name and role claim types of the token validation
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", JwtClaimTypes.kName, ClaimTypes.Role));
         }
 
         private static SetAppIsolationRequest Request(int? ownerId, bool? isolate) => new() { OwnerId = ownerId, Isolate = isolate };
@@ -161,6 +162,16 @@ namespace FWO.Test
             {
                 Assert.That(ErrorPaths(result), Is.EqualTo((List<string>)["ownerId"]));
                 Assert.That(setup.Pce.Simulation.Requests, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void CallerName_IsTheNameClaimOfTheToken()
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(AppIsolationController.CallerName(User([Roles.Modeller])), Is.EqualTo("tester"));
+                Assert.That(AppIsolationController.CallerName(new ClaimsPrincipal(new ClaimsIdentity())), Is.EqualTo("unknown user"));
             }
         }
 

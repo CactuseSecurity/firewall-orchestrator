@@ -114,6 +114,15 @@ namespace FWO.Test
 
     internal sealed class SimulatedIllumioWriteClient(Management management, FirewallSimulation simulation) : IllumioWriteClient(management, true)
     {
+        /// <summary>How often the client logged out.</summary>
+        public int Logouts { get; private set; }
+
+        public override Task Logout()
+        {
+            Logouts++;
+            return base.Logout();
+        }
+
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
 
         protected override Task WaitBeforeNextPoll() => Task.CompletedTask;

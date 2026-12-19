@@ -215,7 +215,8 @@ else
         try
         {
             await InvokeAsync(StateHasChanged);
-            implTask.Start = DateTime.UtcNow;
+            // a restart keeps the first start; the task is open again until it is finished anew
+            implTask.Start ??= DateTime.UtcNow;
             implTask.Stop = null;
             await wfHandler.StartWorkOnImplTask(implTask, ObjAction.implement);
             if (!DisplayTickets && UseImplementationView)

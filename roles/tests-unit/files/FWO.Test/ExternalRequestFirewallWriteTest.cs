@@ -719,6 +719,73 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Run_Write_RecordsTheStartBeforeWritingAndTheStopWhenDone()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object> implTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kImplTaskId))];
+            object? recordedStart = Variable(implTaskUpdates[0], "start");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(recordedStart, Is.Not.Null, "the start is stored before the task is written");
+                Assert.That(Variable(implTaskUpdates[0], "stop"), Is.Null);
+                Assert.That(Variable(implTaskUpdates[0], "state"), Is.EqualTo(kOpenStateId), "recording the start leaves the state");
+                Assert.That(Variable(implTaskUpdates[^1], "start"), Is.EqualTo(recordedStart));
+                Assert.That(Variable(implTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start, Is.EqualTo(recordedStart));
+                Assert.That(ImplTask(ticket, kNextImplTaskId).Start, Is.Null, "the next task is only queued, not written yet");
+            }
+        }
+
+        [Test]
+        public async Task Run_RetriedWrite_KeepsTheStartOfTheFirstAttempt()
+        {
+            DateTime firstAttemptStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).Start = firstAttemptStart;
+            ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start = firstAttemptStart;
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.EqualTo(firstAttemptStart));
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState), Is.Empty, "a recorded start is not stored again");
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateRequestTaskState), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_RejectedWrite_LeavesTheFollowingTasksWithoutStart()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: kMaxAttempts - 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            List<object> followingReqTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateRequestTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskId))];
+            List<object> followingImplTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskImplTaskId))];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(followingReqTaskUpdates, Is.Not.Empty);
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null,
+                    "nobody worked on the following request task");
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "handler")), Has.All.Null);
+                Assert.That(followingImplTaskUpdates, Is.Not.Empty);
+                Assert.That(followingImplTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null);
+                Assert.That(Variable(followingImplTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.Not.Null, "the rejected task itself was written");
+            }
+        }
+
+        [Test]
         public async Task Run_RetryableError_UsesTheRetriesOfTheManagement()
         {
             GlobalDeviceSpecificSettings settings = new() { RequestMaxAttempts = 3, RequestCyclesBetweenAttempts = 7 };

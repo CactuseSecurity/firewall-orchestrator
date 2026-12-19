@@ -33,6 +33,9 @@ namespace FWO.Compliance.RulePositioning.CheckPoint;
 /// <summary>Orchestrates the ticket-aware Check Point layer-guard positioning calculation.</summary>
 public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
 {
+    private const string kCalculationWorkKind = "check point layer-guard position";
+    private const string kNetworkWorkKind = "requested networks";
+    private const string kServiceWorkKind = "requested services";
     private readonly IRulebaseGraphSnapshotReader graphReader;
     private readonly ICreationRuleNetworkInputResolver networkResolver;
     private readonly ICreationRuleServiceResolver serviceResolver;
@@ -123,8 +126,33 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
                 "The Check Point layer-guard section-name template is invalid.");
         }
 
+        RulebaseGraphReadResult graphResult = await graphReader.ReadAsync(
+            context.TargetManagement.Id,
+            context.TargetGateway.Id,
+            cancellationToken);
+        if (!graphResult.TryGetValue(out RulebaseGraphReadValue? graphValue))
+        {
+            return MapGraphFailure(graphResult);
+        }
+
+        // gateways sharing the rulebase graph get the same position for the same request task, so it is calculated once
+        return await RulePositioningOperationScope.ShareAsync(
+            (kCalculationWorkKind, context.ParentRequestTask.Id, RulePositioningCalculationKey.Build(context, graphValue)),
+            sharedToken => CalculateForGraphAsync(context, graphValue, sectionNameTemplate, sharedToken),
+            cancellationToken);
+    }
+
+    /// <summary>Calculates the position on the gateway's rulebase graph once the template and graph are known.</summary>
+    private async Task<RulePositioningResult> CalculateForGraphAsync(
+        RulePositioningContext context,
+        RulebaseGraphReadValue graphValue,
+        CheckPointSectionNameTemplate sectionNameTemplate,
+        CancellationToken cancellationToken)
+    {
+        ProvisioningPositioningAlgorithm algorithm = context.EffectiveSettings.PositioningAlgorithm;
         InputPreparationResult preparation = await PrepareInputsAsync(
             context,
+            graphValue,
             sectionNameTemplate.RequiredVariables.Count > 0,
             cancellationToken);
         if (preparation.PreparationFailure != null)
@@ -166,10 +194,14 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
             context,
             inputs.Snapshot,
             positioningInput);
-        PositioningBlockResult<CheckPointBlockValue> executionResult = await recipeExecutor.ExecuteAsync(
-            recipe,
-            checkPointContext,
-            cancellationToken);
+        PositioningBlockResult<CheckPointBlockValue> executionResult;
+        using (RulePositioningStepTracker.Step("recipe execution"))
+        {
+            executionResult = await recipeExecutor.ExecuteAsync(
+                recipe,
+                checkPointContext,
+                cancellationToken);
+        }
         if (executionResult is not PositioningBlockSuccess<CheckPointBlockValue> executionSuccess)
         {
             return CheckPointRulePositioningFailureMapper.MapExecutionFailure(
@@ -189,46 +221,48 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         return new RulePositioningSuccess(positionValue.Position);
     }
 
-    /// <summary>Loads and validates the graph, effective networks, guards, matrix, and zones.</summary>
+    /// <summary>Loads and validates the effective networks and services, guards, matrix, and zones for the graph.</summary>
     private async Task<InputPreparationResult> PrepareInputsAsync(
         RulePositioningContext context,
+        RulebaseGraphReadValue graphValue,
         bool requiresZones,
         CancellationToken cancellationToken)
     {
-        RulebaseGraphReadResult graphResult = await graphReader.ReadAsync(
-            context.TargetManagement.Id,
-            context.TargetGateway.Id,
-            cancellationToken);
-        if (!graphResult.TryGetValue(out RulebaseGraphReadValue? graphValue))
-        {
-            return InputPreparationResult.Failed(MapGraphFailure(graphResult));
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
-        CreationRuleNetworkResolutionResult networkResult = await networkResolver.ResolveAsync(
-            context.ParentRequestTask,
-            context.TicketRequestTasks!,
-            cancellationToken);
+        CreationRuleNetworkResolutionResult networkResult;
+        using (RulePositioningStepTracker.Step("network resolution"))
+        {
+            // the networks and services of a request task are the same on every gateway
+            networkResult = await RulePositioningOperationScope.ShareAsync(
+                (kNetworkWorkKind, context.ParentRequestTask.Id),
+                sharedToken => networkResolver.ResolveAsync(context.ParentRequestTask, context.TicketRequestTasks!, sharedToken),
+                cancellationToken);
+        }
         if (!networkResult.TryGetValue(out CreationRuleNetworkInput? networkInput))
         {
             return InputPreparationResult.Failed(MapNetworkFailure(networkResult));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        CreationRuleServiceResolutionResult serviceResult = await serviceResolver.ResolveAsync(
-            context.ParentRequestTask,
-            context.TicketRequestTasks!,
-            cancellationToken);
+        CreationRuleServiceResolutionResult serviceResult;
+        using (RulePositioningStepTracker.Step("service resolution"))
+        {
+            serviceResult = await RulePositioningOperationScope.ShareAsync(
+                (kServiceWorkKind, context.ParentRequestTask.Id),
+                sharedToken => serviceResolver.ResolveAsync(context.ParentRequestTask, context.TicketRequestTasks!, sharedToken),
+                cancellationToken);
+        }
         if (!serviceResult.TryGetValue(out IReadOnlyList<NetworkService>? requestedServices))
         {
             return InputPreparationResult.Failed(MapServiceFailure(serviceResult));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        CheckPointLayerGuardReadResult guardResult = await guardReader.ReadAsync(
-            graphValue.Snapshot,
-            graphValue.ImportId,
-            cancellationToken);
+        CheckPointLayerGuardReadResult guardResult;
+        using (RulePositioningStepTracker.Step("layer-guard read"))
+        {
+            guardResult = await guardReader.ReadAsync(graphValue.Snapshot, graphValue.ImportId, cancellationToken);
+        }
         if (!guardResult.TryGetValue(out CheckPointLayerGuardSnapshot? guardSnapshot))
         {
             return InputPreparationResult.Failed(MapGuardFailure(guardResult));
@@ -237,26 +271,12 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
         CreationRuleZoneInput? zoneInput = null;
         if (requiresZones)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            RulePositioningConfiguration configuration = context.Configuration!;
-            DesignatedZoneMatrixReadResult matrixResult = await zoneMatrixReader.ReadAsync(
-                configuration.DesignatedZoneMatrixId,
-                cancellationToken);
-            if (!matrixResult.TryGetValue(out DesignatedZoneMatrixReadValue? matrixValue))
+            ZoneResolution zoneResolution = await ResolveZonesAsync(context.Configuration!, networkInput, cancellationToken);
+            if (zoneResolution.ResolutionFailure != null)
             {
-                return InputPreparationResult.Failed(MapMatrixFailure(matrixResult));
+                return InputPreparationResult.Failed(zoneResolution.ResolutionFailure);
             }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            CreationRuleZoneResolutionResult zoneResult = await zoneResolver.ResolveAsync(
-                networkInput,
-                matrixValue.NetworkZones,
-                configuration,
-                cancellationToken);
-            if (!zoneResult.TryGetValue(out zoneInput))
-            {
-                return InputPreparationResult.Failed(MapZoneFailure(zoneResult));
-            }
+            zoneInput = zoneResolution.ZoneInput;
         }
 
         return InputPreparationResult.Succeeded(new PreparedInputs(
@@ -266,6 +286,37 @@ public sealed class CheckPointRulePositioningStrategy : IRulePositioningStrategy
             guardSnapshot,
             zoneInput));
     }
+
+    /// <summary>Reads the designated zone matrix and resolves the zones of the requested networks.</summary>
+    private async Task<ZoneResolution> ResolveZonesAsync(
+        RulePositioningConfiguration configuration,
+        CreationRuleNetworkInput networkInput,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        DesignatedZoneMatrixReadResult matrixResult;
+        using (RulePositioningStepTracker.Step("zone matrix read"))
+        {
+            matrixResult = await zoneMatrixReader.ReadAsync(configuration.DesignatedZoneMatrixId, cancellationToken);
+        }
+        if (!matrixResult.TryGetValue(out DesignatedZoneMatrixReadValue? matrixValue))
+        {
+            return new ZoneResolution(null, MapMatrixFailure(matrixResult));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        CreationRuleZoneResolutionResult zoneResult;
+        using (RulePositioningStepTracker.Step("zone resolution"))
+        {
+            zoneResult = await zoneResolver.ResolveAsync(networkInput, matrixValue.NetworkZones, configuration, cancellationToken);
+        }
+        return zoneResult.TryGetValue(out CreationRuleZoneInput? zoneInput)
+            ? new ZoneResolution(zoneInput, null)
+            : new ZoneResolution(null, MapZoneFailure(zoneResult));
+    }
+
+    /// <summary>Resolved zones, or the failure that prevented their resolution.</summary>
+    private sealed record ZoneResolution(CreationRuleZoneInput? ZoneInput, RulePositioningFailure? ResolutionFailure);
 
     /// <summary>Validated data required to select and execute one positioning recipe.</summary>
     private sealed record PreparedInputs(

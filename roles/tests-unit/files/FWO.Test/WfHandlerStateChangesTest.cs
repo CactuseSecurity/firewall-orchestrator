@@ -242,7 +242,8 @@ namespace FWO.Test
             {
                 LowestInputState = 0,
                 LowestStartedState = 2,
-                LowestEndState = 5
+                LowestEndState = 5,
+                ImplementationLowestEndState = 5
             };
             handler.ActReqTask = new WfReqTask { Id = 7, TicketId = 10, StateId = 0 };
             handler.ActTicket = new WfTicket { Id = 10, Tasks = { handler.ActReqTask } };
@@ -452,8 +453,10 @@ namespace FWO.Test
             {
                 LowestInputState = 0,
                 LowestStartedState = 2,
-                LowestEndState = 5
+                LowestEndState = 5,
+                ImplementationLowestEndState = 5
             };
+            WfHandlerTestAccess.SetMatrix(handler, WfTaskType.access.ToString(), handler.ActStateMatrix);
             WfImplTask implTask = new() { Id = 3, ReqTaskId = 7, StateId = 0 };
             WfReqTask reqTask = new()
             {
@@ -1375,7 +1378,7 @@ namespace FWO.Test
 
         private static WfHandler CreateImplementationHandler(bool considerBundling)
         {
-            return new()
+            WfHandler handler = new()
             {
                 Phase = WorkflowPhases.implementation,
                 userConfig = new SimulatedUserConfig { ReqConsiderBundling = considerBundling },
@@ -1389,9 +1392,12 @@ namespace FWO.Test
                 {
                     LowestInputState = 0,
                     LowestStartedState = 2,
-                    LowestEndState = 5
+                    LowestEndState = 5,
+                    ImplementationLowestEndState = 5
                 }
             };
+            WfHandlerTestAccess.SetMatrix(handler, WfTaskType.access.ToString(), handler.ActStateMatrix);
+            return handler;
         }
 
         private static WfReqTask CreateBundledReqTask(long id, WfImplTask? implTask = null)

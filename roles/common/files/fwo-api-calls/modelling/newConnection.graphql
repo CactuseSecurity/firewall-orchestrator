@@ -13,6 +13,7 @@ mutation newConnection(
   $connProp: String
   $extraParams: String
   $interfacePermission: String
+  $timeObjectId: Int
   ) {
   insert_modelling_connection(objects: {
     name: $name
@@ -29,6 +30,7 @@ mutation newConnection(
     conn_prop: $connProp
     extra_params: $extraParams
     interface_permission: $interfacePermission
+    time_object_id: $timeObjectId
   }) {
     returning {
       newId: id

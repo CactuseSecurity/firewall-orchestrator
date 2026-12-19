@@ -240,7 +240,11 @@ namespace FWO.Services.Workflow
             reqTask.StateId = targetStateId;
             if (setStartedHandler && reqTask.Start == null && reqTask.StateId >= reqTaskMatrix.LowestStartedState)
             {
-                reqTask.Start = DateTime.UtcNow;
+                // a task moved straight into a finished state keeps an empty start, as the begin of its work is unknown
+                if (reqTask.StateId < reqTaskMatrix.ImplementationLowestEndState)
+                {
+                    reqTask.Start = DateTime.UtcNow;
+                }
                 reqTask.CurrentHandler = userConfig.User;
             }
             else if (setStartedHandler && WorkMakesUserHandler)
@@ -255,11 +259,7 @@ namespace FWO.Services.Workflow
             }
             else
             {
-                if (dbAcc != null)
-                {
-                    AuditUnexpectedStateTransition(reqTask, WfObjectScopes.RequestTask, reqTaskMatrix);
-                    await dbAcc.UpdateReqTaskStateInDb(reqTask);
-                }
+                await PersistReqTaskState(reqTask, reqTaskMatrix);
                 SyncActTicketFromReqTask(reqTask);
             }
 
@@ -285,15 +285,10 @@ namespace FWO.Services.Workflow
                 {
                     bundledTask.Start = ActReqTask.Start;
                 }
-                if (dbAcc != null)
-                {
-                    StateMatrix bundledTaskMatrix = stateMatrixDict.Matrices[bundledTask.TaskType];
-                    AuditUnexpectedStateTransition(bundledTask, WfObjectScopes.RequestTask, bundledTaskMatrix);
-                    await dbAcc.UpdateReqTaskStateInDb(bundledTask);
-                }
+                StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[bundledTask.TaskType];
+                await PersistReqTaskState(bundledTask, reqTaskMatrix);
                 SyncActTicketFromReqTask(bundledTask);
 
-                StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[bundledTask.TaskType];
                 await UpdateReqTaskAndApprovalStatesFromTicket(bundledTask, reqTaskMatrix, targetStateId);
             }
         }
@@ -491,10 +486,11 @@ namespace FWO.Services.Workflow
         /// once after the last of them.</param>
         private async Task PersistActImplTaskStateAndCascade(NotificationPlaceholderData? placeholderData = null, bool updateTicket = true)
         {
-            if (Phase == WorkflowPhases.implementation && ActImplTask.Stop == null && ActImplTask.StateId >= ActStateMatrix.LowestEndState)
+            if (Phase == WorkflowPhases.implementation)
             {
-                ActImplTask.Stop = DateTime.UtcNow;
+                RecordWorkStart(ActImplTask, ActStateMatrix);
             }
+            // the stop is recorded when the task is stored in a finished state
             await UpdateActImplTaskState(placeholderData: placeholderData);
             ResetImplTaskList();
             await UpdateReqTaskStatesFromActImplTask(placeholderData: placeholderData);
@@ -648,11 +644,7 @@ namespace FWO.Services.Workflow
 
         public async Task UpdateActReqTaskState(bool triggerActions = true)
         {
-            if (dbAcc != null)
-            {
-                AuditUnexpectedStateTransition(ActReqTask, WfObjectScopes.RequestTask, ActStateMatrix);
-                await dbAcc.UpdateReqTaskStateInDb(ActReqTask, triggerActions);
-            }
+            await PersistReqTaskState(ActReqTask, ActStateMatrix, triggerActions);
             SyncActTicketFromReqTask(ActReqTask);
         }
 
@@ -778,8 +770,7 @@ namespace FWO.Services.Workflow
             }
             if (requestTaskStateChanged)
             {
-                AuditUnexpectedStateTransition(reqTask, WfObjectScopes.RequestTask, reqTaskMatrix);
-                await dbAcc.UpdateReqTaskStateInDb(reqTask, triggerActions, storedTicket);
+                await PersistReqTaskState(reqTask, reqTaskMatrix, triggerActions, storedTicket);
             }
             foreach (WfApproval approval in approvals)
             {
@@ -795,11 +786,8 @@ namespace FWO.Services.Workflow
             {
                 reqTask.StateId = ActStateMatrix.getDerivedStateFromSubStates(ImplTaskStatesOf(reqTask, storedTicket));
             }
-            if (dbAcc != null)
-            {
-                AuditUnexpectedStateTransition(reqTask, WfObjectScopes.RequestTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                await dbAcc.UpdateReqTaskStateInDb(reqTask, triggerActions, storedTicket, placeholderData);
-            }
+            StateMatrix? reqTaskMatrix = dbAcc != null ? stateMatrixDict.Matrices[reqTask.TaskType] : null;
+            await PersistReqTaskState(reqTask, reqTaskMatrix, triggerActions, storedTicket, placeholderData);
             SyncActTicketFromReqTask(reqTask);
         }
 
@@ -831,8 +819,8 @@ namespace FWO.Services.Workflow
         private async Task UpdateReqTaskStatesFromActImplTask(bool triggerActions = true,
             NotificationPlaceholderData? placeholderData = null)
         {
+            SyncReqTaskStartTime(ActReqTask);
             WfTicket? storedTicket = dbAcc != null ? await dbAcc.LoadPreviousTicket(ActReqTask.TicketId) : null;
-            SyncReqTaskStopTime(ActReqTask, storedTicket);
             await UpdateReqTaskStateFromImplTasks(ActReqTask, triggerActions, storedTicket, placeholderData);
 
             List<WfReqTask> bundledTasks = [.. GetBundledRequestTasks(ActReqTask)
@@ -844,11 +832,8 @@ namespace FWO.Services.Workflow
                 {
                     bundledTask.Stop = ActReqTask.Stop;
                 }
-                if (dbAcc != null)
-                {
-                    AuditUnexpectedStateTransition(bundledTask, WfObjectScopes.RequestTask, stateMatrixDict.Matrices[bundledTask.TaskType]);
-                    await dbAcc.UpdateReqTaskStateInDb(bundledTask, triggerActions, storedTicket, placeholderData);
-                }
+                StateMatrix? bundledTaskMatrix = dbAcc != null ? stateMatrixDict.Matrices[bundledTask.TaskType] : null;
+                await PersistReqTaskState(bundledTask, bundledTaskMatrix, triggerActions, storedTicket, placeholderData);
                 SyncActTicketFromReqTask(bundledTask);
             }
         }
@@ -883,11 +868,7 @@ namespace FWO.Services.Workflow
 
         private async Task UpdateActImplTaskState(bool triggerActions = true, NotificationPlaceholderData? placeholderData = null)
         {
-            if (dbAcc != null)
-            {
-                AuditUnexpectedStateTransition(ActImplTask, WfObjectScopes.ImplementationTask, ActStateMatrix);
-                await PersistImplTaskState(ActImplTask, triggerActions, placeholderData: placeholderData);
-            }
+            await PersistImplTaskState(ActImplTask, ActStateMatrix, triggerActions, placeholderData: placeholderData);
             int index = ActReqTask.ImplementationTasks.FindIndex(x => x.Id == ActImplTask.Id);
             if (index >= 0)
             {
@@ -897,21 +878,6 @@ namespace FWO.Services.Workflow
             {
                 // due to actions the impl task may not be assigned
                 ActReqTask.ImplementationTasks.Add(ActImplTask);
-            }
-        }
-
-        /// <summary>
-        /// Sets the stop time of a request task once all its implementation tasks are stopped, also those the loaded
-        /// ticket leaves out, e.g. hidden from the user by visibility.
-        /// </summary>
-        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
-        /// <param name="storedTicket">Stored ticket; null to check the loaded implementation tasks only.</param>
-        private static void SyncReqTaskStopTime(WfReqTask reqTask, WfTicket? storedTicket)
-        {
-            List<WfImplTask> implTasks = AllImplTasksOf(reqTask, storedTicket);
-            if (reqTask.Stop == null && implTasks.All(implTask => implTask.Stop != null))
-            {
-                reqTask.Stop = implTasks.FirstOrDefault(task => task.Stop != null)?.Stop;
             }
         }
     }

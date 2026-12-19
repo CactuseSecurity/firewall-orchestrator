@@ -884,23 +884,31 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// A request task whose stored implementation tasks are not all stopped gets no stop time from its loaded ones.
+        /// A request task gets its stop only when it is finished as a whole: while an implementation task the user does not
+        /// see is still open, finishing the visible one neither finishes nor stops the request task.
         /// </summary>
-        [TestCase(true, false)]
-        [TestCase(false, true)]
-        public void SyncReqTaskStopTime_UnloadedImplTask_KeepsTheRequestTaskOpen(bool unloadedTaskOpen, bool stopped)
+        [TestCase(kOpenState, false)]
+        [TestCase(kImplementedState, true)]
+        public async Task AllSelection_PlanningPhase_UnloadedImplTask_DecidesTheStopOfTheRequestTask(int unloadedTaskState, bool finished)
         {
-            DateTime stop = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
-            WfReqTask loaded = ReqTask(1, kImplementedState, kManualManagementId);
-            loaded.ImplementationTasks[0].Stop = stop;
-            WfReqTask stored = ReqTask(1, kImplementedState, kManualManagementId, kAutomaticManagementId);
-            stored.ImplementationTasks[1].Stop = unloadedTaskOpen ? null : stop;
-            MethodInfo method = typeof(WfHandler).GetMethod("SyncReqTaskStopTime", BindingFlags.NonPublic | BindingFlags.Static)
-                ?? throw new MissingMethodException(nameof(WfHandler), "SyncReqTaskStopTime");
+            List<string> messages = [];
+            WfHandler handler = CreateHandler(CreateApi(), messages, new(Phase: WorkflowPhases.planning));
+            WfTicket ticket = Ticket(handler, ReqTask(1, kOpenState, kManualManagementId));
+            WfReqTask stored = ReqTask(1, kOpenState, kManualManagementId, kAutomaticManagementId);
+            stored.ImplementationTasks[1].StateId = unloadedTaskState;
+            WorkflowWriteCountingApiConn dbApi = new(ticket, [stored]);
+            SetDbAccess(handler, dbApi);
 
-            method.Invoke(null, [loaded, new WfTicket { Id = kTicketId, Tasks = [stored] }]);
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, kImplementedState);
 
-            Assert.That(loaded.Stop, stopped ? Is.EqualTo(stop) : Is.Null);
+            WfReqTask reqTask = handler.ActTicket.Tasks.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(reqTask.StateId, finished ? Is.EqualTo(kImplementedState) : Is.LessThan(kImplementedState));
+                Assert.That(reqTask.Stop, finished ? Is.Not.Null : Is.Null);
+            });
         }
 
         /// <summary>

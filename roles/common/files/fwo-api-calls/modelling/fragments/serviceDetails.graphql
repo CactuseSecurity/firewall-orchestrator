@@ -1,6 +1,7 @@
 fragment serviceDetails on modelling_service {
   id
   name
+  app_id
   is_global
   port
   port_end

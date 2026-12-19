@@ -132,6 +132,8 @@ insert into config (config_key, config_value, config_user) VALUES ('modRolloutBu
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutNatHeuristic', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutRemovedAppServers', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRequestOnlyOwnObjects', 'false', 0);
+insert into config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'true', 0);
+insert into config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutErrorText', 'Error during external request', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRecertActive', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRecertExpectAllModelled', 'false', 0);
@@ -158,6 +160,7 @@ insert into config (config_key, config_value, config_user) VALUES ('externalRequ
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestWaitCycles', '0', 0);
 insert into config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0);
+insert into config (config_key, config_value, config_user) VALUES ('rulePositioningTimeout', '60', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modExtraConfigs', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modSpecUserAreas', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modUpdatableObjAreas', '[]', 0);

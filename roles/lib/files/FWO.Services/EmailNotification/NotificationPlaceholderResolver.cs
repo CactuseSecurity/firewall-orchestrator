@@ -36,6 +36,12 @@ namespace FWO.Services
             public string UserName { get; init; } = "";
             public string RequesterName { get; init; } = "";
             public string RequestDate { get; init; } = "";
+            public string TicketId { get; init; } = "";
+            public string TicketTitle { get; init; } = "";
+            public string ReqTaskId { get; init; } = "";
+            public string ReqTaskTitle { get; init; } = "";
+            public string ImplTaskId { get; init; } = "";
+            public string ImplTaskTitle { get; init; } = "";
         }
 
         /// <summary>
@@ -74,8 +80,11 @@ namespace FWO.Services
         /// <param name="placeholderData">Additional values, e.g. of the interface a request is about.</param>
         /// <param name="isHtmlBody">True when the text is an HTML body, so that every value is HTML-encoded and links are rendered as anchors.</param>
         /// <param name="zone">Time zone that defines the calendar day of the request date, UTC if not given.</param>
+        /// <param name="triggeringObject">Workflow object the action was triggered for, if it differs from <paramref name="statefulObject"/>,
+        /// e.g. the request task of an action whose other values are taken from the ticket. Its ids and titles fill the ticket and task placeholders.</param>
         public static string ReplaceWorkflowPlaceholders(string text, WfStatefulObject statefulObject, FwoOwner? owner,
-            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false, TimeZoneInfo? zone = null)
+            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false, TimeZoneInfo? zone = null,
+            WfStatefulObject? triggeringObject = null)
         {
             NotificationPlaceholderValues values = new()
             {
@@ -84,6 +93,7 @@ namespace FWO.Services
                 Reason = GetWorkflowReason(statefulObject),
                 RequestDate = GetWorkflowRequestDate(statefulObject, zone ?? TimeZoneInfo.Utc)
             };
+            values = ApplyWorkflowObjectIdentifiers(values, statefulObject, triggeringObject ?? statefulObject);
             values = ApplyWorkflowPlaceholderData(values, placeholderData);
             return ReplaceNotificationPlaceholders(text, values, isHtmlBody);
         }
@@ -104,6 +114,12 @@ namespace FWO.Services
                 .Replace(Placeholder.REQUESTING_APPID, insert(values.RequestingOwner?.ExtAppId))
                 .Replace(Placeholder.REQUESTER, insert(FirstNonEmpty(values.RequesterName, values.RequestingOwner?.Name)))
                 .Replace(Placeholder.REQUESTDATE, insert(values.RequestDate))
+                .Replace(Placeholder.TICKET_ID, insert(values.TicketId))
+                .Replace(Placeholder.TICKET_TITLE, insert(values.TicketTitle))
+                .Replace(Placeholder.REQTASK_ID, insert(values.ReqTaskId))
+                .Replace(Placeholder.REQTASK_TITLE, insert(values.ReqTaskTitle))
+                .Replace(Placeholder.IMPLTASK_ID, insert(values.ImplTaskId))
+                .Replace(Placeholder.IMPLTASK_TITLE, insert(values.ImplTaskTitle))
                 .Replace(Placeholder.INTERFACE_NAME, insert(values.InterfaceName))
                 .Replace(Placeholder.INTERFACE_LINK, RenderLink(values.InterfaceLinkUrl, values.InterfaceLinkText, values.InterfaceLinkName, isHtmlBody))
                 .Replace(Placeholder.NEW_INTERFACE_NAME, insert(values.NewInterfaceName))
@@ -259,6 +275,48 @@ namespace FWO.Services
             return statefulObject is WfTicket ticket && ticket.CreationDate != default
                 ? FwoTime.Local(ticket.CreationDate, zone).ToString(kRequestDateFormat, CultureInfo.InvariantCulture)
                 : "";
+        }
+
+        /// <summary>
+        /// Fills the ids and titles of the ticket, request task and implementation task the action was triggered for.
+        /// Values of a level above the triggering object are taken from the ticket; a placeholder of a level below it
+        /// (e.g. the request task of a ticket action) stays empty.
+        /// </summary>
+        private static NotificationPlaceholderValues ApplyWorkflowObjectIdentifiers(NotificationPlaceholderValues values,
+            WfStatefulObject contextObject, WfStatefulObject triggeringObject)
+        {
+            WfTicket? ticket = triggeringObject as WfTicket ?? contextObject as WfTicket;
+            WfImplTask? implTask = triggeringObject as WfImplTask;
+            long reqTaskId = triggeringObject switch
+            {
+                WfReqTask reqTask => reqTask.Id,
+                WfImplTask task => task.ReqTaskId,
+                WfApproval approval => approval.TaskId,
+                _ => 0
+            };
+            WfReqTask? knownReqTask = triggeringObject as WfReqTask
+                ?? ticket?.Tasks.FirstOrDefault(task => reqTaskId > 0 && task.Id == reqTaskId);
+            long ticketId = ticket?.Id > 0 ? ticket.Id : triggeringObject switch
+            {
+                WfReqTask reqTask => reqTask.TicketId,
+                WfImplTask task => task.TicketId,
+                _ => 0
+            };
+
+            return values with
+            {
+                TicketId = FormatId(ticketId),
+                TicketTitle = ticket?.Title ?? "",
+                ReqTaskId = FormatId(reqTaskId),
+                ReqTaskTitle = knownReqTask?.Title ?? "",
+                ImplTaskId = FormatId(implTask?.Id ?? 0),
+                ImplTaskTitle = implTask?.Title ?? ""
+            };
+        }
+
+        private static string FormatId(long id)
+        {
+            return id > 0 ? id.ToString(CultureInfo.InvariantCulture) : "";
         }
 
         private static NotificationPlaceholderValues ApplyWorkflowPlaceholderData(NotificationPlaceholderValues values, NotificationPlaceholderData? data)

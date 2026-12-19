@@ -67,29 +67,23 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Persists the state of an implementation task. In the middleware, a task the provisioning wrote, or that reached
-        /// the end state of the implementation phase otherwise, loses its mark: set back to an open state later, e.g. a
-        /// rejected task to be corrected, it is implemented by a person even while the provisioning writes other tasks of
-        /// the ticket. The mark is looked up in the stored task as well, as the given one may have been loaded before the
-        /// provisioning marked it. Only the middleware may write the additional info: a task a person finishes in the UI
-        /// loses its mark when the middleware runs the actions of its new state, see <see cref="HandBackFinishedImplTask"/>;
-        /// a mark left otherwise counts only while the provisioning runs, which marks its open tasks anew in each step.
+        /// Removes the mark of an implementation task whose new state was just stored, see <see cref="PersistImplTaskState"/>.
+        /// In the middleware, a task the provisioning wrote, or that reached the end state of the implementation phase
+        /// otherwise, loses its mark: set back to an open state later, e.g. a rejected task to be corrected, it is
+        /// implemented by a person even while the provisioning writes other tasks of the ticket. The mark is looked up in
+        /// the stored task as well, as the given one may have been loaded before the provisioning marked it. Only the
+        /// middleware may write the additional info: a task a person finishes in the UI loses its mark when the middleware
+        /// runs the actions of its new state, see <see cref="HandBackFinishedImplTask"/>; a mark left otherwise counts only
+        /// while the provisioning runs, which marks its open tasks anew in each step.
         /// </summary>
-        private async Task PersistImplTaskState(WfImplTask implTask, bool triggerActions, WfTicket? storedTicket = null,
-            NotificationPlaceholderData? placeholderData = null)
+        /// <param name="implTask">The implementation task with its new state.</param>
+        /// <param name="storedTicket">The ticket as stored before the state change; null if it was not read.</param>
+        private async Task RemoveMarkOfFinishedImplTask(WfImplTask implTask, WfTicket? storedTicket)
         {
-            if (dbAcc == null)
-            {
-                return;
-            }
             if (!usedInMwServer)
             {
-                await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
                 return;
             }
-            // loaded here instead of in the state update, which takes it over
-            storedTicket ??= await dbAcc.LoadPreviousTicket(implTask.TicketId);
-            await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
             bool marked = implTask.IsImplementedAutomatically() || StoredImplTask(storedTicket, implTask.Id)?.IsImplementedAutomatically() == true;
             if (!marked || !IsImplTaskFinished(implTask))
             {

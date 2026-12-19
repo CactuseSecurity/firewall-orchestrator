@@ -365,7 +365,7 @@ namespace FWO.Test
             MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
 
-            Assert.That(async () => await (Task)method.Invoke(new WfHandler(), [implTask, false, null, null])!, Throws.Nothing);
+            Assert.That(async () => await (Task)method.Invoke(new WfHandler(), [implTask, null, false, null, null])!, Throws.Nothing);
             Assert.That(implTask.IsImplementedAutomatically(), Is.True);
         }
 
@@ -385,7 +385,7 @@ namespace FWO.Test
             MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
 
-            await (Task)method.Invoke(handler, [implTask, false, null, null])!;
+            await (Task)method.Invoke(handler, [implTask, null, false, null, null])!;
 
             using (Assert.EnterMultipleScope())
             {
@@ -661,7 +661,7 @@ namespace FWO.Test
         {
             MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(nameof(WfHandler), "PersistImplTaskState");
-            await (Task)method.Invoke(handler, [implTask, false, null, null])!;
+            await (Task)method.Invoke(handler, [implTask, null, false, null, null])!;
         }
 
         [Test]

@@ -7,10 +7,25 @@ namespace FWO.Services.Workflow;
 /// <summary>Rule-positioning activation owned by the workflow action handler.</summary>
 public partial class ActionHandler
 {
-    private static readonly TimeSpan kDefaultRulePositioningTimeout = TimeSpan.FromSeconds(30);
     private readonly IRulePositioningWorkflowCaller? rulePositioningWorkflowCaller;
 
-    internal TimeSpan RulePositioningTimeout { get; set; } = kDefaultRulePositioningTimeout;
+    /// <summary>Replaces the configured time limit of the rule positioning of one operation, for tests.</summary>
+    internal TimeSpan? RulePositioningTimeout { get; set; }
+
+    /// <summary>
+    /// Time the rule positioning of one workflow operation may take in total, whatever number of implementation tasks
+    /// it creates. Positions not calculated in time are calculated later by the middleware.
+    /// </summary>
+    private TimeSpan RulePositioningTimeLimit => RulePositioningTimeout ?? wfHandler.userConfig.GetRulePositioningTimeLimit();
+
+    /// <summary>Usual answer time of a workflow action request without rule positioning.</summary>
+    private static readonly TimeSpan kWorkflowActionBaseTimeout = TimeSpan.FromSeconds(100);
+
+    /// <summary>
+    /// Time to wait for the middleware to execute a delegated action: the usual answer time plus the time limit of the
+    /// rule positioning, which the middleware spends in the same request when the action creates implementation tasks.
+    /// </summary>
+    internal TimeSpan WorkflowActionRequestTimeout => kWorkflowActionBaseTimeout + RulePositioningTimeLimit;
 
     /// <summary>Attempts positioning for one durable implementation-task creation event.</summary>
     private async Task ActivateRulePositioningForCreation(
@@ -43,16 +58,13 @@ public partial class ActionHandler
 
             if (rulePositioningWorkflowCaller.IsApplicable(requestTask, implementationTask))
             {
-                using CancellationTokenSource timeout = new(RulePositioningTimeout);
+                // one time limit for all implementation tasks of the operation; the caller records a timeout for retry
+                using IDisposable operationScope = RulePositioningOperationScope.Begin();
                 await rulePositioningWorkflowCaller.CalculateAndPersistAsync(
                     requestTask,
                     implementationTask,
-                    timeout.Token);
+                    RulePositioningOperationScope.GetDeadline(RulePositioningTimeLimit));
             }
-        }
-        catch (OperationCanceledException)
-        {
-            LogRulePositioningActivationFailure(implementationTask.Id);
         }
         catch (Exception)
         {

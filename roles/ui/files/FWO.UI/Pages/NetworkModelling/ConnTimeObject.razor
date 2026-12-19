@@ -1,0 +1,84 @@
+@using FWO.Services.Modelling
+
+@inject UserConfig userConfig
+
+@if (ConnHandler != null && !ConnHandler.ActConn.IsInterface && (Offered || ConnHandler.ActConn.TimeObjectId != null))
+{
+    <div class="form-group row mt-2 me-auto">
+        <label class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H9090"))">@(userConfig.GetText("time_object")):</label>
+        <div class="col-sm-7">
+            <div class="@SlotClass()" @ondragover:preventDefault="true" @ondrop="HandleDrop">
+                <span class="col-form-label col-form-label-sm d-block">@DisplayTimeObject()</span>
+            </div>
+        </div>
+        @if (!ConnHandler.ReadOnly && ConnHandler.ActConn.TimeObjectId != null)
+        {
+            <div class="col-sm-2">
+                <button type="button" class="btn btn-sm btn-danger" @onclick="Remove">
+                    @(DisplayService.DisplayButton(userConfig, "remove_time_object", Icons.Delete))</button>
+            </div>
+        }
+    </div>
+}
+
+@code
+{
+    [Parameter]
+    public ModellingConnectionHandler? ConnHandler { get; set; }
+
+    [Parameter]
+    public EventCallback<ModellingConnectionHandler> ConnHandlerChanged { get; set; }
+
+    /// <summary>Carries a time object dragged from the library; dropping it here replaces the time object of the connection.</summary>
+    [Parameter]
+    public ModellingDnDContainer Container { get; set; } = new();
+
+    /// <summary>
+    /// Whether time objects are offered; if not, a time object the connection has from before is only shown, so that it
+    /// can be removed.
+    /// </summary>
+    private bool Offered => ModellingTimeObjectHandler.Offered(userConfig);
+
+    /// <summary>The field is a drop target while time objects are offered and the connection can be changed.</summary>
+    private string SlotClass() => ConnHandler == null || ConnHandler.ReadOnly || !Offered ? "" : "bg-secondary dropzone rounded px-2";
+
+    /// <summary>
+    /// Gives the connection the dropped time object, replacing the one it has, as a connection has at most one; it is
+    /// written when the connection is saved. Other dropped objects are ignored, as are drops while time objects are not offered.
+    /// </summary>
+    private async Task HandleDrop()
+    {
+        ModellingTimeObject? dropped = Container.TimeObjectElement;
+        Container.Clear();
+        if (ConnHandler == null || ConnHandler.ReadOnly || dropped == null || !Offered)
+        {
+            return;
+        }
+        ConnHandler.ActConn.TimeObjectId = dropped.Id;
+        ConnHandler.ActConn.TimeObject = new(dropped);
+        await ConnHandlerChanged.InvokeAsync(ConnHandler);
+    }
+
+    /// <summary>The time object of the connection with its period, or a text saying that the connection is valid at all times.</summary>
+    private string DisplayTimeObject()
+    {
+        ModellingTimeObject? timeObject = ConnHandler?.ActConn.TimeObject;
+        if (ConnHandler?.ActConn.TimeObjectId == null || timeObject == null)
+        {
+            return userConfig.GetText("no_time_object");
+        }
+        string? start = timeObject.StartDate == null ? null : userConfig.FormatDate(timeObject.StartDate.Value);
+        return $"{timeObject.Name} ({DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatDate(timeObject.EndDate))})";
+    }
+
+    /// <summary>Removes the time object from the connection; it is valid at all times after saving.</summary>
+    private async Task Remove()
+    {
+        if (ConnHandler != null)
+        {
+            ConnHandler.ActConn.TimeObjectId = null;
+            ConnHandler.ActConn.TimeObject = null;
+            await ConnHandlerChanged.InvokeAsync(ConnHandler);
+        }
+    }
+}

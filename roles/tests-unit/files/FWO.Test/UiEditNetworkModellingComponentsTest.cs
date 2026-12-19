@@ -584,6 +584,8 @@ namespace FWO.Test
             public int HistoryEntryCalls { get; private set; }
             public int DeleteServiceGroupCalls { get; private set; }
             public int NewServiceGroupCalls { get; private set; }
+            public List<ModellingConnection> TimeObjectUsage { get; set; } = [];
+            public List<ModellingTimeObject> TimeObjectsByEndDate { get; set; } = [];
             public int AddServiceToServiceGroupCalls { get; private set; }
             public int HistoryForAppCalls { get; private set; }
             public int HistoryCalls { get; private set; }
@@ -781,6 +783,36 @@ namespace FWO.Test
                 {
                     NewAppRoleCalls++;
                     return Task.FromResult((QueryResponseType)(object)NewAppRoleWrapper);
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<ModellingConnection>) && query == ModellingQueries.getTimeObjectUsage)
+                {
+                    return Task.FromResult((QueryResponseType)(object)TimeObjectUsage);
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsForApp)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject> { new() { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) } });
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsByName)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject>());
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsByEndDate)
+                {
+                    return Task.FromResult((QueryResponseType)(object)TimeObjectsByEndDate);
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<FirewallTimeObjectName>) && query == ModellingQueries.getFirewallTimeObjectNames)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<FirewallTimeObjectName>());
+                }
+
+                if (typeof(QueryResponseType) == typeof(List<ModellingServiceGroup>) && query == ModellingQueries.getServiceGroupsByIdString)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<ModellingServiceGroup>());
                 }
 
                 if (typeof(QueryResponseType) == typeof(ReturnIdWrapper) && query == ModellingQueries.newServiceGroup)

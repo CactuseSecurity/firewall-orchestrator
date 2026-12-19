@@ -32,6 +32,10 @@ fragment implTaskDetails on request_impltask {
   target_end_date
   free_text
   rule_position
+  rule_positioning_status
+  rule_positioning_failure
+  rule_positioning_attempts
+  rule_positioning_time
   additional_info
   # whether the mark ImplementedAutomatically counts, see request_impltask.provisioning_running
   provisioning_running

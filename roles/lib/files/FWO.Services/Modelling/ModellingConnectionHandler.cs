@@ -483,7 +483,8 @@ namespace FWO.Services.Modelling
                     commonSvc = ActConn.IsCommonService,
                     connProp = ActConn.Properties,
                     extraParams = ActConn.ExtraParams,
-                    interfacePermission = ActConn.InterfacePermission
+                    interfacePermission = ActConn.InterfacePermission,
+                    timeObjectId = ActConn.TimeObjectId
                 };
                 ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newConnection, Variables)).ReturnIds;
                 if (returnIds != null)
@@ -544,7 +545,8 @@ namespace FWO.Services.Modelling
                     commonSvc = ActConn.IsCommonService,
                     connProp = ActConn.Properties,
                     extraParams = ActConn.ExtraParams,
-                    interfacePermission = ActConn.InterfacePermission
+                    interfacePermission = ActConn.InterfacePermission,
+                    timeObjectId = ActConn.TimeObjectId
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnection, Variables);
                 await LogChange(ModellingTypes.ChangeType.Update, ModellingTypes.ModObjectType.Connection, ActConn.Id,

@@ -26,6 +26,8 @@ CREATE INDEX IF NOT EXISTS idx_device_specific_config_node_parent ON device_spec
 CREATE UNIQUE INDEX IF NOT EXISTS idx_device_specific_config_node_single_global ON device_specific_config_node (node_type) WHERE node_type = 'global';
 CREATE INDEX IF NOT EXISTS idx_device_specific_config_value_key ON device_specific_config_value (config_key);
 Create index IF NOT EXISTS idx_rule_standard_report_page on rule (mgm_id,rulebase_id,rule_num_numeric,rule_id) WHERE access_rule = TRUE;
+-- rule positioning reads all rules of a rulebase in their order, not only the access rules
+Create index IF NOT EXISTS idx_rule_rulebase_order on rule (rulebase_id,rule_num_numeric,rule_id);
 Create index IF NOT EXISTS idx_rulebase_link_to_rulebase_id on rulebase_link (to_rulebase_id);
 -- rule_fully_visible_to_tenant looks up the gateways of a rule for every rule, rule_from and rule_to row a tenant reads
 Create index IF NOT EXISTS idx_rule_enforced_on_gateway_rule_id on rule_enforced_on_gateway (rule_id);
@@ -95,6 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_modelling_nwobject_connection_connection_id ON mo
 CREATE INDEX IF NOT EXISTS idx_modelling_nwgroup_connection_connection_id ON modelling.nwgroup_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_connection_connection_id ON modelling.service_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_group_connection_connection_id ON modelling.service_group_connection (connection_id);
+CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_modelling_selected_connections_connection_id ON modelling.selected_connections (connection_id);
 
 Create index "IX_Relationship68" on "changelog_object" ("control_id");

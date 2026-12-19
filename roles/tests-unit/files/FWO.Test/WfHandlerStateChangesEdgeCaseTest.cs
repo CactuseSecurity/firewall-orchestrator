@@ -46,6 +46,7 @@ namespace FWO.Test
                 LowestInputState = kApproved,
                 LowestStartedState = kInPlanning,
                 LowestEndState = kImplemented,
+                ImplementationLowestEndState = kImplemented,
                 ApprovalLowestEndState = kApproved,
                 HighestPhaseEndState = 349,
                 ApprovalEndStates = [.. kApprovalOutcomeStates]
@@ -414,21 +415,36 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SyncReqTaskStopTime_KeepsExistingStopAndNeedsAStoppedImplTask()
+        public void SyncReqTaskStartTime_TakesTheEarliestImplTaskStartAndKeepsAnExistingStart()
         {
-            DateTime existingStop = new(2026, 1, 1);
-            WfReqTask stoppedTask = CreateReqTask(11, kImplemented);
-            stoppedTask.Stop = existingStop;
-            stoppedTask.ImplementationTasks = [new WfImplTask { Id = 21, Stop = DateTime.Now }];
-            WfReqTask taskWithoutImplTasks = CreateReqTask(12, kImplemented);
+            DateTime existingStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            DateTime earlyImplStart = new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+            DateTime lateImplStart = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfReqTask startedTask = CreateReqTask(11, kImplemented);
+            startedTask.Start = existingStart;
+            startedTask.ImplementationTasks = [new WfImplTask { Id = 21, Start = earlyImplStart }];
+            WfReqTask unstartedTask = CreateReqTask(12, kImplemented);
+            unstartedTask.ImplementationTasks =
+            [
+                new WfImplTask { Id = 22, Start = lateImplStart },
+                new WfImplTask { Id = 23 },
+                new WfImplTask { Id = 24, Start = earlyImplStart }
+            ];
+            WfReqTask taskWithoutStartedImplTasks = CreateReqTask(13, kImplemented);
+            taskWithoutStartedImplTasks.ImplementationTasks = [new WfImplTask { Id = 25 }];
+            WfReqTask taskWithoutImplTasks = CreateReqTask(14, kImplemented);
 
-            InvokePrivateStatic("SyncReqTaskStopTime", stoppedTask, null);
-            InvokePrivateStatic("SyncReqTaskStopTime", taskWithoutImplTasks, null);
+            WfHandler.SyncReqTaskStartTime(startedTask);
+            WfHandler.SyncReqTaskStartTime(unstartedTask);
+            WfHandler.SyncReqTaskStartTime(taskWithoutStartedImplTasks);
+            WfHandler.SyncReqTaskStartTime(taskWithoutImplTasks);
 
             Assert.Multiple(() =>
             {
-                Assert.That(stoppedTask.Stop, Is.EqualTo(existingStop));
-                Assert.That(taskWithoutImplTasks.Stop, Is.Null);
+                Assert.That(startedTask.Start, Is.EqualTo(existingStart));
+                Assert.That(unstartedTask.Start, Is.EqualTo(earlyImplStart));
+                Assert.That(taskWithoutStartedImplTasks.Start, Is.Null);
+                Assert.That(taskWithoutImplTasks.Start, Is.Null);
             });
         }
     }

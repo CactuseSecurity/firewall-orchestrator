@@ -266,6 +266,7 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.False);
                 Assert.That(LabelStep(result).Message, Does.StartWith("Writing the labels of the workload 'old-3' failed; the 1 workloads written before keep their change"));
+                Assert.That(Writes(pce).Select(write => write.Resource), Is.EqualTo(new List<string> { kWorkloadsPath + "/w1", kWorkloadsPath + "/w3" }));
             });
         }
 
@@ -305,6 +306,68 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(Writes(pce), Is.Empty);
                 Assert.That(LabelStep(result).Message, Does.Contain("'web-9' and 2 more carry another label"));
+            });
+        }
+
+        /// <summary>
+        /// If the label of the former value still exists besides the current label (a rename failed before the label was
+        /// created for the rule set), the workloads move from it: the app servers get the current label, all lose the former.
+        /// </summary>
+        [Test]
+        public async Task FormerLabelBesideTheCurrentOne_IsReplacedOnTheWorkloads()
+        {
+            Pce pce = new();
+            pce.AddLabel(kAppLabel, "app", "APP-1");
+            pce.AddLabel(kLabelsPath + "/3", "app", "OLD-1");
+            pce.AddWorkload("w1", "web-1", "10.0.0.1", false, kLabelsPath + "/3", kOsLabel);
+            pce.AddWorkload("w2", "old-2", "10.9.9.9", false, kLabelsPath + "/3");
+            ModifyFirewallResult result = await Write(pce, AppLabelContext("app: OLD-1"), WfTaskType.group_modify);
+
+            List<RecordedFirewallRequest> writes = Writes(pce);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(writes.Select(write => (write.Method, write.Resource)), Is.EqualTo(new List<(Method, string)>
+                {
+                    (Method.Put, kWorkloadsPath + "/w1"),
+                    (Method.Put, kWorkloadsPath + "/w2")
+                }));
+                Assert.That(LabelsOf(writes[0]), Is.EqualTo(new List<string> { kOsLabel, kAppLabel }));
+                Assert.That(LabelsOf(writes[1]), Is.Empty);
+                Assert.That(LabelStep(result).Message, Does.Contain("Assigned the App label to 1 workloads and took it from 1 workloads.").And.Not.Contain("another label"));
+            });
+        }
+
+        /// <summary>A failed read of the workloads fails the step before anything is written.</summary>
+        [Test]
+        public async Task FailedWorkloadRead_FailsTheStepWithoutWrites()
+        {
+            Pce pce = PceWithWorkloads();
+            pce.Overrides[(Method.Get, kWorkloadsPath)] = FirewallWriteTestSupport.Response(HttpStatusCode.InternalServerError, "[]");
+            ModifyFirewallResult result = await Write(pce, AppLabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Writes(pce), Is.Empty);
+            });
+        }
+
+        /// <summary>The planner gives the App label write the app server addresses and the deletion an empty list, which the writer tells apart from IP lists.</summary>
+        [Test]
+        public void AppLabelSteps_NameTheAppServers()
+        {
+            FirewallWriteStep write = LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_create), AppLabelContext()).Single();
+            FirewallWriteStep delete = LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_delete), AppLabelContext() with { AppLabelAppServers = [] }).Single();
+            FirewallWriteContext checkPoint = FirewallWriteTestSupport.Context(FirewallVendors.kCheckPointR8x) with { LabelName = "app: APP-1", AppLabelAppServers = [] };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(write.AssetAddresses, Is.EqualTo(new List<string> { "10.0.0.1/32", "10.1.0.0/24", "10.2.0.1/32" }));
+                Assert.That(delete.Operation, Is.EqualTo(FirewallWriteOperation.LabelDelete));
+                Assert.That(delete.AssetAddresses, Is.Empty);
+                Assert.That(() => LabelStepPlanner.Plan(FirewallWriteTestSupport.Task(WfTaskType.group_create), checkPoint),
+                    Throws.TypeOf<FirewallWriteException>().With.Message.Contains("cannot be assigned"));
             });
         }
     }

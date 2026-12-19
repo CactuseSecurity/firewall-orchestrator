@@ -259,5 +259,50 @@ namespace FWO.Test
                 Assert.That(AppLabelTasks(await RequestDeactivated(withoutWorkloads, [])), Is.Empty);
             }
         }
+
+        /// <summary>
+        /// The import of Illumio also shows AND-groups of rule sides whose names begin with the App label of the owner (e.g.
+        /// "App: 4711 &amp; Role: web"): they are no App label of another app, so the workloads in them are no reason to request
+        /// the label again and again.
+        /// </summary>
+        [Test]
+        public async Task AndGroupOfTheOwnLabel_IsNoLabelOfAnotherAppOnIllumio()
+        {
+            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+            NetworkObject andGroup = Group(4003, kAppLabelName + " & Role: web", "lab-app&lab-web", "10.0.0.5", "192.0.2.5");
+
+            Assert.That(AppLabelTasks(await Request(IllumioApi(appLabel, andGroup))), Is.Empty);
+        }
+
+        /// <summary>A workload carrying the label of the owner stays, even if a workload of another app shares its address.</summary>
+        [Test]
+        public async Task WorkloadSharingAnAddressWithAnotherApp_KeepsTheLabelOfTheOwnerOnIllumio()
+        {
+            NetworkObject otherApp = Group(4002, "App: 4712", "lab-other", "10.0.0.5", "192.0.2.5");
+            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+
+            Assert.That(AppLabelTasks(await Request(IllumioApi(otherApp, appLabel))), Is.Empty);
+        }
+
+        /// <summary>
+        /// Workloads still carrying a label of a former value of the owner while the current label exists (a rename failed)
+        /// are requested for the current label, naming the former one, so that the writer moves them.
+        /// </summary>
+        [Test]
+        public async Task FormerOwnLabelBesideTheCurrentOne_IsNamedForTheMoveOnIllumio()
+        {
+            NetworkObject currentLabel = Group(4001, "App: App1 (4711)", "lab-app", "1.2.3.4");
+            NetworkObject formerLabel = Group(4002, kAppLabelName, "lab-former", "10.0.0.5", "192.0.2.5");
+
+            WfReqTask task = AppLabelTasks(await Request(IllumioApi(currentLabel, formerLabel), appLabelValueFormat: "{name} ({id})")).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo("App: App1 (4711)"));
+                Assert.That(task.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.EqualTo(kAppLabelName));
+                Assert.That(Addresses(task, RequestAction.create), Is.EqualTo((List<string>)["10.0.0.5/32", "192.0.2.5/32"]));
+            });
+        }
     }
 }

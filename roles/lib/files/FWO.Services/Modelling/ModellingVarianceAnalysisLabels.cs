@@ -256,7 +256,7 @@ namespace FWO.Services.Modelling
         private IpAddressSet AddressesOfModelledAssets(IpAddressSet modelledAddresses, ModellingAppRole prodGroup, Management mgt)
         {
             IpAddressSet ofModelledAssets = new();
-            if (modelledAddresses.IsEmpty || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
+            if (modelledAddresses.IsEmpty || !IsHeldByHosts(prodGroup, mgt) || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
             {
                 return ofModelledAssets;
             }
@@ -269,6 +269,21 @@ namespace FWO.Services.Modelling
             }
             ofModelledAssets.Remove(ofOtherAssets);
             return ofModelledAssets;
+        }
+
+        /// <summary>
+        /// Whether hosts carry the group with all their addresses: every label on Guardicore (labels may be assigned to
+        /// assets), only the App label where groups hold only their own addresses (Illumio IP lists, see
+        /// <see cref="FirewallVendorProfile.GroupsHoldOnlyTheirAddresses"/>).
+        /// </summary>
+        private bool IsHeldByHosts(ModellingAppRole prodGroup, Management mgt)
+        {
+            if (!FirewallVendors.GroupsHoldOnlyTheirAddresses(mgt.DeviceType.Id))
+            {
+                return true;
+            }
+            string appLabelKey = userConfig.AppLabelKey?.Trim() ?? "";
+            return appLabelKey.Length > 0 && DynamicIpLabel.FromName(prodGroup.Name)?.Key == appLabelKey;
         }
 
         /// <summary>

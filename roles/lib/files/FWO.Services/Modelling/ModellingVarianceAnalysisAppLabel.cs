@@ -66,9 +66,12 @@ namespace FWO.Services.Modelling
             IpAddressSet appServerAddresses = AddressesOf(appServers.Where(appServer => !appServer.IsDeleted)
                 .Select(appServer => new ModellingAppServerWrapper { Content = appServer }));
             List<LabelAsset> appAssets = AppLabelAssets.OfApp(assets, appServerAddresses);
+            ModellingAppRole? formerOwnLabel = null;
             if (FirewallVendors.HostsHoldOneLabelPerKey(mgt.DeviceType.Id))
             {
-                appAssets = WithoutAssetsOfOtherLabels(appAssets, mgt, label, prodLabel);
+                OwnAppLabel ownLabel = new(label, valueFormat, extAppId);
+                appAssets = WithoutAssetsOfOtherLabels(appAssets, mgt, ownLabel, prodLabel);
+                formerOwnLabel = FormerOwnLabelWithHosts(mgt, ownLabel, prodLabel);
             }
             List<ModellingAppServerWrapper> assetMembers = AssetMembers(appAssets);
 
@@ -79,25 +82,60 @@ namespace FWO.Services.Modelling
                 unchangedAppServers = [];
                 TaskList.Add(AppLabelTask(label, null, mgt, extAppId));
             }
-            else if (LabelMembersChanged(assetMembers, prodLabel, mgt) || IsRenamed(prodLabel, label))
+            else if (LabelMembersChanged(assetMembers, prodLabel, mgt) || IsRenamed(prodLabel, label) || formerOwnLabel != null)
             {
-                TaskList.Add(AppLabelTask(label, prodLabel, mgt, extAppId));
+                TaskList.Add(AppLabelTask(label, formerOwnLabel ?? prodLabel, mgt, extAppId));
             }
+        }
+
+        /// <summary>The App label of the owner, with the value format and the external app id its values stand for.</summary>
+        private sealed record OwnAppLabel(DynamicIpLabel Label, LabelValueFormat ValueFormat, string ExtAppId)
+        {
+            /// <summary>Whether a label is one of the owner: its key, with a value that stands for the external app id (also of a former format).</summary>
+            public bool IsOwn(DynamicIpLabel other) => other.Key == Label.Key && (other.Value == Label.Value || ValueFormat.Matches(other.Value, ExtAppId));
+        }
+
+        /// <summary>
+        /// A label of a former value of the owner that hosts still carry while the label of the current value exists, where a
+        /// host holds one label per key (Illumio): e.g. a rename failed and the label was then created for the rule set. It is
+        /// named as the former label of the task, so that the firewall writer moves the hosts from it to the current label.
+        /// </summary>
+        private ModellingAppRole? FormerOwnLabelWithHosts(Management mgt, OwnAppLabel ownLabel, ModellingAppRole? prodLabel)
+        {
+            if (prodLabel?.Name != ownLabel.Label.Name)
+            {
+                return null;
+            }
+            return (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
+                .Where(group => group.Name != prodLabel.Name && group.AppServers.Count > 0
+                    && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other && ownLabel.IsOwn(other))
+                .OrderBy(group => group.Name, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         /// <summary>
         /// The assets without those that carry another label of the App key, where a host holds one label per key (Illumio):
         /// such a host keeps the App label of the other app (the firewall writer leaves it, too), so the label of the owner
         /// is not requested for it. A host counts as carrying a label if the import shows all its addresses in the label.
+        /// Labels of a former value of the owner are no other labels (see <see cref="FormerOwnLabelWithHosts"/>). A
+        /// host that carries the label of the owner stays in any case: the import also shows groups whose names begin with
+        /// the label of the owner (e.g. the AND-group "app: APP-1 &amp; role: web" of a rule), and another host may share an
+        /// address with a host of another app.
         /// </summary>
-        private List<LabelAsset> WithoutAssetsOfOtherLabels(List<LabelAsset> appAssets, Management mgt, DynamicIpLabel label, ModellingAppRole? prodLabel)
+        private List<LabelAsset> WithoutAssetsOfOtherLabels(List<LabelAsset> appAssets, Management mgt, OwnAppLabel ownAppLabel, ModellingAppRole? prodLabel)
         {
+            IpAddressSet ownLabel = AddressesOf(prodLabel?.AppServers ?? []);
             List<IpAddressSet> otherLabels = [.. (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
-                .Where(group => group != prodLabel && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other && other.Key == label.Key && other.Value != label.Value)
+                .Where(group => group != prodLabel && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other
+                    && other.Key == ownAppLabel.Label.Key && !ownAppLabel.IsOwn(other))
                 .Select(group => AddressesOf(group.AppServers))];
             return [.. appAssets.Where(asset => asset.Addresses.Count == 0
-                || !otherLabels.Exists(addresses => asset.Addresses.TrueForAll(addresses.Contains)))];
+                || Carries(asset, ownLabel)
+                || !otherLabels.Exists(addresses => Carries(asset, addresses)))];
         }
+
+        /// <summary>Whether the import shows all addresses of the asset (which has some) in the addresses of a label.</summary>
+        private static bool Carries(LabelAsset asset, IpAddressSet labelAddresses) => asset.Addresses.TrueForAll(labelAddresses.Contains);
 
         /// <summary>
         /// Requests deleting the existing App label of a deactivated owner, which also takes it from its assets. The label stays

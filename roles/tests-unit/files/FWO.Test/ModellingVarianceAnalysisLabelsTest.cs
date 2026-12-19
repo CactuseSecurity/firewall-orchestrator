@@ -633,6 +633,22 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// An Illumio IP list holds only its own addresses, not the workloads: a further address of a workload of a modelled
+        /// address is removed from the app zone IP list like any other address that is not modelled.
+        /// </summary>
+        [Test]
+        public async Task AppZoneIpListOnIllumio_RemovesTheFurtherAddressesOfWorkloads()
+        {
+            NetworkObject server = ImportedGroup(3001, "srv-1", "workload:w-1", "1.2.3.4", "192.0.2.7", "172.17.0.1");
+            GuardicoreVarianceTestApiConn api = ApiWithAppZoneLabel(kServerNicAndBridge, server);
+            api.ManagementDeviceTypeId = FirewallVendors.kIllumioManagement;
+
+            List<string> deleted = DeletedAppZoneMembers(await Analysis(api).AnalyseModelledConnectionsForRequest(Connections));
+
+            Assert.That(deleted, Is.EquivalentTo((List<string>)["172.17.0.1/32", "192.0.2.7/32"]));
+        }
+
+        /// <summary>
         /// A shared address (a container bridge) that a foreign asset also holds, carrying the label through it, is removed
         /// with the address of the foreign asset, even though a modelled asset holds it too: the label holds the foreign
         /// asset through an IP criterion of the shared address.

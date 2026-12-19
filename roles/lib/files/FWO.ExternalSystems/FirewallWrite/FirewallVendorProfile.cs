@@ -69,6 +69,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             AssignsAppLabels = true,
             HostsHoldOneLabelPerKey = true,
             AppLabelScopesRuleSets = true,
+            GroupsHoldOnlyTheirAddresses = true,
             WritesRules = true,
             WritesAllProtocolsInOneRule = true,
             NewRulesNeedPosition = false,
@@ -132,6 +133,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// deactivated app only takes it from the hosts, the label itself stays as long as the rule set names it.
         /// </summary>
         public bool AppLabelScopesRuleSets { get; init; }
+
+        /// <summary>
+        /// Whether app roles, app zones and network areas hold only their own addresses (Illumio IP lists), not the hosts
+        /// carrying them: a further address of a host is no member of such a group. Only the App label is carried by whole
+        /// hosts there. Guardicore labels may be assigned to assets, which then carry them with all their addresses.
+        /// </summary>
+        public bool GroupsHoldOnlyTheirAddresses { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule

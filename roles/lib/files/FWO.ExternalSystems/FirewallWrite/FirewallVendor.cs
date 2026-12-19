@@ -92,6 +92,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether the App label scopes the rule set of the app on a management of the device type, see <see cref="FirewallVendorProfile.AppLabelScopesRuleSets"/>.</summary>
         public static bool AppLabelScopesRuleSets(int deviceTypeId) => Has(deviceTypeId, profile => profile.AppLabelScopesRuleSets);
 
+        /// <summary>Whether groups hold only their own addresses on a management of the device type, see <see cref="FirewallVendorProfile.GroupsHoldOnlyTheirAddresses"/>.</summary>
+        public static bool GroupsHoldOnlyTheirAddresses(int deviceTypeId) => Has(deviceTypeId, profile => profile.GroupsHoldOnlyTheirAddresses);
+
         private static bool Has(int deviceTypeId, Func<FirewallVendorProfile, bool> capability)
         {
             FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);

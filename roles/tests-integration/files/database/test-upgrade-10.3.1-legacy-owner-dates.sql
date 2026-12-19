@@ -1,4 +1,6 @@
 -- Test the rewrite of date-time readings in JSON copies of owner dates and the repeatability of upgrade/10.3.1.sql (#6098).
+-- Rows without such readings must not be written at all. Archives above the regular expression limit of PostgreSQL
+-- (more than 256 M characters) are too large for this test; the upgrade never applies an expression to a whole text.
 -- The test task inserts the upgrade file at both run-upgrade markers; the transaction is rolled back.
 \set ON_ERROR_STOP 1
 BEGIN;
@@ -19,8 +21,9 @@ WITH template AS (
 INSERT INTO legacy_fixture (name, template_id) SELECT report_template_name, report_template_id FROM template;
 
 -- Archived reports: the export as a JSON string (owner and rule recertification copies, escaped text and
--- free text in additional_info kept), a JSON value in its place, and a string without owner dates (ticket
--- deadlines are not read back).
+-- free text in additional_info kept), a longer export whose text before and after the readings reaches far
+-- beyond the part the upgrade inspects after each key (multibyte text at the window border), a JSON value
+-- in its place, and a string without owner dates (ticket deadlines are not read back).
 WITH report_owner AS (
     INSERT INTO uiuser (uiuser_username, uuid) VALUES ('fwo-test-6098', 'uid=fwo-test-6098') RETURNING uiuser_id
 ), archived AS (
@@ -28,15 +31,20 @@ WITH report_owner AS (
     SELECT fixture.name, report_owner.uiuser_id, fixture.content
     FROM report_owner, (VALUES
         ('fwo-test-6098-string', to_json(E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13T17:00:37.794074",\n      "decomm_date": null,\n      "additional_info": {"decomm_date": "2026-06-30T00:00 \\"planned\\""}\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05T00:00:00"}]}}]}]\n  }\n]'::text)),
-        ('fwo-test-6098-value', '[{"Owner":{"id":1,"next_recert_date":"2027-01-13T17:00:37","decomm_date":"2027-06-30T00:00:00"}}]'::json),
+        ('fwo-test-6098-long', to_json('[{"Rules":"' || repeat('a', 5000) || '"},{"Owner":{"next_recert_date":"2027-01-13T17:00:37","decomm_date":"2027-06-30T00:00:00"},"Rules":"' || repeat('é', 5000) || '"}]')),
+        ('fwo-test-6098-value', '[{"Owner":{"id":1,"next_recert_date":"2027-01-13T17:00:37","decomm_date":"2027-06-30T00:00:00","additional_info":{"next_recert_date":"2027-01-13T17:00 \"planned\""}}}]'::json),
         ('fwo-test-6098-untouched', to_json('[{"Tickets":[{"ticket_deadline":"2026-07-14T23:59:00"}]}]'::text))
     ) AS fixture(name, content)
     RETURNING report_id, report_name
 )
 INSERT INTO legacy_fixture (name, report_id) SELECT report_name, report_id FROM archived;
 
+-- the row version (ctid) changes with every UPDATE, also within this transaction
 CREATE TEMP TABLE before_upgrade ON COMMIT DROP AS
-SELECT name, report_json::text AS content FROM legacy_fixture JOIN report USING (report_id);
+SELECT name, report_parameters::text AS content, report_template.ctid AS row_version
+FROM legacy_fixture JOIN report_template ON report_template_id = template_id
+UNION ALL
+SELECT name, report_json::text, report.ctid FROM legacy_fixture JOIN report USING (report_id);
 
 -- @run-upgrade-10.3.1
 
@@ -66,13 +74,29 @@ BEGIN
     IF actual IS DISTINCT FROM E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13",\n      "decomm_date": null,\n      "additional_info": {"decomm_date": "2026-06-30T00:00 \\"planned\\""}\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05"}]}}]}]\n  }\n]' THEN
         RAISE EXCEPTION 'upgrade 10.3.1: unexpected archived JSON string after the rewrite: %', actual;
     END IF;
+    SELECT report_json #>> '{}' INTO actual FROM report JOIN legacy_fixture USING (report_id)
+    WHERE name = 'fwo-test-6098-long' AND json_typeof(report_json) = 'string';
+    IF actual IS DISTINCT FROM ('[{"Rules":"' || repeat('a', 5000) || '"},{"Owner":{"next_recert_date":"2027-01-13","decomm_date":"2027-06-30"},"Rules":"' || repeat('é', 5000) || '"}]') THEN
+        RAISE EXCEPTION 'upgrade 10.3.1: unexpected long archived JSON string after the rewrite';
+    END IF;
     IF (SELECT report_json::text FROM report JOIN legacy_fixture USING (report_id) WHERE name = 'fwo-test-6098-value')
-            <> '[{"Owner":{"id":1,"next_recert_date":"2027-01-13","decomm_date":"2027-06-30"}}]' THEN
+            <> '[{"Owner":{"id":1,"next_recert_date":"2027-01-13","decomm_date":"2027-06-30","additional_info":{"next_recert_date":"2027-01-13T17:00 \"planned\""}}}]' THEN
         RAISE EXCEPTION 'upgrade 10.3.1: unexpected archived JSON value after the rewrite';
     END IF;
     IF (SELECT report_json::text FROM report JOIN legacy_fixture USING (report_id) WHERE name = 'fwo-test-6098-untouched')
             <> (SELECT before_upgrade.content FROM before_upgrade WHERE name = 'fwo-test-6098-untouched') THEN
         RAISE EXCEPTION 'upgrade 10.3.1: an archived report without owner dates was changed';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM before_upgrade
+        JOIN legacy_fixture USING (name)
+        LEFT JOIN report_template ON report_template_id = legacy_fixture.template_id
+        LEFT JOIN report ON report.report_id = legacy_fixture.report_id
+        WHERE name IN ('fwo-test-6098-current', 'fwo-test-6098-empty', 'fwo-test-6098-untouched')
+            AND before_upgrade.row_version IS DISTINCT FROM coalesce(report_template.ctid, report.ctid)
+    ) THEN
+        RAISE EXCEPTION 'upgrade 10.3.1: a row without date-time readings was written';
     END IF;
 
     IF EXISTS (

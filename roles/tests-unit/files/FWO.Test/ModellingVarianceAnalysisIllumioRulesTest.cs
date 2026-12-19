@@ -85,12 +85,13 @@ namespace FWO.Test
             ProdRule(4, [DbLabel()], [WebGroup()])
         ];
 
-        private static async Task<ModellingVarianceResult> Analyse(List<Rule> rules, int deviceTypeId = FirewallVendors.kIllumioManagement)
+        private static async Task<ModellingVarianceResult> Analyse(List<Rule> rules, int deviceTypeId = FirewallVendors.kIllumioManagement,
+            ModellingConnection? connection = null)
         {
             ModellingVarianceAnalysisTestApiConn api = new() { ManagementDeviceTypeId = deviceTypeId, Rules = rules };
             SimulatedUserConfig userConfig = new() { RuleRecognitionOption = kRecognitionOption, ModRolloutNatHeuristic = false, LabelBasedModelling = true };
             ModellingVarianceAnalysis analysis = new(api, new ExtStateHandler(ExtStateApiConnection), userConfig, Application, DefaultInit.DoNothing);
-            return await analysis.AnalyseRulesVsModelledConnections([Connection()], new());
+            return await analysis.AnalyseRulesVsModelledConnections([connection ?? Connection()], new());
         }
 
         private static List<Rule> DifferingRules(ModellingVarianceResult result)
@@ -141,18 +142,49 @@ namespace FWO.Test
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(DifferingRules(result), Has.Count.EqualTo(3));
-                Assert.That(DifferingRules(result).SelectMany(rule => rule.DisregardedFroms.Concat(rule.DisregardedTos)), Is.Empty);
+                Assert.That(DifferingRules(result)[0].DisregardedFroms.Select(location => location.Object.Name), Is.EqualTo((List<string>)["Role: db"]),
+                    "the missing combination is named at the first rule");
+                Assert.That(DifferingRules(result)[0].DisregardedTos.Select(location => location.Object.Name), Is.EqualTo((List<string>)["App: 4711 & Role: web"]));
+                Assert.That(DifferingRules(result).Skip(1).SelectMany(rule => rule.DisregardedFroms.Concat(rule.DisregardedTos)), Is.Empty);
+                Assert.That(DifferingRules(result).SelectMany(rule => rule.Froms.Concat(rule.Tos)).Select(location => location.Object.IsSurplus), Is.All.False);
             }
         }
 
+        /// <summary>The objects of the repeated rule are marked surplus, those of the first one with the combination are not.</summary>
         [Test]
-        public async Task RepeatedCombination_IsADifference()
+        public async Task RepeatedCombination_IsADifferenceMarkedSurplus()
         {
             List<Rule> rules = [.. AllCombinations(), ProdRule(5, [DbLabel()], [WebGroup()])];
 
-            ModellingVarianceResult result = await Analyse(rules);
+            List<Rule> differing = DifferingRules(await Analyse(rules));
 
-            Assert.That(DifferingRules(result), Has.Count.EqualTo(5));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(differing, Has.Count.EqualTo(5));
+                Assert.That(Locations(differing.Single(rule => rule.Id == 5)).Select(location => location.Object.IsSurplus), Is.All.True);
+                Assert.That(differing.Where(rule => rule.Id != 5).SelectMany(Locations).Select(location => location.Object.IsSurplus), Is.All.False);
+                Assert.That(differing.SelectMany(rule => rule.DisregardedFroms.Concat(rule.DisregardedTos)), Is.Empty);
+            }
+        }
+
+        private static IEnumerable<NetworkLocation> Locations(Rule rule) => rule.Froms.Concat(rule.Tos);
+
+        /// <summary>A destination surplus is marked on the destination side only, not where the same object is a needed source.</summary>
+        [Test]
+        public async Task SurplusDestination_IsNotMarkedOnTheSourceSide()
+        {
+            List<Rule> rules = AllCombinations();
+            rules[0] = ProdRule(1, [AppRoleList()], [ProvidersList(), AppRoleList()]);
+            rules[2] = ProdRule(3, [DbLabel()], [ProvidersList(), AppRoleList()]);
+
+            List<Rule> differing = DifferingRules(await Analyse(rules));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(differing.SelectMany(rule => rule.Tos).Where(location => location.Object.Name == "AppRole: AR504711-001")
+                    .Select(location => location.Object.IsSurplus), Is.All.True);
+                Assert.That(differing.SelectMany(rule => rule.Froms).Select(location => location.Object.IsSurplus), Is.All.False);
+            }
         }
 
         /// <summary>Each rule has to carry all services: a rule without them is a difference, recorded at that rule.</summary>
@@ -206,6 +238,25 @@ namespace FWO.Test
                 Assert.That(differing.SelectMany(rule => rule.Froms).Where(location => location.Object.Name != "Role: old").Select(location => location.Object.IsSurplus),
                     Is.All.False);
             }
+        }
+
+        /// <summary>
+        /// The writer leaves out the port services of a protocol that is allowed on all ports (the import shows it as 0-65535),
+        /// so a connection with TCP 443 and TCP without port is implemented by rules with all TCP ports only.
+        /// </summary>
+        [Test]
+        public async Task PortServiceBesideAllPortsOfItsProtocol_IsNotExpectedInTheRules()
+        {
+            ModellingService allTcp = new() { Id = 2, Name = "AllTcp", ProtoId = 6 };
+            NetworkService prodAllTcp = new() { Id = 2, Name = "tcp", DestinationPort = 0, DestinationPortEnd = 65535, ProtoId = 6 };
+            ModellingConnection connection = Connection();
+            connection.Services.Add(new() { Content = allTcp });
+            List<Rule> rules = AllCombinations();
+            rules.ForEach(rule => rule.Services = [new() { Content = prodAllTcp }]);
+
+            ModellingVarianceResult result = await Analyse(rules, connection: connection);
+
+            Assert.That(result.RuleDifferences, Is.Empty);
         }
 
         [Test]

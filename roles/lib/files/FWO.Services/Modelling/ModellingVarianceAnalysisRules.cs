@@ -173,7 +173,7 @@ namespace FWO.Services.Modelling
             bool isImpl = !splitsSides || IsSplitNwPartImplementation(rules, conn, mgt);
             foreach (Rule rule in rules)
             {
-                isImpl &= splitsSides ? IsSvcPartImplementation([rule], conn, true) : IsNwPartImplementation(rule, conn, mgt);
+                isImpl &= splitsSides ? IsSvcPartImplementation([rule], conn, true, allPortsCoverPorts: true) : IsNwPartImplementation(rule, conn, mgt);
                 isImpl &= IsInTargetRuleset(rule, conn, mgt);
             }
             isImpl &= splitsSides || IsSvcPartImplementation(rules, conn, true);
@@ -231,10 +231,17 @@ namespace FWO.Services.Modelling
         /// <param name="conn">The connection.</param>
         /// <param name="resolveServiceGroups">Whether service groups are compared by their members.</param>
         /// <param name="generatedServiceNames">Whether the generated names of the modelled services are accepted besides their modelled names, see <see cref="ComparesGeneratedServiceNames"/>.</param>
-        private bool IsSvcPartImplementation(List<Rule> rules, ModellingConnection conn, bool resolveServiceGroups, bool generatedServiceNames = false)
+        /// <param name="allPortsCoverPorts">Whether the modelled services are compared as the writer of Illumio writes them, see <see cref="AsWrittenWithAllPorts"/>; service groups are then compared resolved.</param>
+        private bool IsSvcPartImplementation(List<Rule> rules, ModellingConnection conn, bool resolveServiceGroups, bool generatedServiceNames = false,
+            bool allPortsCoverPorts = false)
         {
             List<NetworkService> connSvc = ModellingServiceWrapper.Resolve(conn.Services).ToList().ConvertAll(s => ModellingService.ToNetworkService(s));
             List<NetworkService> connSvcGrp = ModellingServiceGroupWrapper.Resolve(conn.ServiceGroups).ToList().ConvertAll(a => a.ToNetworkServiceGroup(true));
+            if (allPortsCoverPorts)
+            {
+                connSvc = AsWrittenWithAllPorts([.. connSvc, .. connSvcGrp.SelectMany(group => group.ServiceGroupFlats.Select(flat => flat.Object ?? new()))]);
+                connSvcGrp = [];
+            }
             if (generatedServiceNames)
             {
                 HashSet<string> ruleServiceNames = RuleServiceNames(rules);

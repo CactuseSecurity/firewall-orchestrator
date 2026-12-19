@@ -10,7 +10,7 @@ namespace FWO.ExternalSystems.FirewallWrite
     {
         /// <summary>
         /// Isolates the workloads carrying the App label (they enforce the whole policy), or reverts them to visibility only.
-        /// The change applies at once; workloads already in the mode are left as they are.
+        /// The change applies at once; workloads already in the mode, and on revert those in a mode other than <c>full</c>, are left as they are.
         /// </summary>
         /// <param name="appLabel">The App label of the app.</param>
         /// <param name="isolate">True to isolate, false to revert to visibility only.</param>
@@ -21,8 +21,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <summary>The result of an isolation of the workloads of an app on one management.</summary>
     /// <param name="Success">Whether every workload of the app is in the requested mode now.</param>
     /// <param name="Changed">Number of workloads whose mode was changed.</param>
-    /// <param name="Unchanged">Number of workloads that already were in the requested mode.</param>
-    /// <param name="Failed">Number of workloads the management refused to change.</param>
+    /// <param name="Unchanged">Number of workloads left as they are: already in the requested mode, or on revert in a mode other than <c>full</c>.</param>
+    /// <param name="Failed">Number of workloads not changed: refused by the management, or not written after a failed call.</param>
     /// <param name="Message">What was done, or why it failed, in English for the log and the caller.</param>
     public sealed record WorkloadIsolationResult(bool Success, int Changed, int Unchanged, int Failed, string Message);
 }

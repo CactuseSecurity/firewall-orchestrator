@@ -104,15 +104,15 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
         || (user.IsInRole(Roles.Modeller) && JwtClaimParser.ExtractIntClaimValues(user.Claims, ApplicationAddressQueryBuilder.kEditableOwnersClaim).Contains(ownerId));
 
     /// <summary>
-    /// The name of the caller for the audit log: the name claim of the token (<c>unique_name</c>, as the middleware keeps
-    /// the claims unmapped), or <c>unknown user</c>.
+    /// The name of the caller for the audit log: the <c>unique_name</c> claim of the token (the middleware does not map
+    /// it onto the name claim type), else the name of the identity, else <c>unknown user</c>.
     /// </summary>
     internal static string CallerName(ClaimsPrincipal user)
     {
-        string? name = user.Identity?.Name;
+        string? name = user.FindFirstValue(JwtClaimTypes.kName) ?? user.Identity?.Name;
         return string.IsNullOrWhiteSpace(name) ? kUnknownCaller : name;
     }
 
     private static string Describe(AppIsolationResult result) =>
-        $"[{result.ManagementName}: {(result.Success ? "ok" : "failed")}, {result.Changed} changed, {result.Unchanged} unchanged, {result.Failed} refused]";
+        $"[{result.ManagementName}: {(result.Success ? "ok" : "failed")}, {result.Changed} changed, {result.Unchanged} unchanged, {result.Failed} failed]";
 }

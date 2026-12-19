@@ -29,8 +29,8 @@ namespace FWO.Data.Middleware
     /// <param name="ManagementName">Name of the management.</param>
     /// <param name="Success">Whether every workload of the app is in the requested mode now.</param>
     /// <param name="Changed">Number of workloads whose mode was changed.</param>
-    /// <param name="Unchanged">Number of workloads that already were in the requested mode.</param>
-    /// <param name="Failed">Number of workloads the management refused to change.</param>
+    /// <param name="Unchanged">Number of workloads left as they are: already in the requested mode, or on revert in a mode other than <c>full</c>.</param>
+    /// <param name="Failed">Number of workloads not changed: refused by the management, or not written after a failed call.</param>
     /// <param name="Message">What was done, or why it failed, in English.</param>
     public sealed record AppIsolationResult(
         [property: JsonPropertyName("managementId")] int ManagementId,

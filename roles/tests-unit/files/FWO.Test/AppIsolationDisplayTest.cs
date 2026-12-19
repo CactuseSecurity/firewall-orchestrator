@@ -14,7 +14,7 @@ namespace FWO.Test
         {
             public override string GetText(string key) => key switch
             {
-                "U9053" => "{0}: {1} changed, {2} unchanged, {3} refused.",
+                "U9053" => "{0}: {1} changed, {2} unchanged, {3} failed.",
                 "U9054" => "No management.",
                 _ => base.GetText(key)
             };
@@ -35,7 +35,7 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(summary, Is.EqualTo("PCE A: 3 changed, 1 unchanged, 0 refused. PCE B: 0 changed, 0 unchanged, 2 refused. The PCE refused 2: srv-1, srv-2."));
+                Assert.That(summary, Is.EqualTo("PCE A: 3 changed, 1 unchanged, 0 failed. PCE B: 0 changed, 0 unchanged, 2 failed. The PCE refused 2: srv-1, srv-2."));
                 Assert.That(AppIsolationDisplay.AllSucceeded(results), Is.False);
                 Assert.That(AppIsolationDisplay.AllSucceeded([results[0]]), Is.True);
             }

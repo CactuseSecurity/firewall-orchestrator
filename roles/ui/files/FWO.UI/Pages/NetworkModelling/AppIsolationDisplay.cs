@@ -7,7 +7,7 @@ namespace FWO.Ui.Pages.NetworkModelling
     public static class AppIsolationDisplay
     {
         /// <summary>
-        /// The result per management ("Illumio: 3 workload(s) changed, 1 already in the mode, 0 refused."), followed by the
+        /// The result per management ("Illumio: 3 workload(s) changed, 1 unchanged, 0 failed."), followed by the
         /// message of a failed management; the text for no management if the list is empty. The text is plain, the caller
         /// renders it as text.
         /// </summary>

@@ -71,8 +71,8 @@ namespace FWO.Test
             List<Claim> claims = [.. roles.Select(role => new Claim(ClaimTypes.Role, role))];
             claims.Add(new Claim(ApplicationAddressQueryBuilder.kEditableOwnersClaim, editableOwners));
             claims.Add(new Claim(JwtClaimTypes.kName, "tester"));
-            // the claims as the middleware keeps them: unmapped, with the name and role claim types of the token validation
-            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", JwtClaimTypes.kName, ClaimTypes.Role));
+            // the claims as the middleware has them: unmapped (unique_name) beside the default name claim type
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", ClaimTypes.Name, ClaimTypes.Role));
         }
 
         private static SetAppIsolationRequest Request(int? ownerId, bool? isolate) => new() { OwnerId = ownerId, Isolate = isolate };

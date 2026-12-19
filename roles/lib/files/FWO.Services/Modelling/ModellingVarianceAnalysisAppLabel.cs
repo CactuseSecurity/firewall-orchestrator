@@ -14,12 +14,19 @@ namespace FWO.Services.Modelling
     /// App labels there: the label of the owner (configured key and value format) is assigned to the assets of its app
     /// servers (see <see cref="AppLabelAssets"/>), so that the rules of label-based connections, which name the App label,
     /// can be written. The import shows each asset as a group "asset:&lt;id&gt;" (Illumio: "workload:&lt;id&gt;") and the label as a group "key: value" with
-    /// the addresses of the assets carrying it, by which both are compared.
+    /// the addresses of the assets carrying it, by which both are compared. Which other App label an Illumio workload
+    /// carries is taken from the members of the label groups, which the import lists as workloads.
     /// </summary>
     public partial class ModellingVarianceAnalysis
     {
         // the assets of a management, as the import shows them
         private readonly Dictionary<int, List<LabelAsset>> prodAssets = [];
+
+        // separator of the member refs of an imported group (the importer's LIST_DELIMITER)
+        private const char kMemberRefSeparator = '|';
+
+        // the ids of the assets an imported group lists as its direct members (Illumio: the workloads carrying a label)
+        private readonly Dictionary<ModellingAppRole, HashSet<string>> prodGroupAssetIds = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>Adds the asset an imported group stands for (uid "asset:&lt;id&gt;"), with the addresses of its members.</summary>
         private static void AddAsset(List<LabelAsset> assets, NetworkObject group, ModellingAppRole prodGroup)
@@ -30,6 +37,25 @@ namespace FWO.Services.Modelling
                 assets.Add(new LabelAsset(assetId, group.Name, [.. AddressesOf(prodGroup.AppServers).Intervals]));
             }
         }
+
+        /// <summary>
+        /// Notes the assets an imported group lists as its direct members ("asset:&lt;id&gt;" or "workload:&lt;id&gt;"): the import
+        /// of Illumio gives each label and each AND-group of labels the workloads carrying it as members.
+        /// </summary>
+        private void AddMemberAssets(NetworkObject group, ModellingAppRole prodGroup)
+        {
+            HashSet<string> assetIds = [.. (group.MemberRefs ?? "").Split(kMemberRefSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(AppLabelAssets.AssetIdOfUid)
+                .OfType<string>()];
+            if (assetIds.Count > 0)
+            {
+                prodGroupAssetIds[prodGroup] = assetIds;
+            }
+        }
+
+        /// <summary>The ids of the assets the group lists as its direct members, empty for none.</summary>
+        private HashSet<string> AssetIdsOf(ModellingAppRole? prodGroup) =>
+            prodGroup != null && prodGroupAssetIds.TryGetValue(prodGroup, out HashSet<string>? assetIds) ? assetIds : [];
 
         /// <summary>
         /// Requests the App label of the owner on a management that segments by labels, while label-based modelling is on and
@@ -116,26 +142,21 @@ namespace FWO.Services.Modelling
         /// <summary>
         /// The assets without those that carry another label of the App key, where a host holds one label per key (Illumio):
         /// such a host keeps the App label of the other app (the firewall writer leaves it, too), so the label of the owner
-        /// is not requested for it. A host counts as carrying a label if the import shows all its addresses in the label.
-        /// Labels of a former value of the owner are no other labels (see <see cref="FormerOwnLabelWithHosts"/>). A
-        /// host that carries the label of the owner stays in any case: the import also shows groups whose names begin with
-        /// the label of the owner (e.g. the AND-group "app: APP-1 &amp; role: web" of a rule), and another host may share an
-        /// address with a host of another app.
+        /// is not requested for it. A host carries a label if the import lists its workload as a member of the label, as the
+        /// writer decides by the labels of the workload: an address shared with a workload of another app is no reason.
+        /// Labels of a former value of the owner are no other labels (see <see cref="FormerOwnLabelWithHosts"/>), and a host
+        /// that carries the label of the owner stays in any case: the import also shows AND-groups of rule sides whose names
+        /// begin with an App label (e.g. "app: APP-2 &amp; role: web"), whose members carry that label as well.
         /// </summary>
         private List<LabelAsset> WithoutAssetsOfOtherLabels(List<LabelAsset> appAssets, Management mgt, OwnAppLabel ownAppLabel, ModellingAppRole? prodLabel)
         {
-            IpAddressSet ownLabel = AddressesOf(prodLabel?.AppServers ?? []);
-            List<IpAddressSet> otherLabels = [.. (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
+            HashSet<string> ownLabel = AssetIdsOf(prodLabel);
+            List<HashSet<string>> otherLabels = [.. (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
                 .Where(group => group != prodLabel && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other
                     && other.Key == ownAppLabel.Label.Key && !ownAppLabel.IsOwn(other))
-                .Select(group => AddressesOf(group.AppServers))];
-            return [.. appAssets.Where(asset => asset.Addresses.Count == 0
-                || Carries(asset, ownLabel)
-                || !otherLabels.Exists(addresses => Carries(asset, addresses)))];
+                .Select(AssetIdsOf)];
+            return [.. appAssets.Where(asset => ownLabel.Contains(asset.Id) || !otherLabels.Exists(assetIds => assetIds.Contains(asset.Id)))];
         }
-
-        /// <summary>Whether the import shows all addresses of the asset (which has some) in the addresses of a label.</summary>
-        private static bool Carries(LabelAsset asset, IpAddressSet labelAddresses) => asset.Addresses.TrueForAll(labelAddresses.Contains);
 
         /// <summary>
         /// Requests deleting the existing App label of a deactivated owner, which also takes it from its assets. The label stays

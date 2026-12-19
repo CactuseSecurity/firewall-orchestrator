@@ -196,6 +196,23 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>The addresses of the workloads of <see cref="IllumioApi"/> (w-9 shares those of w-2).</summary>
+        private static readonly Dictionary<string, string[]> WorkloadAddresses = new()
+        {
+            ["w-1"] = ["1.2.3.4"],
+            ["w-2"] = ["10.0.0.5", "192.0.2.5"],
+            ["w-3"] = ["9.9.9.9"],
+            ["w-9"] = ["10.0.0.5", "192.0.2.5"]
+        };
+
+        /// <summary>A label as the Illumio import shows it: the workloads carrying it as members, flattened to their addresses.</summary>
+        private static NetworkObject IllumioLabel(long id, string name, string uid, params string[] workloadIds)
+        {
+            NetworkObject label = Group(id, name, uid, [.. workloadIds.SelectMany(workloadId => WorkloadAddresses[workloadId])]);
+            label.MemberRefs = string.Join("|", workloadIds.Select(workloadId => "workload:" + workloadId));
+            return label;
+        }
+
         /// <summary>An Illumio management whose import shows the workloads of the assets above ("workload:&lt;id&gt;") and the given labels.</summary>
         private static GuardicoreVarianceTestApiConn IllumioApi(params NetworkObject[] labels) => new()
         {
@@ -230,8 +247,8 @@ namespace FWO.Test
         [Test]
         public async Task WorkloadWithTheAppLabelOfAnotherApp_IsLeftToItOnIllumio()
         {
-            NetworkObject otherApp = Group(4002, "App: 4712", "lab-other", "10.0.0.5", "192.0.2.5");
-            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4");
+            NetworkObject otherApp = IllumioLabel(4002, "App: 4712", "lab-other", "w-2");
+            NetworkObject appLabel = IllumioLabel(4001, kAppLabelName, "lab-app", "w-1");
 
             using (Assert.EnterMultipleScope())
             {
@@ -248,8 +265,8 @@ namespace FWO.Test
         [Test]
         public async Task AppLabelOfADeactivatedAppOnIllumio_IsRequestedWhileWorkloadsCarryIt()
         {
-            GuardicoreVarianceTestApiConn withWorkloads = IllumioApi(Group(4001, kAppLabelName, "lab-app", "1.2.3.4"));
-            GuardicoreVarianceTestApiConn withoutWorkloads = IllumioApi(Group(4001, kAppLabelName, "lab-app"));
+            GuardicoreVarianceTestApiConn withWorkloads = IllumioApi(IllumioLabel(4001, kAppLabelName, "lab-app", "w-1"));
+            GuardicoreVarianceTestApiConn withoutWorkloads = IllumioApi(IllumioLabel(4001, kAppLabelName, "lab-app"));
             withWorkloads.Settings.SetValue(1, FirewallWriteSettingKeys.DeleteObjects, true);
             withoutWorkloads.Settings.SetValue(1, FirewallWriteSettingKeys.DeleteObjects, true);
 
@@ -268,20 +285,33 @@ namespace FWO.Test
         [Test]
         public async Task AndGroupOfTheOwnLabel_IsNoLabelOfAnotherAppOnIllumio()
         {
-            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
-            NetworkObject andGroup = Group(4003, kAppLabelName + " & Role: web", "lab-app&lab-web", "10.0.0.5", "192.0.2.5");
+            NetworkObject appLabel = IllumioLabel(4001, kAppLabelName, "lab-app", "w-1", "w-2");
+            NetworkObject andGroup = IllumioLabel(4003, kAppLabelName + " & Role: web", "lab-app&lab-web", "w-2");
 
             Assert.That(AppLabelTasks(await Request(IllumioApi(appLabel, andGroup))), Is.Empty);
         }
 
-        /// <summary>A workload carrying the label of the owner stays, even if a workload of another app shares its address.</summary>
+        /// <summary>
+        /// A workload sharing its addresses with a workload of another app (w-9) carries no label of the key, so it is requested
+        /// for the label of the owner (the writer decides by labels, too), and it keeps the label once it carries it. The workload
+        /// of the other app keeps the label of that app.
+        /// </summary>
         [Test]
-        public async Task WorkloadSharingAnAddressWithAnotherApp_KeepsTheLabelOfTheOwnerOnIllumio()
+        public async Task WorkloadSharingAnAddressWithAnotherApp_GetsAndKeepsTheLabelOfTheOwnerOnIllumio()
         {
-            NetworkObject otherApp = Group(4002, "App: 4712", "lab-other", "10.0.0.5", "192.0.2.5");
-            NetworkObject appLabel = Group(4001, kAppLabelName, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+            NetworkObject twin = Group(3009, "twin", "workload:w-9", "10.0.0.5", "192.0.2.5");
+            NetworkObject otherApp = IllumioLabel(4002, "App: 4712", "lab-other", "w-9");
+            NetworkObject appLabel = IllumioLabel(4001, kAppLabelName, "lab-app", "w-1");
+            NetworkObject appLabelOnBoth = IllumioLabel(4001, kAppLabelName, "lab-app", "w-1", "w-2");
 
-            Assert.That(AppLabelTasks(await Request(IllumioApi(otherApp, appLabel))), Is.Empty);
+            using (Assert.EnterMultipleScope())
+            {
+                WfReqTask task = AppLabelTasks(await Request(IllumioApi(twin, otherApp, appLabel))).Single();
+                Assert.That(task.TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(Addresses(task, RequestAction.create), Is.EqualTo((List<string>)["10.0.0.5/32", "192.0.2.5/32"]));
+                Assert.That(task.Elements.Select(element => element.Name), Has.None.EqualTo("twin"));
+                Assert.That(AppLabelTasks(await Request(IllumioApi(twin, otherApp, appLabelOnBoth))), Is.Empty, "requested once, not again and again");
+            }
         }
 
         /// <summary>
@@ -291,8 +321,8 @@ namespace FWO.Test
         [Test]
         public async Task FormerOwnLabelBesideTheCurrentOne_IsNamedForTheMoveOnIllumio()
         {
-            NetworkObject currentLabel = Group(4001, "App: App1 (4711)", "lab-app", "1.2.3.4");
-            NetworkObject formerLabel = Group(4002, kAppLabelName, "lab-former", "10.0.0.5", "192.0.2.5");
+            NetworkObject currentLabel = IllumioLabel(4001, "App: App1 (4711)", "lab-app", "w-1");
+            NetworkObject formerLabel = IllumioLabel(4002, kAppLabelName, "lab-former", "w-2");
 
             WfReqTask task = AppLabelTasks(await Request(IllumioApi(currentLabel, formerLabel), appLabelValueFormat: "{name} ({id})")).Single();
 

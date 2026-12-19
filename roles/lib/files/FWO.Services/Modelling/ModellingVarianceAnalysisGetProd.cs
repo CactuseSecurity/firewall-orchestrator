@@ -681,6 +681,7 @@ namespace FWO.Services.Modelling
                     aRList.Add(prodGroup);
                     aRCount++;
                     AddAsset(assets, objGrp, prodGroup);
+                    AddMemberAssets(objGrp, prodGroup);
                 }
                 prodAssets[mgtId] = assets;
             }

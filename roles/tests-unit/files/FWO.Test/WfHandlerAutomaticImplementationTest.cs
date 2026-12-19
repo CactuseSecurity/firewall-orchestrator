@@ -684,6 +684,97 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// "Continue" on a task the provisioning has marked since the page was loaded only shows it: the person does not take
+        /// it over from its handler and is told. An unmarked task is taken over.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task ContinueImplPhase_TaskWrittenAutomaticallySinceThePageWasLoaded_IsNotTakenOver(bool storedMarked)
+        {
+            UiUser otherHandler = new() { DbId = 99, Name = "other", Dn = "uid=other,ou=users,dc=fworch,dc=internal" };
+            WfImplTask loaded = ImplTask(10, false, provisioningRunning: false);
+            loaded.CurrentHandler = otherHandler;
+            WfReqTask reqTask = ReqTask(1, loaded);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, storedMarked))));
+            List<string> messages = [];
+            WfHandler handler = CreateUiHandlerWithDatabase(api, messages);
+            handler.SetTicketEnv(Ticket(reqTask));
+            handler.SetReqTaskEnv(reqTask);
+
+            await handler.ContinueImplPhase(loaded);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.EqualTo(storedMarked ? 0 : 1));
+                Assert.That(handler.ActImplTask.CurrentHandler, Is.SameAs(storedMarked ? otherHandler : handler.userConfig.User));
+                Assert.That(messages, Has.Count.EqualTo(storedMarked ? 1 : 0));
+                Assert.That(handler.IsReadOnlyAsImplementedAutomatically(handler.ActImplTask), Is.EqualTo(storedMarked));
+            }
+        }
+
+        /// <summary>
+        /// Assigning a task the provisioning has marked since the page was loaded stores nothing, and the task takes its stored
+        /// group back from the one the assign dialog set. An unmarked task is assigned.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AssignImplTaskGroup_TaskWrittenAutomaticallySinceThePageWasLoaded_KeepsTheStoredGroup(bool storedMarked)
+        {
+            const string kStoredGroup = "cn=stored,ou=groups,dc=fworch,dc=internal";
+            const string kNewGroup = "cn=new,ou=groups,dc=fworch,dc=internal";
+            WfImplTask loaded = ImplTask(10, false, provisioningRunning: false);
+            loaded.AssignedGroup = kStoredGroup;
+            WfReqTask reqTask = ReqTask(1, loaded);
+            WfImplTask stored = ImplTask(10, storedMarked);
+            stored.AssignedGroup = kStoredGroup;
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, stored)));
+            List<string> messages = [];
+            WfHandler handler = CreateUiHandlerWithDatabase(api, messages);
+            handler.SetTicketEnv(Ticket(reqTask));
+            handler.SetReqTaskEnv(reqTask);
+            handler.SelectImplTaskPopUp(loaded, ObjAction.displayAssign);
+            // as the assign dialog does before it assigns
+            handler.ActImplTask.AssignedGroup = kNewGroup;
+
+            await handler.AssignImplTaskGroup(handler.ActImplTask);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.EqualTo(storedMarked ? 0 : 1));
+                Assert.That(handler.ActImplTask.AssignedGroup, Is.EqualTo(storedMarked ? kStoredGroup : kNewGroup));
+                Assert.That(messages, Has.Count.EqualTo(storedMarked ? 1 : 0));
+                Assert.That(handler.DisplayAssignImplTaskMode, Is.False);
+            }
+        }
+
+        /// <summary>Assigning back a task the provisioning has marked since the page was loaded leaves it as it is.</summary>
+        [Test]
+        public async Task AssignImplTaskBack_TaskWrittenAutomaticallySinceThePageWasLoaded_IsLeftAsItIs()
+        {
+            const string kAssignedGroup = "cn=assigned,ou=groups,dc=fworch,dc=internal";
+            WfImplTask loaded = ImplTask(10, false, provisioningRunning: false);
+            loaded.AssignedGroup = kAssignedGroup;
+            loaded.RecentHandler = new UiUser { DbId = 98, Name = "recent", Dn = "uid=recent,ou=users,dc=fworch,dc=internal" };
+            WfReqTask reqTask = ReqTask(1, loaded);
+            MarkRecordingApiConn api = new(Ticket(ReqTask(1, ImplTask(10, true))));
+            List<string> messages = [];
+            WfHandler handler = CreateUiHandlerWithDatabase(api, messages);
+            handler.SetTicketEnv(Ticket(reqTask));
+            handler.SetReqTaskEnv(reqTask);
+            handler.SelectImplTaskPopUp(loaded, ObjAction.displayAssign);
+
+            await handler.AssignImplTaskBack();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(api.StateUpdates, Is.Zero);
+                Assert.That(handler.ActImplTask.AssignedGroup, Is.EqualTo(kAssignedGroup));
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(handler.DisplayAssignImplTaskMode, Is.False);
+            }
+        }
+
         private static async Task InvokePersistImplTaskState(WfHandler handler, WfImplTask implTask)
         {
             MethodInfo method = typeof(WfHandler).GetMethod("PersistImplTaskState", BindingFlags.NonPublic | BindingFlags.Instance)

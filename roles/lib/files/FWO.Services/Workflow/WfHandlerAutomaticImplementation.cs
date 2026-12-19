@@ -262,6 +262,32 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Sets the stored group back on a loaded implementation task whose assignment was refused, so that the page does not
+        /// show a group that was not stored. A task that cannot be read keeps the group it has; this is only logged.
+        /// </summary>
+        /// <param name="implTask">The loaded implementation task the assign dialog changed.</param>
+        private async Task RestoreStoredAssignedGroup(WfImplTask implTask)
+        {
+            if (dbAcc == null)
+            {
+                return;
+            }
+            long ticketId = implTask.TicketId > 0 ? implTask.TicketId : ActTicket.Id;
+            try
+            {
+                WfImplTask? storedTask = StoredImplTask(await dbAcc.LoadPreviousTicket(ticketId), implTask.Id);
+                if (storedTask != null)
+                {
+                    implTask.AssignedGroup = storedTask.AssignedGroup;
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kAutomaticImplementationLogTitle, $"The stored group of implementation task {implTask.Id} could not be read: {exception.Message}");
+            }
+        }
+
+        /// <summary>
         /// Whether a person may not promote the given request tasks into the target state, as the provisioning is still
         /// writing one of their implementation tasks below it (see <see cref="IsLeftToTheProvisioning"/>): set to the target
         /// state, the request task would pass that task, like in the promotion of the ticket. The stored tasks count, as the

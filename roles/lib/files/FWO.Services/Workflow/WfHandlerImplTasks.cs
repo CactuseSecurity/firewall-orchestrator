@@ -140,6 +140,12 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
+            if (!ReadOnlyMode && await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             ViewImplTaskInPhase(implTask);
             if (!ReadOnlyMode && ActImplTask.CurrentHandler != userConfig.User)
             {
@@ -158,8 +164,20 @@ namespace FWO.Services.Workflow
             SelectImplTask(implTask, contOption);
         }
 
+        /// <summary>
+        /// Stores the group the assign dialog set on the active implementation task and runs the assignment actions. A task
+        /// the provisioning has marked since the page was loaded is not assigned, see
+        /// <see cref="RefusesAsImplementedAutomatically"/>; it takes its stored group back, as the dialog already set the new one.
+        /// </summary>
+        /// <param name="statefulObject">The object the dialog assigned, handed to the assignment actions.</param>
         public async Task AssignImplTaskGroup(WfStatefulObject statefulObject)
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                await RestoreStoredAssignedGroup(ActImplTask);
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             if (ActionHandler != null)
             {
@@ -169,8 +187,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
+        /// <summary>
+        /// Assigns the active implementation task back to its recent handler and runs the assignment actions. A task the
+        /// provisioning has marked since the page was loaded is left as it is, see <see cref="RefusesAsImplementedAutomatically"/>.
+        /// </summary>
         public async Task AssignImplTaskBack()
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.AssignedGroup = ActImplTask.RecentHandler?.Dn;
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             await UpdateActImplTaskState();

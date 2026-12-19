@@ -23,7 +23,7 @@ pytest-cov==7.1.0
 PyYAML==6.0.5
 
 # Linting
-ruff==0.17.5
+ruff==0.17.6
 pre-commit==4.7.0; python_version >= "3.11"
 pre-commit==4.6.2; python_version < "3.11"
 pyright==1.1.414

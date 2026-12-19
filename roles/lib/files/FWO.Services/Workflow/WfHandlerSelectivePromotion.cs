@@ -211,6 +211,7 @@ namespace FWO.Services.Workflow
         /// A request task with open implementation tasks the user may not promote, as the user does not see them or the
         /// provisioning is writing them, is not set to the target state: in the planning phase only the other implementation
         /// tasks are promoted and it follows all of them, see <see cref="PromoteLoadedImplTasks"/>; it counts as left behind.
+        /// So does a request task of its bundle without implementation tasks of its own, see <see cref="FollowsItsBundle"/>.
         /// </summary>
         private async Task<bool> PromoteVisibleTasksAndActTicket(TicketPromotionRequest request)
         {
@@ -298,7 +299,8 @@ namespace FWO.Services.Workflow
         /// the loaded ticket leaves out (see <see cref="AllImplTasksOf"/>), one the acting user does not see, or one the
         /// provisioning is writing. Set to the target state as a whole, they would pass it. Whether the provisioning is
         /// writing a task is decided by its stored version, as the page may have loaded it before it was marked or before
-        /// the provisioning started, like in the promotion of a request task.
+        /// the provisioning started, like in the promotion of a request task. A request task without implementation tasks
+        /// that follows its bundle (see <see cref="FollowsItsBundle"/>) is held back as well.
         /// </summary>
         /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
         /// <param name="reqTasks">Loaded request tasks.</param>
@@ -318,7 +320,37 @@ namespace FWO.Services.Workflow
                     taskIds.Add(reqTask.Id);
                 }
             }
+            // a request task without implementation tasks is held back with the request task of its bundle holding them
+            HashSet<long> movedTaskIds = [.. reqTasks.Where(reqTask => !taskIds.Contains(reqTask.Id)).Select(reqTask => reqTask.Id)];
+            taskIds.UnionWith(reqTasks.Where(reqTask => !taskIds.Contains(reqTask.Id) && FollowsItsBundle(reqTask, storedTicket, targetStateId, movedTaskIds))
+                .Select(reqTask => reqTask.Id));
             return taskIds;
+        }
+
+        /// <summary>
+        /// Whether a request task without implementation tasks of its own follows its bundle instead of being promoted as a
+        /// whole: with bundling, the first request task of a bundle holds the implementation tasks of all of them (see
+        /// <see cref="CreateMergedBundleRequestTask"/>), and the others follow it (see <see cref="UpdateReqTaskStatesFromActImplTask"/>).
+        /// It follows as long as another request task of its bundle has an implementation task below the target state that
+        /// the promotion does not move with it, e.g. one the provisioning is writing: promoted on its own, it would pass the
+        /// task that implements it. The stored ticket decides the bundle, as the loaded one may leave out tasks the user
+        /// cannot see.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task.</param>
+        /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
+        /// <param name="targetStateId">Target state of the request task.</param>
+        /// <param name="movedTaskIds">Request tasks the promotion moves as a whole, together with the request task.</param>
+        private bool FollowsItsBundle(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId, IReadOnlySet<long> movedTaskIds)
+        {
+            if (AllImplTasksOf(reqTask, storedTicket).Count > 0)
+            {
+                return false;
+            }
+            List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
+            return GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling)
+                .Where(bundledTask => bundledTask.Id != reqTask.Id && !movedTaskIds.Contains(bundledTask.Id))
+                .Select(bundledTask => ActTicket.Tasks.FirstOrDefault(task => task.Id == bundledTask.Id) ?? bundledTask)
+                .Any(bundledTask => AllImplTasksOf(bundledTask, storedTicket).Any(implTask => implTask.StateId < targetStateId));
         }
 
         /// <summary>The stored version of a loaded request task; null if the ticket was not read or the task is not stored.</summary>
@@ -381,7 +413,8 @@ namespace FWO.Services.Workflow
         /// that the acting user can see: their implementation tasks not provisioned automatically, and request tasks without
         /// implementation tasks, also stored ones the loaded ticket leaves out. Request tasks handed to an external ticket system are left to it. The request task of a
         /// promoted implementation task follows its implementation tasks; the ticket is not updated, the caller lets it
-        /// follow once after all tasks.
+        /// follow once after all tasks. A request task without implementation tasks whose bundle has open ones follows
+        /// them (see <see cref="FollowsItsBundle"/>) instead of being promoted as a whole.
         /// </summary>
         /// <param name="scopeTasks">Request tasks in the scope of the promotion.</param>
         /// <param name="targetStateId">Target state of the tasks, or of the ticket.</param>
@@ -416,6 +449,11 @@ namespace FWO.Services.Workflow
                 int taskTargetStateId = targetIsTicketState && stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix)
                     ? ReqTaskStateFromTicketState(reqTaskMatrix, targetStateId)
                     : targetStateId;
+                if (!hasImplTasks && FollowsItsBundle(reqTask, storedTicket, taskTargetStateId, FrozenSet<long>.Empty))
+                {
+                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has no implementation tasks of its own; it follows those of its bundle.");
+                    continue;
+                }
                 promotedCount += hasImplTasks
                     ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, taskTargetStateId, exclusiveVisibilityGroupIds)
                     : await PromoteManualReqTask(reqTask, taskTargetStateId, exclusiveVisibilityGroupIds, approvalComment);

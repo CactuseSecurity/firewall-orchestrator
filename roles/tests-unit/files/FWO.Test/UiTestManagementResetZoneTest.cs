@@ -45,14 +45,18 @@ namespace FWO.Test
             public List<TestManagementResetExecuteParameters> Executions { get; } = [];
             public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
 
+            /// <summary>Starts each later page one object early, as if an object was added before it between two reads.</summary>
+            public bool ShiftLaterPages { get; init; }
+
             public override Task<RestResponse<List<TestResetObject>>> PreviewTestManagementReset(TestManagementResetPreviewParameters parameters)
             {
                 Previews.Add(parameters);
                 int offset = parameters.Options.Offset;
                 int limit = parameters.Options.Limit;
-                List<TestResetObject> page = [.. objects.Skip(offset).Take(limit)];
+                int start = ShiftLaterPages && offset > 0 ? offset - 1 : offset;
+                List<TestResetObject> page = [.. objects.Skip(start).Take(limit)];
                 RestResponse<List<TestResetObject>> response = Answer<List<TestResetObject>>(page);
-                response.Headers = [new HeaderParameter("X-Has-More", offset + limit < objects.Count ? "true" : "false")];
+                response.Headers = [new HeaderParameter("X-Has-More", start + limit < objects.Count ? "true" : "false")];
                 return Task.FromResult(response);
             }
 
@@ -154,6 +158,24 @@ namespace FWO.Test
                 Assert.That(component.FindAll("#resetConfirmName"), Is.Empty, "the preview is gone after the removal");
                 Assert.That(component.Markup, Does.Contain("in use"), "the failures are listed");
             }
+        }
+
+        [Test]
+        public void ObjectRepeatedOnTheNextPage_IsListedAndSentOnce()
+        {
+            using BunitContext context = new();
+            List<TestResetObject> objects = Objects(TestManagementResetLimits.kMaxPreviewLimit + 1);
+            ResetMiddlewareClient middleware = new(objects) { ShiftLaterPages = true };
+            IRenderedComponent<TestManagementResetZone> component = Render(context, Api(true), middleware, []);
+            component.WaitForElement("[data-testid='test-management-reset']", kRenderTimeout);
+
+            Button(component, Icons.Display).Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("#resetConfirmName"), Has.Count.EqualTo(1)), kRenderTimeout);
+            component.Find("#resetConfirmName").Input(kName);
+            Button(component, Icons.Delete).Click();
+            component.WaitForAssertion(() => Assert.That(middleware.Executions, Has.Count.EqualTo(1)), kRenderTimeout);
+
+            Assert.That(middleware.Executions[0].ObjectIds, Is.EqualTo(objects.Select(item => item.Id).ToList()));
         }
 
         [Test]

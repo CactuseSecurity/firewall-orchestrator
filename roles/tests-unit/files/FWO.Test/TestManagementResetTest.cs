@@ -202,6 +202,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FailedProvisioning_ReportsDraftOnlyObjectsAsDeleted()
+        {
+            Setup setup = new();
+            string draftRuleSet = setup.Pce.AddRuleSet("App3", true);
+            setup.Pce.ActiveRuleSets.Remove(draftRuleSet);
+            setup.Pce.DraftRuleSets[draftRuleSet]["update_type"] = "create";
+            string draftRule = setup.Pce.AddRule(setup.RuleSetA, "FWOC8", false);
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            setup.Pce.Simulation.Handler = request => request.Resource == kProvisionPath && request.Method == Method.Post
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """{"error":"dependency"}""")
+                : answer(request);
+
+            TestManagementResetResult result = await setup.Execute([draftRuleSet, draftRule, setup.Rule3]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Deleted.Select(item => item.Id), Is.EquivalentTo((List<string>)[draftRuleSet, draftRule]),
+                    "a revert cannot restore what only existed in the draft");
+                Assert.That(result.Failed.Select(failure => failure.Object.Id), Is.EqualTo((List<string>)[setup.Rule3]));
+                Assert.That(result.Message, Does.Contain("2 object(s) that only existed in the draft policy cannot be restored"));
+                Assert.That(setup.Pce.DraftRuleSets.ContainsKey(draftRuleSet), Is.False);
+                Assert.That(setup.Pce.ActiveRuleSets[setup.RuleSetB]["rules"]!.AsArray(), Has.Count.EqualTo(2), "the provisioned rule is restored");
+            }
+        }
+
+        [Test]
         public async Task DraftOnlyObjects_AreDeletedWithoutProvisioning()
         {
             Setup setup = new();

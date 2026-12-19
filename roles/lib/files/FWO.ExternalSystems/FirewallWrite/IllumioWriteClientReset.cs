@@ -30,8 +30,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kNotPreviewedRulesReason = "The rule set holds rules that were not previewed; only the previewed rules were deleted.";
         private const string kUsedIpListReason = "A remaining rule uses the IP list.";
 
-        /// <summary>A planned rule: the object, and the href and pending change of its rule set.</summary>
-        private sealed record PlannedRule(TestResetObject Item, string RuleSetHref, string RuleSetUpdateType);
+        /// <summary>A planned rule: the object, the href and pending change of its rule set, and its own pending change.</summary>
+        private sealed record PlannedRule(TestResetObject Item, string RuleSetHref, string RuleSetUpdateType, string UpdateType)
+        {
+            /// <summary>Whether the rule only exists in the draft policy, so that a revert cannot restore it.</summary>
+            public bool DraftOnly => RuleSetUpdateType == kUpdateTypeCreate || UpdateType == kUpdateTypeCreate;
+        }
 
         /// <summary>A planned rule set: the object, the hrefs of its rules, and its pending change.</summary>
         private sealed record PlannedRuleSet(TestResetObject Item, List<string> RuleHrefs, string UpdateType);
@@ -60,7 +64,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private sealed class ResetOutcome
         {
             public List<TestResetObject> Deleted { get; } = [];
-            public List<TestResetObject> DeletedInDraft { get; } = [];
+            /// <summary>The deleted objects a revert of the draft policy restores, i.e. all but the draft-only ones.</summary>
+            public List<TestResetObject> Revertible { get; } = [];
             public List<TestResetFailure> Failed { get; } = [];
             public HashSet<string> DeletedRuleHrefs { get; } = [];
             public List<string> ChangedRuleSets { get; } = [];
@@ -152,7 +157,8 @@ namespace FWO.ExternalSystems.FirewallWrite
             List<JsonObject> fwoRules = [.. rules.Where(rule => GuardicoreRules.FindConnectionId(Text(rule[IllumioRules.kDescription]), connectionMarker) != null)];
             foreach (JsonObject rule in fwoRules)
             {
-                plan.Rules.Add(new(new(TestResetObjectKinds.kRule, ValidRuleHref(RuleHref(rule)), Text(rule[IllumioRules.kDescription]), name), href, updateType));
+                plan.Rules.Add(new(new(TestResetObjectKinds.kRule, ValidRuleHref(RuleHref(rule)), Text(rule[IllumioRules.kDescription]), name), href, updateType,
+                    UpdateType(rule)));
             }
             if (fwoRules.Count == rules.Count)
             {
@@ -201,13 +207,16 @@ namespace FWO.ExternalSystems.FirewallWrite
                 else if (await DeleteInDraft(ruleSet.Item, ruleSet.UpdateType, outcome.ChangedRuleSets, outcome))
                 {
                     wholeRuleSets.Add(ruleSet.Item.Id);
-                    MarkDeleted(outcome, [.. plan.Rules.Where(rule => rule.RuleSetHref == ruleSet.Item.Id).Select(rule => rule.Item)]);
+                    foreach (PlannedRule rule in plan.Rules.Where(rule => rule.RuleSetHref == ruleSet.Item.Id))
+                    {
+                        MarkDeleted(outcome, rule.Item, !rule.DraftOnly);
+                    }
                 }
             }
             foreach (PlannedRule rule in plan.Rules.Where(rule => requested.Contains(rule.Item.Id) && !wholeRuleSets.Contains(rule.RuleSetHref)))
             {
                 List<string> provisionedRuleSets = rule.RuleSetUpdateType == kUpdateTypeCreate ? [] : outcome.ChangedRuleSets;
-                if (await DeleteInDraft(rule.Item, "", [], outcome))
+                if (await DeleteInDraft(rule.Item, rule.DraftOnly ? kUpdateTypeCreate : rule.UpdateType, [], outcome))
                 {
                     Track(provisionedRuleSets, rule.RuleSetHref);
                     outcome.DeletedRuleHrefs.Add(rule.Item.Id);
@@ -236,8 +245,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Deletes an object in the draft policy (one pending deletion already is) and records it: as changed object to
-        /// provision unless it only exists in the draft, and as deleted (rules only once their rule set is known to stay).
-        /// "Not found" counts as deleted.
+        /// provision unless it only exists in the draft (update type create), and as deleted. "Not found" counts as deleted.
         /// </summary>
         private async Task<bool> DeleteInDraft(TestResetObject item, string updateType, List<string> changed, ResetOutcome outcome)
         {
@@ -255,19 +263,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 Track(changed, item.Id);
             }
-            MarkDeleted(outcome, [item]);
+            MarkDeleted(outcome, item, updateType != kUpdateTypeCreate);
             return true;
         }
 
-        private static void MarkDeleted(ResetOutcome outcome, List<TestResetObject> items)
+        /// <summary>Records a deleted object, and whether a revert of the draft policy would restore it.</summary>
+        private static void MarkDeleted(ResetOutcome outcome, TestResetObject item, bool revertible)
         {
-            outcome.Deleted.AddRange(items);
-            outcome.DeletedInDraft.AddRange(items);
+            outcome.Deleted.Add(item);
+            if (revertible)
+            {
+                outcome.Revertible.Add(item);
+            }
         }
 
         /// <summary>
         /// Provisions exactly the rule sets and IP lists the removal changed. If it fails, the draft deletions are reverted
-        /// and count as failed.
+        /// and count as failed; objects that only existed in the draft policy cannot be restored and stay deleted.
         /// </summary>
         private async Task ProvisionReset(RenderedFirewallRequest request, string description, ResetOutcome outcome)
         {
@@ -288,9 +300,12 @@ namespace FWO.ExternalSystems.FirewallWrite
             RestResponse revert = await SendAuthenticated(RevertRequest(outcome.ChangedIpLists, outcome.ChangedRuleSets));
             string reason = $"Provisioning the deletion failed ({error.Kind}): {(int)response.StatusCode}; " +
                 (revert.IsSuccessful ? "the deletion was reverted in the draft policy." : "reverting it in the draft policy failed as well, check the draft policy.");
-            outcome.Deleted.RemoveAll(outcome.DeletedInDraft.Contains);
-            outcome.Failed.AddRange(outcome.DeletedInDraft.Select(item => new TestResetFailure(item, reason)));
-            outcome.Note = $" {reason}";
+            outcome.Deleted.RemoveAll(outcome.Revertible.Contains);
+            outcome.Failed.AddRange(outcome.Revertible.Select(item => new TestResetFailure(item, reason)));
+            string draftOnly = outcome.Deleted.Count > 0
+                ? $" {outcome.Deleted.Count} object(s) that only existed in the draft policy cannot be restored and stay deleted."
+                : "";
+            outcome.Note = $" {reason}{draftOnly}";
         }
 
         /// <summary>Takes the labels FWO created off the named workloads, one PUT per workload with the labels it keeps.</summary>

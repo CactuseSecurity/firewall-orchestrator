@@ -114,12 +114,15 @@
         try
         {
             List<TestResetObject> objects = [];
+            // each page is read anew from the management, so a change between two pages can repeat an object
+            HashSet<string> ids = new(StringComparer.Ordinal);
+            int offset = 0;
             bool hasMore = true;
             while (hasMore && objects.Count < TestManagementResetLimits.kMaxResetObjects)
             {
                 TestManagementResetPreviewParameters parameters = new() { ManagementId = Management.Id };
                 parameters.Options.RemoveAppLabels = removeAppLabels;
-                parameters.Options.Offset = objects.Count;
+                parameters.Options.Offset = offset;
                 parameters.Options.Limit = Math.Min(TestManagementResetLimits.kMaxPreviewLimit, TestManagementResetLimits.kMaxResetObjects - objects.Count);
                 RestResponse<List<TestResetObject>> response = await middlewareClient.PreviewTestManagementReset(parameters);
                 if (!response.IsSuccessful || response.Data == null)
@@ -127,7 +130,8 @@
                     DisplayMessageInUi(null, userConfig.GetText("E5133"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
                     return;
                 }
-                objects.AddRange(response.Data);
+                objects.AddRange(response.Data.Where(item => ids.Add(item.Id)));
+                offset += response.Data.Count;
                 hasMore = MiddlewareClient.HasMorePages(response) && response.Data.Count > 0;
             }
             truncated = hasMore;

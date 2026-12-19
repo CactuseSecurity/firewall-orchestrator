@@ -214,6 +214,18 @@
   become: true
   become_user: postgres
 
+# the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
+- name: test the rewrite of owner dates in report templates and archived reports by the 10.3.1 database upgrade
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-upgrade-10.3.1-legacy-owner-dates.sql')
+         | replace('-- @run-upgrade-10.3.1', lookup('file', role_path + '/../database/files/upgrade/10.3.1.sql')) }}
+  register: test_upgrade_10_3_1_legacy_owner_dates
+  changed_when: false
+  become: true
+  become_user: postgres
+
 # Run only against an empty, uniquely named database. No FWO tables are renamed or locked.
 - name: test historical timestamp conversion during the 10.3.0 database upgrade
   become: true

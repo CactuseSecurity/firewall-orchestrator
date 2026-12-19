@@ -731,5 +731,84 @@ namespace FWO.Test
                 Assert.That(ChangeSubset(revert, "ip_lists"), Is.EqualTo(new List<string> { kIpListsPath + "/18" }));
             });
         }
+
+        /// <summary>A connection from two label groups (each with OS: Linux) to a host, written in the label-bound mode.</summary>
+        private static WfImplTask LabelTask()
+        {
+            static WfImplElement Label(string group, string label) =>
+                new() { GroupName = group, Name = label, Field = nameof(ElemFieldType.source), ImplAction = nameof(RequestAction.create) };
+            return FirewallWriteTestSupport.Task(WfTaskType.access, Label("OS: Linux & Stage: Test", "OS: Linux"), Label("OS: Linux & Stage: Test", "Stage: Test"),
+                Label("OS: Linux & Role: Web", "OS: Linux"), Label("OS: Linux & Role: Web", "Role: Web"),
+                FirewallWriteTestSupport.Network("host", "10.0.0.5", null, ElemFieldType.destination), FirewallWriteTestSupport.Service("https", 6, 443));
+        }
+
+        private static Pce PceWithLabels(params (string Key, string Value, int Id)[] labels)
+        {
+            Pce pce = PceWithLists();
+            foreach ((string key, string value, int id) in labels)
+            {
+                pce.Labels.Add(new JsonObject { ["href"] = $"{kLabelsPath}/{id}", ["key"] = key, ["value"] = value });
+            }
+            return pce;
+        }
+
+        /// <summary>
+        /// Label actors are replaced by the hrefs of the labels, each label looked up once per task; a label whose value only
+        /// contains the requested one is no match. Both rules are extra-scope rules (their consumers lack the App label).
+        /// </summary>
+        [Test]
+        public async Task LabelActors_AreReplacedByTheHrefsOfTheLabels()
+        {
+            Pce pce = PceWithLabels(("OS", "Linux-2", 7), ("OS", "Linux", 8), ("Stage", "Test", 10), ("Role", "Web", 11));
+            ModifyFirewallResult result = await Write(pce, LabelTask(), Context() with { LabelModellingMode = FWO.Data.Labelling.LabelModellingMode.AppBoundSide });
+
+            List<JsonNode> rules = [.. pce.Simulation.Requests.Where(request => request.Method == Method.Post && request.Resource.EndsWith("/sec_rules", StringComparison.Ordinal))
+                .Select(request => JsonNode.Parse(request.Body!)!)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(rules.Select(rule => rule["consumers"]!.ToJsonString()), Is.EqualTo(new List<string>
+                {
+                    $$$"""[{"label":{"href":"{{{kLabelsPath}}}/8"}},{"label":{"href":"{{{kLabelsPath}}}/10"}}]""",
+                    $$$"""[{"label":{"href":"{{{kLabelsPath}}}/8"}},{"label":{"href":"{{{kLabelsPath}}}/11"}}]"""
+                }));
+                Assert.That(rules.TrueForAll(rule => rule["unscoped_consumers"]!.GetValue<bool>()), Is.True);
+                Assert.That(pce.Simulation.Requests.Count(request => request.Resource == kLabelsPath && request.QueryParameters.GetValueOrDefault("key") == "OS"), Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>A label a rule names that the PCE does not have fails the rule and is named; FWO does not create labels of rules.</summary>
+        [Test]
+        public async Task MissingLabel_FailsTheRuleAndNamesIt()
+        {
+            Pce pce = PceWithLabels(("OS", "Linux", 8), ("Role", "Web", 11));
+            ModifyFirewallResult result = await Write(pce, LabelTask(), Context() with { LabelModellingMode = FWO.Data.Labelling.LabelModellingMode.AppBoundSide });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.NotFound));
+                Assert.That(result.Steps.Single(step => !step.Success).Message, Does.Contain("the labels Stage: Test do not exist"));
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Method == Method.Post && request.Resource == kLabelsPath), Is.False);
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Resource.Contains("/sec_rules", StringComparison.Ordinal)), Is.False);
+            });
+        }
+
+        /// <summary>A label query the PCE refuses (e.g. a key that is no label dimension) counts as a missing label, other read errors fail as such.</summary>
+        [TestCase(HttpStatusCode.NotAcceptable, "label dimension")]
+        [TestCase(HttpStatusCode.InternalServerError, "the label 'OS: Linux'")]
+        public async Task RefusedLabelQuery_CountsAsMissingLabel(HttpStatusCode status, string expected)
+        {
+            Pce pce = PceWithLabels(("OS", "Linux", 8));
+            pce.Overrides[(Method.Get, kLabelsPath)] = FirewallWriteTestSupport.Response(status, """[{"token":"invalid_key"}]""");
+            ModifyFirewallResult result = await Write(pce, LabelTask(), Context() with { LabelModellingMode = FWO.Data.Labelling.LabelModellingMode.AppBoundSide });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Message + string.Join(" ", result.Steps.Select(step => step.Message)), Does.Contain(expected));
+                Assert.That(pce.Simulation.Requests.Exists(request => request.Resource.Contains("/sec_rules", StringComparison.Ordinal)), Is.False);
+            });
+        }
     }
 }

@@ -106,6 +106,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string RulePorts = "@@RULE_PORTS@@";
         public const string RulePortRanges = "@@RULE_PORT_RANGES@@";
 
+        // whether the consumers of an Illumio rule may lie outside the scope of its rule set (extra-scope rule): JSON true or false
+        public const string RuleUnscopedConsumers = "@@RULE_UNSCOPED_CONSUMERS@@";
+
         // labels with IP criteria (Guardicore) or IP lists named "key: value" (Illumio: the criteria are the ip_ranges)
         public const string LabelKey = "@@LABEL_KEY@@";
         public const string LabelValue = "@@LABEL_VALUE@@";

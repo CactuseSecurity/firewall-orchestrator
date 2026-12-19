@@ -79,7 +79,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// hold protocol and ports. An intra-scope rule: the scope of the rule set does not restrict IP lists.
         /// </summary>
         private const string kRuleBody =
-            """{"description":"@@RULE_COMMENT@@","enabled":true,"consumers":@@RULE_SOURCES@@,"providers":@@RULE_DESTINATIONS@@,"ingress_services":@@RULE_SERVICES@@,"unscoped_consumers":false,"resolve_labels_as":{"consumers":["workloads"],"providers":["workloads"]}}""";
+            """{"description":"@@RULE_COMMENT@@","enabled":true,"consumers":@@RULE_SOURCES@@,"providers":@@RULE_DESTINATIONS@@,"ingress_services":@@RULE_SERVICES@@,"unscoped_consumers":@@RULE_UNSCOPED_CONSUMERS@@,"resolve_labels_as":{"consumers":["workloads"],"providers":["workloads"]}}""";
 
         /// <summary>Shipped calls per operation.</summary>
         public static IReadOnlyDictionary<FirewallWriteOperation, FirewallWriteDefault> Operations { get; } =

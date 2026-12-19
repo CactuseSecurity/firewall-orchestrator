@@ -10,8 +10,8 @@ using FWO.Data.Workflow;
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
-    /// Plans the rule steps of vendors that write labels: Illumio (one rule per connection, see PlanIpListRule) and Guardicore. All ports of a Guardicore rule apply to all its
-    /// protocols, so a modelled connection is written as one rule per protocol, each with only the ports of that protocol,
+    /// Plans the rule steps of vendors that write labels: Illumio (one rule per combination of source and destination actor
+    /// set, see PlanIllumioRules) and Guardicore. All ports of a Guardicore rule apply to all its protocols, so a modelled connection is written as one rule per protocol, each with only the ports of that protocol,
     /// in the Allow section. The rules of a connection are found again by its marker in the rule comment:
     /// <list type="bullet">
     /// <item>access and rule_modify tasks get one <see cref="FirewallWriteOperation.RuleCreate"/> step per protocol of their
@@ -50,7 +50,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 $"Implementation task {implTask.Id}: rules are only written for modelled connections, but its request task names no connection marker.");
             if (profile.WritesAllProtocolsInOneRule)
             {
-                return PlanIpListRule(implTask, context, profile, marker);
+                return PlanIllumioRules(implTask, context, profile, marker);
             }
             List<FirewallWriteStep> steps = [];
             if (implTask.TaskType != nameof(WfTaskType.rule_delete))

@@ -16,9 +16,11 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <item>the rule set of the app is looked up by its name among FWO's rule sets, and created as FWO's, scoped to the
     /// App label of the app, if it is missing; the App label is created if it does not exist. A rule set of that name
     /// that FWO did not create fails the step, as does one pending deletion,</item>
-    /// <item>a rule step changes the existing rule of the connection in that rule set (PUT on its href) unless it already
-    /// is as requested, and creates the rule otherwise; the IP lists the sides name are replaced by their draft hrefs, and
-    /// an IP list that does not exist (or is pending deletion) fails the step and is named,</item>
+    /// <item>a rule step changes an existing rule of the connection in that rule set (PUT on its href) unless one already
+    /// is as requested, and creates the rule otherwise (a connection may have several rules, one per combination of actor
+    /// sets, see <see cref="IllumioActorSet"/>); the IP lists the sides name are replaced by their draft hrefs and the
+    /// labels by theirs, and an IP list or label that does not exist (or an IP list pending deletion) fails the step and
+    /// is named. Labels of rules are not created,</item>
     /// <item>while new rules are provisioned disabled (<see cref="KeepsRuleEnabledState"/>), a rule step never changes the
     /// enabled state: a changed rule keeps its state, and a rule created for a connection that already has rules takes
     /// theirs (enabled if one of them is),</item>
@@ -55,6 +57,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kJobFailed = "failed";
         private const int kStatusAccepted = 202;
         private const int kStatusNotFound = 404;
+        private const int kStatusBadRequest = 400;
+        private const int kStatusNotAcceptable = 406;
         private const int kMaxJobPolls = 600;
         private const int kMaxRuleSetsInMessage = 10;
         private static readonly TimeSpan JobPollInterval = TimeSpan.FromSeconds(1);
@@ -62,6 +66,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private readonly HashSet<string> writtenRuleHrefs = new(StringComparer.Ordinal);
         private List<JsonObject>? draftRuleSets;
+        private readonly Dictionary<DynamicIpLabel, string?> labelHrefs = [];
 
         /// <summary>
         /// Whether rule steps keep the enabled state of the rules of a connection, as long as new rules are provisioned
@@ -92,10 +97,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return foreignRules;
             }
-            List<string> missingIpLists = await ReplaceIpListNamesByHrefs(request, body);
-            if (missingIpLists.Count > 0)
+            (List<string> missingIpLists, List<string> missingLabels) = await ReplaceActorNamesByHrefs(request, body);
+            if (missingIpLists.Count > 0 || missingLabels.Count > 0)
             {
-                return MissingIpListsFailure(request, missingIpLists);
+                return MissingActorsFailure(request, missingIpLists, missingLabels);
             }
             (JsonObject? ruleSet, FirewallStepResult? failure) = await TargetRuleSet(request, StepText(request, FirewallWritePlaceholders.RuleName));
             if (ruleSet == null)
@@ -247,39 +252,112 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Replaces the IP lists the rule sides name by name by their draft hrefs. An FWO IP list that is only in the draft
-        /// (created or changed by an earlier task that did not provision it) is provisioned with the task, as the rule needs it.
+        /// Replaces the IP lists the rule sides name by name, and the labels they name by key and value, by their hrefs. An FWO
+        /// IP list that is only in the draft (created or changed by an earlier task that did not provision it) is provisioned
+        /// with the task, as the rule needs it. Labels are not created: they have to exist on the PCE.
         /// </summary>
-        /// <returns>The names of the IP lists that do not exist or are pending deletion.</returns>
-        private async Task<List<string>> ReplaceIpListNamesByHrefs(RenderedFirewallRequest request, JsonObject body)
+        /// <returns>The names of the IP lists that do not exist or are pending deletion, and of the labels that do not exist.</returns>
+        private async Task<(List<string> MissingIpLists, List<string> MissingLabels)> ReplaceActorNamesByHrefs(RenderedFirewallRequest request, JsonObject body)
         {
-            List<string> missing = [];
-            foreach (JsonObject ipList in RuleSides.Select(side => body[side]).OfType<JsonArray>().SelectMany(actors => actors)
-                .Select(actor => actor?[kIpListActor]).OfType<JsonObject>().Where(ipList => ipList[kHrefField] == null))
+            List<string> missingIpLists = [];
+            List<string> missingLabels = [];
+            foreach (JsonObject actor in RuleSides.Select(side => body[side]).OfType<JsonArray>().SelectMany(actors => actors).OfType<JsonObject>())
             {
-                string name = Text(ipList[kNameField]);
-                JsonObject? found = name.Length > 0 ? await FindIpList(request, name) : null;
-                if (found == null || UpdateType(found) == kUpdateTypeDelete)
+                if (actor[kIpListActor] is JsonObject ipList && ipList[kHrefField] == null && !await ResolveIpList(request, ipList))
                 {
-                    missing.Add(name);
-                    continue;
+                    missingIpLists.Add(Text(ipList[kNameField]));
                 }
-                string href = ValidIpListHref(Text(found[kHrefField]));
-                ipList.Remove(kNameField);
-                ipList[kHrefField] = href;
-                if (IsOwned(found) && UpdateType(found).Length > 0)
+                else if (actor[kLabelField] is JsonObject label && label[kHrefField] == null && !await ResolveLabel(request, label))
                 {
-                    Track(href);
+                    missingLabels.Add(Text(label[kKeyField]) + DynamicIpLabel.kKeyValueSeparator + Text(label[kValueField]));
                 }
             }
-            return [.. missing.Distinct(StringComparer.Ordinal)];
+            return ([.. missingIpLists.Distinct(StringComparer.Ordinal)], [.. missingLabels.Distinct(StringComparer.Ordinal)]);
         }
 
-        /// <summary>A rule that names IP lists the PCE does not have fails and names them, instead of being written without them.</summary>
-        private FirewallStepResult MissingIpListsFailure(RenderedFirewallRequest request, List<string> missingIpLists)
+        /// <summary>Replaces the name of an IP list actor by the href of the draft IP list; false if there is none (or only one pending deletion).</summary>
+        private async Task<bool> ResolveIpList(RenderedFirewallRequest request, JsonObject ipList)
         {
-            string message = $"The rule '{request.Step.TargetName}' is not written: the IP lists {string.Join(", ", missingIpLists)} do not exist on " +
-                $"'{Management.Name}' (or are deleted in the draft policy). Provision them first (they are requested with the connection).";
+            string name = Text(ipList[kNameField]);
+            JsonObject? found = name.Length > 0 ? await FindIpList(request, name) : null;
+            if (found == null || UpdateType(found) == kUpdateTypeDelete)
+            {
+                return false;
+            }
+            string href = ValidIpListHref(Text(found[kHrefField]));
+            ipList.Remove(kNameField);
+            ipList[kHrefField] = href;
+            if (IsOwned(found) && UpdateType(found).Length > 0)
+            {
+                Track(href);
+            }
+            return true;
+        }
+
+        /// <summary>Replaces the key and value of a label actor by the href of the label; false if the PCE has no such label.</summary>
+        private async Task<bool> ResolveLabel(RenderedFirewallRequest request, JsonObject label)
+        {
+            string? href = await FindLabelHref(request, new DynamicIpLabel(Text(label[kKeyField]), Text(label[kValueField])));
+            if (href == null)
+            {
+                return false;
+            }
+            label.Remove(kKeyField);
+            label.Remove(kValueField);
+            label[kHrefField] = href;
+            return true;
+        }
+
+        /// <summary>
+        /// The href of the label of the key and value, looked up once per client; null if the PCE has no such label, also if it
+        /// refuses the query because the key is no label dimension.
+        /// </summary>
+        private async Task<string?> FindLabelHref(RenderedFirewallRequest request, DynamicIpLabel label)
+        {
+            if (labelHrefs.TryGetValue(label, out string? known))
+            {
+                return known;
+            }
+            RestRequest query = new(orgPath + IllumioWriteDefaults.kLabelsPath, Method.Get);
+            query.AddQueryParameter(kKeyField, label.Key);
+            query.AddQueryParameter(kValueField, label.Value);
+            query.AddQueryParameter(kMaxResultsParameter, kMaxResults.ToString(CultureInfo.InvariantCulture));
+            RestResponse response = await SendAuthenticated(query);
+            if (!response.IsSuccessful && !IsRefusedQuery(response))
+            {
+                throw ReadFailure(response, request, $"the label '{Shortened(label.Name)}'");
+            }
+            JsonObject? found = response.IsSuccessful
+                ? (ParseJson(response.Content) as JsonArray ?? []).OfType<JsonObject>()
+                    .FirstOrDefault(candidate => Text(candidate[kKeyField]) == label.Key && Text(candidate[kValueField]) == label.Value)
+                : null;
+            string? href = found == null ? null : ValidLabelHref(Text(found[kHrefField]));
+            labelHrefs[label] = href;
+            return href;
+        }
+
+        /// <summary>Whether the PCE refused a query as invalid (400 or 406), e.g. a label query with a key that is no label dimension.</summary>
+        private static bool IsRefusedQuery(RestResponse response) =>
+            (int)response.StatusCode is kStatusBadRequest or kStatusNotAcceptable;
+
+        /// <summary>
+        /// A rule that names IP lists or labels the PCE does not have fails and names them, instead of being written without
+        /// them.
+        /// </summary>
+        private FirewallStepResult MissingActorsFailure(RenderedFirewallRequest request, List<string> missingIpLists, List<string> missingLabels)
+        {
+            List<string> parts = [];
+            if (missingIpLists.Count > 0)
+            {
+                parts.Add($"the IP lists {string.Join(", ", missingIpLists)} do not exist (or are deleted in the draft policy); provision them first " +
+                    "(they are requested with the connection)");
+            }
+            if (missingLabels.Count > 0)
+            {
+                parts.Add($"the labels {string.Join(", ", missingLabels.Select(Shortened))} do not exist (or their key is no label dimension of the " +
+                    "PCE); FWO does not create labels of rules, create them in the PCE");
+            }
+            string message = $"The rule '{request.Step.TargetName}' is not written to '{Management.Name}': {string.Join("; ", parts)}.";
             Log.WriteWarning(kLogCategory, message);
             FirewallWriteError error = new(FirewallWriteErrorKind.NotFound, message, kStatusNotFound, null, request.Operation);
             return new FirewallStepResult(request.Operation, request.Step.TargetName, false, kStatusNotFound, message, error);
@@ -353,13 +431,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         private async Task<(string? Href, FirewallStepResult? Failure)> AppLabelHref(RenderedFirewallRequest request, DynamicIpLabel label)
         {
-            string labelsPath = orgPath + IllumioWriteDefaults.kLabelsPath;
-            Dictionary<string, string> query = new() { { kKeyField, label.Key }, { kValueField, label.Value } };
-            List<JsonObject> labels = await ReadCollection(request, labelsPath, query, $"the label '{label.Name}'");
-            JsonObject? found = labels.Find(candidate => Text(candidate[kKeyField]) == label.Key && Text(candidate[kValueField]) == label.Value);
-            if (found != null)
+            if (await FindLabelHref(request, label) is string existing)
             {
-                return (ValidLabelHref(Text(found[kHrefField])), null);
+                return (existing, null);
             }
             JsonObject body = new()
             {
@@ -368,7 +442,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 [IllumioWriteDefaults.kExternalDataSetField] = IllumioWriteDefaults.kExternalDataSet,
                 [IllumioWriteDefaults.kExternalDataReferenceField] = label.Name
             };
-            RestRequest createRequest = new(labelsPath, Method.Post);
+            RestRequest createRequest = new(orgPath + IllumioWriteDefaults.kLabelsPath, Method.Post);
             createRequest.AddStringBody(body.ToJsonString(), ContentType.Json);
             RestResponse response = await SendAuthenticated(createRequest);
             if (!response.IsSuccessful)
@@ -381,7 +455,9 @@ namespace FWO.ExternalSystems.FirewallWrite
                 });
             }
             Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': created the App label '{label.Name}'.");
-            return (ValidLabelHref(Text(ParseJson(response.Content)?[kHrefField])), null);
+            string href = ValidLabelHref(Text(ParseJson(response.Content)?[kHrefField]));
+            labelHrefs[label] = href;
+            return (href, null);
         }
 
         /// <summary>The failed step for a rule set FWO must not write to, logged as warning.</summary>

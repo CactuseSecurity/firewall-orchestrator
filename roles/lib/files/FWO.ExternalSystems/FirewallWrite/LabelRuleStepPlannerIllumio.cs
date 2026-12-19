@@ -8,23 +8,27 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// Plans the rule steps of Illumio, whose rules take IP lists, labels and workloads as sides, but no addresses, and hold
-    /// all protocols and ports of a connection as ingress services. A modelled connection is written as one rule of the
-    /// rule set of its app:
+    /// all protocols and ports of a connection as ingress services. A modelled connection is written as rules of the rule
+    /// set of its app, scoped to the App label of the app:
     /// <list type="bullet">
     /// <item>access and rule_modify tasks first write the IP lists of the addresses of each side (app servers and networks,
     /// see <see cref="IllumioWriteDefaults.AddressListName"/>), then one <see cref="FirewallWriteOperation.RuleCreate"/>
-    /// step that writes the rule (created, or the existing one changed), then one <see cref="FirewallWriteOperation.RuleDelete"/>
-    /// step that deletes the other rules of the connection, and last the address IP lists of the sides that have no
-    /// addresses any more,</item>
+    /// step per rule (created, or an existing one changed), then one <see cref="FirewallWriteOperation.RuleDelete"/> step
+    /// that deletes the other rules of the connection, and last the address IP lists of the sides that have no addresses
+    /// any more,</item>
     /// <item>rule_delete tasks delete all rules of the connection and then both address IP lists.</item>
     /// </list>
     /// App roles, app zones and network areas are the IP lists of their name (written by their group tasks, see
-    /// <see cref="LabelStepPlanner"/>). Labels as rule sides follow with #5934 and are refused until then.
+    /// <see cref="LabelStepPlanner"/>); together with the address IP list they form one actor set of a side. Each label
+    /// group (an AND-group of labels) is an actor set of its own, as the PCE ORs the labels of one key and ANDs keys, see
+    /// <see cref="IllumioActorSet"/>; groups that differ in one key only are merged. The connection gets one rule per
+    /// combination of a source and a destination actor set. The App label of the app is the scope of the rule set and no
+    /// actor; a source label group without the App label makes the rule an extra-scope rule (unscoped consumers), IP lists
+    /// are not restricted by the scope. Providers always lie in the scope, so a destination label group without the App
+    /// label of the app cannot be written to its rule set.
     /// </summary>
     public static partial class LabelRuleStepPlanner
     {
-        private const string kIpListActor = "ip_list";
-        private const string kActorName = "name";
         private const string kProtoField = "proto";
         private const string kPortField = "port";
         private const string kToPortField = "to_port";
@@ -32,39 +36,62 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const int kUdpProtocol = 17;
 
         /// <summary>Plans the steps of an access, rule_modify or rule_delete task of Illumio.</summary>
-        private static List<FirewallWriteStep> PlanIpListRule(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile, string marker)
+        private static List<FirewallWriteStep> PlanIllumioRules(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile, string marker)
         {
             List<FirewallWriteStep> steps = [];
             List<bool> sidesWithoutAddresses = [true, false];
             if (implTask.TaskType != nameof(WfTaskType.rule_delete))
             {
-                string ruleset = Ruleset(implTask, context);
                 List<WfImplElement> target = [.. implTask.ImplElements.Where(element => element.ImplAction != nameof(RequestAction.delete))];
                 RuleSide sourceSide = Side(target, nameof(ElemFieldType.source), implTask);
                 RuleSide destinationSide = Side(target, nameof(ElemFieldType.destination), implTask);
                 CheckAppBound(sourceSide, destinationSide, context, implTask);
-                CheckIpListsOnly(sourceSide, nameof(ElemFieldType.source), implTask);
-                CheckIpListsOnly(destinationSide, nameof(ElemFieldType.destination), implTask);
-                string services = IngressServicesJson(target, implTask);
                 foreach ((bool consumers, RuleSide side) in new List<(bool, RuleSide)> { (true, sourceSide), (false, destinationSide) }
                     .Where(entry => entry.Item2.Intervals.Count > 0))
                 {
                     steps.Add(AddressListWriteStep(marker, consumers, side, implTask));
                     sidesWithoutAddresses.Remove(consumers);
                 }
-                FirewallWriteStep ruleStep = new(FirewallWriteOperation.RuleCreate) { TargetName = marker, RulesetScope = RulesetScope(context) };
-                ruleStep.SetText(FirewallWritePlaceholders.RuleName, ruleset)
-                    .SetText(FirewallWritePlaceholders.RuleComment, marker)
-                    .SetText(FirewallWritePlaceholders.RuleAction, profile.AcceptAction)
-                    .SetJson(FirewallWritePlaceholders.RuleServices, services)
-                    .SetJson(FirewallWritePlaceholders.RuleSources, ActorsJson(sourceSide, marker, true))
-                    .SetJson(FirewallWritePlaceholders.RuleDestinations, ActorsJson(destinationSide, marker, false));
-                steps.Add(ruleStep);
+                string services = IngressServicesJson(target, implTask);
+                steps.AddRange(IllumioRuleSteps(implTask, context, profile, marker, (sourceSide, destinationSide), services));
             }
             bool writesRule = steps.Exists(step => step.Operation == FirewallWriteOperation.RuleCreate);
             steps.Add(new FirewallWriteStep(FirewallWriteOperation.RuleDelete) { TargetName = writesRule ? $"{marker} other rules" : $"{marker} all rules" }
                 .SetText(FirewallWritePlaceholders.RuleComment, marker));
             steps.AddRange(sidesWithoutAddresses.Select(consumers => AddressListDeleteStep(marker, consumers, implTask)));
+            return steps;
+        }
+
+        /// <summary>One rule step per combination of a source and a destination actor set, see <see cref="IllumioActorSet"/>.</summary>
+        /// <exception cref="FirewallWriteException">Thrown for a destination label group outside the scope of the rule set.</exception>
+        private static List<FirewallWriteStep> IllumioRuleSteps(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile,
+            string marker, (RuleSide Source, RuleSide Destination) sides, string services)
+        {
+            string ruleset = Ruleset(implTask, context);
+            DynamicIpLabel scope = RulesetScope(context);
+            List<IllumioActorSet> consumers = ActorSets(sides.Source, marker, true, scope, implTask);
+            List<IllumioActorSet> providers = ActorSets(sides.Destination, marker, false, scope, implTask);
+            if (providers.Find(set => !set.IsIpLists && !set.InScope) is IllumioActorSet outside)
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, $"Implementation task {implTask.Id}: the destination " +
+                    $"'{outside.Description}' lacks the App label '{scope.Name}', the scope of the rule set '{ruleset}'; an Illumio rule only " +
+                    "provides to the workloads of the scope of its rule set. Implement the task manually.");
+            }
+            int count = consumers.Count * providers.Count;
+            List<FirewallWriteStep> steps = [];
+            foreach ((IllumioActorSet consumer, IllumioActorSet provider) in consumers.SelectMany(consumer => providers.Select(provider => (consumer, provider))))
+            {
+                string targetName = count == 1 ? marker : $"{marker} ({steps.Count + 1}/{count})";
+                FirewallWriteStep step = new(FirewallWriteOperation.RuleCreate) { TargetName = targetName, RulesetScope = scope };
+                step.SetText(FirewallWritePlaceholders.RuleName, ruleset)
+                    .SetText(FirewallWritePlaceholders.RuleComment, marker)
+                    .SetText(FirewallWritePlaceholders.RuleAction, profile.AcceptAction)
+                    .SetJson(FirewallWritePlaceholders.RuleServices, services)
+                    .SetJson(FirewallWritePlaceholders.RuleSources, consumer.ToJson())
+                    .SetJson(FirewallWritePlaceholders.RuleDestinations, provider.ToJson())
+                    .SetJson(FirewallWritePlaceholders.RuleUnscopedConsumers, consumer.NeedsUnscopedConsumers ? "true" : "false");
+                steps.Add(step);
+            }
             return steps;
         }
 
@@ -80,29 +107,25 @@ namespace FWO.ExternalSystems.FirewallWrite
             return new DynamicIpLabel(key, value);
         }
 
-        /// <summary>A side may hold IP lists (app roles, app zones, network areas) and addresses; labels follow with #5934.</summary>
-        /// <exception cref="FirewallWriteException">Thrown for a label group of the side.</exception>
-        private static void CheckIpListsOnly(RuleSide side, string field, WfImplTask implTask)
+        /// <summary>
+        /// The actor sets of a rule side: its IP lists (app roles, app zones, network areas by name, and the address IP list
+        /// of the rule if the side has addresses) as one set, and each label group as a set of its own, merged where possible.
+        /// </summary>
+        private static List<IllumioActorSet> ActorSets(RuleSide side, string marker, bool consumers, DynamicIpLabel scope, WfImplTask implTask)
         {
-            string? labelGroup = side.GroupOrder.FirstOrDefault(group => side.LabelGroups[group].Count > 0);
-            if (labelGroup != null)
-            {
-                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, $"Implementation task {implTask.Id}: the {field} " +
-                    $"'{labelGroup}' consists of labels, which cannot be rule sides on Illumio yet; implement the task manually.");
-            }
-        }
-
-        /// <summary>The actors of a rule side: the IP lists of its groups by name, and the address IP list of the rule if the side has addresses.</summary>
-        private static string ActorsJson(RuleSide side, string marker, bool consumers)
-        {
-            List<string> names = [.. side.GroupOrder];
+            List<IllumioActorSet> sets = [];
+            List<string> ipLists = [.. side.GroupOrder.Where(group => side.LabelGroups[group].Count == 0)];
             if (side.Intervals.Count > 0)
             {
-                names.Add(IllumioWriteDefaults.AddressListName(marker, consumers));
+                ipLists.Add(IllumioWriteDefaults.AddressListName(marker, consumers));
             }
-            JsonArray actors = [.. names.Distinct(StringComparer.Ordinal)
-                .Select(name => (JsonNode)new JsonObject { [kIpListActor] = new JsonObject { [kActorName] = name } })];
-            return actors.ToJsonString();
+            if (ipLists.Count > 0)
+            {
+                sets.Add(IllumioActorSet.OfIpLists(ipLists));
+            }
+            sets.AddRange(side.GroupOrder.Where(group => side.LabelGroups[group].Count > 0)
+                .Select(group => IllumioActorSet.OfLabels(group, side.LabelGroups[group], scope, $"Implementation task {implTask.Id}")));
+            return IllumioActorSet.Merged(sets);
         }
 
         /// <summary>The step writing the IP list of the addresses of a side, with exactly these addresses.</summary>

@@ -62,7 +62,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             RuleEnabledField = kEnabledField,
             AllowRulebaseName = GuardicoreWriteDefaults.kAllowRulebaseName
         };
-        // labels as rule sides (#5934) and App labels on workloads (#5935) follow
+        // App labels on workloads (#5935) follow
         private static readonly FirewallVendorProfile Illumio = new("All Services", "allow", "deny", "", "", false, true)
         {
             IsHostBased = true,

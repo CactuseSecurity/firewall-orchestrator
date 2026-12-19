@@ -8,9 +8,10 @@ using NUnit.Framework;
 namespace FWO.Test
 {
     /// <summary>
-    /// Guards the planning of Illumio rules: one rule per connection with all protocols as ingress services, IP lists as
-    /// sides (app roles by name, addresses in IP lists of the rule), the rule set of the app with the App label as scope,
-    /// and the steps that delete the other rules of the connection and address IP lists not needed any more.
+    /// Guards the planning of Illumio rules: one rule per combination of source and destination actor set with all
+    /// protocols as ingress services, IP lists (app roles by name, addresses in IP lists of the rule) and label groups as
+    /// sides, the rule set of the app with the App label as scope, and the steps that delete the other rules of the
+    /// connection and address IP lists not needed any more.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -166,17 +167,85 @@ namespace FWO.Test
             Assert.That(exception!.Message, Does.Contain("has no service"));
         }
 
-        /// <summary>Labels as rule sides follow with #5934: a label group is refused, nothing is written.</summary>
+        /// <summary>The label elements of AND-groups: each element names one label of the group.</summary>
+        private static IEnumerable<WfImplElement> LabelGroup(string groupName, ElemFieldType field, params string[] labels) =>
+            labels.Select(label => Group(groupName, field, label));
+
+        private static List<FirewallWriteStep> Rules(List<FirewallWriteStep> steps) => [.. steps.Where(step => step.Operation == FirewallWriteOperation.RuleCreate)];
+
+        /// <summary>
+        /// Each label group is an actor set of its own: the connection gets one rule per source group. The App label of the
+        /// scope is no actor; a group with it lies in the scope (intra-scope rule), a group without it does not (unscoped
+        /// consumers).
+        /// </summary>
         [Test]
-        public void LabelSide_IsRefusedUntilLabelRulesAreWritten()
+        public void LabelGroups_GiveOneRulePerCombinationOfActorSets()
         {
-            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, Group("OS: Linux & App: APP-1234", ElemFieldType.source, "OS: Linux"),
-                Group("OS: Linux & App: APP-1234", ElemFieldType.source, "App: APP-1234"), Group(kAppRole, ElemFieldType.destination), Service(kTcp, 22));
+            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, [.. LabelGroup("OS: Linux & App: APP-1234", ElemFieldType.source, "OS: Linux", "App: APP-1234"),
+                .. LabelGroup("Stage: Test", ElemFieldType.source, "Stage: Test"), Group(kAppRole, ElemFieldType.destination), Service(kTcp, 22)]);
+            List<FirewallWriteStep> rules = Rules(Plan(task, Context() with { AppLabelKey = "App" }));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(rules.Select(rule => rule.TargetName), Is.EqualTo(new List<string> { $"{kMarker} (1/2)", $"{kMarker} (2/2)" }));
+                Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleSources), Is.EqualTo("""[{"label":{"key":"OS","value":"Linux"}}]"""));
+                Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleUnscopedConsumers), Is.EqualTo("false"));
+                Assert.That(Value(rules[1], FirewallWritePlaceholders.RuleSources), Is.EqualTo("""[{"label":{"key":"Stage","value":"Test"}}]"""));
+                Assert.That(Value(rules[1], FirewallWritePlaceholders.RuleUnscopedConsumers), Is.EqualTo("true"));
+                Assert.That(rules.Select(rule => Value(rule, FirewallWritePlaceholders.RuleDestinations)).Distinct(),
+                    Is.EqualTo(new List<string> { $$$"""[{"ip_list":{"name":"{{{kAppRole}}}"}}]""" }));
+                Assert.That(rules.TrueForAll(rule => rule.RulesetScope == new DynamicIpLabel("App", kAppId)), Is.True);
+            });
+        }
+
+        /// <summary>
+        /// Groups that differ in one key only are one actor set (the PCE ORs labels of a key); a group of only the App label
+        /// stands for all workloads of the scope.
+        /// </summary>
+        [Test]
+        public void GroupsDifferingInOneKey_AreMergedAndTheAppLabelAloneIsAllWorkloadsOfTheScope()
+        {
+            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, [.. LabelGroup("App: APP-1234 & OS: Linux", ElemFieldType.source, "App: APP-1234", "OS: Linux"),
+                .. LabelGroup("App: APP-1234 & OS: Windows", ElemFieldType.source, "App: APP-1234", "OS: Windows"),
+                .. LabelGroup("App: APP-1234", ElemFieldType.destination, "App: APP-1234"), Service(kTcp, 22)]);
+            List<FirewallWriteStep> rules = Rules(Plan(task, Context() with { AppLabelKey = "App", LabelModellingMode = LabelModellingMode.Standard }));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(rules, Has.Count.EqualTo(1));
+                Assert.That(rules[0].TargetName, Is.EqualTo(kMarker));
+                Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleSources),
+                    Is.EqualTo("""[{"label":{"key":"OS","value":"Linux"}},{"label":{"key":"OS","value":"Windows"}}]"""));
+                Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleDestinations), Is.EqualTo("""[{"actors":"ams"}]"""));
+                Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleUnscopedConsumers), Is.EqualTo("false"));
+            });
+        }
+
+        /// <summary>Providers always lie in the scope of the rule set: a destination label group without the App label of the app is refused.</summary>
+        [Test]
+        public void DestinationLabelGroupOutsideTheScope_IsRefused()
+        {
+            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, [Group(kAppRole, ElemFieldType.source),
+                .. LabelGroup("Role: DB", ElemFieldType.destination, "Role: DB"), Service(kTcp, 5432)]);
             FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(() => Plan(task, Context() with { AppLabelKey = "App" }));
             Assert.Multiple(() =>
             {
                 Assert.That(exception!.Error.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
-                Assert.That(exception.Message, Does.Contain("consists of labels"));
+                Assert.That(exception.Message, Does.Contain("'Role: DB' lacks the App label 'App: APP-1234'"));
+            });
+        }
+
+        /// <summary>An AND-group with two labels of one key cannot be an Illumio actor list, which would OR them.</summary>
+        [Test]
+        public void GroupWithTwoLabelsOfOneKey_IsRefused()
+        {
+            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, [.. LabelGroup("OS: Linux & OS: Windows", ElemFieldType.source, "OS: Linux", "OS: Windows"),
+                Group(kAppRole, ElemFieldType.destination), Service(kTcp, 22)]);
+            FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(() => Plan(task, Context() with { AppLabelKey = "App" }));
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception!.Error.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(exception.Message, Does.Contain("two labels of the key 'OS'"));
             });
         }
 
@@ -203,7 +272,7 @@ namespace FWO.Test
                 Assert.That(rendered.Path, Is.EqualTo("/sec_policy/draft/rule_sets/@@RULESET_ID@@/sec_rules"));
                 Assert.That(body["description"]!.GetValue<string>(), Is.EqualTo(kMarker));
                 Assert.That(body["ingress_services"]!.ToJsonString(), Is.EqualTo("""[{"proto":6,"port":443}]"""));
-                Assert.That(body["unscoped_consumers"]!.GetValue<bool>(), Is.False);
+                Assert.That(body["unscoped_consumers"]!.GetValue<bool>(), Is.False, "IP lists are not restricted by the scope");
                 Assert.That(delete.Endpoint, Is.EqualTo("DELETE /sec_policy/draft/rule_sets/@@RULESET_ID@@/sec_rules/@@RULE_ID@@"));
                 Assert.That(FirewallWritePlaceholders.RuntimePlaceholders, Does.Contain(FirewallWritePlaceholders.RulesetId));
             });

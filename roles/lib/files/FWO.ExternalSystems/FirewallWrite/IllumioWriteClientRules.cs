@@ -8,17 +8,18 @@ using RestSharp;
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
-    /// Writes the rules of modelled connections to the draft rule sets of the apps, one rule per connection, see
-    /// <see cref="LabelRuleStepPlanner"/>. The rules of a connection are found by its marker in their description, in the
+    /// Writes the rules of modelled connections to the draft rule sets of the apps, one rule per combination of actor sets
+    /// of a connection, see <see cref="LabelRuleStepPlanner"/>. The rules of a connection are found by its marker in their description, in the
     /// rule sets FWO created (external data set <see cref="IllumioWriteDefaults.kExternalDataSet"/>), so repeated requests
     /// change nothing:
     /// <list type="bullet">
     /// <item>the rule set of the app is looked up by its name among FWO's rule sets, and created as FWO's, scoped to the
     /// App label of the app, if it is missing; the App label is created if it does not exist. A rule set of that name
-    /// that FWO did not create fails the step, as does one pending deletion,</item>
-    /// <item>a rule step changes an existing rule of the connection in that rule set (PUT on its href) unless one already
-    /// is as requested, and creates the rule otherwise (a connection may have several rules, one per combination of actor
-    /// sets, see <see cref="IllumioActorSet"/>); the IP lists the sides name are replaced by their draft hrefs and the
+    /// that FWO did not create fails the step, as do one pending deletion and one whose scope is not exactly the App
+    /// label (the rules leave the App label out of their actors),</item>
+    /// <item>a rule step keeps a rule of the connection in that rule set that already is as requested, changes one with
+    /// the same sides (PUT on its href; any rule of the connection if it has a single rule), and creates the rule
+    /// otherwise (a connection may have several rules, one per combination of actor sets, see <see cref="IllumioActorSet"/>); the IP lists the sides name are replaced by their draft hrefs and the
     /// labels by theirs, and an IP list or label that does not exist (or an IP list pending deletion) fails the step and
     /// is named. Labels of rules are not created,</item>
     /// <item>while new rules are provisioned disabled (<see cref="KeepsRuleEnabledState"/>), a rule step never changes the
@@ -62,7 +63,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const int kMaxJobPolls = 600;
         private const int kMaxRuleSetsInMessage = 10;
         private static readonly TimeSpan JobPollInterval = TimeSpan.FromSeconds(1);
+        private const string kExclusionField = "exclusion";
         private static readonly IReadOnlyList<string> RuleSides = new List<string> { "consumers", "providers" }.AsReadOnly();
+        private static readonly IReadOnlyList<string> SideFields = new List<string> { "consumers", "providers", "unscoped_consumers" }.AsReadOnly();
 
         private readonly HashSet<string> writtenRuleHrefs = new(StringComparer.Ordinal);
         private List<JsonObject>? draftRuleSets;
@@ -85,8 +88,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Writes the rule of the connection to the FWO rule set of the step: changes the existing rule of the connection there
-        /// if it differs, keeps it if not, and creates it if the rule set has none.
+        /// Writes a rule of the connection to the FWO rule set of the step: keeps a rule of the connection there that already is
+        /// as requested, changes the one to write to (see <see cref="ExistingRule"/>), and creates the rule if there is none.
         /// </summary>
         private async Task<FirewallStepResult> WriteRule(RenderedFirewallRequest request)
         {
@@ -110,7 +113,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             string ruleSetHref = ValidRuleSetHref(Text(ruleSet[kHrefField]));
             List<JsonObject> connectionRules = await ConnectionRules(request, marker);
             List<JsonObject> candidates = [.. connectionRules.Where(rule => RuleSetOf(rule) == ruleSetHref && !writtenRuleHrefs.Contains(RuleHref(rule)))];
-            JsonObject? existing = candidates.FirstOrDefault(rule => IllumioRules.Matches(rule, WithoutEnabled(body))) ?? candidates.FirstOrDefault();
+            JsonObject? existing = ExistingRule(candidates, body, request.Step.ConnectionRuleCount);
             if (KeepsRuleEnabledState)
             {
                 KeepEnabledState(body, existing, connectionRules);
@@ -127,6 +130,21 @@ namespace FWO.ExternalSystems.FirewallWrite
                 return RuleAlreadyPresent(request, ruleSet, existing, ruleHref);
             }
             return await ChangeRule(request, ruleSetHref, ruleHref);
+        }
+
+        /// <summary>
+        /// The rule of the connection the rule step writes to, among those of the rule set no step wrote yet: one that already is
+        /// as requested (whatever its enabled state), else one with the same sides (consumers, providers, unscoped_consumers),
+        /// whose services change. Only a connection of a single rule changes another rule of the connection: with several,
+        /// that rule may be the exact match of a later step, so the step creates its rule and the delete step removes the rest.
+        /// </summary>
+        private static JsonObject? ExistingRule(List<JsonObject> candidates, JsonObject body, int connectionRuleCount)
+        {
+            JsonObject requested = WithoutEnabled(body);
+            JsonObject sides = new(SideFields.Where(field => body[field] != null).Select(field => KeyValuePair.Create(field, (JsonNode?)body[field]!.DeepClone())));
+            return candidates.FirstOrDefault(rule => IllumioRules.Matches(rule, requested))
+                ?? candidates.FirstOrDefault(rule => IllumioRules.Matches(rule, sides))
+                ?? (connectionRuleCount <= 1 ? candidates.FirstOrDefault() : null);
         }
 
         /// <summary>Creates the rule in the rule set and tracks the rule set for provisioning.</summary>
@@ -310,7 +328,8 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// The href of the label of the key and value, looked up once per client; null if the PCE has no such label, also if it
-        /// refuses the query because the key is no label dimension.
+        /// refuses the query because the key is no label dimension. The value filter of the PCE matches parts of values, so a
+        /// full answer (<c>max_results</c>) is read again as an asynchronous job, whose result holds all matches.
         /// </summary>
         private async Task<string?> FindLabelHref(RenderedFirewallRequest request, DynamicIpLabel label)
         {
@@ -327,10 +346,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 throw ReadFailure(response, request, $"the label '{Shortened(label.Name)}'");
             }
-            JsonObject? found = response.IsSuccessful
-                ? (ParseJson(response.Content) as JsonArray ?? []).OfType<JsonObject>()
-                    .FirstOrDefault(candidate => Text(candidate[kKeyField]) == label.Key && Text(candidate[kValueField]) == label.Value)
-                : null;
+            List<JsonObject> candidates = response.IsSuccessful ? [.. (ParseJson(response.Content) as JsonArray ?? []).OfType<JsonObject>()] : [];
+            if (candidates.Count >= kMaxResults)
+            {
+                Dictionary<string, string> filter = new() { { kKeyField, label.Key }, { kValueField, label.Value } };
+                candidates = await ReadCollectionAsJob(request, orgPath + IllumioWriteDefaults.kLabelsPath, filter, $"the labels like '{Shortened(label.Name)}'");
+            }
+            JsonObject? found = candidates.Find(candidate => Text(candidate[kKeyField]) == label.Key && Text(candidate[kValueField]) == label.Value);
             string? href = found == null ? null : ValidLabelHref(Text(found[kHrefField]));
             labelHrefs[label] = href;
             return href;
@@ -372,10 +394,12 @@ namespace FWO.ExternalSystems.FirewallWrite
             JsonObject? ruleSet = (await FwoRuleSets(request)).FirstOrDefault(candidate => GuardicoreRulesets.AreSame(Text(candidate[kNameField]), name));
             if (ruleSet != null)
             {
-                return UpdateType(ruleSet) == kUpdateTypeDelete
-                    ? (null, RuleSetFailure(request, $"The rule set '{name}' is deleted in the draft policy of '{Management.Name}'; " +
-                        "provision or revert its deletion in the PCE first."))
-                    : (ruleSet, null);
+                if (UpdateType(ruleSet) == kUpdateTypeDelete)
+                {
+                    return (null, RuleSetFailure(request, $"The rule set '{name}' is deleted in the draft policy of '{Management.Name}'; " +
+                        "provision or revert its deletion in the PCE first."));
+                }
+                return await ScopeFailure(request, ruleSet, name) is FirewallStepResult wrongScope ? (null, wrongScope) : (ruleSet, null);
             }
             if ((await DraftRuleSets(request)).Exists(candidate => !IsOwned(candidate) && GuardicoreRulesets.AreSame(Text(candidate[kNameField]), name)))
             {
@@ -384,6 +408,45 @@ namespace FWO.ExternalSystems.FirewallWrite
             }
             return await CreateRuleSet(request, name);
         }
+
+        /// <summary>
+        /// The failed step if an existing FWO rule set does not have exactly the scope FWO creates it with (the App label of the
+        /// step, or all workloads for a step without scope), else null. Rules leave the App label out of their label actors and
+        /// write a group of only the App label as all workloads, so in a rule set of another scope (changed in the PCE, or
+        /// created before the App label of the app changed) they would apply to other workloads.
+        /// </summary>
+        private async Task<FirewallStepResult?> ScopeFailure(RenderedFirewallRequest request, JsonObject ruleSet, string name)
+        {
+            DynamicIpLabel? scopeLabel = request.Step.RulesetScope;
+            string? labelHref = scopeLabel == null ? null : await FindLabelHref(request, scopeLabel);
+            if (scopeLabel == null ? HasScope(ruleSet, null) : labelHref != null && HasScope(ruleSet, labelHref))
+            {
+                return null;
+            }
+            string expected = scopeLabel == null ? "all workloads" : $"the App label '{Shortened(scopeLabel.Name)}'";
+            return RuleSetFailure(request, $"The rule set '{name}' of '{Management.Name}' is not scoped to exactly {expected} (its scope was " +
+                "changed in the PCE, or the App label of the app changed). FWO leaves the App label out of the actors of its rules, so in " +
+                "this rule set they would apply to other workloads: set the scope back in the PCE, or delete the rule set.");
+        }
+
+        /// <summary>
+        /// Whether the rule set has a single scope, of only the label of the href (no exclusion), or an empty one for no href.
+        /// </summary>
+        private static bool HasScope(JsonObject ruleSet, string? labelHref)
+        {
+            if (ruleSet[kScopesField] is not JsonArray scopes || scopes.Count != 1 || scopes[0] is not JsonArray scope)
+            {
+                return false;
+            }
+            if (labelHref == null)
+            {
+                return scope.Count == 0;
+            }
+            return scope.Count == 1 && scope[0] is JsonObject entry && !IsExclusion(entry) && Text(entry[kLabelField]?[kHrefField]) == labelHref;
+        }
+
+        /// <summary>Whether a scope entry excludes its label instead of selecting it.</summary>
+        private static bool IsExclusion(JsonObject entry) => entry[kExclusionField] is JsonValue value && value.TryGetValue(out bool excluded) && excluded;
 
         /// <summary>Creates the rule set as FWO's, scoped to the App label of the step (created if missing).</summary>
         private async Task<(JsonObject? RuleSet, FirewallStepResult? Failure)> CreateRuleSet(RenderedFirewallRequest request, string name)

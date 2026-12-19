@@ -34,6 +34,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kToPortField = "to_port";
         private const int kTcpProtocol = 6;
         private const int kUdpProtocol = 17;
+        private const string kExtraScopeNotWritten = "a source outside the scope of the rule set needs an extra-scope rule, " +
+            "which the template would write as intra-scope rule restricted to the scope";
 
         /// <summary>Plans the steps of an access, rule_modify or rule_delete task of Illumio.</summary>
         private static List<FirewallWriteStep> PlanIllumioRules(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile, string marker)
@@ -82,7 +84,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             foreach ((IllumioActorSet consumer, IllumioActorSet provider) in consumers.SelectMany(consumer => providers.Select(provider => (consumer, provider))))
             {
                 string targetName = count == 1 ? marker : $"{marker} ({steps.Count + 1}/{count})";
-                FirewallWriteStep step = new(FirewallWriteOperation.RuleCreate) { TargetName = targetName, RulesetScope = scope };
+                FirewallWriteStep step = new(FirewallWriteOperation.RuleCreate) { TargetName = targetName, RulesetScope = scope, ConnectionRuleCount = count };
                 step.SetText(FirewallWritePlaceholders.RuleName, ruleset)
                     .SetText(FirewallWritePlaceholders.RuleComment, marker)
                     .SetText(FirewallWritePlaceholders.RuleAction, profile.AcceptAction)
@@ -90,6 +92,10 @@ namespace FWO.ExternalSystems.FirewallWrite
                     .SetJson(FirewallWritePlaceholders.RuleSources, consumer.ToJson())
                     .SetJson(FirewallWritePlaceholders.RuleDestinations, provider.ToJson())
                     .SetJson(FirewallWritePlaceholders.RuleUnscopedConsumers, consumer.NeedsUnscopedConsumers ? "true" : "false");
+                if (consumer.NeedsUnscopedConsumers)
+                {
+                    step.Require(FirewallWritePlaceholders.RuleUnscopedConsumers, kExtraScopeNotWritten);
+                }
                 steps.Add(step);
             }
             return steps;

@@ -75,8 +75,9 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// An allow rule of a modelled connection: the description is the connection marker, consumers are the source and
-        /// providers the destination (IP lists named by name, which the client replaces by their hrefs), the ingress services
-        /// hold protocol and ports. An intra-scope rule: the scope of the rule set does not restrict IP lists.
+        /// providers the destination (IP lists named by name and labels by key and value, which the client replaces by their
+        /// hrefs), the ingress services hold protocol and ports. unscoped_consumers makes the rule an extra-scope rule for
+        /// consumers of labels without the App label of the scope; IP lists are not restricted by the scope.
         /// </summary>
         private const string kRuleBody =
             """{"description":"@@RULE_COMMENT@@","enabled":true,"consumers":@@RULE_SOURCES@@,"providers":@@RULE_DESTINATIONS@@,"ingress_services":@@RULE_SERVICES@@,"unscoped_consumers":@@RULE_UNSCOPED_CONSUMERS@@,"resolve_labels_as":{"consumers":["workloads"],"providers":["workloads"]}}""";

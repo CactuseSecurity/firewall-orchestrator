@@ -32,6 +32,7 @@ namespace FWO.Test
         private const string kRuleSet = "APP-1";
         private const string kRuleSetHref = kRuleSetsPath + "/5";
         private const string kRuleHref = kRuleSetHref + "/sec_rules/7";
+        private const string kAppLabelHref = kLabelsPath + "/1";
 
         /// <summary>The ingress services of the access task: TCP 443 and UDP 53.</summary>
         private const string kServices = """[{"proto":6,"port":443},{"proto":17,"port":53}]""";
@@ -68,13 +69,22 @@ namespace FWO.Test
                 return ipList;
             }
 
+            /// <summary>
+            /// Adds a rule set; the FWO rule set of the app is scoped to its App label (app: APP-1), which the PCE then has,
+            /// as FWO creates it.
+            /// </summary>
             public JsonObject AddRuleSet(string name, string href, string? dataSet = "FWO", string? updateType = null, params JsonObject[] rules)
             {
+                bool isAppRuleSet = name == kRuleSet && dataSet == "FWO";
+                if (isAppRuleSet && !Labels.Exists(label => (string?)label["href"] == kAppLabelHref))
+                {
+                    Labels.Add(new JsonObject { ["href"] = kAppLabelHref, ["key"] = "app", ["value"] = kRuleSet });
+                }
                 JsonObject ruleSet = new()
                 {
                     ["href"] = href,
                     ["name"] = name,
-                    ["scopes"] = new JsonArray(new JsonArray()),
+                    ["scopes"] = isAppRuleSet ? AppScope() : new JsonArray(new JsonArray()),
                     ["rules"] = new JsonArray([.. rules]),
                     ["external_data_set"] = dataSet,
                     ["update_type"] = updateType
@@ -128,6 +138,9 @@ namespace FWO.Test
 
             private static string Query(RecordedFirewallRequest request, string name) => request.QueryParameters.GetValueOrDefault(name, "");
         }
+
+        /// <summary>The scope FWO gives the rule set of the app: its App label.</summary>
+        private static JsonArray AppScope() => new(new JsonArray(new JsonObject { ["label"] = new JsonObject { ["href"] = kAppLabelHref } }));
 
         private static FirewallWriteContext Context(GlobalDeviceSpecificSettings? settings = null) =>
             FirewallWriteTestSupport.Context(FirewallVendors.kIllumioManagement, settings) with
@@ -481,8 +494,10 @@ namespace FWO.Test
                 ["href"] = kRuleSetHref,
                 ["name"] = kRuleSet,
                 ["external_data_set"] = "FWO",
+                ["scopes"] = AppScope(),
                 ["rules"] = new JsonArray(WrittenRule(kRuleHref, kIpListsPath + "/18"))
             });
+            pce.Labels.Add(new JsonObject { ["href"] = kAppLabelHref, ["key"] = "app", ["value"] = kRuleSet });
             int jobPolls = 0;
             Func<RecordedFirewallRequest, RestResponse> answer = pce.Simulation.Handler;
             pce.Simulation.Handler = request => request switch
@@ -808,6 +823,163 @@ namespace FWO.Test
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.Message + string.Join(" ", result.Steps.Select(step => step.Message)), Does.Contain(expected));
                 Assert.That(pce.Simulation.Requests.Exists(request => request.Resource.Contains("/sec_rules", StringComparison.Ordinal)), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A rule of the label task as the PCE returns it: the consumers are OS: Linux (8) and the label of the given id, the
+        /// providers the providers IP list, an extra-scope rule.
+        /// </summary>
+        private static JsonObject LabelRule(string href, int secondLabelId, string services = """[{"proto":6,"port":443}]""")
+        {
+            JsonObject rule = WrittenRule(href, kIpListsPath + "/18");
+            rule["consumers"] = JsonNode.Parse($$$"""[{"label":{"href":"{{{kLabelsPath}}}/8"}},{"label":{"href":"{{{kLabelsPath}}}/{{{secondLabelId}}}"}}]""");
+            rule["unscoped_consumers"] = true;
+            rule["ingress_services"] = JsonNode.Parse(services);
+            return rule;
+        }
+
+        private static FirewallWriteContext LabelContext() => Context() with { LabelModellingMode = FWO.Data.Labelling.LabelModellingMode.AppBoundSide };
+
+        /// <summary>A connection written as two rules is found again: a repeated request writes nothing, whatever the order of the rules.</summary>
+        [Test]
+        public async Task RepeatedRequestOfSeveralRules_WritesNothing()
+        {
+            Pce pce = PceWithLabels(("OS", "Linux", 8), ("Stage", "Test", 10), ("Role", "Web", 11));
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, LabelRule(kRuleSetHref + "/sec_rules/21", 11), LabelRule(kRuleSetHref + "/sec_rules/20", 10));
+            ModifyFirewallResult result = await Write(pce, LabelTask(), LabelContext());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(Writes(pce), Is.Empty);
+                Assert.That(result.Steps.Where(step => step.Operation == FirewallWriteOperation.RuleCreate).Select(step => step.RuleUids!.Single()),
+                    Is.EqualTo(new List<string> { kOrg + "/sec_policy/active/rule_sets/5/sec_rules/20", kOrg + "/sec_policy/active/rule_sets/5/sec_rules/21" }));
+            });
+        }
+
+        /// <summary>
+        /// With several rules per connection, a rule step takes no rule that another step matches exactly: the rule of the
+        /// other combination stays as it is, and the step changes a rule of the same sides or creates its own.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task RuleOfAnotherCombination_IsNotRewritten(bool hasRuleOfTheSameSides)
+        {
+            Pce pce = PceWithLabels(("OS", "Linux", 8), ("Stage", "Test", 10), ("Role", "Web", 11), ("Role", "Db", 12));
+            List<JsonObject> rules = [LabelRule(kRuleSetHref + "/sec_rules/21", 11), LabelRule(kRuleSetHref + "/sec_rules/22", 12)];
+            if (hasRuleOfTheSameSides)
+            {
+                rules.Add(LabelRule(kRuleSetHref + "/sec_rules/20", 10, """[{"proto":6,"port":80}]"""));
+            }
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, [.. rules]);
+            ModifyFirewallResult result = await Write(pce, LabelTask(), LabelContext());
+
+            List<string> changed = [.. Writes(pce).Where(request => request.Method == Method.Put).Select(request => request.Resource)];
+            List<string> created = [.. Writes(pce).Where(request => request.Method == Method.Post && request.Resource.EndsWith("/sec_rules", StringComparison.Ordinal))
+                .Select(request => JsonNode.Parse(request.Body!)!["consumers"]!.ToJsonString())];
+            List<string> deleted = [.. Writes(pce).Where(request => request.Method == Method.Delete).Select(request => request.Resource)];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(changed, Is.EqualTo(hasRuleOfTheSameSides ? new List<string> { kRuleSetHref + "/sec_rules/20" } : []));
+                Assert.That(created, Is.EqualTo(hasRuleOfTheSameSides ? []
+                    : new List<string> { $$$"""[{"label":{"href":"{{{kLabelsPath}}}/8"}},{"label":{"href":"{{{kLabelsPath}}}/10"}}]""" }));
+                Assert.That(deleted, Is.EqualTo(new List<string> { kRuleSetHref + "/sec_rules/22" }));
+                Assert.That(result.Steps.Last(step => step.Operation == FirewallWriteOperation.RuleCreate).Message, Does.StartWith(FirewallWriteClient.kAlreadyPresentNote));
+            });
+        }
+
+        /// <summary>
+        /// Rules leave the App label out of their actors, so an FWO rule set whose scope is not exactly the App label (changed
+        /// in the PCE) fails the rule instead of getting rules that apply to other workloads.
+        /// </summary>
+        [TestCase($$$"""[[{"label":{"href":"{{{kLabelsPath}}}/9"}}]]""", false)]
+        [TestCase("""[[]]""", false)]
+        [TestCase($$$"""[[{"label":{"href":"{{{kAppLabelHref}}}"}}],[]]""", false)]
+        [TestCase($$$"""[[{"label":{"href":"{{{kAppLabelHref}}}"}},{"label":{"href":"{{{kLabelsPath}}}/9"}}]]""", false)]
+        [TestCase($$$"""[[{"label":{"href":"{{{kAppLabelHref}}}"},"exclusion":true}]]""", false)]
+        [TestCase($$"""[[{"label":{"href":"{{kAppLabelHref}}"},"exclusion":false}]]""", true)]
+        public async Task RuleSetOfAnotherScope_FailsTheRule(string scopes, bool fits)
+        {
+            Pce pce = PceWithLists();
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, WrittenRule(kRuleHref, kIpListsPath + "/18"))["scopes"] = JsonNode.Parse(scopes);
+            ModifyFirewallResult result = await Write(pce, AccessTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.EqualTo(fits), result.Message);
+                Assert.That(Writes(pce).Exists(request => request.Resource.Contains("/sec_rules", StringComparison.Ordinal)), Is.False);
+                if (!fits)
+                {
+                    Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                    Assert.That(Step(result, FirewallWriteOperation.RuleCreate).Message, Does.Contain("'APP-1' of '").And.Contain("is not scoped to exactly the App label 'app: APP-1'"));
+                }
+            });
+        }
+
+        /// <summary>An FWO rule set cannot be scoped to an App label the PCE does not have: the rule fails, and no label is created.</summary>
+        [Test]
+        public async Task RuleSetWhoseAppLabelIsMissing_FailsTheRule()
+        {
+            Pce pce = PceWithLists();
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, WrittenRule(kRuleHref, kIpListsPath + "/18"));
+            pce.Labels.Clear();
+            ModifyFirewallResult result = await Write(pce, AccessTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Step(result, FirewallWriteOperation.RuleCreate).Message, Does.Contain("is not scoped to exactly the App label"));
+                Assert.That(Writes(pce).Exists(request => request.Resource == kLabelsPath), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// The value filter of a label query matches parts of values: a full answer of 500 labels, which may lack the label
+        /// itself, is read again as job of the PCE.
+        /// </summary>
+        [Test]
+        public async Task LabelQueryWithAFullAnswer_IsReadAsJob()
+        {
+            Pce pce = PceWithLabels(("OS", "Linux", 8), ("Stage", "Test", 10), ("Role", "Web", 11));
+            List<JsonObject> similar = [.. Enumerable.Range(0, 500).Select(index => new JsonObject
+                { ["href"] = $"{kLabelsPath}/{1000 + index}", ["key"] = "OS", ["value"] = $"Linux-{index}" })];
+            List<JsonObject> allMatches = [.. similar.Select(label => label.DeepClone().AsObject()), .. pce.Labels.Where(label => (string?)label["key"] == "OS")
+                .Select(label => label.DeepClone().AsObject())];
+            int jobs = 0;
+            Func<RecordedFirewallRequest, RestResponse> answer = pce.Simulation.Handler;
+            pce.Simulation.Handler = request =>
+            {
+                bool osQuery = request.Resource == kLabelsPath && request.QueryParameters.GetValueOrDefault("key") == "OS";
+                if (osQuery && request.Headers.ContainsKey("Prefer"))
+                {
+                    jobs++;
+                    return new RestResponse(new RestRequest())
+                    {
+                        StatusCode = HttpStatusCode.Accepted,
+                        IsSuccessStatusCode = true,
+                        ResponseStatus = ResponseStatus.Completed,
+                        Content = "",
+                        Headers = [new HeaderParameter("Location", kOrg + "/jobs/78")]
+                    };
+                }
+                return osQuery ? FirewallWriteTestSupport.Ok(new JsonArray([.. similar]).ToJsonString()) : request switch
+                {
+                    { Resource: kOrg + "/jobs/78" } => FirewallWriteTestSupport.Ok($$$"""{"status":"done","result":{"href":"{{{kOrg}}}/datafiles/78"}}"""),
+                    { Resource: kOrg + "/datafiles/78" } => FirewallWriteTestSupport.Ok(new JsonArray([.. allMatches]).ToJsonString()),
+                    _ => answer(request)
+                };
+            };
+            ModifyFirewallResult result = await Write(pce, LabelTask(), LabelContext());
+
+            List<string> consumers = [.. pce.Simulation.Requests.Where(request => request.Method == Method.Post && request.Resource.EndsWith("/sec_rules", StringComparison.Ordinal))
+                .Select(request => JsonNode.Parse(request.Body!)!["consumers"]![0]!.ToJsonString())];
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(jobs, Is.EqualTo(1));
+                Assert.That(consumers, Is.EqualTo(new List<string> { $$$"""{"label":{"href":"{{{kLabelsPath}}}/8"}}""", $$$"""{"label":{"href":"{{{kLabelsPath}}}/8"}}""" }));
             });
         }
     }

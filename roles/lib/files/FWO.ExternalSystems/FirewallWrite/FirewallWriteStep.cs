@@ -68,6 +68,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public FWO.Data.Labelling.DynamicIpLabel? RulesetScope { get; init; }
 
+        /// <summary>
+        /// For a rule step of a vendor that writes a connection as several rules (Illumio: one rule per combination of actor
+        /// sets): the number of rule steps of the connection. With several, a step changes an existing rule of the connection
+        /// only if it has the same sides, as another step may match the other rules exactly.
+        /// </summary>
+        public int ConnectionRuleCount { get; init; } = 1;
+
         /// <summary>Sets a placeholder to a text value.</summary>
         public FirewallWriteStep SetText(string placeholder, string? value)
         {

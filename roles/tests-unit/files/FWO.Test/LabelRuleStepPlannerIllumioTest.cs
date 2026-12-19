@@ -195,6 +195,28 @@ namespace FWO.Test
                 Assert.That(rules.Select(rule => Value(rule, FirewallWritePlaceholders.RuleDestinations)).Distinct(),
                     Is.EqualTo(new List<string> { $$$"""[{"ip_list":{"name":"{{{kAppRole}}}"}}]""" }));
                 Assert.That(rules.TrueForAll(rule => rule.RulesetScope == new DynamicIpLabel("App", kAppId)), Is.True);
+                Assert.That(rules.TrueForAll(rule => rule.ConnectionRuleCount == 2), Is.True);
+                Assert.That(rules[0].RequiredPlaceholders, Is.Empty);
+                Assert.That(rules[1].RequiredPlaceholders.Keys, Is.EqualTo(new List<string> { FirewallWritePlaceholders.RuleUnscopedConsumers }));
+            });
+        }
+
+        /// <summary>A rule template without the placeholder of unscoped consumers fails an extra-scope rule instead of narrowing it to the scope.</summary>
+        [Test]
+        public void ExtraScopeRule_NeedsTheTemplateToSetUnscopedConsumers()
+        {
+            WfImplTask task = FirewallWriteTestSupport.Task(WfTaskType.access, [.. LabelGroup("Stage: Test", ElemFieldType.source, "Stage: Test"),
+                Group(kAppRole, ElemFieldType.destination), Service(kTcp, 22)]);
+            FirewallWriteStep rule = Rules(Plan(task, Context() with { AppLabelKey = "App" })).Single();
+            FirewallWriteDefault create = IllumioWriteDefaults.Operations[FirewallWriteOperation.RuleCreate];
+            string withoutPlaceholder = create.Template!.Replace(FirewallWritePlaceholders.RuleUnscopedConsumers, "false", StringComparison.Ordinal);
+
+            FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(() => FirewallTemplateRenderer.Render(rule, create.Endpoint, withoutPlaceholder));
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception!.Error.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
+                Assert.That(exception.Message, Does.Contain(FirewallWritePlaceholders.RuleUnscopedConsumers));
+                Assert.That(JsonNode.Parse(FirewallTemplateRenderer.Render(rule, create.Endpoint, create.Template).Body!)!["unscoped_consumers"]!.GetValue<bool>(), Is.True);
             });
         }
 
@@ -214,6 +236,7 @@ namespace FWO.Test
             {
                 Assert.That(rules, Has.Count.EqualTo(1));
                 Assert.That(rules[0].TargetName, Is.EqualTo(kMarker));
+                Assert.That(rules[0].ConnectionRuleCount, Is.EqualTo(1));
                 Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleSources),
                     Is.EqualTo("""[{"label":{"key":"OS","value":"Linux"}},{"label":{"key":"OS","value":"Windows"}}]"""));
                 Assert.That(Value(rules[0], FirewallWritePlaceholders.RuleDestinations), Is.EqualTo("""[{"actors":"ams"}]"""));

@@ -111,6 +111,12 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
+            if (await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             SetImplTaskEnv(implTask);
             ActImplTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActImplTask.StateId);
@@ -211,6 +217,7 @@ namespace FWO.Services.Workflow
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
                 || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask)
                 || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
                 return false;
@@ -258,7 +265,8 @@ namespace FWO.Services.Workflow
         {
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
-                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask))
             {
                 return;
             }

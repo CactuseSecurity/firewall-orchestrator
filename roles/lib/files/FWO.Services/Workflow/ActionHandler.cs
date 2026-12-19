@@ -222,6 +222,7 @@ namespace FWO.Services.Workflow
         private async Task PerformStateActions(List<WfStateAction> actions, StateActionEvents actionEvent, WfStatefulObject statefulObject,
             WfObjectScopes scope, StateActionExecutionContext context)
         {
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in actions.Where(IsActionInCurrentPhase))
             {
                 string stateText = actionEvent == StateActionEvents.OnLeave ? statefulObject.ChangedFrom().ToString() : statefulObject.StateId.ToString();
@@ -247,6 +248,7 @@ namespace FWO.Services.Workflow
         public async Task DoOwnerChangeActions(WfStatefulObject statefulObject, FwoOwner? owner, long ticketId)
         {
             List<WfStateAction> ownerChangeActions = GetRelevantActions(statefulObject, WfObjectScopes.None);
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in ownerChangeActions.Where(x => x.Event == StateActionEvents.OwnerChange.ToString()))
             {
                 await PerformAction(action, statefulObject, WfObjectScopes.None, owner, ticketId);
@@ -256,6 +258,7 @@ namespace FWO.Services.Workflow
         public async Task DoOnAssignmentActions(WfStatefulObject statefulObject, WfObjectScopes scope, string? userGrpDn)
         {
             List<WfStateAction> assignmentActions = GetAssignmentActions(statefulObject, scope);
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in assignmentActions.Where(x => x.Event == StateActionEvents.OnAssignment.ToString()))
             {
                 await PerformAction(action, statefulObject, scope, null, null, userGrpDn);

@@ -210,6 +210,10 @@ namespace FWO.Middleware.Server.Controllers
             WfHandler wfHandler = CreateWorkflowHandler(actionApiConnection, userConfig, phase, result);
             ApplyCallerIdentity(User, userConfig, wfHandler);
             wfHandler.userConfig.User.WorkflowVisibilityGroupIds = GetClaimIds(User, "x-hasura-workflow-visibility-groups").ToList();
+            // promotions of several tasks only move the tasks the caller can see
+            wfHandler.ActsForCaller = true;
+            ClaimsPrincipal caller = User;
+            wfHandler.CallerGroupResolver = () => ResolveCallerGroups(caller, actionApiConnection);
             if (!await InitWorkflowHandler(wfHandler, result))
             {
                 return result;
@@ -401,6 +405,14 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
+            // the page may have offered the button before the provisioning marked the task, see WfHandler.IsReadOnlyAsImplementedAutomatically;
+            // like there only in the implementation phase, e.g. a planner works on a marked task sent back to the planning
+            if (phase == WorkflowPhases.implementation && statefulObject is WfImplTask implTask && wfHandler.IsBeingImplementedAutomatically(implTask))
+            {
+                SetWarning(result, $"Action {parameters.ActionId} is refused: implementation task {implTask.Id} is being written to the firewall by FWO.");
+                return false;
+            }
+
             return true;
         }
 
@@ -554,6 +566,11 @@ namespace FWO.Middleware.Server.Controllers
                     parameters.NotificationPlaceholders);
             }
 
+            if (statefulObject is WfImplTask implTask)
+            {
+                // the UI may not write the mark of a task a person finished, so it is removed here, see WfHandler.PersistImplTaskState
+                await wfHandler.HandBackFinishedImplTask(implTask, actionTicketId ?? implTask.TicketId);
+            }
             MarkStateChanged(statefulObject, parameters.OldStateId, parameters.NewStateId, parameters.StateChangedByCreation);
             await wfHandler.ActionHandler!.DoStateChangeActions(statefulObject, scope, owner, actionTicketId, userGrpDn, parameters.NotificationPlaceholders);
             return true;
@@ -652,13 +669,23 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
+            List<string> userGroups = await ResolveCallerGroups(user, actionApiConnection);
+            return userGroups.Count > 0 && statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups));
+        }
+
+        /// <summary>
+        /// Resolves the ldap group memberships of the caller in the directory of the caller's local user
+        /// (GHSA-695m-f6mv-9g72). Every call costs an ldap round trip.
+        /// </summary>
+        /// <returns>The group dns; empty if the caller has no local user matching the token.</returns>
+        private async Task<List<string>> ResolveCallerGroups(ClaimsPrincipal user, ApiConnection actionApiConnection)
+        {
             UiUser? caller = await GetCallerLocalUser(user, actionApiConnection);
             if (caller == null)
             {
-                return false;
+                return [];
             }
-            List<string> userGroups = await new UserGroupResolver(ldaps).GetGroupsForUser(caller.Dn, caller.LdapConnection?.Id ?? 0);
-            return statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups));
+            return await new UserGroupResolver(ldaps).GetGroupsForUser(caller.Dn, caller.LdapConnection?.Id ?? 0);
         }
 
         /// <summary>

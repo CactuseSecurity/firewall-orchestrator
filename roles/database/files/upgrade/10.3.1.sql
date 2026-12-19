@@ -105,3 +105,82 @@ WHERE id_string IS NULL OR id_string = '';
 -- switch it on; new installations get it switched on (fworch-fill-config.sql)
 INSERT INTO config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'false', 0) ON CONFLICT DO NOTHING;
 INSERT INTO config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0) ON CONFLICT DO NOTHING;
+
+-- Report templates and archived reports keep JSON copies of owners and recertifications. 10.3.0 made
+-- next_recert_date and decomm_date calendar dates, but the copies still hold date-time readings, which
+-- the readers refuse (#6098). Keep the calendar day of the reading, as 10.3.0 did for the columns.
+-- report_json holds the export as a JSON string; a JSON value in its place is rewritten as well.
+-- The time part only takes the characters of a date-time reading: owner copies also hold additional_info,
+-- whose keys and values are free text. Free text there under one of these keys stays as it is; only a value
+-- that is a date-time reading itself is cut to its day as well. An escaped quote in such free text would
+-- otherwise end the match inside the string and break the JSON.
+-- An archived export can hold more than 256 M characters. A regular expression needs four bytes per
+-- character and fails on such a text (invalid memory alloc request size). So each text is split at the
+-- two keys without a regular expression, and the expression only sees the start of each part, where the
+-- reading follows its key. A text without the keys is only searched, and a row is only written if one of
+-- its readings was rewritten.
+DO $$
+DECLARE
+    owner_date_keys CONSTANT text[] := ARRAY['"next_recert_date"', '"decomm_date"'];
+    legacy_reading CONSTANT text := '^(\s*):(\s*)"(\d{4}-\d{2}-\d{2})T[0-9:.+Z-]*"';
+    calendar_day CONSTANT text := '\1:\2"\3"';
+    -- characters after a key that the reading must end in; a reading with its blanks is far shorter
+    reading_window CONSTANT integer := 100;
+    stored record;
+    archived json;
+    content text;
+    wrapped boolean;
+    owner_date_key text;
+    parts text[];
+    part_head text;
+    key_rewritten boolean;
+    row_rewritten boolean;
+BEGIN
+    -- only the ids are fetched in advance, every text is read and released one at a time
+    FOR stored IN
+        SELECT 'template' AS source, report_template_id::bigint AS id FROM report_template
+        UNION ALL
+        SELECT 'report', report_id FROM report
+    LOOP
+        IF stored.source = 'template' THEN
+            SELECT report_parameters::text, false INTO content, wrapped
+            FROM report_template WHERE report_template_id = stored.id;
+        ELSE
+            -- one statement per step, so that a large archive is not held several times at once
+            SELECT report_json INTO archived FROM report WHERE report_id = stored.id;
+            wrapped := json_typeof(archived) = 'string';
+            content := CASE WHEN wrapped THEN archived #>> '{}' ELSE archived::text END;
+            archived := NULL;
+        END IF;
+        CONTINUE WHEN content IS NULL;
+
+        row_rewritten := false;
+        FOREACH owner_date_key IN ARRAY owner_date_keys LOOP
+            CONTINUE WHEN strpos(content, owner_date_key) = 0;
+            -- the first part is the text before the first key, every further part starts right after a key
+            parts := string_to_array(content, owner_date_key);
+            key_rewritten := false;
+            FOR part_number IN 2 .. cardinality(parts) LOOP
+                part_head := left(parts[part_number], reading_window);
+                CONTINUE WHEN part_head !~ legacy_reading;
+                parts[part_number] := regexp_replace(part_head, legacy_reading, calendar_day)
+                    || substr(parts[part_number], reading_window + 1);
+                key_rewritten := true;
+            END LOOP;
+            IF key_rewritten THEN
+                content := array_to_string(parts, owner_date_key);
+                row_rewritten := true;
+            END IF;
+            parts := NULL;
+        END LOOP;
+        CONTINUE WHEN NOT row_rewritten;
+
+        IF stored.source = 'template' THEN
+            UPDATE report_template SET report_parameters = content::json WHERE report_template_id = stored.id;
+        ELSIF wrapped THEN
+            UPDATE report SET report_json = to_json(content) WHERE report_id = stored.id;
+        ELSE
+            UPDATE report SET report_json = content::json WHERE report_id = stored.id;
+        END IF;
+    END LOOP;
+END $$;

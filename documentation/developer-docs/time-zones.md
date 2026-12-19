@@ -49,6 +49,8 @@ After 30 failed attempts, the migration stops without changes. The error lists s
 
 A historical clock reading alone cannot identify the original offset during an autumn overlap. PostgreSQL uses its own zone rules for historical conversions. Hosts that changed zones, mixed writers, manual updates and multiple importer zones can leave ambiguous rows. Audit negative durations and known reference events after upgrading. The upgrade never clamps a duration to hide such discrepancies.
 
+Report templates and archived reports keep JSON copies of owners and recertifications. Up to 10.3.0 these copies held `next_recert_date` and `decomm_date` as date-time readings, which the calendar date type refuses. The 10.3.1 upgrade rewrites them in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading (#6098). When a column changes its type, also look for JSON copies of the object that holds it.
+
 ## Verify the clocks
 
 On every host run `timedatectl status` and check its synchronization service. On the database run `SHOW TimeZone` and `SELECT now(), current_setting('TimeZone')`. Run the latter through the Hasura SQL interface as an administrator to inspect its session. Compare instants with explicit offsets. The operating system zones can differ.

@@ -68,14 +68,15 @@ namespace FWO.Services.Modelling
 
         /// <summary>
         /// Whether a rule of a management that writes labels lies in another policy section than the one FWO writes its
-        /// rules to (Guardicore: Allow), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
+        /// rules to (Guardicore: Allow; Illumio: the allow rules), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
         /// so they are no implementation of a connection even if they carry its marker. A rule without rulebase name counts
         /// as inside.
         /// </summary>
         private static bool IsOutsideWrittenSection(Management mgt, Rule rule)
         {
             string rulebaseName = rule.Rulebase?.Name ?? "";
-            return WritesLabelRules(mgt) && rulebaseName.Length > 0 && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName);
+            return WritesLabelRules(mgt) && rulebaseName.Length > 0
+                && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
         }
 
         /// <summary>
@@ -87,7 +88,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private bool IsInTargetRuleset(Rule rule, ModellingConnection conn, Management mgt)
         {
-            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name);
+            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
             FwoOwner app = string.IsNullOrWhiteSpace(conn.App.ExtAppId) ? owner : conn.App;
             if (ruleset == null || string.IsNullOrWhiteSpace(app.ExtAppId))
             {

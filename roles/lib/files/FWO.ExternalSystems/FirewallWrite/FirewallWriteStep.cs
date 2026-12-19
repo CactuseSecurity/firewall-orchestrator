@@ -62,6 +62,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public List<string>? AssetAddresses { get; init; }
 
+        /// <summary>
+        /// For a rule step of a vendor whose rules lie in rule sets with a scope (Illumio): the label the rule set of the app
+        /// is scoped to if the step creates it (the App label of the app); null for the global scope and for other steps.
+        /// </summary>
+        public FWO.Data.Labelling.DynamicIpLabel? RulesetScope { get; init; }
+
         /// <summary>Sets a placeholder to a text value.</summary>
         public FirewallWriteStep SetText(string placeholder, string? value)
         {

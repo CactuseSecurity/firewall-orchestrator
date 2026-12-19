@@ -72,6 +72,17 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether rules with labels as sides are written to a management of the device type, see <see cref="FirewallVendorProfile.WritesLabelRules"/>.</summary>
         public static bool WritesLabelRules(int deviceTypeId) => Has(deviceTypeId, profile => profile.WritesLabelRules);
 
+        /// <summary>
+        /// Name the importer gives the rulebases of the allow rules of a management of the device type that writes label
+        /// rules, see <see cref="FirewallVendorProfile.AllowRulebaseName"/>; the Guardicore name for all other device types.
+        /// </summary>
+        public static string AllowRulebaseName(int deviceTypeId)
+        {
+            FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);
+            string? name = vendor == FirewallVendor.Unsupported ? null : FirewallVendorProfile.For(vendor).AllowRulebaseName;
+            return name ?? GuardicoreWriteDefaults.kAllowRulebaseName;
+        }
+
         /// <summary>Whether the App label of an app is assigned to its hosts on a management of the device type, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
         public static bool AssignsAppLabels(int deviceTypeId) => Has(deviceTypeId, profile => profile.AssignsAppLabels);
 

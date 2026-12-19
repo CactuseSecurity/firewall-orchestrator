@@ -633,17 +633,17 @@ namespace FWO.Test
             });
         }
 
-        /// <summary>Rules come with #5933: until then an access task is refused before anything is sent.</summary>
+        /// <summary>Rules are written for modelled connections only: an access task without connection marker is refused before anything is sent.</summary>
         [Test]
-        public async Task RuleTasks_AreNotWrittenYet()
+        public async Task RuleTasksWithoutConnection_AreRefused()
         {
             FirewallSimulation simulation = Simulation();
             ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.access, Member("10.0.0.1")));
 
             Assert.Multiple(() =>
             {
-                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
-                Assert.That(result.Message, Does.Contain("Rules cannot be written to Illumio yet"));
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
+                Assert.That(result.Message, Does.Contain("rules are only written for modelled connections"));
                 Assert.That(simulation.Requests, Is.Empty);
             });
         }

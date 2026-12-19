@@ -115,6 +115,8 @@ namespace FWO.Test
     internal sealed class SimulatedIllumioWriteClient(Management management, FirewallSimulation simulation) : IllumioWriteClient(management, true)
     {
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+
+        protected override Task WaitBeforeNextPoll() => Task.CompletedTask;
     }
 
     internal sealed class SimulatedFirewallWriteClientFactory(FirewallSimulation simulation) : IFirewallWriteClientFactory
@@ -135,7 +137,10 @@ namespace FWO.Test
                 {
                     KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
                 },
-                FirewallVendor.Illumio => new SimulatedIllumioWriteClient(context.Management, simulation),
+                FirewallVendor.Illumio => new SimulatedIllumioWriteClient(context.Management, simulation)
+                {
+                    KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
+                },
                 _ => throw new NotSupportedException()
             };
         }

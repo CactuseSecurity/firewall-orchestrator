@@ -59,13 +59,19 @@ namespace FWO.ExternalSystems.FirewallWrite
             AssignsAppLabels = true,
             WritesRules = true,
             NewRulesNeedPosition = false,
-            RuleEnabledField = kEnabledField
+            RuleEnabledField = kEnabledField,
+            AllowRulebaseName = GuardicoreWriteDefaults.kAllowRulebaseName
         };
-        // rules (#5933) and App labels on workloads (#5935) follow
+        // labels as rule sides (#5934) and App labels on workloads (#5935) follow
         private static readonly FirewallVendorProfile Illumio = new("All Services", "allow", "deny", "", "", false, true)
         {
             IsHostBased = true,
-            NewRulesNeedPosition = false
+            WritesLabelRules = true,
+            WritesRules = true,
+            WritesAllProtocolsInOneRule = true,
+            NewRulesNeedPosition = false,
+            RuleEnabledField = kEnabledField,
+            AllowRulebaseName = IllumioWriteDefaults.kAllowRulebaseName
         };
 
         /// <summary>Whether a '/' in a name is escaped as "\/" where the name is part of a JSON-RPC url (FortiManager).</summary>
@@ -91,17 +97,31 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Whether rules are written with labels and address sets as sides, all rules of a modelled connection with one
-        /// task, found again by the connection marker in their comment (Guardicore).
+        /// task, found again by the connection marker in their comment (Guardicore) or description (Illumio), in the ruleset
+        /// (rule set) of the app of the connection, see <see cref="GuardicoreRulesets"/>.
         /// </summary>
         public bool WritesLabelRules { get; init; }
+
+        /// <summary>
+        /// Whether one rule holds all protocols and ports of a modelled connection (Illumio: ingress services of their own
+        /// protocol each). Guardicore applies all ports of a rule to all its protocols, so it gets one rule per protocol.
+        /// </summary>
+        public bool WritesAllProtocolsInOneRule { get; init; }
+
+        /// <summary>
+        /// Name the importer gives the rulebases of the allow rules of a vendor that writes label rules, followed by the
+        /// ruleset (Guardicore "04 Allow APP-1234", Illumio "3 Allow APP-1234"): FWO writes its rules there only. Null for
+        /// other vendors.
+        /// </summary>
+        public string? AllowRulebaseName { get; init; }
 
         /// <summary>Whether the App label of an app is assigned to the hosts of its app servers (Guardicore: assets).</summary>
         public bool AssignsAppLabels { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule
-        /// positioning, and Guardicore, whose rules are written to the Allow section; the rules of other vendors are left
-        /// to a person.
+        /// positioning, Guardicore, whose rules are written to the Allow section, and Illumio, whose rules are written to
+        /// the rule set of the app; the rules of other vendors are left to a person.
         /// </summary>
         public bool WritesRules { get; init; }
 
@@ -114,8 +134,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         public string? RuleEnabledField { get; init; }
 
         /// <summary>
-        /// Whether a new rule is only written with a calculated position. Not for Guardicore: the order of the rules within
-        /// its Allow section does not matter.
+        /// Whether a new rule is only written with a calculated position. Not for Guardicore and Illumio: the order of the
+        /// allow rules does not matter.
         /// </summary>
         public bool NewRulesNeedPosition { get; init; } = true;
 

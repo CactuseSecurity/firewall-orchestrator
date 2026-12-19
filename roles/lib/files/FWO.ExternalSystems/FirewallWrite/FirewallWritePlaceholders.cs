@@ -117,8 +117,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const string Location = "@@LOCATION@@";
         public const string LabelId = "@@LABEL_ID@@";
         public const string RuleId = "@@RULE_ID@@";
+        public const string RulesetId = "@@RULESET_ID@@";
 
         /// <summary>Placeholders that only the vendor client can resolve, because they need data read from the firewall.</summary>
-        public static IReadOnlyList<string> RuntimePlaceholders { get; } = new List<string> { ObjectUuid, MergedMembers, Location, LabelId, RuleId }.AsReadOnly();
+        public static IReadOnlyList<string> RuntimePlaceholders { get; } = new List<string> { ObjectUuid, MergedMembers, Location, LabelId, RuleId, RulesetId }.AsReadOnly();
     }
 }

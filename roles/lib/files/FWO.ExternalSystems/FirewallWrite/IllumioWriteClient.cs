@@ -30,18 +30,20 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// deletion that is to be deleted; an FWO IP list pending deletion that is to be written or renamed is restored by
     /// reverting its deletion first.</item>
     /// </list>
-    /// All changes go to the draft policy. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists the
-    /// session changed or found pending (change_subset), and <see cref="Discard"/> reverts their draft changes after an error.
-    /// So pending draft changes of FWO's IP lists, also those made by others, are provisioned or reverted with the task;
-    /// drafts of IP lists FWO did not create are never provisioned.
+    /// Rules are written to the rule sets of the apps, see the rule part of the client (IllumioWriteClientRules.cs).
+    /// All changes go to the draft policy. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists and
+    /// rule sets the session changed or found pending (change_subset), and <see cref="Discard"/> reverts their draft changes
+    /// after an error. So pending draft changes of FWO's IP lists and rule sets, also those made by others, are provisioned
+    /// or reverted with the task; drafts of IP lists and rule sets FWO did not create are never provisioned.
     /// </summary>
-    public class IllumioWriteClient : FirewallWriteClient
+    public partial class IllumioWriteClient : FirewallWriteClient
     {
         private const string kVendor = "Illumio";
         private const string kLogCategory = "Firewall Write";
         private const string kOrgPathPrefix = "/orgs/";
         private const string kChangeSubsetField = "change_subset";
         private const string kIpListsField = "ip_lists";
+        private const string kRuleSetsField = "rule_sets";
         private const string kHrefField = "href";
         private const string kNameField = "name";
         private const string kRangesField = "ip_ranges";
@@ -59,6 +61,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private readonly string orgPath;
         private readonly string ipListPathPrefix;
         private readonly List<string> changedIpLists = [];
+        private readonly List<string> changedRuleSets = [];
         private string authorization = "";
 
         /// <summary>Creates a client for the management's host and org.</summary>
@@ -72,6 +75,11 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>The IP lists (draft hrefs) the session changed or found pending, and has not provisioned yet.</summary>
         public IReadOnlyList<string> ChangedIpLists => changedIpLists;
+
+        /// <summary>The rule sets (draft hrefs) the session changed or found pending, and has not provisioned yet.</summary>
+        public IReadOnlyList<string> ChangedRuleSets => changedRuleSets;
+
+        private int ChangeCount => changedIpLists.Count + changedRuleSets.Count;
 
         /// <summary>
         /// Returns the org of a management: its config path, org 1 if that is empty.
@@ -123,23 +131,26 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 FirewallWriteOperation.LabelWrite => await WriteIpList(request),
                 FirewallWriteOperation.LabelDelete => await DeleteIpList(request),
+                FirewallWriteOperation.RuleCreate => await WriteRule(request),
+                FirewallWriteOperation.RuleDelete => await DeleteOtherRules(request),
                 FirewallWriteOperation.Publish => await Provision(request),
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported, $"{request.Operation} is not supported for {kVendor}.")
             };
         }
 
-        /// <summary>Reverts the draft changes of the IP lists the session changed and did not provision.</summary>
+        /// <summary>Reverts the draft changes of the IP lists and rule sets the session changed and did not provision.</summary>
         public override async Task Discard()
         {
-            if (changedIpLists.Count == 0)
+            if (ChangeCount == 0)
             {
                 return;
             }
-            RestResponse response = await SendAuthenticated(RevertRequest(changedIpLists));
+            RestResponse response = await SendAuthenticated(RevertRequest(changedIpLists, changedRuleSets));
             if (response.IsSuccessful)
             {
-                Log.WriteInfo(kLogCategory, $"Reverted the draft changes of {changedIpLists.Count} IP list(s) on '{Management.Name}'.");
+                Log.WriteInfo(kLogCategory, $"Reverted the draft changes of {changedIpLists.Count} IP list(s) and {changedRuleSets.Count} rule set(s) on '{Management.Name}'.");
                 changedIpLists.Clear();
+                changedRuleSets.Clear();
                 return;
             }
             Log.WriteWarning(kLogCategory, $"Reverting the draft changes on '{Management.Name}' failed: {(int)response.StatusCode} {FirewallWriteErrors.NativeMessage(response)}");
@@ -239,7 +250,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private async Task<FirewallStepResult?> RevertDeletion(RenderedFirewallRequest request, JsonObject ipList, string name)
         {
             string href = ValidIpListHref(Text(ipList[kHrefField]));
-            RestResponse response = await SendAuthenticated(RevertRequest([href]));
+            RestResponse response = await SendAuthenticated(RevertRequest([href], []));
             if (response.IsSuccessful)
             {
                 Log.WriteInfo(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}': reverted the pending draft deletion of the IP list '{name}'.");
@@ -341,51 +352,64 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Provisions the IP lists the session changed or found pending, and nothing else: drafts of IP lists FWO did not
-        /// create stay unprovisioned. Without changes there is nothing to provision.
+        /// Provisions the IP lists and rule sets the session changed or found pending, and nothing else: drafts of IP lists
+        /// and rule sets FWO did not create stay unprovisioned. Without changes there is nothing to provision.
         /// </summary>
         private async Task<FirewallStepResult> Provision(RenderedFirewallRequest request)
         {
-            if (changedIpLists.Count == 0)
+            if (ChangeCount == 0)
             {
-                return Succeeded(request, "Nothing to provision: the task changed no IP list.");
+                return Succeeded(request, "Nothing to provision: the task changed no IP list and no rule.");
             }
             JsonObject body = ParseJson(request.Body) as JsonObject ?? [];
-            body[kChangeSubsetField] = ChangeSubset();
+            body[kChangeSubsetField] = ChangeSubset(changedIpLists, changedRuleSets);
             request.Body = body.ToJsonString();
             (RestResponse response, FirewallStepResult result) = await Send(request);
             if (result.Success)
             {
                 string version = Text(ParseJson(response.Content)?["version"]);
-                Log.WriteInfo(kLogCategory, $"Provisioned {changedIpLists.Count} IP list(s) on '{Management.Name}' as policy version {version}.");
+                Log.WriteInfo(kLogCategory, $"Provisioned {changedIpLists.Count} IP list(s) and {changedRuleSets.Count} rule set(s) on '{Management.Name}' as policy version {version}.");
                 changedIpLists.Clear();
+                changedRuleSets.Clear();
             }
             return result;
         }
 
-        /// <summary>Returns the change subset of the IP lists the session changed or found pending.</summary>
-        private JsonObject ChangeSubset() => ChangeSubset(changedIpLists);
-
-        /// <summary>Returns the change subset (<c>{"ip_lists":[{"href":...}]}</c>) of the IP lists, for provision and revert.</summary>
-        private static JsonObject ChangeSubset(List<string> hrefs)
+        /// <summary>
+        /// Returns the change subset (<c>{"ip_lists":[{"href":...}],"rule_sets":[{"href":...}]}</c>) of the IP lists and rule
+        /// sets, for provision and revert; a kind without objects is left out.
+        /// </summary>
+        private static JsonObject ChangeSubset(List<string> ipListHrefs, List<string> ruleSetHrefs)
         {
-            JsonArray ipLists = [.. hrefs.Select(href => (JsonNode?)new JsonObject { [kHrefField] = href })];
-            return new JsonObject { [kIpListsField] = ipLists };
+            JsonObject changeSubset = [];
+            if (ipListHrefs.Count > 0)
+            {
+                changeSubset[kIpListsField] = HrefList(ipListHrefs);
+            }
+            if (ruleSetHrefs.Count > 0)
+            {
+                changeSubset[kRuleSetsField] = HrefList(ruleSetHrefs);
+            }
+            return changeSubset;
         }
 
-        /// <summary>Returns the call that reverts the draft changes of the IP lists.</summary>
-        private RestRequest RevertRequest(List<string> hrefs)
+        private static JsonArray HrefList(List<string> hrefs) => [.. hrefs.Select(href => (JsonNode?)new JsonObject { [kHrefField] = href })];
+
+        /// <summary>Returns the call that reverts the draft changes of the IP lists and rule sets.</summary>
+        private RestRequest RevertRequest(List<string> ipListHrefs, List<string> ruleSetHrefs)
         {
             RestRequest request = new(orgPath + IllumioWriteDefaults.kRevertPath, Method.Put);
-            request.AddStringBody(new JsonObject { [kChangeSubsetField] = ChangeSubset(hrefs) }.ToJsonString(), ContentType.Json);
+            request.AddStringBody(new JsonObject { [kChangeSubsetField] = ChangeSubset(ipListHrefs, ruleSetHrefs) }.ToJsonString(), ContentType.Json);
             return request;
         }
 
-        private void Track(string href)
+        private void Track(string href) => Track(changedIpLists, href);
+
+        private static void Track(List<string> changed, string href)
         {
-            if (href.Length > 0 && !changedIpLists.Contains(href))
+            if (href.Length > 0 && !changed.Contains(href))
             {
-                changedIpLists.Add(href);
+                changed.Add(href);
             }
         }
 

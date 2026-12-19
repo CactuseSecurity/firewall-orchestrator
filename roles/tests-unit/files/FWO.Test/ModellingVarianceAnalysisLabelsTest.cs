@@ -163,7 +163,7 @@ namespace FWO.Test
 
         /// <summary>
         /// Illumio writes the groups as IP lists named like the labels: the same group tasks are requested, compared by
-        /// address, obsolete ones deleted. Rules are still requested, to be implemented manually until #5933.
+        /// address, obsolete ones deleted. Rules are requested as well (written by the Illumio rule writer, #5933).
         /// </summary>
         [Test]
         public async Task Request_ForIllumio_RequestsTheGroupsAsLabelNamedIpLists()

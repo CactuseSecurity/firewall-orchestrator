@@ -12,6 +12,14 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// created. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists the task changed or found with
     /// a pending draft change (the client adds them as change_subset), so that drafts of IP lists FWO did not create stay
     /// unprovisioned.
+    /// Rules of modelled connections are written to the draft rule set of the app (named like the Guardicore rulesets, see
+    /// <see cref="GuardicoreRulesets"/>, scoped to the App label of the app, created as FWO's if missing), one rule per
+    /// connection with its marker as description, see <see cref="IllumioWriteClient"/>:
+    /// <see cref="FirewallWriteOperation.RuleCreate"/> creates the rule in the rule set (an existing rule of the connection
+    /// is changed by PUT on its href with the same body), <see cref="FirewallWriteOperation.RuleDelete"/> deletes a rule by
+    /// the ids of its rule set and itself, which the client looks up. Rules take no addresses, so the addresses of a rule side
+    /// go to an IP list of the rule (see <see cref="AddressListName"/>); app roles, app zones and network areas are their IP
+    /// lists. The rule sides name IP lists by name, which the client replaces by their hrefs.
     /// </summary>
     public static class IllumioWriteDefaults
     {
@@ -27,6 +35,30 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Path that reverts the draft changes of a change subset (PUT), relative to the org.</summary>
         public const string kRevertPath = "/sec_policy/delete";
 
+        /// <summary>Path of the rule sets of the draft policy, relative to the org; their rules are returned with them.</summary>
+        public const string kRuleSetsPath = "/sec_policy/draft/rule_sets";
+
+        /// <summary>Path of the labels, relative to the org; labels have no draft, a new label applies at once.</summary>
+        public const string kLabelsPath = "/labels";
+
+        /// <summary>
+        /// Key of the App label that scopes the rule set of an app if no App label key is configured (appLabelKey): the app
+        /// dimension of Illumio.
+        /// </summary>
+        public const string kAppLabelKey = "app";
+
+        /// <summary>
+        /// Name the importer gives the rulebases of the allow rules, followed by the rule set (e.g. "3 Allow APP-1234"), see
+        /// normalize_rule_set of the Illumio importer.
+        /// </summary>
+        public const string kAllowRulebaseName = "3 Allow";
+
+        /// <summary>Ending of the name of the IP list holding the addresses of the consumers of a rule.</summary>
+        public const string kConsumersListSuffix = " consumers";
+
+        /// <summary>Ending of the name of the IP list holding the addresses of the providers of a rule.</summary>
+        public const string kProvidersListSuffix = " providers";
+
         /// <summary>External data set by which FWO marks the IP lists it created; only these are changed and deleted.</summary>
         public const string kExternalDataSet = "FWO";
 
@@ -41,13 +73,31 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private const string kProvisionBody = """{"update_description":"FWO ticket @@TICKET_ID@@, task @@TASK_NUMBER@@"}""";
 
+        /// <summary>
+        /// An allow rule of a modelled connection: the description is the connection marker, consumers are the source and
+        /// providers the destination (IP lists named by name, which the client replaces by their hrefs), the ingress services
+        /// hold protocol and ports. An intra-scope rule: the scope of the rule set does not restrict IP lists.
+        /// </summary>
+        private const string kRuleBody =
+            """{"description":"@@RULE_COMMENT@@","enabled":true,"consumers":@@RULE_SOURCES@@,"providers":@@RULE_DESTINATIONS@@,"ingress_services":@@RULE_SERVICES@@,"unscoped_consumers":false,"resolve_labels_as":{"consumers":["workloads"],"providers":["workloads"]}}""";
+
         /// <summary>Shipped calls per operation.</summary>
         public static IReadOnlyDictionary<FirewallWriteOperation, FirewallWriteDefault> Operations { get; } =
             new Dictionary<FirewallWriteOperation, FirewallWriteDefault>
             {
                 { FirewallWriteOperation.LabelWrite, new($"POST {kIpListsPath}", kIpListCreateBody) },
                 { FirewallWriteOperation.LabelDelete, new($"DELETE {kIpListsPath}/@@LABEL_ID@@", "") },
+                { FirewallWriteOperation.RuleCreate, new($"POST {kRuleSetsPath}/@@RULESET_ID@@/sec_rules", kRuleBody) },
+                { FirewallWriteOperation.RuleDelete, new($"DELETE {kRuleSetsPath}/@@RULESET_ID@@/sec_rules/@@RULE_ID@@", "") },
                 { FirewallWriteOperation.Publish, new($"POST {kProvisionPath}", kProvisionBody) }
             };
+
+        /// <summary>
+        /// Name of the IP list holding the addresses (app servers, networks) of one side of the rule of a connection, e.g.
+        /// "FWOC12 consumers": rules take no addresses. The list belongs to the rule and is deleted with it.
+        /// </summary>
+        /// <param name="marker">Connection marker, e.g. "FWOC12".</param>
+        /// <param name="consumers">True for the consumers (source), false for the providers (destination).</param>
+        public static string AddressListName(string marker, bool consumers) => marker + (consumers ? kConsumersListSuffix : kProvidersListSuffix);
     }
 }

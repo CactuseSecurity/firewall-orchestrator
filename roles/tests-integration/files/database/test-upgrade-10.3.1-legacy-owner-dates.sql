@@ -6,25 +6,28 @@ BEGIN;
 CREATE TEMP TABLE legacy_fixture (name text PRIMARY KEY, template_id integer, report_id bigint) ON COMMIT DROP;
 
 -- Templates: copies of the owner in all three places of the modelling filter, with and without blanks,
--- offsets and fractions. Instants such as last_recertified and report_time stay date-times.
+-- offsets and fractions. Instants such as last_recertified and report_time stay date-times. Free text in
+-- additional_info under the same keys stays as it is, also with an escaped quote; only a value that is a
+-- date-time reading itself would be cut to its day.
 WITH template AS (
     INSERT INTO report_template (report_template_name, report_filter, report_parameters) VALUES
-        ('fwo-test-6098-legacy', '', '{"report_type":24,"time_filter":{"report_time":"2026-07-10T10:00:00"},"modelling_filter":{"selectedOwners":[{"id":1,"name":"App 1","last_recertified":"2026-01-13T17:00:37.794074","next_recert_date":"2027-01-13T17:00:37.794074","decomm_date":null}],"selectedOwner":{"id":1,"next_recert_date":"2027-01-13T17:00:37.794074","decomm_date":"2026-12-31T00:00:00"},"selectedTemplateOwner":{"id":2,"next_recert_date" : "2027-02-01T00:00:00+01:00","decomm_date":"2027-03-01T23:30:00Z"}}}'),
+        ('fwo-test-6098-legacy', '', '{"report_type":24,"time_filter":{"report_time":"2026-07-10T10:00:00"},"modelling_filter":{"selectedOwners":[{"id":1,"name":"App 1","last_recertified":"2026-01-13T17:00:37.794074","next_recert_date":"2027-01-13T17:00:37.794074","decomm_date":null,"additional_info":{"decomm_date":"2026-06-30T00:00 \"planned\"","next_recert_date":"2026-06-30T00:00 planned"}}],"selectedOwner":{"id":1,"next_recert_date":"2027-01-13T17:00:37.794074","decomm_date":"2026-12-31T00:00:00"},"selectedTemplateOwner":{"id":2,"next_recert_date" : "2027-02-01T00:00:00+01:00","decomm_date":"2027-03-01T23:30:00Z"}}}'),
         ('fwo-test-6098-current', '', '{"modelling_filter":{"selectedOwners":[{"id":1,"next_recert_date":"2027-01-13","decomm_date":null}]}}'),
         ('fwo-test-6098-empty', '', NULL)
     RETURNING report_template_id, report_template_name
 )
 INSERT INTO legacy_fixture (name, template_id) SELECT report_template_name, report_template_id FROM template;
 
--- Archived reports: the export as a JSON string (owner and rule recertification copies, escaped text kept),
--- a JSON value in its place, and a string without owner dates (ticket deadlines are not read back).
+-- Archived reports: the export as a JSON string (owner and rule recertification copies, escaped text and
+-- free text in additional_info kept), a JSON value in its place, and a string without owner dates (ticket
+-- deadlines are not read back).
 WITH report_owner AS (
     INSERT INTO uiuser (uiuser_username, uuid) VALUES ('fwo-test-6098', 'uid=fwo-test-6098') RETURNING uiuser_id
 ), archived AS (
     INSERT INTO report (report_name, report_owner_id, report_json)
     SELECT fixture.name, report_owner.uiuser_id, fixture.content
     FROM report_owner, (VALUES
-        ('fwo-test-6098-string', to_json(E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13T17:00:37.794074",\n      "decomm_date": null\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05T00:00:00"}]}}]}]\n  }\n]'::text)),
+        ('fwo-test-6098-string', to_json(E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13T17:00:37.794074",\n      "decomm_date": null,\n      "additional_info": {"decomm_date": "2026-06-30T00:00 \\"planned\\""}\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05T00:00:00"}]}}]}]\n  }\n]'::text)),
         ('fwo-test-6098-value', '[{"Owner":{"id":1,"next_recert_date":"2027-01-13T17:00:37","decomm_date":"2027-06-30T00:00:00"}}]'::json),
         ('fwo-test-6098-untouched', to_json('[{"Tickets":[{"ticket_deadline":"2026-07-14T23:59:00"}]}]'::text))
     ) AS fixture(name, content)
@@ -49,7 +52,7 @@ DECLARE
     actual text;
 BEGIN
     SELECT report_parameters::text INTO actual FROM report_template WHERE report_template_name = 'fwo-test-6098-legacy';
-    IF actual <> '{"report_type":24,"time_filter":{"report_time":"2026-07-10T10:00:00"},"modelling_filter":{"selectedOwners":[{"id":1,"name":"App 1","last_recertified":"2026-01-13T17:00:37.794074","next_recert_date":"2027-01-13","decomm_date":null}],"selectedOwner":{"id":1,"next_recert_date":"2027-01-13","decomm_date":"2026-12-31"},"selectedTemplateOwner":{"id":2,"next_recert_date" : "2027-02-01","decomm_date":"2027-03-01"}}}' THEN
+    IF actual <> '{"report_type":24,"time_filter":{"report_time":"2026-07-10T10:00:00"},"modelling_filter":{"selectedOwners":[{"id":1,"name":"App 1","last_recertified":"2026-01-13T17:00:37.794074","next_recert_date":"2027-01-13","decomm_date":null,"additional_info":{"decomm_date":"2026-06-30T00:00 \"planned\"","next_recert_date":"2026-06-30T00:00 planned"}}],"selectedOwner":{"id":1,"next_recert_date":"2027-01-13","decomm_date":"2026-12-31"},"selectedTemplateOwner":{"id":2,"next_recert_date" : "2027-02-01","decomm_date":"2027-03-01"}}}' THEN
         RAISE EXCEPTION 'upgrade 10.3.1: unexpected template after the rewrite: %', actual;
     END IF;
     IF (SELECT report_parameters::text FROM report_template WHERE report_template_name = 'fwo-test-6098-current')
@@ -60,7 +63,7 @@ BEGIN
 
     SELECT report_json #>> '{}' INTO actual FROM report JOIN legacy_fixture USING (report_id)
     WHERE name = 'fwo-test-6098-string' AND json_typeof(report_json) = 'string';
-    IF actual IS DISTINCT FROM E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13",\n      "decomm_date": null\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05"}]}}]}]\n  }\n]' THEN
+    IF actual IS DISTINCT FROM E'[\n  {\n    "Owner": {\n      "id": 1,\n      "name": "Caf\\u00E9 \\"1\\"",\n      "last_recertified": "2026-01-13T17:00:37.794074",\n      "next_recert_date": "2027-01-13",\n      "decomm_date": null,\n      "additional_info": {"decomm_date": "2026-06-30T00:00 \\"planned\\""}\n    },\n    "UnmodelledRules": [{"rules": [{"rule_metadatum": {"recertification": [{"next_recert_date": "2027-05-05"}]}}]}]\n  }\n]' THEN
         RAISE EXCEPTION 'upgrade 10.3.1: unexpected archived JSON string after the rewrite: %', actual;
     END IF;
     IF (SELECT report_json::text FROM report JOIN legacy_fixture USING (report_id) WHERE name = 'fwo-test-6098-value')

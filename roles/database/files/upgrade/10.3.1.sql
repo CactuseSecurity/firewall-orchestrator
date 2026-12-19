@@ -104,9 +104,13 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('modTimeObjec
 -- next_recert_date and decomm_date calendar dates, but the copies still hold date-time readings, which
 -- the readers refuse (#6098). Keep the calendar day of the reading, as 10.3.0 did for the columns.
 -- report_json holds the export as a JSON string; a JSON value in its place is rewritten as well.
+-- The time part only takes the characters of a date-time reading: owner copies also hold additional_info,
+-- whose keys and values are free text. Free text there under one of these keys stays as it is; only a value
+-- that is a date-time reading itself is cut to its day as well. An escaped quote in such free text would
+-- otherwise end the match inside the string and break the JSON.
 DO $$
 DECLARE
-    legacy_reading CONSTANT text := '"(next_recert_date|decomm_date)"(\s*):(\s*)"(\d{4}-\d{2}-\d{2})T[^"]*"';
+    legacy_reading CONSTANT text := '"(next_recert_date|decomm_date)"(\s*):(\s*)"(\d{4}-\d{2}-\d{2})T[0-9:.+Z-]*"';
     calendar_day CONSTANT text := '"\1"\2:\3"\4"';
 BEGIN
     UPDATE report_template

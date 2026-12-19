@@ -62,11 +62,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             RuleEnabledField = kEnabledField,
             AllowRulebaseName = GuardicoreWriteDefaults.kAllowRulebaseName
         };
-        // App labels on workloads (#5935) follow
         private static readonly FirewallVendorProfile Illumio = new("All Services", "allow", "deny", "", "", false, true)
         {
             IsHostBased = true,
             WritesLabelRules = true,
+            AssignsAppLabels = true,
+            HostsHoldOneLabelPerKey = true,
+            AppLabelScopesRuleSets = true,
             WritesRules = true,
             WritesAllProtocolsInOneRule = true,
             NewRulesNeedPosition = false,
@@ -115,8 +117,21 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public string? AllowRulebaseName { get; init; }
 
-        /// <summary>Whether the App label of an app is assigned to the hosts of its app servers (Guardicore: assets).</summary>
+        /// <summary>Whether the App label of an app is assigned to the hosts of its app servers (Guardicore: assets, Illumio: workloads).</summary>
         public bool AssignsAppLabels { get; init; }
+
+        /// <summary>
+        /// Whether a host carries at most one label of a key (Illumio: one label per dimension), so that it cannot carry the
+        /// App labels of two apps: a host that carries the App label of another app keeps it, and the App label of the app is
+        /// not requested for it.
+        /// </summary>
+        public bool HostsHoldOneLabelPerKey { get; init; }
+
+        /// <summary>
+        /// Whether the App label of an app is the scope of the rule set of the app (Illumio): deleting the App label of a
+        /// deactivated app only takes it from the hosts, the label itself stays as long as the rule set names it.
+        /// </summary>
+        public bool AppLabelScopesRuleSets { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule

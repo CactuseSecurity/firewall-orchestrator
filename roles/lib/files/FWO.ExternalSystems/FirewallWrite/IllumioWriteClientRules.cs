@@ -446,7 +446,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>Whether a scope entry excludes its label instead of selecting it.</summary>
-        private static bool IsExclusion(JsonObject entry) => entry[kExclusionField] is JsonValue value && value.TryGetValue(out bool excluded) && excluded;
+        private static bool IsExclusion(JsonObject entry) => IsTrue(entry[kExclusionField]);
 
         /// <summary>Creates the rule set as FWO's, scoped to the App label of the step (created if missing).</summary>
         private async Task<(JsonObject? RuleSet, FirewallStepResult? Failure)> CreateRuleSet(RenderedFirewallRequest request, string name)
@@ -488,7 +488,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// The href of the App label the rule set is scoped to, created if it does not exist (labels have no draft, so a new
+        /// The href of the App label of an app (the scope of its rule set), created if it does not exist (labels have no draft, so a new
         /// label applies at once and stays if the task fails). Returns the href, or the failed step if creating it failed,
         /// e.g. because its key is no label dimension of the PCE.
         /// </summary>
@@ -513,7 +513,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 FirewallStepResult result = ToResult(request, response, false);
                 return (null, result with
                 {
-                    Message = $"The App label '{label.Name}' of the rule set does not exist, and creating it failed " +
+                    Message = $"The App label '{label.Name}' does not exist, and creating it failed " +
                     $"(is '{label.Key}' a label dimension of the PCE?). {result.Message}".Trim()
                 });
             }

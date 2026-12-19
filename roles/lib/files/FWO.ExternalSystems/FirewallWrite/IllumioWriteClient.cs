@@ -30,7 +30,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// deletion that is to be deleted; an FWO IP list pending deletion that is to be written or renamed is restored by
     /// reverting its deletion first.</item>
     /// </list>
-    /// Rules are written to the rule sets of the apps, see the rule part of the client (IllumioWriteClientRules.cs).
+    /// Rules are written to the rule sets of the apps, see the rule part of the client (IllumioWriteClientRules.cs), and the
+    /// App labels of the apps to the workloads of their app servers, see IllumioWriteClientWorkloads.cs.
     /// All changes go to the draft policy. <see cref="FirewallWriteOperation.Publish"/> provisions exactly the IP lists and
     /// rule sets the session changed or found pending (change_subset), and <see cref="Discard"/> reverts their draft changes
     /// after an error. So pending draft changes of FWO's IP lists and rule sets, also those made by others, are provisioned
@@ -130,8 +131,12 @@ namespace FWO.ExternalSystems.FirewallWrite
             InOrg(request);
             return request.Operation switch
             {
-                FirewallWriteOperation.LabelWrite => await WriteIpList(request),
-                FirewallWriteOperation.LabelDelete => await DeleteIpList(request),
+                FirewallWriteOperation.LabelWrite => request.Step.AssetAddresses is List<string> appServers
+                    ? await WriteAppLabel(request, appServers)
+                    : await WriteIpList(request),
+                FirewallWriteOperation.LabelDelete => request.Step.AssetAddresses != null
+                    ? await TakeAppLabelFromWorkloads(request)
+                    : await DeleteIpList(request),
                 FirewallWriteOperation.RuleCreate => await WriteRule(request),
                 FirewallWriteOperation.RuleDelete => await DeleteOtherRules(request),
                 FirewallWriteOperation.Publish => await Provision(request),

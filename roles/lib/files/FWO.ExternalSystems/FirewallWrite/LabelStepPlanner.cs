@@ -130,7 +130,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>
         /// Plans the task writing the App label of an app (see <see cref="FirewallWriteContext.AppLabelAppServers"/>): the label
         /// is assigned to exactly the assets of the app servers, which the writer reads from the firewall, and renamed from
-        /// a former name if the task names one; a group delete task deletes the label value.
+        /// a former name if the task names one; a group delete task deletes the label value (its step names no app server
+        /// addresses, so that a writer that keeps App labels, see <see cref="FirewallVendorProfile.AppLabelScopesRuleSets"/>,
+        /// takes the label from all hosts instead).
         /// </summary>
         private static List<FirewallWriteStep> PlanAppLabel(WfImplTask implTask, FirewallWriteContext context, List<IpInterval> appServers)
         {
@@ -140,7 +142,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 nameof(WfTaskType.group_create) or nameof(WfTaskType.group_modify) => [AppLabelWriteStep(implTask, context, label, appServers)],
                 nameof(WfTaskType.group_delete) =>
-                    [SetLabel(new FirewallWriteStep(FirewallWriteOperation.LabelDelete) { TargetName = label.Name }, label, implTask)],
+                    [SetLabel(new FirewallWriteStep(FirewallWriteOperation.LabelDelete) { TargetName = label.Name, AssetAddresses = [] }, label, implTask)],
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"Task type '{implTask.TaskType}' cannot write the App label '{label.Name}'.")
             };

@@ -4,15 +4,16 @@ using FWO.Data;
 using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.ExternalSystems.FirewallWrite;
 using System.Text.Json;
 
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Variance analysis of the App label of the owner on managements that segment by labels (Guardicore). FWO maintains the
+    /// Variance analysis of the App label of the owner on managements that segment by labels (Guardicore, Illumio). FWO maintains the
     /// App labels there: the label of the owner (configured key and value format) is assigned to the assets of its app
     /// servers (see <see cref="AppLabelAssets"/>), so that the rules of label-based connections, which name the App label,
-    /// can be written. The import shows each asset as a group "asset:&lt;id&gt;" and the label as a group "key: value" with
+    /// can be written. The import shows each asset as a group "asset:&lt;id&gt;" (Illumio: "workload:&lt;id&gt;") and the label as a group "key: value" with
     /// the addresses of the assets carrying it, by which both are compared.
     /// </summary>
     public partial class ModellingVarianceAnalysis
@@ -64,7 +65,12 @@ namespace FWO.Services.Modelling
                 new { appId = owner.Id });
             IpAddressSet appServerAddresses = AddressesOf(appServers.Where(appServer => !appServer.IsDeleted)
                 .Select(appServer => new ModellingAppServerWrapper { Content = appServer }));
-            List<ModellingAppServerWrapper> assetMembers = AssetMembers(AppLabelAssets.OfApp(assets, appServerAddresses));
+            List<LabelAsset> appAssets = AppLabelAssets.OfApp(assets, appServerAddresses);
+            if (FirewallVendors.HostsHoldOneLabelPerKey(mgt.DeviceType.Id))
+            {
+                appAssets = WithoutAssetsOfOtherLabels(appAssets, mgt, label, prodLabel);
+            }
+            List<ModellingAppServerWrapper> assetMembers = AssetMembers(appAssets);
 
             if (prodLabel == null)
             {
@@ -80,16 +86,32 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
+        /// The assets without those that carry another label of the App key, where a host holds one label per key (Illumio):
+        /// such a host keeps the App label of the other app (the firewall writer leaves it, too), so the label of the owner
+        /// is not requested for it. A host counts as carrying a label if the import shows all its addresses in the label.
+        /// </summary>
+        private List<LabelAsset> WithoutAssetsOfOtherLabels(List<LabelAsset> appAssets, Management mgt, DynamicIpLabel label, ModellingAppRole? prodLabel)
+        {
+            List<IpAddressSet> otherLabels = [.. (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
+                .Where(group => group != prodLabel && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other && other.Key == label.Key && other.Value != label.Value)
+                .Select(group => AddressesOf(group.AppServers))];
+            return [.. appAssets.Where(asset => asset.Addresses.Count == 0
+                || !otherLabels.Exists(addresses => asset.Addresses.TrueForAll(addresses.Contains)))];
+        }
+
+        /// <summary>
         /// Requests deleting the existing App label of a deactivated owner, which also takes it from its assets. The label stays
         /// while the owner has connections left (also interfaces, which connections of other owners may use), as their rules
         /// name it; documentation-only connections do not count, their rules are deleted before by the same request. Nothing is requested
         /// while the settings do not let the firewall writer delete objects: the writer would skip the deletion and every run
-        /// would request it again.
+        /// would request it again. Where the App label scopes the rule set of the app (Illumio), the deletion only takes it from
+        /// the hosts and the label stays, so a label no host carries any more is not requested again.
         /// </summary>
         private void AnalyseDeactivatedAppLabel(Management mgt, ModellingAppRole? prodLabel, string extAppId, List<ModellingConnection> connections)
         {
             bool labelInUse = connections.Exists(conn => !conn.IsDocumentationOnly());
-            if (prodLabel != null && !labelInUse && SettingsOf(mgt).FwWriteDeleteObjects)
+            bool keptWithoutHosts = FirewallVendors.AppLabelScopesRuleSets(mgt.DeviceType.Id) && prodLabel?.AppServers.Count == 0;
+            if (prodLabel != null && !labelInUse && !keptWithoutHosts && SettingsOf(mgt).FwWriteDeleteObjects)
             {
                 DeleteObjectTasksList.Add(AppLabelDeleteTask(prodLabel, mgt, extAppId));
             }

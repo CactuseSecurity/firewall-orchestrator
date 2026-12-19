@@ -86,6 +86,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether the App label of an app is assigned to its hosts on a management of the device type, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
         public static bool AssignsAppLabels(int deviceTypeId) => Has(deviceTypeId, profile => profile.AssignsAppLabels);
 
+        /// <summary>Whether a host carries at most one label of a key on a management of the device type, see <see cref="FirewallVendorProfile.HostsHoldOneLabelPerKey"/>.</summary>
+        public static bool HostsHoldOneLabelPerKey(int deviceTypeId) => Has(deviceTypeId, profile => profile.HostsHoldOneLabelPerKey);
+
+        /// <summary>Whether the App label scopes the rule set of the app on a management of the device type, see <see cref="FirewallVendorProfile.AppLabelScopesRuleSets"/>.</summary>
+        public static bool AppLabelScopesRuleSets(int deviceTypeId) => Has(deviceTypeId, profile => profile.AppLabelScopesRuleSets);
+
         private static bool Has(int deviceTypeId, Func<FirewallVendorProfile, bool> capability)
         {
             FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);

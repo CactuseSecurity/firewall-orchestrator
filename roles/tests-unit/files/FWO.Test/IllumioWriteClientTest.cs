@@ -648,23 +648,6 @@ namespace FWO.Test
             });
         }
 
-        /// <summary>App labels come with #5935: until then a task assigning one is refused before anything is sent.</summary>
-        [Test]
-        public async Task AppLabelTasks_AreNotWrittenYet()
-        {
-            FirewallSimulation simulation = Simulation();
-            Assert.That(IpAddressSet.TryParseInterval("10.0.0.1", out IpInterval appServer), Is.True);
-            FirewallWriteContext context = Context() with { AppLabelAppServers = [appServer], AppLabelKey = "App" };
-            ModifyFirewallResult result = await Write(simulation, FirewallWriteTestSupport.Task(WfTaskType.group_create, Member("10.0.0.1")), context);
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Unsupported));
-                Assert.That(result.Message, Does.Contain("App labels cannot be assigned"));
-                Assert.That(simulation.Requests, Is.Empty);
-            });
-        }
-
         [Test]
         public void ShippedCalls_AreTheIpListAndProvisionCalls()
         {

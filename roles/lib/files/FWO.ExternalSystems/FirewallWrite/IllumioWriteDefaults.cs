@@ -38,6 +38,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Path of the rule sets of the draft policy, relative to the org; their rules are returned with them.</summary>
         public const string kRuleSetsPath = "/sec_policy/draft/rule_sets";
 
+        /// <summary>Path of the workloads of an org, which carry labels (no draft: label changes apply at once).</summary>
+        public const string kWorkloadsPath = "/workloads";
+
         /// <summary>Path of the labels, relative to the org; labels have no draft, a new label applies at once.</summary>
         public const string kLabelsPath = "/labels";
 

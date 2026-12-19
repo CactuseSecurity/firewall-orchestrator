@@ -311,6 +311,11 @@ namespace FWO.Test
                 Assert.That(profile.WritesRules, Is.True);
                 Assert.That(profile.WritesAllProtocolsInOneRule, Is.True);
                 Assert.That(FirewallVendorProfile.For(FirewallVendor.Guardicore).WritesAllProtocolsInOneRule, Is.False);
+                Assert.That(profile.AssignsAppLabels, Is.True);
+                Assert.That(FirewallVendors.HostsHoldOneLabelPerKey(FirewallVendors.kIllumioManagement), Is.True);
+                Assert.That(FirewallVendors.AppLabelScopesRuleSets(FirewallVendors.kIllumioManagement), Is.True);
+                Assert.That(FirewallVendors.HostsHoldOneLabelPerKey(FirewallVendors.kGuardicoreManagement), Is.False, "an asset may carry several labels of a key");
+                Assert.That(FirewallVendors.AppLabelScopesRuleSets(FirewallVendors.kGuardicoreManagement), Is.False);
                 Assert.That(FirewallVendors.AllowRulebaseName(FirewallVendors.kIllumioManagement), Is.EqualTo("3 Allow"));
                 Assert.That(FirewallVendors.AllowRulebaseName(FirewallVendors.kGuardicoreManagement), Is.EqualTo("04 Allow"));
                 Assert.That(FirewallVendors.AllowRulebaseName(-1), Is.EqualTo("04 Allow"));

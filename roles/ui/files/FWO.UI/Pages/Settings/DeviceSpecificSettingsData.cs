@@ -91,8 +91,11 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>Not shown at or below host-based device types (Guardicore, Illumio), whose value is fixed.</summary>
         public bool NotForHostBased { get; init; } = false;
 
-        /// <summary>Only shown for Global and scopes below a device type whose apps may be isolated (Illumio).</summary>
-        public bool IsolatingOnly { get; init; } = false;
+        /// <summary>
+        /// The vendor capability the field needs (e.g. isolating workloads): it is only shown for Global and for scopes below
+        /// a device type with the capability; null shows it for every device type.
+        /// </summary>
+        public Func<int, bool>? DeviceTypeCapability { get; init; }
 
         /// <summary>Formats the field's value of a resolved settings object for the editor.</summary>
         public required Func<GlobalDeviceSpecificSettings, string> Read { get; init; }
@@ -118,7 +121,7 @@ namespace FWO.Ui.Pages.Settings
         public bool AppliesTo(DeviceSpecificNode node) => AppliesToLevel(node.Level)
             && (!FortinetOnly || node.IsFortinet || node.Level == DeviceSpecificScopeType.Global)
             && (!NotForHostBased || !node.IsHostBased)
-            && (!IsolatingOnly || node.IsolatesWorkloads || node.Level == DeviceSpecificScopeType.Global)
+            && (DeviceTypeCapability == null || node.Level == DeviceSpecificScopeType.Global || node.DeviceTypeId is int deviceTypeId && DeviceTypeCapability(deviceTypeId))
             && (!FirewallWriteOnly || node.Level == DeviceSpecificScopeType.Global || node.SupportsFirewallWrite);
 
         /// <summary>The default shipped for the node's device type, or null if there is none.</summary>
@@ -156,8 +159,6 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>True for nodes at or below a host-based device type, which writes groups as named address sets (Guardicore, Illumio).</summary>
         public bool IsHostBased => DeviceTypeId is int deviceTypeId && FirewallVendors.IsHostBased(deviceTypeId);
 
-        /// <summary>True for nodes at or below a device type whose apps may be isolated by their modellers (Illumio).</summary>
-        public bool IsolatesWorkloads => DeviceTypeId is int deviceTypeId && FirewallVendors.IsolatesWorkloads(deviceTypeId);
 
         public string Id => $"{Level}:{Scope.ObjectKey}";
         public DeviceSpecificScopeType Level => Scope.ScopeType;
@@ -245,6 +246,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_provisioning_excluded_object_types", "H5200a" },
             { "dss_resolve_service_groups", "H5200b" },
             { "dss_owner_isolation", "H5200i" },
+            { "dss_test_management_reset_allowed", "H5200j" },
             { "dss_implementation_mode_for_new_rules", "H5200c" },
             { "dss_auto_complete_planning", "H5200d" },
             { "dss_ignore_in_workflows", "H5200g" },
@@ -432,8 +434,9 @@ namespace FWO.Ui.Pages.Settings
             ExcludedObjectTypesField(),
             BoolField(DeviceSpecificSettingKeys.ResolveServiceGroups, "dss_resolve_service_groups", s => s.ResolveServiceGroups,
                 DeviceSpecificScopeType.Management, notForHostBased: true),
-            BoolField(DeviceSpecificSettingKeys.OwnerIsolation, "dss_owner_isolation", s => s.OwnerIsolation,
-                DeviceSpecificScopeType.Management, isolatingOnly: true),
+            CapabilityBoolField(DeviceSpecificSettingKeys.OwnerIsolation, "dss_owner_isolation", s => s.OwnerIsolation, FirewallVendors.IsolatesWorkloads),
+            CapabilityBoolField(DeviceSpecificSettingKeys.TestManagementResetAllowed, "dss_test_management_reset_allowed", s => s.TestManagementResetAllowed,
+                FirewallVendors.ResetsTestManagements, DeviceSpecificScopeType.Management),
             TextField(DeviceSpecificSettingKeys.Templates, "dss_templates", s => s.Templates, DeviceSpecificFieldKind.TemplateText,
                 minLevel: DeviceSpecificScopeType.DeviceType, maxLevel: DeviceSpecificScopeType.DeviceType),
             .. RequestFields(),
@@ -811,8 +814,7 @@ namespace FWO.Ui.Pages.Settings
             Func<GlobalDeviceSpecificSettings, bool> get,
             DeviceSpecificScopeType maxLevel = DeviceSpecificScopeType.Gateway,
             DeviceSpecificFieldSection section = DeviceSpecificFieldSection.General,
-            bool notForHostBased = false,
-            bool isolatingOnly = false) => new()
+            bool notForHostBased = false) => new()
             {
                 Key = key,
                 LabelTextKey = textKey,
@@ -823,7 +825,29 @@ namespace FWO.Ui.Pages.Settings
                 Section = section,
                 FirewallWriteOnly = section == DeviceSpecificFieldSection.FirewallWrite,
                 NotForHostBased = notForHostBased,
-                IsolatingOnly = isolatingOnly,
+                Read = s => get(s).ToString(),
+                SetOverride = (changes, value) => changes.Set(key, bool.Parse(value))
+            };
+
+        /// <summary>
+        /// A yes/no field up to the management that is only offered for device types with a vendor capability (and for
+        /// Global, if the minimum level allows it).
+        /// </summary>
+        private static DeviceSpecificFieldDefinition CapabilityBoolField(
+            DeviceSpecificSettingKey<bool> key,
+            string textKey,
+            Func<GlobalDeviceSpecificSettings, bool> get,
+            Func<int, bool> deviceTypeCapability,
+            DeviceSpecificScopeType minLevel = DeviceSpecificScopeType.Global) => new()
+            {
+                Key = key,
+                LabelTextKey = textKey,
+                HelpTextKey = HelpKey(textKey),
+                Kind = DeviceSpecificFieldKind.SingleSelect,
+                Options = BoolOptions,
+                MinLevel = minLevel,
+                MaxLevel = DeviceSpecificScopeType.Management,
+                DeviceTypeCapability = deviceTypeCapability,
                 Read = s => get(s).ToString(),
                 SetOverride = (changes, value) => changes.Set(key, bool.Parse(value))
             };

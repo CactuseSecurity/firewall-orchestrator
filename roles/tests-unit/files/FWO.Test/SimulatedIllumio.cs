@@ -36,6 +36,8 @@ namespace FWO.Test
         private const string kUpdate = "update";
         private const string kDelete = "delete";
         private const string kAndSeparator = "&";
+        private const string kExternalDataSet = "external_data_set";
+        private const string kFwo = "FWO";
         private const int kTcp = 6;
         private const int kUdp = 17;
 
@@ -107,6 +109,70 @@ namespace FWO.Test
             JsonObject ipList = new() { ["href"] = href, ["name"] = name, ["ip_ranges"] = Ranges(addresses) };
             ActiveIpLists[href] = ipList;
             DraftIpLists[href] = (JsonObject)ipList.DeepClone();
+            return href;
+        }
+
+        /// <summary>Adds a label FWO created (external data set FWO), e.g. an App label.</summary>
+        public string AddFwoLabel(string key, string value)
+        {
+            string href = AddLabel(key, value);
+            Labels[href][kExternalDataSet] = kFwo;
+            return href;
+        }
+
+        /// <summary>Adds a provisioned IP list, created by FWO (external data set FWO) or by others.</summary>
+        public string AddIpList(string name, bool fwo, params string[] addresses)
+        {
+            string href = fwo ? NewHref(kIpListsPath) : AddForeignIpList(name, addresses);
+            if (fwo)
+            {
+                JsonObject ipList = new() { ["href"] = href, ["name"] = name, ["ip_ranges"] = Ranges(addresses), [kExternalDataSet] = kFwo };
+                ActiveIpLists[href] = ipList;
+                DraftIpLists[href] = (JsonObject)ipList.DeepClone();
+            }
+            return href;
+        }
+
+        /// <summary>Adds a provisioned rule set, created by FWO (external data set FWO) or by others, without rules.</summary>
+        public string AddRuleSet(string name, bool fwo)
+        {
+            string href = NewHref(kRuleSetsPath);
+            JsonObject ruleSet = new() { ["href"] = href, ["name"] = name, ["enabled"] = true, ["scopes"] = new JsonArray(), ["rules"] = new JsonArray() };
+            if (fwo)
+            {
+                ruleSet[kExternalDataSet] = kFwo;
+            }
+            ActiveRuleSets[href] = ruleSet;
+            DraftRuleSets[href] = (JsonObject)ruleSet.DeepClone();
+            return href;
+        }
+
+        /// <summary>
+        /// Adds a rule to a rule set, provisioned or (draft only) created in the draft: the description (e.g. a connection
+        /// marker) and the IP lists of its consumers; the providers are all workloads.
+        /// </summary>
+        public string AddRule(string ruleSetHref, string description, bool provisioned, params string[] consumerIpLists)
+        {
+            string href = NewHref(ruleSetHref + kRulesSegment);
+            JsonObject rule = new()
+            {
+                ["href"] = href,
+                ["description"] = description,
+                ["enabled"] = true,
+                ["consumers"] = new JsonArray([.. consumerIpLists.Select(ipList => (JsonNode)new JsonObject { ["ip_list"] = new JsonObject { ["href"] = ipList } })]),
+                ["providers"] = new JsonArray(new JsonObject { ["actors"] = "ams" }),
+                ["ingress_services"] = new JsonArray()
+            };
+            if (provisioned)
+            {
+                ((JsonArray)ActiveRuleSets[ruleSetHref]["rules"]!).Add(rule.DeepClone());
+            }
+            else
+            {
+                rule[kUpdateType] = kCreate;
+                MarkChanged(DraftRuleSets[ruleSetHref]);
+            }
+            ((JsonArray)DraftRuleSets[ruleSetHref]["rules"]!).Add(rule);
             return href;
         }
 
@@ -227,7 +293,7 @@ namespace FWO.Test
             (Method.Get, kIpListsPath) => List(DraftIpLists.Values.Where(ipList => Text(ipList["name"]).Contains(Query(request, "name"), StringComparison.Ordinal))),
             (Method.Post, kIpListsPath) => Create(DraftIpLists, kIpListsPath, request.Body),
             (Method.Put, _) => Update(DraftIpLists, request.Resource, request.Body),
-            (Method.Delete, _) => DeleteIpList(request.Resource),
+            (Method.Delete, _) => DeleteDraft(DraftIpLists, ActiveIpLists, request.Resource),
             _ => Unexpected(request)
         };
 
@@ -241,6 +307,7 @@ namespace FWO.Test
                 (Method.Post, kRuleSetsPath) => CreateRuleSet(request.Body),
                 (Method.Post, _) when resource.EndsWith(kRulesSegment, StringComparison.Ordinal) => CreateRule(resource[..^kRulesSegment.Length], request.Body),
                 _ when resource.Contains(kRulesSegment + "/", StringComparison.Ordinal) => RuleCall(request),
+                (Method.Delete, _) => DeleteDraft(DraftRuleSets, ActiveRuleSets, resource),
                 _ => Unexpected(request)
             };
         }
@@ -248,7 +315,7 @@ namespace FWO.Test
         /// <summary>Answers a call on labels or workloads, which have no draft.</summary>
         private RestResponse ObjectCall(RecordedFirewallRequest request) => (request.Method, request.Resource) switch
         {
-            (Method.Get, kLabelsPath) => List(Labels.Values.Where(label => Text(label["key"]) == Query(request, "key")
+            (Method.Get, kLabelsPath) => List(Labels.Values.Where(label => (Query(request, "key").Length == 0 || Text(label["key"]) == Query(request, "key"))
                 && Text(label["value"]).Contains(Query(request, "value"), StringComparison.Ordinal))),
             (Method.Post, kLabelsPath) => CreateLabel(request.Body),
             (Method.Get, kWorkloadsPath) => List(Workloads.Values),
@@ -299,20 +366,23 @@ namespace FWO.Test
             return FirewallWriteTestSupport.Response(HttpStatusCode.NoContent, "");
         }
 
-        /// <summary>Deletes an IP list in the draft: one created in the draft only is gone, a provisioned one is pending deletion.</summary>
-        private RestResponse DeleteIpList(string href)
+        /// <summary>
+        /// Deletes an IP list or rule set in the draft: one created in the draft only is gone, a provisioned one is pending
+        /// deletion.
+        /// </summary>
+        private static RestResponse DeleteDraft(Dictionary<string, JsonObject> draft, Dictionary<string, JsonObject> active, string href)
         {
-            if (!DraftIpLists.TryGetValue(href, out JsonObject? ipList))
+            if (!draft.TryGetValue(href, out JsonObject? item))
             {
                 return NotFound();
             }
-            if (ActiveIpLists.ContainsKey(href))
+            if (active.ContainsKey(href))
             {
-                ipList[kUpdateType] = kDelete;
+                item[kUpdateType] = kDelete;
             }
             else
             {
-                DraftIpLists.Remove(href);
+                draft.Remove(href);
             }
             return FirewallWriteTestSupport.Response(HttpStatusCode.NoContent, "");
         }
@@ -376,6 +446,7 @@ namespace FWO.Test
         {
             JsonObject label = JsonNode.Parse(body!)!.AsObject();
             string href = AddLabel(Text(label["key"]), Text(label["value"]));
+            Labels[href][kExternalDataSet] = label[kExternalDataSet]?.DeepClone();
             return Created(href);
         }
 

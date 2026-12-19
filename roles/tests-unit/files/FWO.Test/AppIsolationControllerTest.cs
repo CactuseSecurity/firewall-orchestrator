@@ -166,16 +166,6 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CallerName_IsTheNameClaimOfTheToken()
-        {
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(AppIsolationController.CallerName(User([Roles.Modeller])), Is.EqualTo("tester"));
-                Assert.That(AppIsolationController.CallerName(new ClaimsPrincipal(new ClaimsIdentity())), Is.EqualTo("unknown user"));
-            }
-        }
-
-        [Test]
         public void Endpoint_IsRestrictedToAdminsAndModellersAndRateLimited()
         {
             MethodInfo endpoint = typeof(AppIsolationController).GetMethod(nameof(AppIsolationController.SetAppIsolation))!;

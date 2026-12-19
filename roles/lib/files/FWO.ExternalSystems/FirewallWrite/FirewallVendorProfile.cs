@@ -74,6 +74,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             WritesAllProtocolsInOneRule = true,
             SplitsSidesIntoRules = true,
             IsolatesWorkloads = true,
+            ResetsTestManagements = true,
             NewRulesNeedPosition = false,
             RuleEnabledField = kEnabledField,
             AllowRulebaseName = IllumioWriteDefaults.kAllowRulebaseName
@@ -157,6 +158,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <see cref="FWO.Data.DeviceSpecificSettings.DeviceSpecificSettingKeys.OwnerIsolation"/> allows it.
         /// </summary>
         public bool IsolatesWorkloads { get; init; }
+
+        /// <summary>
+        /// Whether the objects FWO wrote can be removed from a test management in one go (danger zone of the management
+        /// settings), if the device specific setting
+        /// <see cref="FWO.Data.DeviceSpecificSettings.DeviceSpecificSettingKeys.TestManagementResetAllowed"/> allows it.
+        /// </summary>
+        public bool ResetsTestManagements { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule

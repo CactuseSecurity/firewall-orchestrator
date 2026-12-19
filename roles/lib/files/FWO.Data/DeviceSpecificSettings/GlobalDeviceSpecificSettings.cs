@@ -213,6 +213,12 @@ public class GlobalDeviceSpecificSettings
     /// </summary>
     public bool OwnerIsolation { get; set; } = false;
 
+    /// <summary>
+    /// Whether the management is a test management from which admins may remove the objects FWO wrote (danger zone).
+    /// Set per management only.
+    /// </summary>
+    public bool TestManagementResetAllowed { get; set; } = false;
+
     public string Templates { get; set; } = "{}";
 
     /// <summary>

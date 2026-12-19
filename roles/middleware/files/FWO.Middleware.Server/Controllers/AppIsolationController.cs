@@ -28,7 +28,6 @@ namespace FWO.Middleware.Server.Controllers;
 public class AppIsolationController(ApiConnection apiConnection, GlobalConfig globalConfig) : ControllerBase
 {
     private const string kAuditTitle = "App Isolation";
-    private const string kUnknownCaller = "unknown user";
 
     /// <summary>Creates the vendor clients; replaced by tests.</summary>
     internal IFirewallWriteClientFactory? ClientFactory { get; init; }
@@ -84,7 +83,7 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
             }
             DynamicIpLabel appLabel = new(globalConfig.AppLabelKey.Trim(), new LabelValueFormat(globalConfig.AppLabelValueFormat).Value(owner.Name, extAppId));
             List<AppIsolationResult> results = await new AppIsolation(apiConnection, ClientFactory).SetIsolation(appLabel, isolate);
-            Log.WriteAudit(kAuditTitle, $"{CallerName(User)} {(isolate ? "isolated" : "reverted to visibility only")} the app " +
+            Log.WriteAudit(kAuditTitle, $"{CallerName.Of(User)} {(isolate ? "isolated" : "reverted to visibility only")} the app " +
                 $"'{owner.Name}' ({extAppId}): " + (results.Count == 0 ? "no management allows isolation." : string.Join(" ", results.Select(Describe))));
             return Ok(results);
         }
@@ -102,16 +101,6 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
     internal static bool MayActFor(ClaimsPrincipal user, int ownerId) =>
         user.IsInRole(Roles.Admin)
         || (user.IsInRole(Roles.Modeller) && JwtClaimParser.ExtractIntClaimValues(user.Claims, ApplicationAddressQueryBuilder.kEditableOwnersClaim).Contains(ownerId));
-
-    /// <summary>
-    /// The name of the caller for the audit log: the <c>unique_name</c> claim of the token (the middleware does not map
-    /// it onto the name claim type), else the name of the identity, else <c>unknown user</c>.
-    /// </summary>
-    internal static string CallerName(ClaimsPrincipal user)
-    {
-        string? name = user.FindFirstValue(JwtClaimTypes.kName) ?? user.Identity?.Name;
-        return string.IsNullOrWhiteSpace(name) ? kUnknownCaller : name;
-    }
 
     private static string Describe(AppIsolationResult result) =>
         $"[{result.ManagementName}: {(result.Success ? "ok" : "failed")}, {result.Changed} changed, {result.Unchanged} unchanged, {result.Failed} failed]";

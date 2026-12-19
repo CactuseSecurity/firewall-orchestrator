@@ -12,6 +12,7 @@ public static class DeviceSpecificSettingKeys
     private static readonly List<DeviceSpecificScopeType> DeviceScopeTypes =
         [DeviceSpecificScopeType.DeviceType, DeviceSpecificScopeType.Management, DeviceSpecificScopeType.Gateway];
     private static readonly List<DeviceSpecificScopeType> DeviceTypeScopeTypes = [DeviceSpecificScopeType.DeviceType];
+    private static readonly List<DeviceSpecificScopeType> ManagementScopeTypes = [DeviceSpecificScopeType.Management];
 
     public static readonly DeviceSpecificSettingKey<ProvisioningInstallOn> InstallOn =
         new("installOn", AllScopeTypes);
@@ -172,6 +173,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> OwnerIsolation =
         new("ownerIsolation", ManagerScopeTypes);
 
+    /// <summary>
+    /// Whether the management is a test management from which admins may remove the objects FWO wrote (danger zone of the
+    /// management settings). Set per management only, never inherited from the device type or Global.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> TestManagementResetAllowed =
+        new("testManagementResetAllowed", ManagementScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<string> Templates =
         new("templates", DeviceTypeScopeTypes);
 
@@ -231,6 +239,7 @@ public static class DeviceSpecificSettingKeys
         ModellingConnectionIdTemplate,
         ResolveServiceGroups,
         OwnerIsolation,
+        TestManagementResetAllowed,
         Templates,
         ProvisioningExcludedObjectTypes,
     }.Concat(FirewallWriteSettingKeys.All).Concat(SecureChangeTemplateSettingKeys.All).ToList().AsReadOnly();

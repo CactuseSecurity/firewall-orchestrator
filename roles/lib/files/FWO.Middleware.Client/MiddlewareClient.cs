@@ -341,6 +341,29 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Lists one page of the objects FWO wrote to a test management, which a removal would delete; nothing is changed.
+        /// The <c>X-Has-More</c> header of the response tells whether more follow.
+        /// </summary>
+        /// <param name="parameters">Management, whether workload labels are included, and the page.</param>
+        /// <returns>The REST response with the objects of the page.</returns>
+        public virtual async Task<RestResponse<List<TestResetObject>>> PreviewTestManagementReset(TestManagementResetPreviewParameters parameters)
+        {
+            RestRequest request = new("TestManagementReset/Preview", Method.Post);
+            request.AddJsonBody(parameters);
+            return await restClient.ExecuteAsync<List<TestResetObject>>(request);
+        }
+
+        /// <summary>Deletes the previewed objects that still are objects FWO wrote to a test management.</summary>
+        /// <param name="parameters">Management, the name typed as confirmation, and the ids of the objects.</param>
+        /// <returns>The REST response with the deleted, failed and skipped objects.</returns>
+        public virtual async Task<RestResponse<TestManagementResetResult>> ExecuteTestManagementReset(TestManagementResetExecuteParameters parameters)
+        {
+            RestRequest request = new("TestManagementReset/Execute", Method.Post);
+            request.AddJsonBody(parameters);
+            return await restClient.ExecuteAsync<TestManagementResetResult>(request);
+        }
+
+        /// <summary>
         /// Resolves the target managements of an object task with the rights of the middleware server.
         /// </summary>
         /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>
@@ -579,7 +602,7 @@ namespace FWO.Middleware.Client
         /// <summary>
         /// Tells whether the response announces further items through the <see cref="kHasMoreHeader"/> header.
         /// </summary>
-        internal static bool HasMorePages(RestResponse response)
+        public static bool HasMorePages(RestResponse response)
         {
             HeaderParameter? hasMoreHeader = response.Headers?.FirstOrDefault(header =>
                 string.Equals(header.Name, kHasMoreHeader, StringComparison.OrdinalIgnoreCase));

@@ -101,6 +101,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether apps may be isolated on a management of the device type, see <see cref="FirewallVendorProfile.IsolatesWorkloads"/>.</summary>
         public static bool IsolatesWorkloads(int deviceTypeId) => Has(deviceTypeId, profile => profile.IsolatesWorkloads);
 
+        /// <summary>Whether FWO's objects may be removed from a test management of the device type, see <see cref="FirewallVendorProfile.ResetsTestManagements"/>.</summary>
+        public static bool ResetsTestManagements(int deviceTypeId) => Has(deviceTypeId, profile => profile.ResetsTestManagements);
+
         private static bool Has(int deviceTypeId, Func<FirewallVendorProfile, bool> capability)
         {
             FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);

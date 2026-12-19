@@ -25,6 +25,7 @@ namespace FWO.Test
             (typeof(ApplicationAddressesController), nameof(ApplicationAddressesController.Get)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAvailableInterfacesForApp)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetAppRolesPerApp)),
+            (typeof(AppIsolationController), nameof(AppIsolationController.SetAppIsolation)),
             (typeof(ModellingObjectsController), nameof(ModellingObjectsController.GetNetworkAreas)),
             (typeof(FlowCatalogController), nameof(FlowCatalogController.GetAddressObjects)),
             (typeof(FlowCatalogController), nameof(FlowCatalogController.GetAddressGroups)),

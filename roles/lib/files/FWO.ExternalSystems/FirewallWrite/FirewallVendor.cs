@@ -98,6 +98,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Whether the sides of a connection are split into several rules on a management of the device type, see <see cref="FirewallVendorProfile.SplitsSidesIntoRules"/>.</summary>
         public static bool SplitsSidesIntoRules(int deviceTypeId) => Has(deviceTypeId, profile => profile.SplitsSidesIntoRules);
 
+        /// <summary>Whether apps may be isolated on a management of the device type, see <see cref="FirewallVendorProfile.IsolatesWorkloads"/>.</summary>
+        public static bool IsolatesWorkloads(int deviceTypeId) => Has(deviceTypeId, profile => profile.IsolatesWorkloads);
+
         private static bool Has(int deviceTypeId, Func<FirewallVendorProfile, bool> capability)
         {
             FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);

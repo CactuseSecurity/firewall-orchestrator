@@ -21,6 +21,11 @@ namespace FWO.Test
         public const string kOrg = "/orgs/1";
         private const string kLabelsPath = kOrg + "/labels";
         private const string kWorkloadsPath = kOrg + "/workloads";
+        private const string kBulkUpdatePath = kWorkloadsPath + "/bulk_update";
+        private const string kJobsPath = kOrg + "/jobs/";
+        private const string kDatafilesPath = kOrg + "/datafiles/";
+        private const string kPreferHeader = "Prefer";
+        private const string kMaxResultsParameter = "max_results";
         private const string kIpListsPath = kOrg + "/sec_policy/draft/ip_lists";
         private const string kRuleSetsPath = kOrg + "/sec_policy/draft/rule_sets";
         private const string kProvisionPath = kOrg + "/sec_policy";
@@ -37,6 +42,7 @@ namespace FWO.Test
         private int nextId = 1;
         private int policyVersion;
         private readonly Dictionary<string, long> objectIds = [];
+        private readonly Dictionary<string, string> datafiles = [];
 
         /// <summary>Labels by href: key and value.</summary>
         public Dictionary<string, JsonObject> Labels { get; } = [];
@@ -88,6 +94,7 @@ namespace FWO.Test
                 ["name"] = name,
                 ["interfaces"] = new JsonArray([.. addresses.Select(address => (JsonNode)new JsonObject { ["address"] = address })]),
                 ["labels"] = new JsonArray([.. labelHrefs.Select(labelHref => (JsonNode)new JsonObject { ["href"] = labelHref })]),
+                ["enforcement_mode"] = "visibility_only",
                 ["deleted"] = false
             };
             return href;
@@ -110,6 +117,32 @@ namespace FWO.Test
             DraftIpLists[href][kUpdateType] = kUpdate;
         }
 
+        /// <summary>Workloads (hrefs) whose enforcement mode the PCE refuses to change, e.g. unmanaged ones.</summary>
+        public HashSet<string> RefusingWorkloads { get; } = [];
+
+        /// <summary>The enforcement mode of the workload of the given href.</summary>
+        public string EnforcementModeOf(string workloadHref) => Text(Workloads[workloadHref]["enforcement_mode"]);
+
+        /// <summary>
+        /// Sets the enforcement mode of the listed workloads; answers one status per workload: "updated", or
+        /// "validation_failure" for a refusing or unknown workload.
+        /// </summary>
+        private RestResponse BulkUpdate(string? body)
+        {
+            JsonArray results = [];
+            foreach (JsonObject item in JsonNode.Parse(body!)!.AsArray().OfType<JsonObject>())
+            {
+                string href = Text(item["href"]);
+                bool updated = Workloads.TryGetValue(href, out JsonObject? workload) && !RefusingWorkloads.Contains(href);
+                if (updated)
+                {
+                    workload!["enforcement_mode"] = item["enforcement_mode"]?.DeepClone();
+                }
+                results.Add(new JsonObject { ["href"] = href, ["status"] = updated ? "updated" : "validation_failure" });
+            }
+            return FirewallWriteTestSupport.Ok(results.ToJsonString());
+        }
+
         /// <summary>The names ("key: value") of the labels the workload of the given href carries.</summary>
         public List<string> LabelNamesOf(string workloadHref) =>
             [.. ((JsonArray)Workloads[workloadHref]["labels"]!).Select(label => LabelName(Labels[Text(label!["href"])]))];
@@ -127,8 +160,53 @@ namespace FWO.Test
 
         private static bool IsPending(JsonObject item) => item[kUpdateType] != null;
 
-        /// <summary>Answers a call by the kind of object it addresses.</summary>
+        /// <summary>
+        /// Answers a call as the PCE does: a read asking for an asynchronous answer starts a job, whose result (a datafile)
+        /// holds the whole answer; a synchronous read returns at most <c>max_results</c> objects.
+        /// </summary>
         private RestResponse Answer(RecordedFirewallRequest request)
+        {
+            if (request.Headers.ContainsKey(kPreferHeader))
+            {
+                return StartJob(request);
+            }
+            if (request.Method == Method.Get && request.Resource.StartsWith(kJobsPath, StringComparison.Ordinal))
+            {
+                return FirewallWriteTestSupport.Ok(new JsonObject { ["status"] = "done", ["result"] = new JsonObject { ["href"] = kDatafilesPath + request.Resource[kJobsPath.Length..] } }.ToJsonString());
+            }
+            if (request.Method == Method.Get && request.Resource.StartsWith(kDatafilesPath, StringComparison.Ordinal))
+            {
+                return FirewallWriteTestSupport.Ok(datafiles[request.Resource[kDatafilesPath.Length..]]);
+            }
+            RestResponse response = Route(request);
+            return request.Method == Method.Get && request.QueryParameters.TryGetValue(kMaxResultsParameter, out string? maxResults)
+                ? Capped(response, int.Parse(maxResults, CultureInfo.InvariantCulture))
+                : response;
+        }
+
+        /// <summary>Starts a job reading the whole answer of the call and points to it.</summary>
+        private RestResponse StartJob(RecordedFirewallRequest request)
+        {
+            string id = (nextId++).ToString(CultureInfo.InvariantCulture);
+            datafiles[id] = Route(request).Content ?? "[]";
+            return new RestResponse(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.Accepted,
+                IsSuccessStatusCode = true,
+                ResponseStatus = ResponseStatus.Completed,
+                Content = "",
+                Headers = [new HeaderParameter("Location", kJobsPath + id)]
+            };
+        }
+
+        /// <summary>The first objects of a list answer, as a synchronous read of the PCE returns.</summary>
+        private static RestResponse Capped(RestResponse response, int maxResults) =>
+            JsonNode.Parse(response.Content ?? "") is JsonArray list && list.Count > maxResults
+                ? FirewallWriteTestSupport.Ok(new JsonArray([.. list.Take(maxResults).Select(item => item?.DeepClone())]).ToJsonString())
+                : response;
+
+        /// <summary>Answers a call by the kind of object it addresses.</summary>
+        private RestResponse Route(RecordedFirewallRequest request)
         {
             string resource = request.Resource;
             return (request.Method, resource) switch
@@ -174,6 +252,7 @@ namespace FWO.Test
                 && Text(label["value"]).Contains(Query(request, "value"), StringComparison.Ordinal))),
             (Method.Post, kLabelsPath) => CreateLabel(request.Body),
             (Method.Get, kWorkloadsPath) => List(Workloads.Values),
+            (Method.Put, kBulkUpdatePath) => BulkUpdate(request.Body),
             (Method.Put, _) => Change(request.Resource.StartsWith(kLabelsPath, StringComparison.Ordinal) ? Labels : Workloads, request.Resource, request.Body),
             _ => Unexpected(request)
         };

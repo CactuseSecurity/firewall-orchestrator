@@ -207,6 +207,12 @@ public class GlobalDeviceSpecificSettings
     /// </summary>
     public bool ResolveServiceGroups { get; set; } = true;
 
+    /// <summary>
+    /// Whether the modellers of an app may isolate it on a management that enforces its policy on the workloads, see
+    /// <see cref="DeviceSpecificSettingKeys.OwnerIsolation"/>. Off by default.
+    /// </summary>
+    public bool OwnerIsolation { get; set; } = false;
+
     public string Templates { get; set; } = "{}";
 
     /// <summary>

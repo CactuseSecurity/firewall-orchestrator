@@ -1,0 +1,85 @@
+@using FWO.Data.Middleware
+@using FWO.ExternalSystems.FirewallWrite
+@using FWO.Middleware.Client
+@using FWO.Ui.Display
+@using RestSharp
+
+@inject ApiConnection apiConnection
+@inject MiddlewareClient middlewareClient
+@inject UserConfig userConfig
+
+@if (isolatingManagements.Count > 0 && Allowed && !string.IsNullOrWhiteSpace(App.ExtAppId))
+{
+    <ExecutionModeAuthorizeView Roles="@kAllowedRoles">
+        <Authorized>
+            <button type="button" class="btn btn-sm btn-danger" @onclick="() => confirmIsolate = true">
+                @(DisplayService.DisplayButton(userConfig, "isolate_app", Icons.Locked))
+            </button>
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => confirmRevert = true">
+                @(DisplayService.DisplayButton(userConfig, "revert_isolation", Icons.Unlocked))
+            </button>
+        </Authorized>
+    </ExecutionModeAuthorizeView>
+    <Confirm @bind-Display="confirmIsolate" PerformAction="Isolate" AllowedRoles="@kAllowedRoles"
+             Title="@(userConfig.GetText("isolate_app"))" Message="@(userConfig.GetText("U9051") + ManagementNames())" />
+    <Confirm @bind-Display="confirmRevert" PerformAction="Revert" AllowedRoles="@kAllowedRoles"
+             Title="@(userConfig.GetText("revert_isolation"))" Message="@(userConfig.GetText("U9052") + ManagementNames())" />
+}
+
+@code
+{
+    private static readonly string kAllowedRoles = $"{Roles.Admin}, {Roles.Modeller}";
+
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>The selected app.</summary>
+    [Parameter]
+    public FwoOwner App { get; set; } = new();
+
+    /// <summary>Whether the user may change the app (admin, or modeller responsible for it); the middleware checks it again.</summary>
+    [Parameter]
+    public bool Allowed { get; set; }
+
+    private List<Management> isolatingManagements = [];
+    private bool confirmIsolate;
+    private bool confirmRevert;
+
+    /// <summary>Reads the managements that allow owner-controlled isolation; without any, no button is shown.</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            isolatingManagements = await new AppIsolation(apiConnection).IsolatingManagements();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("E9501"), "", true);
+        }
+    }
+
+    private string ManagementNames() => string.Join(", ", isolatingManagements.Select(management => management.Name));
+
+    private Task Isolate() => SetIsolation(true);
+
+    private Task Revert() => SetIsolation(false);
+
+    private async Task SetIsolation(bool isolate)
+    {
+        string title = userConfig.GetText(isolate ? "isolate_app" : "revert_isolation");
+        try
+        {
+            RestResponse<List<AppIsolationResult>> response = await middlewareClient.SetAppIsolation(App.Id, isolate);
+            if (!response.IsSuccessful || response.Data == null)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("E9501"), $"{(int)response.StatusCode}", true);
+                return;
+            }
+            DisplayMessageInUi(null, title, AppIsolationDisplay.Summary(response.Data, userConfig), !AppIsolationDisplay.AllSucceeded(response.Data));
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("E9501"), "", true);
+        }
+    }
+}

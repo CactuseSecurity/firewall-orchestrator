@@ -165,6 +165,13 @@ public static class DeviceSpecificSettingKeys
     public static readonly DeviceSpecificSettingKey<bool> ResolveServiceGroups =
         new("resolveServiceGroups", ManagerScopeTypes);
 
+    /// <summary>
+    /// Whether the modellers of an app may isolate it on a management that enforces its policy on the workloads (Illumio):
+    /// the enforcement mode of the workloads carrying the App label of the app is set to full, or back to visibility only.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<bool> OwnerIsolation =
+        new("ownerIsolation", ManagerScopeTypes);
+
     public static readonly DeviceSpecificSettingKey<string> Templates =
         new("templates", DeviceTypeScopeTypes);
 
@@ -223,6 +230,7 @@ public static class DeviceSpecificSettingKeys
         ModellingConnectionIdField,
         ModellingConnectionIdTemplate,
         ResolveServiceGroups,
+        OwnerIsolation,
         Templates,
         ProvisioningExcludedObjectTypes,
     }.Concat(FirewallWriteSettingKeys.All).Concat(SecureChangeTemplateSettingKeys.All).ToList().AsReadOnly();

@@ -327,6 +327,20 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Isolates the workloads of an app on the managements that allow owner-controlled isolation, or reverts them to
+        /// visibility only.
+        /// </summary>
+        /// <param name="ownerId">Id of the owner (app).</param>
+        /// <param name="isolate">True to isolate, false to revert to visibility only.</param>
+        /// <returns>The REST response with one result per management; empty if no management allows isolation.</returns>
+        public virtual async Task<RestResponse<List<AppIsolationResult>>> SetAppIsolation(int ownerId, bool isolate)
+        {
+            RestRequest request = new("AppIsolation", Method.Post);
+            request.AddJsonBody(new AppIsolationParameters { OwnerId = ownerId, Isolate = isolate });
+            return await restClient.ExecuteAsync<List<AppIsolationResult>>(request);
+        }
+
+        /// <summary>
         /// Resolves the target managements of an object task with the rights of the middleware server.
         /// </summary>
         /// <param name="parameters">Management of the request task and kind of the ordered objects.</param>

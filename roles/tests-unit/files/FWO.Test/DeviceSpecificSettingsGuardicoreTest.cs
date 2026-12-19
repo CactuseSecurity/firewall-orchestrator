@@ -37,7 +37,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "ownerIsolation", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),
         .. kSecureChangeTemplateKeys
     ];
@@ -45,7 +45,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     [
         "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "rulesetNameFormat", "commonServiceRulesetNameFormat", "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups", "ownerIsolation",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "scUrl", "scCredential", "scLookupRequesterId"
     ];
@@ -381,6 +381,35 @@ internal class DeviceSpecificSettingsGuardicoreTest
     /// Guardicore knows no service groups, so resolving them cannot be switched off there: the field is offered from Global
     /// down to the management, but not at or below a device type that writes labels.
     /// </summary>
+    /// <summary>The owner isolation is only offered for Global and device types whose apps may be isolated (Illumio), up to the management.</summary>
+    [Test]
+    public void OwnerIsolation_IsOnlyOfferedForManagementsThatIsolateWorkloads()
+    {
+        static Management Management(int id, int deviceTypeId) => new()
+        {
+            Id = id,
+            Name = $"m{id}",
+            DeviceType = new DeviceType { Id = deviceTypeId, Name = $"t{deviceTypeId}", Manufacturer = "x" },
+            Devices = [new Device { Id = id * 10, Name = $"g{id}" }]
+        };
+        DeviceSpecificNode root = DeviceSpecificSettingsData.BuildHierarchy(
+            [Management(1, FirewallVendors.kIllumioManagement), Management(2, FirewallVendors.kGuardicoreManagement)], []);
+        DeviceSpecificNode Node(DeviceSpecificScopeType level, int deviceTypeId) =>
+            root.SelfAndDescendants().First(node => node.Level == level && node.DeviceTypeId == deviceTypeId);
+        DeviceSpecificFieldDefinition field = DeviceSpecificSettingsData.FindField(DeviceSpecificSettingKeys.OwnerIsolation)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(field.AppliesTo(root), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kIllumioManagement)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kIllumioManagement)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kIllumioManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.HelpTextKey, Is.EqualTo("H5200i"));
+        });
+    }
+
     [Test]
     public void ResolveServiceGroups_IsNotOfferedForManagementsThatWriteLabels()
     {

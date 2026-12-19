@@ -73,6 +73,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             WritesRules = true,
             WritesAllProtocolsInOneRule = true,
             SplitsSidesIntoRules = true,
+            IsolatesWorkloads = true,
             NewRulesNeedPosition = false,
             RuleEnabledField = kEnabledField,
             AllowRulebaseName = IllumioWriteDefaults.kAllowRulebaseName
@@ -149,6 +150,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// hosts there. Guardicore labels may be assigned to assets, which then carry them with all their addresses.
         /// </summary>
         public bool GroupsHoldOnlyTheirAddresses { get; init; }
+
+        /// <summary>
+        /// Whether the modellers of an app may isolate it by the enforcement mode of the workloads carrying its App label
+        /// (Illumio: full, back to visibility only), if the device specific setting
+        /// <see cref="FWO.Data.DeviceSpecificSettings.DeviceSpecificSettingKeys.OwnerIsolation"/> allows it.
+        /// </summary>
+        public bool IsolatesWorkloads { get; init; }
 
         /// <summary>
         /// Whether rules are written to the vendor: Check Point, whose new rules get their position from the rule

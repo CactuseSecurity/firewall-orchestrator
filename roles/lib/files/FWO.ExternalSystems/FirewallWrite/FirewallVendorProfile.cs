@@ -72,6 +72,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             GroupsHoldOnlyTheirAddresses = true,
             WritesRules = true,
             WritesAllProtocolsInOneRule = true,
+            SplitsSidesIntoRules = true,
             NewRulesNeedPosition = false,
             RuleEnabledField = kEnabledField,
             AllowRulebaseName = IllumioWriteDefaults.kAllowRulebaseName
@@ -110,6 +111,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// protocol each). Guardicore applies all ports of a rule to all its protocols, so it gets one rule per protocol.
         /// </summary>
         public bool WritesAllProtocolsInOneRule { get; init; }
+
+        /// <summary>
+        /// Whether the sides of a modelled connection are split into several rules (Illumio: one rule per combination of a
+        /// source and a destination actor set, each with all services), so that the variance analysis compares the rules of
+        /// the connection together: their sources and destinations as a whole, and that they are exactly these combinations.
+        /// Guardicore writes all sides into each of its rules.
+        /// </summary>
+        public bool SplitsSidesIntoRules { get; init; }
 
         /// <summary>
         /// Name the importer gives the rulebases of the allow rules of a vendor that writes label rules, followed by the

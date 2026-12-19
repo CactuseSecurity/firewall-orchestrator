@@ -3,6 +3,7 @@ using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Modelling;
+using FWO.ExternalSystems.FirewallWrite;
 using System.Text.Json;
 
 namespace FWO.Services.Modelling
@@ -159,20 +160,23 @@ namespace FWO.Services.Modelling
         /// <summary>
         /// Compares all rules of a management that writes labels carrying the marker of the connection, together, with it.
         /// Such a management splits a connection with services of different protocols into one rule per protocol, as all
-        /// ports of a rule apply to all its protocols. So each rule has to implement the network part of the connection, and
-        /// the services of all rules together its services. Service groups are compared resolved, as these managements know
-        /// no service groups. Each rule has to lie in the ruleset the writer puts the rules of the connection in. All rules
-        /// get the same verdict.
+        /// ports of a rule apply to all its protocols (Guardicore). So each rule has to implement the network part of the
+        /// connection, and the services of all rules together its services. A management that splits the sides of a
+        /// connection into rules (Illumio) is compared the other way round, see <see cref="IsSplitNwPartImplementation"/>:
+        /// the rules together implement the network part, and each rule all services. Service groups are compared resolved,
+        /// as these managements know no service groups. Each rule has to lie in the ruleset the writer puts the rules of the
+        /// connection in. All rules get the same verdict.
         /// </summary>
         private void CompareRuleSetToConn(List<Rule> rules, ModellingConnection conn, Management mgt)
         {
-            bool isImpl = true;
+            bool splitsSides = FirewallVendors.SplitsSidesIntoRules(mgt.DeviceType.Id);
+            bool isImpl = !splitsSides || IsSplitNwPartImplementation(rules, conn, mgt);
             foreach (Rule rule in rules)
             {
-                isImpl &= IsNwPartImplementation(rule, conn, mgt);
+                isImpl &= splitsSides ? IsSvcPartImplementation([rule], conn, true) : IsNwPartImplementation(rule, conn, mgt);
                 isImpl &= IsInTargetRuleset(rule, conn, mgt);
             }
-            isImpl &= IsSvcPartImplementation(rules, conn, true);
+            isImpl &= splitsSides || IsSvcPartImplementation(rules, conn, true);
             RecordVerdict(rules, conn, isImpl);
         }
 

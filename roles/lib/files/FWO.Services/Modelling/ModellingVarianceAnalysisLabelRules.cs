@@ -15,6 +15,9 @@ namespace FWO.Services.Modelling
     /// </summary>
     public partial class ModellingVarianceAnalysis
     {
+        // separates the object names in the key of a rule side; no name of an imported object contains it
+        private const string kSideKeySeparator = "\n";
+
         /// <summary>
         /// Compares a rule side of a management that writes labels with the connection side. Labels are compared by their
         /// name: their members are compared by the label variance analysis. Addresses are compared as one set, so it does
@@ -47,6 +50,61 @@ namespace FWO.Services.Modelling
             CompareLabelNames(modelledLabels, prodLabels, networkLocations, disregardedLocations);
             CompareAddressSets(modelledAddresses, prodAddresses, networkLocations, disregardedLocations);
         }
+
+        /// <summary>
+        /// Whether the rules of a connection on a management that splits its sides into rules (Illumio) together implement
+        /// its network part. The writer writes one rule per combination of a source and a destination actor set (IP lists,
+        /// label groups), so each rule holds only part of the sources and destinations. The rules have to be active accept
+        /// rules without negation, their sources and destinations together have to implement those of the connection (see
+        /// <see cref="IsNwPartImplementation"/>; missing objects are recorded at the first rule, surplus ones at every rule
+        /// holding them), and they have to be exactly the combinations of their distinct sources and destinations, each once:
+        /// then they allow the flows of all sources to all destinations, like the connection, and a rule taken out of the
+        /// combinations is a difference, though the sides together are complete.
+        /// </summary>
+        private bool IsSplitNwPartImplementation(List<Rule> rules, ModellingConnection conn, Management mgt)
+        {
+            Rule first = rules[0];
+            Rule combined = new()
+            {
+                Action = first.Action,
+                Disabled = rules.Exists(rule => rule.Disabled || rule.IsDropRule()),
+                SourceNegated = rules.Exists(rule => rule.SourceNegated),
+                DestinationNegated = rules.Exists(rule => rule.DestinationNegated),
+                Froms = DistinctLocations(rules.SelectMany(rule => rule.Froms)),
+                Tos = DistinctLocations(rules.SelectMany(rule => rule.Tos))
+            };
+            bool isImpl = IsNwPartImplementation(combined, conn, mgt);
+            first.DisregardedFroms = combined.DisregardedFroms;
+            first.DisregardedTos = combined.DisregardedTos;
+            first.UnusedSpecialUserObjects = combined.UnusedSpecialUserObjects;
+            first.UnusedUpdatableObjects = combined.UnusedUpdatableObjects;
+            HashSet<long> surplusIds = [.. combined.Froms.Concat(combined.Tos).Where(location => location.Object.IsSurplus).Select(location => location.Object.Id)];
+            foreach (NetworkLocation location in rules.SelectMany(rule => rule.Froms.Concat(rule.Tos)))
+            {
+                location.Object.IsSurplus = surplusIds.Contains(location.Object.Id);
+            }
+            return isImpl && AreAllSideCombinations(rules);
+        }
+
+        /// <summary>The network locations with one location per object, the first one.</summary>
+        private static NetworkLocation[] DistinctLocations(IEnumerable<NetworkLocation> locations) =>
+            [.. locations.DistinctBy(location => (location.Object.Id, location.Object.Name))];
+
+        /// <summary>
+        /// Whether the rules are exactly the combinations of their distinct sources and distinct destinations, each once.
+        /// A side is identified by the names of its objects, as the import names the IP lists and label groups.
+        /// </summary>
+        private static bool AreAllSideCombinations(List<Rule> rules)
+        {
+            List<(string Sources, string Destinations)> combinations = rules.ConvertAll(rule => (SideKey(rule.Froms), SideKey(rule.Tos)));
+            int sourceCount = combinations.Select(combination => combination.Sources).Distinct(StringComparer.Ordinal).Count();
+            int destinationCount = combinations.Select(combination => combination.Destinations).Distinct(StringComparer.Ordinal).Count();
+            return combinations.Distinct().Count() == combinations.Count && combinations.Count == sourceCount * destinationCount;
+        }
+
+        /// <summary>The names of the objects of a rule side, sorted and distinct, as one key.</summary>
+        private static string SideKey(NetworkLocation[] locations) =>
+            string.Join(kSideKeySeparator, locations.Select(location => location.Object.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
 
         /// <summary>
         /// Where the marker of the modelled connection is found in the rules of a management: a management that writes labels

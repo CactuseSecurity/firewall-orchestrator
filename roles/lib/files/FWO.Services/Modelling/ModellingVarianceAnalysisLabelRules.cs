@@ -53,7 +53,7 @@ namespace FWO.Services.Modelling
         /// keeps it in the rule comment, as its rule name is the ruleset (app); other managements as configured.
         /// </summary>
         private string MarkerLocationOf(int mgtId) =>
-            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabels(mgt) ? MarkerLocation.Comment : userConfig.ModModelledMarkerLocation;
+            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabelRules(mgt) ? MarkerLocation.Comment : userConfig.ModModelledMarkerLocation;
 
         /// <summary>
         /// The id of the connection whose marker a rule of a management carries. A management that writes labels is read as
@@ -62,20 +62,21 @@ namespace FWO.Services.Modelling
         /// rule of the connection. Other managements are read where the marker location says.
         /// </summary>
         private string? FindConnectionMarker(Rule rule, int mgtId) =>
-            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabels(mgt)
+            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabelRules(mgt)
                 ? GuardicoreRules.FindConnectionId(rule.Comment, userConfig.ModModelledMarker)
                 : FindModelledMarker(rule, MarkerLocationOf(mgtId));
 
         /// <summary>
         /// Whether a rule of a management that writes labels lies in another policy section than the one FWO writes its
-        /// rules to (Guardicore: Allow), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
+        /// rules to (Guardicore: Allow; Illumio: the allow rules), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
         /// so they are no implementation of a connection even if they carry its marker. A rule without rulebase name counts
         /// as inside.
         /// </summary>
         private static bool IsOutsideWrittenSection(Management mgt, Rule rule)
         {
             string rulebaseName = rule.Rulebase?.Name ?? "";
-            return WritesLabels(mgt) && rulebaseName.Length > 0 && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName);
+            return WritesLabelRules(mgt) && rulebaseName.Length > 0
+                && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
         }
 
         /// <summary>
@@ -87,7 +88,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private bool IsInTargetRuleset(Rule rule, ModellingConnection conn, Management mgt)
         {
-            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name);
+            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
             FwoOwner app = string.IsNullOrWhiteSpace(conn.App.ExtAppId) ? owner : conn.App;
             if (ruleset == null || string.IsNullOrWhiteSpace(app.ExtAppId))
             {
@@ -103,7 +104,7 @@ namespace FWO.Services.Modelling
         /// so it needs every connection, unlike gateways, which only need the connections whose path leads through them.
         /// </summary>
         private bool IsMissingOnLabelWriter(Management mgt, ModellingConnection conn) =>
-            WritesLabels(mgt) && allModelledRules.TryGetValue(mgt.Id, out List<Rule>? rules) && !rules.Exists(rule => rule.ConnId == conn.Id);
+            IsHostBased(mgt) && allModelledRules.TryGetValue(mgt.Id, out List<Rule>? rules) && !rules.Exists(rule => rule.ConnId == conn.Id);
 
         /// <summary>Whether network areas are written as labels to a management that writes labels.</summary>
         private bool AreasAsLabels(Management mgt) =>
@@ -178,7 +179,7 @@ namespace FWO.Services.Modelling
         /// <summary>Requests the AND-groups of the labels of a connection for a management that writes labels.</summary>
         private void AnalyseConnectionLabelsForRequest(ModellingConnection conn, Management mgt)
         {
-            if (!WritesLabels(mgt))
+            if (!WritesLabelRules(mgt))
             {
                 return;
             }
@@ -206,7 +207,7 @@ namespace FWO.Services.Modelling
         /// labels only. Mixed sides are requested with their objects only.
         /// </summary>
         private bool HasLabelOnlySideForObjectWriter(Management mgt, ModellingConnection conn) =>
-            !WritesLabels(mgt) && userConfig.LabelBasedModelling
+            !WritesLabelRules(mgt) && userConfig.LabelBasedModelling
             && ((!conn.SourceFilled() && conn.SourceLabels.Count > 0) || (!conn.DestinationFilled() && conn.DestinationLabels.Count > 0));
 
         /// <summary>Whether an imported rule object stands for a label: a group named "key: value".</summary>

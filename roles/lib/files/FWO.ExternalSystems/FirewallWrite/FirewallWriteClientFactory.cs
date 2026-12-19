@@ -30,6 +30,10 @@ namespace FWO.ExternalSystems.FirewallWrite
                 {
                     KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
                 },
+                FirewallVendor.Illumio => new IllumioWriteClient(context.Management, checkCertificates, responseTimeout)
+                {
+                    KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
+                },
                 _ => throw new NotSupportedException($"Device type {context.DeviceTypeId} is not supported by the firewall write library.")
             };
         }

@@ -634,6 +634,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ResolveRulePositioningRequestTask_MergedTaskKeepsTheRequestTaskOfTheImplementationTask()
+        {
+            WfReqTask firstTask = CreatePositioningRequestTask(11, [21]);
+            WfReqTask secondTask = CreatePositioningRequestTask(12, [22]);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            WfTicket ticket = new() { Id = 7, Tasks = { firstTask, secondTask } };
+
+            // the implementation task belongs to the bundled task that is not the first one of the ticket
+            WfReqTask? merged = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 12 }, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(merged!.Id, Is.EqualTo(secondTask.Id));
+                Assert.That(merged.GetDeviceList(), Is.EquivalentTo(kExpectedDeviceIds));
+            });
+        }
+
+        [Test]
         public async Task SyncImplTaskStatesAfterApproval_CreatesNoImplTasks()
         {
             WfReqTask reqTask = new()

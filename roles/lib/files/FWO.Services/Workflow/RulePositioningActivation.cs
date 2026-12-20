@@ -93,11 +93,7 @@ public sealed class RulePositioningActivation
 
         if (await positioningCaller.ResetAsync(implementationTask.Id))
         {
-            implementationTask.RulePosition = null;
-            implementationTask.RulePositioningStatus = null;
-            implementationTask.RulePositioningFailure = null;
-            implementationTask.RulePositioningAttempts = 0;
-            implementationTask.RulePositioningTime = null;
+            implementationTask.ClearRulePositioning();
         }
         else
         {

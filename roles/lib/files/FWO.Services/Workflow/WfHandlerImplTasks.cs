@@ -495,7 +495,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Resolves the request-task context of the rule positioning of an implementation task: its request task, or,
         /// if bundles are considered and the request task belongs to one, all request tasks of the bundle merged into
-        /// one, as the implementation tasks of a bundle implement all its request tasks.
+        /// one, as the implementation tasks of a bundle implement all its request tasks. The merged task keeps the id of
+        /// the request task of the implementation task, whatever the order of the bundled tasks in the ticket.
         /// </summary>
         /// <param name="ticket">Loaded ticket of the implementation task.</param>
         /// <param name="implementationTask">Implementation task to position.</param>
@@ -509,7 +510,9 @@ namespace FWO.Services.Workflow
             {
                 return requestTask;
             }
-            return CreateMergedBundleRequestTask(GetBundledRequestTasks(ticket.Tasks, requestTask, considerBundling));
+            List<WfReqTask> otherBundledTasks = [.. GetBundledRequestTasks(ticket.Tasks, requestTask, considerBundling)
+                .Where(task => task.Id != requestTask.Id)];
+            return CreateMergedBundleRequestTask([requestTask, .. otherBundledTasks]);
         }
 
         /// <summary>

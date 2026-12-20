@@ -5,6 +5,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Services;
@@ -1495,12 +1496,8 @@ namespace FWO.Test
         public async Task UpdateImplTaskInDb_RecalculatesTheRulePositionOnlyAfterAChangedTarget(int newGatewayId, int newManagementId,
             bool recalculated)
         {
-            WfReqTask previousReqTask = new()
-            {
-                Id = 100,
-                TicketId = 101,
-                ImplementationTasks = [new WfImplTask { Id = 200, TicketId = 101, ReqTaskId = 100, DeviceId = 21, ManagementId = 11 }]
-            };
+            WfReqTask previousReqTask = NewAccessRuleRequestTask();
+            previousReqTask.ImplementationTasks = [NewAccessRuleImplTask(21, 11)];
             WfDbAccessTestApiConn apiConn = new()
             {
                 UpdatedImplTaskId = 200,
@@ -1513,35 +1510,71 @@ namespace FWO.Test
             ActionHandler actionHandler = new(apiConn, wfHandler, null, true, null, null, caller);
             await actionHandler.Init([]);
             WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.planning);
-            WfImplTask changedTask = new()
-            {
-                Id = 200,
-                TicketId = 101,
-                ReqTaskId = 100,
-                DeviceId = newGatewayId,
-                ManagementId = newManagementId,
-                Title = "Changed"
-            };
+            WfImplTask changedTask = NewAccessRuleImplTask(newGatewayId, newManagementId);
 
-            await dbAccess.UpdateImplTaskInDb(changedTask, new WfReqTask { Id = 100, TicketId = 101 });
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
 
             Assert.That(caller.Events, recalculated ? Is.EqualTo(kRecalculationEvents) : Is.Empty);
         }
 
         [Test]
-        public void ChangesRulePositioningTarget_IsTrueForAChangedOrUnknownTarget()
+        public void NeedsRulePositionRecalculation_OnlyForAChangedTargetOfATaskWithPosition()
         {
-            WfImplTask previousTask = new() { Id = 200, DeviceId = 21, ManagementId = 11 };
+            WfReqTask accessRequest = NewAccessRuleRequestTask();
+            WfImplTask previousTask = NewAccessRuleImplTask(21, 11);
+            WfReqTask modifyRequest = new() { Id = 100, TaskType = WfTaskType.access.ToString(), RequestAction = RequestAction.modify.ToString() };
+            WfImplTask previousModifyTask = new()
+            {
+                Id = 200,
+                DeviceId = 21,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.modify.ToString()
+            };
+            WfImplTask changedModifyTask = new(previousModifyTask) { DeviceId = 22 };
+            WfImplTask previousPositionedModifyTask = new(previousModifyTask) { RulePositioningStatus = RulePositioningTaskStatus.kStored };
+            WfImplTask previousObjectTask = new()
+            {
+                Id = 200,
+                ManagementId = 11,
+                TaskType = WfTaskType.group_create.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            };
+            WfReqTask objectRequest = new() { Id = 100, TaskType = WfTaskType.group_create.ToString(), RequestAction = RequestAction.create.ToString() };
 
             Assert.Multiple(() =>
             {
-                Assert.That(WfDbAccess.ChangesRulePositioningTarget(null, previousTask), Is.True);
-                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 22, ManagementId = 11 }), Is.True);
-                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 21, ManagementId = 12 }), Is.True);
-                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = null, ManagementId = 11 }), Is.True);
-                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 21, ManagementId = 11 }), Is.False);
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(null, previousTask, accessRequest), Is.True, "unknown target");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(22, 11), accessRequest), Is.True, "gateway");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(21, 12), accessRequest), Is.True, "management");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(21, 11), accessRequest), Is.False, "unchanged");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousModifyTask, changedModifyTask, modifyRequest), Is.False, "modify rule");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousPositionedModifyTask, changedModifyTask, modifyRequest), Is.True,
+                    "a stored position is removed");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousObjectTask, new WfImplTask(previousObjectTask) { ManagementId = 12 },
+                    objectRequest), Is.False, "object task");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(null, previousObjectTask, objectRequest), Is.False, "unknown object task");
             });
         }
+
+        private static WfReqTask NewAccessRuleRequestTask() => new()
+        {
+            Id = 100,
+            TicketId = 101,
+            TaskType = WfTaskType.access.ToString(),
+            RequestAction = RequestAction.create.ToString()
+        };
+
+        private static WfImplTask NewAccessRuleImplTask(int gatewayId, int managementId) => new()
+        {
+            Id = 200,
+            TicketId = 101,
+            ReqTaskId = 100,
+            DeviceId = gatewayId,
+            ManagementId = managementId,
+            TaskType = WfTaskType.access.ToString(),
+            ImplAction = RequestAction.create.ToString()
+        };
 
         [Test]
         public async Task UpdateImplTaskInDb_FailedRecalculationRequestDoesNotStopTheSave()
@@ -1553,7 +1586,7 @@ namespace FWO.Test
                 {
                     Id = 101,
                     Requester = new UiUser { DbId = 7 },
-                    Tasks = [new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [new WfImplTask { Id = 200, TicketId = 101, DeviceId = 21 }] }]
+                    Tasks = [new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [NewAccessRuleImplTask(21, 11)] }]
                 }
             };
             UserConfig userConfig = new();
@@ -1566,11 +1599,12 @@ namespace FWO.Test
             await actionHandler.Init([]);
             WfDbAccess dbAccess = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, userConfig, apiConn,
                 actionHandler, false, WorkflowPhases.planning);
-            WfImplTask changedTask = new() { Id = 200, TicketId = 101, DeviceId = 22, StateId = 4 };
+            WfImplTask changedTask = NewAccessRuleImplTask(22, 11);
+            changedTask.StateId = 4;
             changedTask.ResetStateChanged();
             changedTask.StateId = 5;
 
-            await dbAccess.UpdateImplTaskInDb(changedTask, new WfReqTask { Id = 100, TicketId = 101 });
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
 
             // the unreachable middleware refuses the recalculation and then the delegated state change actions,
             // which are still attempted

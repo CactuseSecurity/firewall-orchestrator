@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using FWO.Data;
 using FWO.Data.Middleware;
+using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;
@@ -120,6 +121,7 @@ public class ActionHandlerRulePositioningTest
         ActionHandler handler = new(apiConnection, wfHandler, null, false, null, null, caller);
         WfImplTask implementationTask = ImplementationTask(41);
         implementationTask.StateId = 4;
+        implementationTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
 
         await handler.RecalculateRulePositionAfterTargetChange(implementationTask, 7);
 
@@ -138,6 +140,7 @@ public class ActionHandlerRulePositioningTest
             Assert.That(sent.Phase, Is.EqualTo(WorkflowPhases.planning.ToString()));
             Assert.That(caller.Resets, Is.Empty);
             Assert.That(caller.CalculationCount, Is.Zero);
+            Assert.That(implementationTask.HasRulePositioning(), Is.False, "the position of the previous gateway is not shown any more");
         });
     }
 
@@ -150,11 +153,17 @@ public class ActionHandlerRulePositioningTest
         WfHandler wfHandler = new((_, _, _, _) => { }, new SimulatedUserConfig(), new System.Security.Claims.ClaimsPrincipal(),
             apiConnection, middlewareClient, WorkflowPhases.planning);
         ActionHandler handler = new(apiConnection, wfHandler);
+        WfImplTask implementationTask = ImplementationTask(41);
+        implementationTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
 
         InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await handler.RecalculateRulePositionAfterTargetChange(ImplementationTask(41), 7));
+            await handler.RecalculateRulePositionAfterTargetChange(implementationTask, 7));
 
-        Assert.That(exception!.Message, Does.StartWith("Middleware rule position recalculation failed."));
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception!.Message, Does.StartWith("Middleware rule position recalculation failed."));
+            Assert.That(implementationTask.RulePositioningStatus, Is.EqualTo(RulePositioningTaskStatus.kStored));
+        });
     }
 
     [Test]

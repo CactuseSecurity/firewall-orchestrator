@@ -76,5 +76,7 @@ public partial class ActionHandler
             RulePositionRecalculationOnly = true
         };
         await SendRequestOnlyToMiddleware(parameters, WorkflowActionRequestTimeout, "Middleware rule position recalculation failed.");
+        // the middleware removed the position of the previous gateway; the new one is shown once the ticket is reloaded
+        implementationTask.ClearRulePositioning();
     }
 }

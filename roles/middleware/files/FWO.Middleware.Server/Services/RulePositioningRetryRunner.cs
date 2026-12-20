@@ -5,6 +5,7 @@ using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using FWO.Services.RulePositioning;
+using FWO.Services.Workflow;
 using Newtonsoft.Json;
 
 namespace FWO.Middleware.Server.Services
@@ -40,6 +41,7 @@ namespace FWO.Middleware.Server.Services
         private readonly IRulePositioningWorkflowCaller positioningCaller;
         private readonly WorkflowTicketLocks ticketLocks;
         private readonly TimeProvider timeProvider;
+        private readonly bool considerBundling;
 
         /// <summary>
         /// Gets the time limit of the positioning of one retried ticket.
@@ -54,13 +56,18 @@ namespace FWO.Middleware.Server.Services
         /// <param name="ticketLocks">Per-ticket locks shared with the workflow action endpoint.</param>
         /// <param name="operationTimeLimit">Configured time limit of the rule positioning of one workflow operation.</param>
         /// <param name="timeProvider">Clock; the system clock if null.</param>
+        /// <param name="considerBundling">
+        /// Whether bundles are considered, see the workflow setting: the implementation tasks of a bundle are then positioned
+        /// for all its request tasks, as when they were created.
+        /// </param>
         public RulePositioningRetryRunner(ApiConnection apiConnection, IRulePositioningWorkflowCaller positioningCaller,
-            WorkflowTicketLocks ticketLocks, TimeSpan operationTimeLimit, TimeProvider? timeProvider = null)
+            WorkflowTicketLocks ticketLocks, TimeSpan operationTimeLimit, TimeProvider? timeProvider = null, bool considerBundling = false)
         {
             this.apiConnection = apiConnection;
             this.positioningCaller = positioningCaller;
             this.ticketLocks = ticketLocks;
             this.timeProvider = timeProvider ?? TimeProvider.System;
+            this.considerBundling = considerBundling;
             TimeSpan retryTimeLimit = operationTimeLimit * kRetryTimeLimitFactor;
             RetryTimeLimit = retryTimeLimit < kMaximumRetryTimeLimit ? retryTimeLimit : kMaximumRetryTimeLimit;
         }
@@ -129,11 +136,14 @@ namespace FWO.Middleware.Server.Services
 
         /// <summary>
         /// Loads the waiting tasks of a ticket while holding its lock, so that the snapshot is not taken while a workflow
-        /// action changes the ticket. Gives up the tasks that are not part of the ticket any more. The lock is released
+        /// action changes the ticket. Each task gets the request-task context it was created for, a merged bundle task if
+        /// it implements a bundle. Gives up the tasks that are not part of the ticket any more. The lock is released
         /// before the calculation, which may take up to <see cref="RetryTimeLimit"/>: a workflow action on the ticket must
-        /// not wait for it. The calculation writes only the positioning columns of the implementation task, and nothing
-        /// else writes them meanwhile: a workflow action positions an implementation task only when it creates it, and
-        /// the retry job does not run concurrently with itself.
+        /// not wait for it. The calculation writes only the positioning columns of the implementation task. A workflow
+        /// request writes them only when it creates the task or when its gateway or management was changed. A retry that
+        /// loaded the task before such a change and ends after it stores the position calculated for the previous
+        /// gateway; this window is accepted, as only a task whose calculation timed out is retried. The retry job does not
+        /// run concurrently with itself.
         /// </summary>
         /// <returns>The tasks to retry with their request task, or null if a workflow action holds the ticket lock.</returns>
         private async Task<List<(WfReqTask ReqTask, WfImplTask ImplTask)>?> LoadTasksToRetry(long ticketId, HashSet<long> implTaskIds)
@@ -149,12 +159,21 @@ namespace FWO.Middleware.Server.Services
             List<(WfReqTask ReqTask, WfImplTask ImplTask)> tasksToRetry = [.. (ticket?.Tasks ?? [])
                 .SelectMany(reqTask => reqTask.ImplementationTasks
                     .Where(implTask => implTaskIds.Contains(implTask.Id))
-                    .Select(implTask => (reqTask, implTask)))];
+                    .Select(implTask => (ResolveRequestTask(ticket!, reqTask, implTask), implTask)))];
             foreach (long missingImplTaskId in implTaskIds.Except(tasksToRetry.Select(task => task.ImplTask.Id)))
             {
                 await GiveUp(missingImplTaskId, $"is not part of ticket {ticketId}");
             }
             return tasksToRetry;
+        }
+
+        /// <summary>
+        /// Resolves the request-task context of an implementation task the same way as the workflow does when it creates
+        /// it; the request task holding it if the context cannot be resolved, which the calculation then refuses.
+        /// </summary>
+        private WfReqTask ResolveRequestTask(WfTicket ticket, WfReqTask holdingReqTask, WfImplTask implTask)
+        {
+            return WfHandler.ResolveRulePositioningRequestTask(ticket, implTask, considerBundling) ?? holdingReqTask;
         }
 
         /// <summary>Marks a task the retry cannot handle as failed, so that it is not selected again.</summary>

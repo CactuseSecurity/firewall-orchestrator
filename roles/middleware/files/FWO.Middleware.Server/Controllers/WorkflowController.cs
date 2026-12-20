@@ -246,6 +246,11 @@ namespace FWO.Middleware.Server.Controllers
                 return result;
             }
 
+            if (parameters.RulePositionRecalculationOnly)
+            {
+                return await RecalculateRulePositionOnly(wfHandler, scope, statefulObject, result);
+            }
+
             if (!ValidateExecutionRequest(wfHandler, parameters, scope, phase, statefulObject, result))
             {
                 return result;
@@ -269,6 +274,25 @@ namespace FWO.Middleware.Server.Controllers
             // all rule positions calculated for this request share one time limit, see MiddlewareClient.ExecuteWorkflowActions
             using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             result.Success = await ExecuteResolvedAction(wfHandler, parameters, scope, statefulObject, owner, actionTicketId, userGrpDn);
+            return result;
+        }
+
+        /// <summary>
+        /// Calculates anew the rule position of an implementation task whose gateway or management was changed, the same
+        /// way as after its creation, from the stored task and its loaded ticket. It executes no action and changes no
+        /// state, so it needs no offered action and no claim of a state change.
+        /// </summary>
+        private static async Task<WorkflowActionResult> RecalculateRulePositionOnly(WfHandler wfHandler, WfObjectScopes scope,
+            WfStatefulObject statefulObject, WorkflowActionResult result)
+        {
+            if (scope != WfObjectScopes.ImplementationTask || statefulObject is not WfImplTask implementationTask)
+            {
+                SetWarning(result, $"A rule position can only be recalculated for an implementation task, not for scope '{scope}'.");
+                return result;
+            }
+
+            await wfHandler.ActionHandler!.RulePositioning.Recalculate(implementationTask);
+            result.Success = true;
             return result;
         }
 

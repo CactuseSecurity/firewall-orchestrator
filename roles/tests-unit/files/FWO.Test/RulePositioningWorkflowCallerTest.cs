@@ -506,6 +506,50 @@ internal class RulePositioningWorkflowCallerTest
     }
 
     [Test]
+    public async Task ResetAsync_RemovesThePositionWithoutCalculation()
+    {
+        RecordingApiConnection api = new();
+        RecordingStrategy strategy = new(Success());
+        RulePositioningWorkflowCaller caller = Caller(api, strategy);
+
+        bool reset = await caller.ResetAsync(kImplementationTaskId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reset, Is.True);
+            Assert.That(api.ResetWrites, Is.EqualTo(1));
+            Assert.That(api.LastResetId, Is.EqualTo(kImplementationTaskId));
+            Assert.That(api.AllCalls, Is.Zero);
+            Assert.That(strategy.CalculationCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task ResetAsync_ReturnsFalseWhenAnotherTaskWasWritten()
+    {
+        RecordingApiConnection api = new() { ResetAnswerId = 0 };
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+
+        Assert.That(await caller.ResetAsync(kImplementationTaskId), Is.False);
+    }
+
+    [Test]
+    public async Task ResetAsync_LogsAndReturnsFalseWhenTheWriteFails()
+    {
+        RecordingApiConnection api = new() { ThrowOnResetWrite = true };
+        RulePositioningWorkflowCaller caller = Caller(api, new RecordingStrategy(Success()));
+        bool reset = true;
+
+        string output = await Helpers.ConsoleOutput.CaptureAsync(async () => reset = await caller.ResetAsync(kImplementationTaskId));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reset, Is.False);
+            Assert.That(output, Does.Contain($"rule position of implementation task {kImplementationTaskId} could not be removed"));
+        });
+    }
+
+    [Test]
     public async Task CalculateAndPersistAsync_CancelledBeforeStartRecordsTimeoutWithoutAttempt()
     {
         RecordingApiConnection api = new();
@@ -1002,6 +1046,10 @@ internal class RulePositioningWorkflowCallerTest
         public int StartWrites { get; private set; }
         public int StatusWrites { get; private set; }
         public bool ThrowOnStatusWrite { get; set; }
+        public int ResetWrites { get; private set; }
+        public long? LastResetId { get; private set; }
+        public bool ThrowOnResetWrite { get; set; }
+        public long ResetAnswerId { get; set; } = kImplementationTaskId;
         public bool ThrowOnStartWrite { get; set; }
         public string? LastStatus { get; private set; }
         public string? LastFailure { get; private set; }
@@ -1126,6 +1174,16 @@ internal class RulePositioningWorkflowCallerTest
                     throw new InvalidOperationException("status write failure");
                 }
                 return (T)(object)new ReturnId { UpdatedIdLong = kImplementationTaskId };
+            }
+            if (query == RequestQueries.resetImplementationTaskRulePositioning)
+            {
+                ResetWrites++;
+                LastResetId = ReadVariable<long>(variables, "id");
+                if (ThrowOnResetWrite)
+                {
+                    throw new InvalidOperationException("reset write failure");
+                }
+                return (T)(object)new ReturnId { UpdatedIdLong = ResetAnswerId };
             }
             if (query == RequestQueries.updateImplementationTaskRulePosition)
             {

@@ -955,6 +955,103 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task WorkflowController_RulePositionRecalculationRemovesAndCalculatesWithoutClaimingAStateChange()
+        {
+            (WorkflowExecutionApiConn apiConnection, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True);
+                Assert.That(caller.Events, Is.EqualTo(kRecalculationEvents));
+                Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(31));
+                Assert.That(apiConnection.LastStateChangeClaimVariables, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_RulePositionRecalculationIsRefusedForOtherScopes()
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.RequestTask, 31);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain("only be recalculated for an implementation task"));
+                Assert.That(caller.Resets, Is.Empty);
+                Assert.That(caller.CalculationCount, Is.Zero);
+            });
+        }
+
+        /// <summary>Sends a rule position recalculation request for an object of a ticket with one access task to the controller.</summary>
+        private static readonly string[] kRecalculationEvents = ["reset 41", "calculate 41"];
+
+        private static async Task<(WorkflowExecutionApiConn, RecordingRulePositioningWorkflowCaller, WorkflowActionResult)> ExecuteRulePositionRecalculation(
+            WfObjectScopes scope, long objectId)
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            WorkflowExecutionApiConn apiConnection = new() { States = [] };
+            WfReqTask requestTask = new()
+            {
+                Id = 31,
+                TicketId = 42,
+                StateId = 4,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                RequestAction = RequestAction.create.ToString()
+            };
+            requestTask.SetDeviceList([22]);
+            requestTask.ImplementationTasks.Add(new WfImplTask
+            {
+                Id = 41,
+                TicketId = 42,
+                ReqTaskId = 31,
+                StateId = 4,
+                DeviceId = 22,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            });
+            apiConnection.Ticket = new WfTicket { Id = 42, StateId = 4, Tasks = { requestTask } };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = scope.ToString(),
+                ObjectId = objectId,
+                TicketId = 42,
+                Phase = WorkflowPhases.planning.ToString(),
+                ExecutionMode = Roles.Admin,
+                OldStateId = 4,
+                NewStateId = 4,
+                RulePositionRecalculationOnly = true
+            };
+            RecordingRulePositioningWorkflowCaller caller = new();
+            IServiceProvider? previousServices = FWO.Services.ServiceProvider.Services;
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            FWO.Services.ServiceProvider.Services = new ServiceCollection()
+                .AddSingleton<IRulePositioningWorkflowCaller>(caller)
+                .BuildServiceProvider();
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+            try
+            {
+                WorkflowActionResult result = await InvokePrivateAsync<WorkflowActionResult>(
+                    controller,
+                    "ExecuteActionsInMiddlewareContext",
+                    apiConnection,
+                    parameters,
+                    scope,
+                    WorkflowPhases.planning,
+                    42L,
+                    new WorkflowActionResult());
+                return (apiConnection, caller, result);
+            }
+            finally
+            {
+                FWO.Services.ServiceProvider.Services = previousServices;
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        [Test]
         public async Task WorkflowController_ClientDisconnectAfterCreationDoesNotCancelRulePositioning()
         {
             WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));

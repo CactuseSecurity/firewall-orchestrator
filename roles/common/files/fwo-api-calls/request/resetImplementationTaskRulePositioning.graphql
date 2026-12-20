@@ -1,0 +1,14 @@
+mutation resetImplementationTaskRulePositioning($id: bigint!) {
+  update_request_impltask_by_pk(
+    pk_columns: { id: $id }
+    _set: {
+      rule_position: null
+      rule_positioning_status: null
+      rule_positioning_failure: null
+      rule_positioning_attempts: 0
+      rule_positioning_time: null
+    }
+  ) {
+    UpdatedIdLong: id
+  }
+}

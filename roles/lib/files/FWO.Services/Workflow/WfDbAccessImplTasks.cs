@@ -91,8 +91,45 @@ namespace FWO.Services.Workflow
                         await LogWorkflowChange(new(reqtask.TicketId, ModellingTypes.ChangeType.Update, ChangeHistoryObjectType.ImplementationTask, impltask.Id),
                             "Updated workflow implementation task", ImplementationTaskHistorySnapshot(previousTask), ImplementationTaskHistorySnapshot(impltask), previousTicket.Requester, true);
                     }
+                    // before the state change actions, so that they find the position of the new gateway
+                    if (ChangesRulePositioningTarget(previousTask, impltask))
+                    {
+                        await RecalculateRulePosition(impltask, reqtask.TicketId);
+                    }
                     await ActionHandler.DoStateChangeActions(impltask, WfObjectScopes.ImplementationTask);
                 }
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// Checks whether a change of an implementation task makes its stored rule position wrong, as the position belongs
+        /// to its gateway: its gateway or management was changed. If the stored task could not be loaded, the change is
+        /// unknown and the position is calculated anew.
+        /// </summary>
+        /// <param name="previousTask">Stored task before the change, null if it could not be loaded.</param>
+        /// <param name="changedTask">Changed task.</param>
+        internal static bool ChangesRulePositioningTarget(WfImplTask? previousTask, WfImplTask changedTask)
+        {
+            return previousTask == null
+                || previousTask.DeviceId != changedTask.DeviceId
+                || previousTask.ManagementId != changedTask.ManagementId;
+        }
+
+        /// <summary>
+        /// Calculates the rule position of a saved implementation task anew. A failure is displayed, but does not stop
+        /// the rest of the save, as the task itself is stored.
+        /// </summary>
+        /// <param name="impltask">Saved implementation task.</param>
+        /// <param name="ticketId">Ticket of the implementation task.</param>
+        private async Task RecalculateRulePosition(WfImplTask impltask, long ticketId)
+        {
+            try
+            {
+                await ActionHandler.RecalculateRulePositionAfterTargetChange(impltask, ticketId);
             }
             catch (Exception exception)
             {

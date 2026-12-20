@@ -9,6 +9,7 @@ using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using GraphQL;
 using GraphQL.Client.Serializer.Newtonsoft;
 using Newtonsoft.Json;
@@ -1484,6 +1485,100 @@ namespace FWO.Test
             await dbAccess.UpdateImplTaskInDb(changedTask, reqTask);
 
             Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+        }
+
+        private static readonly string[] kRecalculationEvents = ["reset 200", "calculate 200"];
+
+        [TestCase(22, 11, true)]
+        [TestCase(21, 12, true)]
+        [TestCase(21, 11, false)]
+        public async Task UpdateImplTaskInDb_RecalculatesTheRulePositionOnlyAfterAChangedTarget(int newGatewayId, int newManagementId,
+            bool recalculated)
+        {
+            WfReqTask previousReqTask = new()
+            {
+                Id = 100,
+                TicketId = 101,
+                ImplementationTasks = [new WfImplTask { Id = 200, TicketId = 101, ReqTaskId = 100, DeviceId = 21, ManagementId = 11 }]
+            };
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket { Id = 101, Requester = new UiUser { DbId = 7 }, Tasks = [previousReqTask] }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            WfHandler wfHandler = new() { TicketList = [apiConn.Ticket] };
+            RecordingRulePositioningWorkflowCaller caller = new();
+            ActionHandler actionHandler = new(apiConn, wfHandler, null, true, null, null, caller);
+            await actionHandler.Init([]);
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.planning);
+            WfImplTask changedTask = new()
+            {
+                Id = 200,
+                TicketId = 101,
+                ReqTaskId = 100,
+                DeviceId = newGatewayId,
+                ManagementId = newManagementId,
+                Title = "Changed"
+            };
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, new WfReqTask { Id = 100, TicketId = 101 });
+
+            Assert.That(caller.Events, recalculated ? Is.EqualTo(kRecalculationEvents) : Is.Empty);
+        }
+
+        [Test]
+        public void ChangesRulePositioningTarget_IsTrueForAChangedOrUnknownTarget()
+        {
+            WfImplTask previousTask = new() { Id = 200, DeviceId = 21, ManagementId = 11 };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(WfDbAccess.ChangesRulePositioningTarget(null, previousTask), Is.True);
+                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 22, ManagementId = 11 }), Is.True);
+                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 21, ManagementId = 12 }), Is.True);
+                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = null, ManagementId = 11 }), Is.True);
+                Assert.That(WfDbAccess.ChangesRulePositioningTarget(previousTask, new WfImplTask { DeviceId = 21, ManagementId = 11 }), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task UpdateImplTaskInDb_FailedRecalculationRequestDoesNotStopTheSave()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket
+                {
+                    Id = 101,
+                    Requester = new UiUser { DbId = 7 },
+                    Tasks = [new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [new WfImplTask { Id = 200, TicketId = 101, DeviceId = 21 }] }]
+                }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            using TestMiddlewareClient middlewareClient = new();
+            List<string> displayedErrors = [];
+            WfHandler wfHandler = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, new SimulatedUserConfig(),
+                new System.Security.Claims.ClaimsPrincipal(), apiConn, middlewareClient, WorkflowPhases.planning);
+            ActionHandler actionHandler = new(apiConn, wfHandler);
+            await actionHandler.Init([]);
+            WfDbAccess dbAccess = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, userConfig, apiConn,
+                actionHandler, false, WorkflowPhases.planning);
+            WfImplTask changedTask = new() { Id = 200, TicketId = 101, DeviceId = 22, StateId = 4 };
+            changedTask.ResetStateChanged();
+            changedTask.StateId = 5;
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, new WfReqTask { Id = 100, TicketId = 101 });
+
+            // the unreachable middleware refuses the recalculation and then the delegated state change actions,
+            // which are still attempted
+            Assert.Multiple(() =>
+            {
+                Assert.That(displayedErrors, Has.Count.EqualTo(2));
+                Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+            });
         }
 
         [Test]

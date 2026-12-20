@@ -185,6 +185,23 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             RulePositioningFailureCategory.UnsupportedTask);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> ResetAsync(long implementationTaskId)
+    {
+        try
+        {
+            ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(
+                RequestQueries.resetImplementationTaskRulePositioning,
+                new { id = implementationTaskId });
+            return result.UpdatedIdLong == implementationTaskId;
+        }
+        catch (Exception exception)
+        {
+            Log.WriteWarning(kLogTitle, $"The rule position of implementation task {implementationTaskId} could not be removed: {exception.Message}");
+            return false;
+        }
+    }
+
     /// <summary>Writes a positioning status without changing the stored position.</summary>
     private async Task<bool> UpdateStatusAsync(
         long implementationTaskId,

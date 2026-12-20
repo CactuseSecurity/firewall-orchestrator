@@ -15,6 +15,8 @@ public class RulePositioningRetryRunnerTest
 {
     private const long kFirstTicketId = 7;
     private const long kSecondTicketId = 8;
+    private static readonly int[] kBundleGatewayIds = [21, 22];
+    private static readonly int[] kFirstGatewayIds = [21];
     private static readonly DateTimeOffset kNow = new(2026, 12, 16, 9, 0, 0, TimeSpan.Zero);
 
     [Test]
@@ -199,6 +201,57 @@ public class RulePositioningRetryRunnerTest
             await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None));
 
         Assert.That(output, Does.Contain("is not retried any more"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Run_PositionsABundledTaskForTheWholeBundleIfBundlesAreConsidered(bool considerBundling)
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        WfReqTask firstTask = new()
+        {
+            Id = 31,
+            TicketId = kFirstTicketId,
+            ImplementationTasks = [new WfImplTask { Id = 41, ReqTaskId = 31 }]
+        };
+        WfReqTask secondTask = new() { Id = 32, TicketId = kFirstTicketId };
+        firstTask.SetDeviceList([21]);
+        secondTask.SetDeviceList([22]);
+        firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-31-32");
+        secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-31-32");
+        api.Tickets[kFirstTicketId] = new WfTicket { Id = kFirstTicketId, Tasks = [firstTask, secondTask] };
+        RecordingRulePositioningWorkflowCaller caller = new();
+        RulePositioningRetryRunner runner = new(api, caller, new WorkflowTicketLocks(), TimeSpan.FromMinutes(1),
+            new FixedTimeProvider(kNow), considerBundling);
+
+        int attempted = await runner.Run(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(attempted, Is.EqualTo(1));
+            Assert.That(caller.LastImplementationTask!.Id, Is.EqualTo(41));
+            Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(31));
+            Assert.That(caller.LastRequestTask.GetDeviceList(), considerBundling ? Is.EquivalentTo(kBundleGatewayIds) : Is.EqualTo(kFirstGatewayIds));
+        });
+    }
+
+    [Test]
+    public async Task Run_PassesTheHoldingRequestTaskIfTheContextCannotBeResolved()
+    {
+        RetryApiConnection api = new();
+        api.Awaiting.Add(Awaiting(41, kFirstTicketId));
+        // the implementation task names a request task that is not part of the ticket
+        api.Tickets[kFirstTicketId] = new WfTicket
+        {
+            Id = kFirstTicketId,
+            Tasks = [new WfReqTask { Id = 31, TicketId = kFirstTicketId, ImplementationTasks = [new WfImplTask { Id = 41, ReqTaskId = 99 }] }]
+        };
+        RecordingRulePositioningWorkflowCaller caller = new();
+
+        await Runner(api, caller, new WorkflowTicketLocks()).Run(CancellationToken.None);
+
+        Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(31));
     }
 
     [TestCase(1, 10)]

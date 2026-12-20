@@ -24,6 +24,13 @@ public interface IRulePositioningWorkflowCaller
     /// </summary>
     /// <returns>True if the status was written.</returns>
     Task<bool> RecordNotRetriedAsync(long implementationTaskId);
+
+    /// <summary>
+    /// Removes the position of an implementation task with its status, failure and attempts, as for a newly created task,
+    /// because its gateway was changed and the stored position belongs to the previous one.
+    /// </summary>
+    /// <returns>True if the position was removed.</returns>
+    Task<bool> ResetAsync(long implementationTaskId);
 }
 
 /// <summary>Stable outcomes of a rule-positioning workflow call.</summary>

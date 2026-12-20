@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
@@ -45,7 +46,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kLogCategory = "Test Management Reset";
 
         /// <summary>The order of the kinds in a preview: rules, rule sets, IP lists, workload labels.</summary>
-        private static readonly IReadOnlyDictionary<string, int> kKindRanks = new Dictionary<string, int>
+        private static readonly ReadOnlyDictionary<string, int> kKindRanks = new Dictionary<string, int>
         {
             { TestResetObjectKinds.kRule, 0 },
             { TestResetObjectKinds.kRuleSet, 1 },

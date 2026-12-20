@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using FWO.Config.Api;
 using FWO.Data.Middleware;
 
@@ -6,7 +7,7 @@ namespace FWO.Ui.Pages.Settings
     /// <summary>Texts of the danger zone that removes FWO's objects from a test management.</summary>
     public static class TestManagementResetDisplay
     {
-        private static readonly IReadOnlyDictionary<string, string> kKindTextKeys = new Dictionary<string, string>
+        private static readonly ReadOnlyDictionary<string, string> kKindTextKeys = new Dictionary<string, string>
         {
             { TestResetObjectKinds.kRule, "rule" },
             { TestResetObjectKinds.kRuleSet, "rule_set" },

@@ -30,18 +30,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kNotPreviewedRulesReason = "The rule set holds rules that were not previewed; only the previewed rules were deleted.";
         private const string kUsedIpListReason = "A remaining rule uses the IP list.";
 
-        /// <summary>A planned rule: the object, the href and pending change of its rule set, and its own pending change.</summary>
-        private sealed record PlannedRule(TestResetObject Item, string RuleSetHref, string RuleSetUpdateType, string UpdateType)
+        /// <summary>A planned rule: the object, the href and pending change (update type) of its rule set, and its own pending change.</summary>
+        private sealed record PlannedRule(TestResetObject Item, string RuleSetHref, string RuleSetPendingChange, string PendingChange)
         {
             /// <summary>Whether the rule only exists in the draft policy, so that a revert cannot restore it.</summary>
-            public bool DraftOnly => RuleSetUpdateType == kUpdateTypeCreate || UpdateType == kUpdateTypeCreate;
+            public bool DraftOnly => RuleSetPendingChange == kUpdateTypeCreate || PendingChange == kUpdateTypeCreate;
         }
 
         /// <summary>A planned rule set: the object, the hrefs of its rules, and its pending change.</summary>
-        private sealed record PlannedRuleSet(TestResetObject Item, List<string> RuleHrefs, string UpdateType);
+        private sealed record PlannedRuleSet(TestResetObject Item, List<string> RuleHrefs, string PendingChange);
 
         /// <summary>A planned IP list, or another object without children: the object and its pending change.</summary>
-        private sealed record PlannedObject(TestResetObject Item, string UpdateType);
+        private sealed record PlannedObject(TestResetObject Item, string PendingChange);
 
         /// <summary>A planned workload: the object and the labels it keeps.</summary>
         private sealed record PlannedWorkload(TestResetObject Item, List<string> KeptLabelHrefs);
@@ -197,6 +197,24 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         private async Task DeleteRuleSetsAndRules(ResetPlan plan, HashSet<string> requested, ResetOutcome outcome)
         {
+            HashSet<string> wholeRuleSets = await DeleteWholeRuleSets(plan, requested, outcome);
+            foreach (PlannedRule rule in plan.Rules.Where(rule => requested.Contains(rule.Item.Id) && !wholeRuleSets.Contains(rule.RuleSetHref)))
+            {
+                List<string> provisionedRuleSets = rule.RuleSetPendingChange == kUpdateTypeCreate ? [] : outcome.ChangedRuleSets;
+                if (await DeleteInDraft(rule.Item, rule.DraftOnly ? kUpdateTypeCreate : rule.PendingChange, [], outcome))
+                {
+                    Track(provisionedRuleSets, rule.RuleSetHref);
+                    outcome.DeletedRuleHrefs.Add(rule.Item.Id);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Deletes the named rule sets whose rules are all named, and records their rules as deleted with them. Returns the
+        /// hrefs of the deleted rule sets.
+        /// </summary>
+        private async Task<HashSet<string>> DeleteWholeRuleSets(ResetPlan plan, HashSet<string> requested, ResetOutcome outcome)
+        {
             HashSet<string> wholeRuleSets = [];
             foreach (PlannedRuleSet ruleSet in plan.RuleSets.Where(ruleSet => requested.Contains(ruleSet.Item.Id)))
             {
@@ -204,7 +222,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 {
                     outcome.Failed.Add(new(ruleSet.Item, kNotPreviewedRulesReason));
                 }
-                else if (await DeleteInDraft(ruleSet.Item, ruleSet.UpdateType, outcome.ChangedRuleSets, outcome))
+                else if (await DeleteInDraft(ruleSet.Item, ruleSet.PendingChange, outcome.ChangedRuleSets, outcome))
                 {
                     wholeRuleSets.Add(ruleSet.Item.Id);
                     foreach (PlannedRule rule in plan.Rules.Where(rule => rule.RuleSetHref == ruleSet.Item.Id))
@@ -213,15 +231,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                     }
                 }
             }
-            foreach (PlannedRule rule in plan.Rules.Where(rule => requested.Contains(rule.Item.Id) && !wholeRuleSets.Contains(rule.RuleSetHref)))
-            {
-                List<string> provisionedRuleSets = rule.RuleSetUpdateType == kUpdateTypeCreate ? [] : outcome.ChangedRuleSets;
-                if (await DeleteInDraft(rule.Item, rule.DraftOnly ? kUpdateTypeCreate : rule.UpdateType, [], outcome))
-                {
-                    Track(provisionedRuleSets, rule.RuleSetHref);
-                    outcome.DeletedRuleHrefs.Add(rule.Item.Id);
-                }
-            }
+            return wholeRuleSets;
         }
 
         /// <summary>Deletes the named IP lists that no remaining rule uses.</summary>
@@ -238,7 +248,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 }
                 else
                 {
-                    await DeleteInDraft(ipList.Item, ipList.UpdateType, outcome.ChangedIpLists, outcome);
+                    await DeleteInDraft(ipList.Item, ipList.PendingChange, outcome.ChangedIpLists, outcome);
                 }
             }
         }

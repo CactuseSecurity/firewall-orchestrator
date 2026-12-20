@@ -71,6 +71,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private readonly HashSet<string> writtenRuleHrefs = new(StringComparer.Ordinal);
         private List<JsonObject>? draftRuleSets;
+        private List<JsonObject>? activeRuleSets;
         private readonly Dictionary<DynamicIpLabel, string?> labelHrefs = [];
 
         /// <summary>
@@ -101,6 +102,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             if (await ForeignConnectionRulesFailure(request, marker) is FirewallStepResult foreignRules)
             {
                 return foreignRules;
+            }
+            if ((await PendingRuleDeletions(request, marker)).Failure is FirewallStepResult activeConflict)
+            {
+                return activeConflict;
             }
             (List<string> missingIpLists, List<string> missingLabels) = await ReplaceActorNamesByHrefs(request, body);
             if (missingIpLists.Count > 0 || missingLabels.Count > 0)
@@ -231,8 +236,16 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 return foreignRules;
             }
+            (List<string> pendingDeletions, FirewallStepResult? activeConflict) = await PendingRuleDeletions(request, marker);
+            if (activeConflict != null)
+            {
+                return activeConflict;
+            }
+            foreach (string pendingDeletion in pendingDeletions)
+            {
+                Track(changedRuleSets, RuleSetOfHref(pendingDeletion));
+            }
             List<string> ruleHrefs = [.. (await ConnectionRules(request, marker)).Select(RuleHref).Where(href => !writtenRuleHrefs.Contains(href))];
-            List<string> pendingDeletions = await TrackPendingRuleDeletions(request, marker);
             if (ruleHrefs.Count == 0 && pendingDeletions.Count == 0)
             {
                 return Succeeded(request, "The connection has no other rule.");
@@ -552,31 +565,81 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Finds the rules of the connection that are still active but no longer live in the draft: deleted in the draft by
-        /// an earlier attempt that stopped before provisioning. Their rule sets are tracked, so that the deletion is
-        /// provisioned instead of being reported as done while the rule is still enforced. A rule absent from both policies
-        /// needs nothing.
+        /// Compares the active rules of the connection (in FWO's rule sets) with the draft. An active rule that is deleted in
+        /// the draft, by an earlier attempt that stopped before provisioning, is a pending deletion, which the caller provisions
+        /// instead of reporting the rule as gone while it is still enforced. A rule absent from both policies needs nothing.
+        /// Two cases are conflicts that FWO leaves to the PCE user, as provisioning or reverting would publish or discard
+        /// changes of others: the rule set of an active rule is deleted in the draft (or no longer FWO's), whose provisioning
+        /// would delete all its rules; or the draft rule no longer carries the marker of the connection.
         /// </summary>
-        /// <returns>The draft hrefs of the rules whose deletion is pending.</returns>
-        private async Task<List<string>> TrackPendingRuleDeletions(RenderedFirewallRequest request, string marker)
+        /// <returns>The draft hrefs of the rules whose deletion is pending, or the failed step of a conflict.</returns>
+        private async Task<(List<string> Pending, FirewallStepResult? Failure)> PendingRuleDeletions(RenderedFirewallRequest request, string marker)
         {
-            HashSet<string> liveDraftRules = [.. (await FwoRuleSets(request)).Where(ruleSet => UpdateType(ruleSet) != kUpdateTypeDelete)
-                .SelectMany(ruleSet => (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>())
-                .Where(rule => UpdateType(rule) != kUpdateTypeDelete).Select(RuleHref)];
-            List<JsonObject> activeRuleSets = await ReadCollection(request, orgPath + kActiveRuleSetsPath, [], kActiveRuleSetsDescription);
-            List<string> pending = [.. activeRuleSets.Where(IsOwned)
-                .SelectMany(ruleSet => (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>())
-                .Where(rule => IllumioRules.BelongsTo(rule, marker))
-                .Select(rule => RuleHref(rule).Replace(kActiveSegment, kDraftSegment, StringComparison.Ordinal))
-                .Where(href => href.Length > 0 && !liveDraftRules.Contains(href))
-                .Select(ValidRuleHref)
-                .Distinct(StringComparer.Ordinal)];
-            foreach (string ruleHref in pending)
+            Dictionary<string, JsonObject> draftSets = (await FwoRuleSets(request)).DistinctBy(ruleSet => Text(ruleSet[kHrefField]), StringComparer.Ordinal)
+                .ToDictionary(ruleSet => Text(ruleSet[kHrefField]), StringComparer.Ordinal);
+            List<string> pending = [];
+            List<string> deletedRuleSets = [];
+            List<string> unmarkedRules = [];
+            foreach ((string ruleHref, string ruleSetName) in await ActiveConnectionRules(request, marker))
             {
-                Track(changedRuleSets, ruleHref[..ruleHref.IndexOf(kRuleSegment, StringComparison.Ordinal)]);
+                if (!draftSets.TryGetValue(RuleSetOfHref(ruleHref), out JsonObject? draftSet) || UpdateType(draftSet) == kUpdateTypeDelete)
+                {
+                    deletedRuleSets.Add(Shortened(ruleSetName));
+                    continue;
+                }
+                JsonObject? draftRule = (draftSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>().FirstOrDefault(rule => RuleHref(rule) == ruleHref);
+                if (draftRule == null || UpdateType(draftRule) == kUpdateTypeDelete)
+                {
+                    pending.Add(ruleHref);
+                }
+                else if (!IllumioRules.BelongsTo(draftRule, marker))
+                {
+                    unmarkedRules.Add(ruleHref);
+                }
             }
-            return pending;
+            return (pending, ActiveRuleConflict(request, marker, [.. deletedRuleSets.Distinct(StringComparer.Ordinal)], unmarkedRules));
         }
+
+        /// <summary>The rules of FWO's active rule sets that carry the marker of the connection: their draft href and rule set name.</summary>
+        private async Task<List<(string RuleHref, string RuleSetName)>> ActiveConnectionRules(RenderedFirewallRequest request, string marker)
+        {
+            activeRuleSets ??= await ReadCollection(request, orgPath + kActiveRuleSetsPath, [], kActiveRuleSetsDescription);
+            return [.. activeRuleSets.Where(IsOwned)
+                .SelectMany(ruleSet => (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>()
+                    .Where(rule => IllumioRules.BelongsTo(rule, marker) && RuleHref(rule).Length > 0)
+                    .Select(rule => (ValidRuleHref(RuleHref(rule).Replace(kActiveSegment, kDraftSegment, StringComparison.Ordinal)), Text(ruleSet[kNameField]))))
+                .DistinctBy(rule => rule.Item1, StringComparer.Ordinal)];
+        }
+
+        /// <summary>The failed step for active rules of the connection whose draft FWO must not provision or revert, else null.</summary>
+        private FirewallStepResult? ActiveRuleConflict(RenderedFirewallRequest request, string marker, List<string> deletedRuleSets, List<string> unmarkedRules)
+        {
+            List<string> parts = [];
+            if (deletedRuleSets.Count > 0)
+            {
+                parts.Add($"the rule sets {ShownNames([.. deletedRuleSets.Select(name => $"'{name}'")])} hold active rules of " +
+                    "the connection, but are deleted in the draft policy (or no longer FWO's), and provisioning would delete all their rules; " +
+                    "provision or revert their deletion in the PCE first");
+            }
+            if (unmarkedRules.Count > 0)
+            {
+                parts.Add($"the active rules {ShownNames(unmarkedRules)} carry the marker of the connection, but their " +
+                    "draft does not, as their description was changed in the draft policy; provision or revert this change in the PCE first");
+            }
+            return parts.Count == 0
+                ? null
+                : RuleSetFailure(request, $"The rules of the connection {marker} on '{Management.Name}' are not changed: {string.Join("; ", parts)}.");
+        }
+
+        /// <summary>The first names of a list for a message, and how many more there are.</summary>
+        private static string ShownNames(List<string> names)
+        {
+            string shown = string.Join(", ", names.Take(kMaxRuleSetsInMessage));
+            return names.Count > kMaxRuleSetsInMessage ? $"{shown} and {names.Count - kMaxRuleSetsInMessage} more" : shown;
+        }
+
+        /// <summary>The href of the rule set of a (checked) rule href.</summary>
+        private static string RuleSetOfHref(string ruleHref) => ruleHref[..ruleHref.IndexOf(kRuleSegment, StringComparison.Ordinal)];
 
         /// <summary>
         /// The rules of FWO's rule sets that carry the marker of the connection, without those pending deletion in the draft

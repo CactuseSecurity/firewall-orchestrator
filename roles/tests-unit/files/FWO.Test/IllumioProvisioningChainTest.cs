@@ -338,6 +338,63 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// Draft changes of others to an active rule of the connection are conflicts: its rule set deleted in the draft (whose
+        /// provisioning would delete all its rules, also manual ones), or its description changed so that the draft rule
+        /// lost the marker. The task fails before it writes, and neither provisions nor reverts the rule set, for a deletion
+        /// as for a change of the connection.
+        /// </summary>
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        public async Task DraftChangeOfOthersToAnActiveConnectionRule_IsAConflictThatChangesNothing(bool ruleSetDeleted, bool connectionChanged)
+        {
+            Chain chain = new();
+            chain.Pce.AddWorkload("srv-3", ["2.2.2.2"]);
+            await chain.Run([Connection()]);
+            JsonObject ruleSet = chain.Pce.DraftRuleSets.Values.Single(set => (set["rules"] as JsonArray ?? []).Any(rule => rule?["description"]?.GetValue<string>() == kMarker));
+            string ruleSetHref = ruleSet["href"]!.GetValue<string>();
+            chain.Pce.AddRule(ruleSetHref, "manual", true);
+            if (ruleSetDeleted)
+            {
+                ruleSet["update_type"] = "delete";
+            }
+            else
+            {
+                JsonNode draftRule = ruleSet["rules"]!.AsArray().Single(rule => rule!["description"]?.GetValue<string>() == kMarker)!;
+                draftRule["description"] = "edited by hand";
+                draftRule["update_type"] = "update";
+                ruleSet["update_type"] = "update";
+            }
+            string draftBefore = ruleSet.ToJsonString();
+            string activeBefore = chain.Pce.ActiveRuleSets[ruleSetHref].ToJsonString();
+            int provisions = chain.Pce.Provisions.Count;
+            int reverts = chain.Pce.Reverts.Count;
+            ModellingConnection connection = Connection();
+            if (connectionChanged)
+            {
+                connection.Services = [new() { Content = Service(1, "http-alt", 6, 8080) }];
+            }
+            else
+            {
+                connection.ExtraConfigs = [new() { ExtraConfigType = "Doku_only" }];
+            }
+
+            ChainRun run = await chain.Run([connection]);
+
+            string quotedHref = $"\"{ruleSetHref}\"";
+            Assert.Multiple(() =>
+            {
+                Assert.That(run.RuleTasks.Single().TaskType, Is.EqualTo(connectionChanged ? nameof(WfTaskType.rule_modify) : nameof(WfTaskType.rule_delete)));
+                Assert.That(run.Failures, Does.Contain(ruleSetDeleted ? "are deleted in the draft policy" : "description was changed in the draft policy"));
+                Assert.That(chain.Pce.DraftRuleSets[ruleSetHref].ToJsonString(), Is.EqualTo(draftBefore), "the draft change of others stays");
+                Assert.That(chain.Pce.ActiveRuleSets[ruleSetHref].ToJsonString(), Is.EqualTo(activeBefore), "both active rules stay");
+                Assert.That(chain.Pce.Provisions.Skip(provisions).Concat(chain.Pce.Reverts.Skip(reverts)).Select(subset => subset.ToJsonString()),
+                    Has.None.Contain(quotedHref), "the rule set is neither provisioned nor reverted");
+            });
+        }
+
+        /// <summary>
         /// A task that fails after it changed the draft reverts its draft changes: nothing of it is provisioned, and the
         /// active policy is unchanged. Here the label of the source is missing on the PCE, found only after the address IP
         /// list of the destination is written.

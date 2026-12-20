@@ -67,40 +67,124 @@ namespace FWO.Services.Workflow
             WfObjectScopes scope, FwoOwner? owner, string? userGrpDn, NotificationPlaceholderData? placeholderData)
         {
             List<FwoNotification> actionNotifications = await ResolveActionNotifications(emailActionParams);
+            FwoOwner? actionOwner = owner ?? await ResolveImplementationTaskOwner(statefulObject, scope);
             int sentEmailCount = 0;
             int failedEmailCount = 0;
+            int attemptedEmailCount = 0;
             List<int> sentNotificationIds = [];
             foreach (FwoNotification actionNotification in actionNotifications)
             {
                 await SetScope(statefulObject, scope, actionNotification);
                 WorkflowEmailContent? workflowContent = await CreateWorkflowEmailContent(emailActionParams, statefulObject, scope);
+                WfStatefulObject placeholderObject = WorkflowPlaceholderObject(statefulObject);
+                // one helper per notification: its recipient data (responsible types, user emails, groups) and the
+                // scoped users set above apply to every owner, which is passed per send
                 EmailHelper emailHelper = new(apiConnection, wfHandler.MiddlewareClient, wfHandler.userConfig, wfHandler.DisplayMessage, UserGroups, useInMwServer, workflowRecipientResolver);
                 await emailHelper.Init(ScopedUserTo, ScopedUserCc, ScopedUserBcc, ScopedUserEmailTo, ScopedUserEmailCc, ScopedUserEmailBcc,
                     wfHandler.ActTicket.Requester?.Name);
-                WfStatefulObject placeholderObject = WorkflowPlaceholderObject(statefulObject);
-                WorkflowEmailDeliveryResult deliveryResult = await emailHelper.SendWorkflowActionEmail(actionNotification, statefulObject, owner, userGrpDn, workflowContent, placeholderObject,
-                    placeholderData);
-                if (deliveryResult == WorkflowEmailDeliveryResult.Failed)
+                foreach (FwoOwner? recipientOwner in await ResolveRecipientOwners(actionNotification, statefulObject, scope, actionOwner))
                 {
-                    ++failedEmailCount;
-                }
-                else if (deliveryResult is WorkflowEmailDeliveryResult.Delivered or WorkflowEmailDeliveryResult.Suppressed)
-                {
-                    AddSentNotificationId(sentNotificationIds, actionNotification);
-                    if (deliveryResult == WorkflowEmailDeliveryResult.Delivered)
+                    ++attemptedEmailCount;
+                    WorkflowEmailDeliveryResult deliveryResult = await emailHelper.SendWorkflowActionEmail(actionNotification, statefulObject, recipientOwner, userGrpDn, workflowContent,
+                        placeholderObject, placeholderData);
+                    if (deliveryResult == WorkflowEmailDeliveryResult.Failed)
                     {
-                        ++sentEmailCount;
+                        ++failedEmailCount;
+                    }
+                    else if (deliveryResult is WorkflowEmailDeliveryResult.Delivered or WorkflowEmailDeliveryResult.Suppressed)
+                    {
+                        AddSentNotificationId(sentNotificationIds, actionNotification);
+                        if (deliveryResult == WorkflowEmailDeliveryResult.Delivered)
+                        {
+                            ++sentEmailCount;
+                        }
                     }
                 }
             }
-            await UpdateSentNotificationTimestamps(sentNotificationIds);
+            await UpdateSentNotificationTimestamps([.. sentNotificationIds.Distinct()]);
             Log.WriteInfo("SendEmail", $"Sent {sentEmailCount} workflow action email(s).");
             DisplaySentEmailConfirmation(emailActionParams, sentEmailCount);
             if (failedEmailCount > 0)
             {
-                Log.WriteWarning("SendEmail", $"{failedEmailCount} of {actionNotifications.Count} workflow action email(s) could not be delivered.");
+                Log.WriteWarning("SendEmail", $"{failedEmailCount} of {attemptedEmailCount} workflow action email(s) could not be delivered.");
             }
             return failedEmailCount == 0;
+        }
+
+        /// <summary>
+        /// Determines the owners one action notification is sent for. A notification without owner recipients, or
+        /// one whose owner is already known, is sent once. On ticket level a notification with owner recipients is
+        /// sent once per distinct owner of the ticket's request tasks, so each email carries the owner placeholders
+        /// of its own owner.
+        /// </summary>
+        /// <param name="notification">Notification to send</param>
+        /// <param name="statefulObject">Object the action was triggered for</param>
+        /// <param name="scope">Scope the action was triggered in</param>
+        /// <param name="owner">Owner known for the action, if any</param>
+        /// <returns>The owners to send the notification for; a single null entry if it is sent without owner.</returns>
+        private async Task<List<FwoOwner?>> ResolveRecipientOwners(FwoNotification notification, WfStatefulObject statefulObject, WfObjectScopes scope, FwoOwner? owner)
+        {
+            if (owner != null || scope != WfObjectScopes.Ticket || statefulObject is not WfTicket ticket || !UsesOwnerRecipients(notification))
+            {
+                return [owner];
+            }
+
+            List<FwoOwner> ticketOwners = await GetTicketOwners(ticket);
+            if (ticketOwners.Count == 0)
+            {
+                Log.WriteWarning("SendEmail", $"Ticket {ticket.Id} has no request task owner, so the owner recipients of notification '{notification.Name}' resolve to nobody.");
+                return [null];
+            }
+            return [.. ticketOwners];
+        }
+
+        private static bool UsesOwnerRecipients(FwoNotification notification)
+        {
+            return notification.RecipientTo.IsOwnerOption()
+                || notification.RecipientCc.IsOwnerOption()
+                || notification.RecipientBcc.IsOwnerOption();
+        }
+
+        /// <summary>
+        /// Collects the distinct owners of the request tasks of a ticket. The ticket is reloaded, because the owners
+        /// of the given ticket may have been loaded without their responsibles.
+        /// </summary>
+        private async Task<List<FwoOwner>> GetTicketOwners(WfTicket ticket)
+        {
+            WfTicket fullTicket = await GetTicketForEmailContent(ticket);
+            return [.. fullTicket.Tasks
+                .SelectMany(task => task.Owners)
+                .Select(ownerData => ownerData.Owner)
+                .Where(taskOwner => taskOwner != null && taskOwner.Id > 0)
+                .DistinctBy(taskOwner => taskOwner.Id)
+                .OrderBy(taskOwner => taskOwner.Name, StringComparer.OrdinalIgnoreCase)];
+        }
+
+        /// <summary>
+        /// Determines the owner of an implementation task: the owner of the request task it belongs to. Callers
+        /// inside the middleware trigger implementation task actions without an owner, so it is looked up here.
+        /// </summary>
+        /// <param name="statefulObject">Object the action was triggered for</param>
+        /// <param name="scope">Scope the action was triggered in</param>
+        /// <returns>The owner of the parent request task; null for other scopes or if none is found.</returns>
+        private async Task<FwoOwner?> ResolveImplementationTaskOwner(WfStatefulObject statefulObject, WfObjectScopes scope)
+        {
+            if (scope != WfObjectScopes.ImplementationTask || statefulObject is not WfImplTask implTask || implTask.ReqTaskId <= 0)
+            {
+                return null;
+            }
+
+            WfReqTask? reqTask = FindRequestTask(wfHandler.ActTicket, implTask.ReqTaskId);
+            if (reqTask == null && implTask.TicketId > 0)
+            {
+                reqTask = FindRequestTask(await GetTicketForEmailContent(new WfTicket { Id = implTask.TicketId }), implTask.ReqTaskId);
+            }
+            return reqTask?.Owners.FirstOrDefault()?.Owner;
+        }
+
+        private static WfReqTask? FindRequestTask(WfTicket ticket, long reqTaskId)
+        {
+            return ticket.Tasks.FirstOrDefault(task => task.Id == reqTaskId);
         }
 
         private static void AddSentNotificationId(List<int> sentNotificationIds, FwoNotification actionNotification)

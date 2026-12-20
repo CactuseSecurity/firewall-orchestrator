@@ -32,12 +32,12 @@ namespace FWO.Test
         internal const long kTicketId = 5;
         private const int kApprovedState = 99;
         internal const int kOpenState = 210;
-        private const int kHiddenState = 211;
+        internal const int kHiddenState = 211;
         internal const int kImplementedState = 249;
-        private const int kVisibleGroupId = 1;
-        private const int kHiddenGroupId = 2;
+        internal const int kVisibleGroupId = 1;
+        internal const int kHiddenGroupId = 2;
         private const string kAssignedGroupDn = "cn=implementers,ou=groups,dc=fworch,dc=internal";
-        private static readonly string kTaskType = WfTaskType.group_create.ToString();
+        internal static readonly string kTaskType = WfTaskType.group_create.ToString();
 
         internal static InMemoryDeviceSpecificSettingsApiConnection CreateApi()
         {

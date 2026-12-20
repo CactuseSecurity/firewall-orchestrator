@@ -202,7 +202,8 @@ namespace FWO.Services.Workflow
             {
                 List<WfReqTask> requestTasks = GetBundledRequestTasks(ActReqTask);
                 if (await RefusesReqTaskPromotionAsImplementedAutomatically(
-                    [.. requestTasks.Where(requestTask => requestTask.Id == ActReqTask.Id || requestTask.StateId < reqTask.StateId)], reqTask.StateId))
+                    [.. requestTasks.Where(requestTask => requestTask.Id == ActReqTask.Id || requestTask.StateId < reqTask.StateId)], reqTask.StateId)
+                    || await RefusesBundleBeyondCaller(ActReqTask, reqTask.StateId))
                 {
                     DisplayPromoteReqTaskMode = false;
                     return;
@@ -449,7 +450,8 @@ namespace FWO.Services.Workflow
         /// Promotes the request task into the state set on it, with the request tasks of its bundle still below that state;
         /// their pending approvals and the ticket follow. Like <see cref="PromoteReqTask"/>, a person's auto-forward does not
         /// move them past an implementation task the provisioning is writing (see
-        /// <see cref="RefusesReqTaskPromotionAsImplementedAutomatically"/>); the auto-forward of a state event is not refused.
+        /// <see cref="RefusesReqTaskPromotionAsImplementedAutomatically"/>), nor a bundle with a request task the person
+        /// cannot see (see <see cref="RefusesBundleBeyondCaller"/>); the auto-forward of a state event is not refused.
         /// </summary>
         /// <param name="statefulObject">The request task, holding the target state.</param>
         /// <returns>False if the promotion was refused: nothing was written and the request task holds the state it was read in.</returns>
@@ -459,7 +461,7 @@ namespace FWO.Services.Workflow
             SetReqTaskEnv((WfReqTask)statefulObject);
             if (await RefusesReqTaskPromotionAsImplementedAutomatically(
                 [.. GetBundledRequestTasks(ActReqTask).Where(reqTask => reqTask.Id == ActReqTask.Id || reqTask.StateId < statefulObject.StateId)],
-                statefulObject.StateId))
+                statefulObject.StateId) || await RefusesBundleBeyondCaller(ActReqTask, statefulObject.StateId))
             {
                 statefulObject.StateId = readStateId;
                 statefulObject.ResetStateChanged();
@@ -707,6 +709,19 @@ namespace FWO.Services.Workflow
                 return ticketStateId;
             }
             return reqTaskMatrix.getDerivedStateFromSubStates([ticketStateId]);
+        }
+
+        /// <summary>
+        /// The state a request task is promoted into by the promotion of its ticket into the given state, see
+        /// <see cref="ReqTaskStateFromTicketState"/>; the ticket state itself for a request task of an unknown task type.
+        /// </summary>
+        /// <param name="reqTask">The request task.</param>
+        /// <param name="ticketTargetStateId">Target state of the ticket.</param>
+        private int ReqTaskTargetOf(WfReqTask reqTask, int ticketTargetStateId)
+        {
+            return stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix)
+                ? ReqTaskStateFromTicketState(reqTaskMatrix, ticketTargetStateId)
+                : ticketTargetStateId;
         }
 
         private async Task UpdateReqTaskAndApprovalStatesFromTicket(WfReqTask reqTask, StateMatrix reqTaskMatrix, int newReqTaskState,

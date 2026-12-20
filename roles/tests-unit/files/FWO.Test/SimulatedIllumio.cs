@@ -28,6 +28,7 @@ namespace FWO.Test
         private const string kMaxResultsParameter = "max_results";
         private const string kIpListsPath = kOrg + "/sec_policy/draft/ip_lists";
         private const string kRuleSetsPath = kOrg + "/sec_policy/draft/rule_sets";
+        private const string kActiveRuleSetsPath = kOrg + "/sec_policy/active/rule_sets";
         private const string kProvisionPath = kOrg + "/sec_policy";
         private const string kRevertPath = kOrg + "/sec_policy/delete";
         private const string kRulesSegment = "/sec_rules";
@@ -176,6 +177,33 @@ namespace FWO.Test
             return href;
         }
 
+        /// <summary>
+        /// Adds a provisioned rule of another kind to a rule set, as somebody in the PCE UI: a deny rule (collection
+        /// deny_rules) or an iptables rule (ip_tables_rules), with the IP lists as consumers.
+        /// </summary>
+        public string AddOtherRule(string ruleSetHref, string collection, params string[] consumerIpLists)
+        {
+            string href = NewHref($"{ruleSetHref}/{collection}");
+            JsonObject rule = new()
+            {
+                ["href"] = href,
+                ["description"] = "manual",
+                ["enabled"] = true,
+                ["consumers"] = new JsonArray([.. consumerIpLists.Select(ipList => (JsonNode)new JsonObject { ["ip_list"] = new JsonObject { ["href"] = ipList } })]),
+                ["providers"] = new JsonArray(new JsonObject { ["actors"] = "ams" })
+            };
+            foreach (JsonObject ruleSet in new List<JsonObject> { DraftRuleSets[ruleSetHref], ActiveRuleSets[ruleSetHref] })
+            {
+                if (ruleSet[collection] is not JsonArray rules)
+                {
+                    rules = [];
+                    ruleSet[collection] = rules;
+                }
+                rules.Add(rule.DeepClone());
+            }
+            return href;
+        }
+
         /// <summary>Changes an IP list in the draft only, as somebody in the PCE UI who does not provision.</summary>
         public void ChangeInDraft(string href, params string[] addresses)
         {
@@ -281,6 +309,8 @@ namespace FWO.Test
                 _ when resource.StartsWith(kRuleSetsPath, StringComparison.Ordinal) => RuleSetCall(request),
                 _ when resource.StartsWith(kLabelsPath, StringComparison.Ordinal) || resource.StartsWith(kWorkloadsPath, StringComparison.Ordinal) =>
                     ObjectCall(request),
+                (Method.Get, kActiveRuleSetsPath) => FirewallWriteTestSupport.Ok(new JsonArray([.. ActiveRuleSets.Values.Select(ruleSet => (JsonNode)ruleSet.DeepClone())])
+                    .ToJsonString().Replace("/sec_policy/draft/", "/sec_policy/active/", StringComparison.Ordinal)),
                 (Method.Post, kProvisionPath) => Provision(request.Body),
                 (Method.Put, kRevertPath) => Revert(request.Body),
                 _ => Unexpected(request)

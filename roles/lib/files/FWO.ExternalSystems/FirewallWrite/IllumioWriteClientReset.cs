@@ -11,12 +11,14 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <list type="bullet">
     /// <item>the rules with a connection marker in the rule sets FWO created (external data set FWO); rules without marker,
     /// and the rules of other rule sets, stay,</item>
-    /// <item>the rule sets FWO created that hold no other rule,</item>
+    /// <item>the rule sets FWO created that hold no other rule (allow, deny or iptables rule),</item>
     /// <item>the IP lists FWO created that no remaining rule uses,</item>
     /// <item>optionally, the labels FWO created (App labels) are taken off the workloads; the labels themselves stay.</item>
     /// </list>
     /// Rules, rule sets and IP lists are deleted in the draft policy, and exactly these changes are provisioned (change
-    /// subset), so that draft changes of others stay unprovisioned. If provisioning fails, the deletions are reverted.
+    /// subset), so that draft changes of others stay unprovisioned. If provisioning fails, the deletions are reverted. Nothing
+    /// is deleted in a rule set with draft changes that are not provisioned, nor an IP list with such changes, as provisioning
+    /// or reverting the deletion would publish or discard them.
     /// Workload labels have no draft and are changed after the provisioning.
     /// </summary>
     public partial class IllumioWriteClient : ITestManagementResetClient
@@ -29,6 +31,15 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kUpdateDescriptionField = "update_description";
         private const string kNotPreviewedRulesReason = "The rule set holds rules that were not previewed; only the previewed rules were deleted.";
         private const string kUsedIpListReason = "A remaining rule uses the IP list.";
+        private const string kPendingRuleSetReason = "The rule set has draft changes that are not provisioned, which provisioning or reverting the " +
+            "deletion would publish or discard; provision or revert them in the PCE, then remove the objects again.";
+        private const string kPendingIpListReason = "The IP list has draft changes that are not provisioned, which reverting a failed deletion " +
+            "would discard; provision or revert them in the PCE, then remove the objects again.";
+        private const string kDenyRulesField = "deny_rules";
+        private const string kIpTablesRulesField = "ip_tables_rules";
+
+        /// <summary>The collections of rules of a rule set: allow rules (FWO writes only these), deny rules and iptables rules.</summary>
+        private static readonly IReadOnlyList<string> RuleCollections = new List<string> { kRulesField, kDenyRulesField, kIpTablesRulesField }.AsReadOnly();
 
         /// <summary>A planned rule: the object, the href and pending change (update type) of its rule set, and its own pending change.</summary>
         private sealed record PlannedRule(TestResetObject Item, string RuleSetHref, string RuleSetPendingChange, string PendingChange)
@@ -54,6 +65,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             public List<PlannedObject> IpLists { get; } = [];
             public List<PlannedWorkload> Workloads { get; } = [];
             public List<JsonObject> LiveRules { get; } = [];
+
+            /// <summary>The hrefs of FWO's rule sets with draft changes that are not provisioned; nothing in them is deleted.</summary>
+            public HashSet<string> PendingRuleSets { get; } = new(StringComparer.Ordinal);
 
             public List<TestResetObject> All() =>
                 [.. Rules.Select(rule => rule.Item), .. RuleSets.Select(ruleSet => ruleSet.Item), .. IpLists.Select(ipList => ipList.Item),
@@ -139,32 +153,52 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// Plans the rules with a connection marker of a rule set FWO created, and the rule set itself if it holds no other
-        /// rule. The rules of all rule sets not pending deletion are kept, to find the IP lists that remaining rules use.
+        /// rule of any kind (allow, deny or iptables rule). The allow and deny rules of all rule sets not pending deletion are
+        /// kept, to find the IP lists that remaining rules use. A rule set of FWO with draft changes that are not provisioned
+        /// is recorded, so that nothing in it is deleted.
         /// </summary>
         private void PlanRuleSet(ResetPlan plan, JsonObject ruleSet, string connectionMarker)
         {
             string updateType = UpdateType(ruleSet);
-            List<JsonObject> rules = updateType == kUpdateTypeDelete
-                ? []
-                : [.. (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>().Where(rule => UpdateType(rule) != kUpdateTypeDelete && RuleHref(rule).Length > 0)];
+            List<JsonObject> rules = [.. LiveEntries(ruleSet, kRulesField, updateType).Where(rule => RuleHref(rule).Length > 0)];
+            List<JsonObject> denyRules = LiveEntries(ruleSet, kDenyRulesField, updateType);
             plan.LiveRules.AddRange(rules);
+            plan.LiveRules.AddRange(denyRules);
             if (!IsOwned(ruleSet))
             {
                 return;
             }
             string href = ValidRuleSetHref(Text(ruleSet[kHrefField]));
             string name = Text(ruleSet[kNameField]);
+            if (HasUnprovisionedChanges(ruleSet, updateType))
+            {
+                plan.PendingRuleSets.Add(href);
+            }
             List<JsonObject> fwoRules = [.. rules.Where(rule => GuardicoreRules.FindConnectionId(Text(rule[IllumioRules.kDescription]), connectionMarker) != null)];
             foreach (JsonObject rule in fwoRules)
             {
                 plan.Rules.Add(new(new(TestResetObjectKinds.kRule, ValidRuleHref(RuleHref(rule)), Text(rule[IllumioRules.kDescription]), name), href, updateType,
                     UpdateType(rule)));
             }
-            if (fwoRules.Count == rules.Count)
+            if (fwoRules.Count == rules.Count && denyRules.Count == 0 && LiveEntries(ruleSet, kIpTablesRulesField, updateType).Count == 0)
             {
                 plan.RuleSets.Add(new(new(TestResetObjectKinds.kRuleSet, href, name, ""), [.. fwoRules.Select(RuleHref)], updateType));
             }
         }
+
+        /// <summary>The entries of a rule collection of a rule set that are not pending deletion; none if the rule set is.</summary>
+        private static List<JsonObject> LiveEntries(JsonObject ruleSet, string field, string ruleSetUpdateType) =>
+            ruleSetUpdateType == kUpdateTypeDelete
+                ? []
+                : [.. (ruleSet[field] as JsonArray ?? []).OfType<JsonObject>().Where(entry => UpdateType(entry) != kUpdateTypeDelete)];
+
+        /// <summary>
+        /// Whether a rule set has draft changes that are not provisioned: it, or a rule of any kind in it, is pending a change.
+        /// A rule set created in the draft only counts as without such changes, as nothing of it is provisioned or reverted.
+        /// </summary>
+        private static bool HasUnprovisionedChanges(JsonObject ruleSet, string updateType) =>
+            updateType != kUpdateTypeCreate && (updateType.Length > 0
+                || RuleCollections.Any(field => (ruleSet[field] as JsonArray ?? []).OfType<JsonObject>().Any(entry => UpdateType(entry).Length > 0)));
 
         /// <summary>Plans the workloads that carry labels FWO created, which are taken off them.</summary>
         private async Task PlanWorkloadLabels(RenderedFirewallRequest request, ResetPlan plan)
@@ -200,6 +234,11 @@ namespace FWO.ExternalSystems.FirewallWrite
             HashSet<string> wholeRuleSets = await DeleteWholeRuleSets(plan, requested, outcome);
             foreach (PlannedRule rule in plan.Rules.Where(rule => requested.Contains(rule.Item.Id) && !wholeRuleSets.Contains(rule.RuleSetHref)))
             {
+                if (plan.PendingRuleSets.Contains(rule.RuleSetHref))
+                {
+                    outcome.Failed.Add(new(rule.Item, kPendingRuleSetReason));
+                    continue;
+                }
                 List<string> provisionedRuleSets = rule.RuleSetPendingChange == kUpdateTypeCreate ? [] : outcome.ChangedRuleSets;
                 if (await DeleteInDraft(rule.Item, rule.DraftOnly ? kUpdateTypeCreate : rule.PendingChange, [], outcome))
                 {
@@ -218,7 +257,11 @@ namespace FWO.ExternalSystems.FirewallWrite
             HashSet<string> wholeRuleSets = [];
             foreach (PlannedRuleSet ruleSet in plan.RuleSets.Where(ruleSet => requested.Contains(ruleSet.Item.Id)))
             {
-                if (!ruleSet.RuleHrefs.TrueForAll(requested.Contains))
+                if (plan.PendingRuleSets.Contains(ruleSet.Item.Id))
+                {
+                    outcome.Failed.Add(new(ruleSet.Item, kPendingRuleSetReason));
+                }
+                else if (!ruleSet.RuleHrefs.TrueForAll(requested.Contains))
                 {
                     outcome.Failed.Add(new(ruleSet.Item, kNotPreviewedRulesReason));
                 }
@@ -242,7 +285,11 @@ namespace FWO.ExternalSystems.FirewallWrite
                 !outcome.DeletedRuleHrefs.Contains(RuleHref(rule)) && !deletedRuleSets.Contains(RuleSetOf(rule))));
             foreach (PlannedObject ipList in plan.IpLists.Where(ipList => requested.Contains(ipList.Item.Id)))
             {
-                if (usedIpLists.Contains(ipList.Item.Id))
+                if (ipList.PendingChange == kUpdateTypeUpdate)
+                {
+                    outcome.Failed.Add(new(ipList.Item, kPendingIpListReason));
+                }
+                else if (usedIpLists.Contains(ipList.Item.Id))
                 {
                     outcome.Failed.Add(new(ipList.Item, kUsedIpListReason));
                 }

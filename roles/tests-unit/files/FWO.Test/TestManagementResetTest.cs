@@ -146,7 +146,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ObjectsCreatedAfterThePreview_Stay()
+        public async Task ObjectsCreatedAfterThePreview_StayDraftOnlyAndKeepTheirRuleSet()
         {
             Setup setup = new();
             await setup.Preview();
@@ -154,14 +154,87 @@ namespace FWO.Test
 
             TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
 
+            JsonNode? provision = JsonNode.Parse(setup.Provisions().Single().Body!);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.Success, Is.False);
-                Assert.That(result.Failed.Select(failure => failure.Object.Name), Is.EquivalentTo((List<string>)["App1", "FWOC1 consumers"]),
-                    "the rule set holds the new rule, which uses the IP list");
+                Assert.That(result.Failed.Select(failure => failure.Object.Name), Is.EquivalentTo((List<string>)
+                    ["FWOC1", "FWOC2", "App1", "FWOC1 consumers", "FWOC2 consumers"]), "rule set A has a draft change, so nothing in it is deleted");
+                Assert.That(result.Failed.Where(failure => failure.Object.Container == "App1" || failure.Object.Name == "App1")
+                    .Select(failure => failure.Reason), Has.All.Contain("draft changes that are not provisioned"));
+                Assert.That(result.Deleted.Select(item => item.Name), Is.EquivalentTo((List<string>)["FWOC3", "FWOC5 consumers"]));
+                Assert.That(Hrefs(provision?["change_subset"], "rule_sets"), Is.EqualTo((List<string>)[setup.RuleSetB]));
                 Assert.That(setup.Pce.DraftRuleSets[setup.RuleSetA]["rules"]!.AsArray().Select(rule => rule!["href"]!.GetValue<string>()),
-                    Is.EqualTo((List<string>)[newRule]));
-                Assert.That(setup.Pce.ActiveIpLists.ContainsKey(setup.FwoIpLists[0]), Is.True);
+                    Is.EqualTo((List<string>)[setup.Rule1, setup.Rule2, newRule]));
+                Assert.That(setup.Pce.ActiveRuleSets[setup.RuleSetA]["rules"]!.AsArray().Select(rule => rule!["href"]!.GetValue<string>()),
+                    Is.EqualTo((List<string>)[setup.Rule1, setup.Rule2]), "the new rule stays draft-only");
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task DraftChangeOfOthersInASharedRuleSet_IsNeitherProvisionedNorReverted(bool provisioningFails)
+        {
+            Setup setup = new();
+            await setup.Preview();
+            string draftRule = setup.Pce.AddRule(setup.RuleSetB, "manual draft", false, setup.FwoIpLists[2]);
+            if (provisioningFails)
+            {
+                Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+                setup.Pce.Simulation.Handler = request => request.Resource == kProvisionPath && request.Method == Method.Post
+                    ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """{"error":"dependency"}""")
+                    : answer(request);
+            }
+
+            TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Failed.Single(failure => failure.Object.Id == setup.Rule3).Reason, Does.Contain("draft changes that are not provisioned"));
+                Assert.That(setup.Pce.DraftRuleSets[setup.RuleSetB]["rules"]!.AsArray().Select(rule => rule!["href"]!.GetValue<string>()),
+                    Is.EqualTo((List<string>)[setup.Rule3, setup.ManualRule, draftRule]), "the draft of B is kept");
+                Assert.That(setup.Pce.ActiveRuleSets[setup.RuleSetB]["rules"]!.AsArray().Select(rule => rule!["href"]!.GetValue<string>()),
+                    Is.EqualTo((List<string>)[setup.Rule3, setup.ManualRule]), "the draft rule of others is not provisioned");
+                Assert.That(setup.Provisions().Concat(setup.Pce.Writes().Where(request => request.Resource == SimulatedIllumio.kOrg + "/sec_policy/delete"))
+                    .Select(request => request.Body ?? ""), Has.None.Contain(setup.RuleSetB), "B is neither provisioned nor reverted");
+            }
+        }
+
+        [TestCase("deny_rules")]
+        [TestCase("ip_tables_rules")]
+        public async Task RuleSetWithAManualRuleOfAnotherKind_IsKeptWithTheIpListsItUses(string collection)
+        {
+            Setup setup = new();
+            string manualRule = setup.Pce.AddOtherRule(setup.RuleSetA, collection, setup.FwoIpLists[4]);
+
+            List<TestResetObject> objects = await setup.Preview();
+            TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(objects.Exists(item => item.Kind == TestResetObjectKinds.kRuleSet && item.Name == "App1"), Is.False);
+                Assert.That(objects.Exists(item => item.Id == setup.FwoIpLists[4]), Is.EqualTo(collection == "ip_tables_rules"),
+                    "a deny rule uses its IP lists, an iptables rule names none");
+                Assert.That(result.Success, Is.True);
+                Assert.That(setup.Pce.ActiveRuleSets[setup.RuleSetA][collection]!.AsArray().Select(rule => rule!["href"]!.GetValue<string>()),
+                    Is.EqualTo((List<string>)[manualRule]));
+                Assert.That(setup.Pce.ActiveRuleSets[setup.RuleSetA]["rules"]!.AsArray(), Is.Empty, "the FWO rules are deleted one by one");
+            }
+        }
+
+        [Test]
+        public async Task IpListWithADraftChange_IsNotDeleted()
+        {
+            Setup setup = new();
+            setup.Pce.ChangeInDraft(setup.FwoIpLists[4], "10.0.0.99");
+
+            TestManagementResetResult result = await setup.Execute([setup.FwoIpLists[4]]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Failed.Single().Reason, Does.Contain("draft changes that are not provisioned"));
+                Assert.That(setup.Pce.DraftIpLists[setup.FwoIpLists[4]]["update_type"]?.GetValue<string>(), Is.EqualTo("update"));
+                Assert.That(setup.Pce.Writes(), Is.Empty);
             }
         }
 
@@ -208,7 +281,7 @@ namespace FWO.Test
             string draftRuleSet = setup.Pce.AddRuleSet("App3", true);
             setup.Pce.ActiveRuleSets.Remove(draftRuleSet);
             setup.Pce.DraftRuleSets[draftRuleSet]["update_type"] = "create";
-            string draftRule = setup.Pce.AddRule(setup.RuleSetA, "FWOC8", false);
+            string draftRule = setup.Pce.AddRule(draftRuleSet, "FWOC8", false);
             Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
             setup.Pce.Simulation.Handler = request => request.Resource == kProvisionPath && request.Method == Method.Post
                 ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """{"error":"dependency"}""")

@@ -40,6 +40,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     public partial class IllumioWriteClient
     {
         private const string kRuleSetsDescription = "the draft rule sets";
+        private const string kActiveRuleSetsDescription = "the active rule sets";
+        private const string kActiveRuleSetsPath = "/sec_policy/active/rule_sets";
         private const string kRuleSegment = "/sec_rules/";
         private const string kDraftSegment = "/sec_policy/draft/";
         private const string kActiveSegment = "/sec_policy/active/";
@@ -230,7 +232,8 @@ namespace FWO.ExternalSystems.FirewallWrite
                 return foreignRules;
             }
             List<string> ruleHrefs = [.. (await ConnectionRules(request, marker)).Select(RuleHref).Where(href => !writtenRuleHrefs.Contains(href))];
-            if (ruleHrefs.Count == 0)
+            List<string> pendingDeletions = await TrackPendingRuleDeletions(request, marker);
+            if (ruleHrefs.Count == 0 && pendingDeletions.Count == 0)
             {
                 return Succeeded(request, "The connection has no other rule.");
             }
@@ -256,7 +259,24 @@ namespace FWO.ExternalSystems.FirewallWrite
                         : result;
                 }
             }
-            return Succeeded(request, $"Deleted the rules {string.Join(", ", ruleHrefs)}.") with { RuleUids = [.. ruleHrefs.Select(ActiveHref)] };
+            return Succeeded(request, DeletedRulesMessage(ruleHrefs, pendingDeletions))
+                with
+            { RuleUids = [.. ruleHrefs.Concat(pendingDeletions).Select(ActiveHref)] };
+        }
+
+        /// <summary>Names the rules deleted now and those an earlier attempt deleted in the draft only, whose deletion is provisioned.</summary>
+        private static string DeletedRulesMessage(List<string> deletedRules, List<string> pendingDeletions)
+        {
+            List<string> parts = [];
+            if (deletedRules.Count > 0)
+            {
+                parts.Add($"Deleted the rules {string.Join(", ", deletedRules)}.");
+            }
+            if (pendingDeletions.Count > 0)
+            {
+                parts.Add($"The rules {string.Join(", ", pendingDeletions)} were deleted in the draft only, by an earlier attempt; their deletion is provisioned.");
+            }
+            return string.Join(" ", parts);
         }
 
         /// <summary>
@@ -529,6 +549,33 @@ namespace FWO.ExternalSystems.FirewallWrite
             Log.WriteWarning(kLogCategory, $"{request.Operation} on '{request.Step.TargetName}' failed: {message}");
             FirewallWriteError error = new(FirewallWriteErrorKind.Unsupported, message, kStatusOk, null, request.Operation);
             return new FirewallStepResult(request.Operation, request.Step.TargetName, false, kStatusOk, message, error);
+        }
+
+        /// <summary>
+        /// Finds the rules of the connection that are still active but no longer live in the draft: deleted in the draft by
+        /// an earlier attempt that stopped before provisioning. Their rule sets are tracked, so that the deletion is
+        /// provisioned instead of being reported as done while the rule is still enforced. A rule absent from both policies
+        /// needs nothing.
+        /// </summary>
+        /// <returns>The draft hrefs of the rules whose deletion is pending.</returns>
+        private async Task<List<string>> TrackPendingRuleDeletions(RenderedFirewallRequest request, string marker)
+        {
+            HashSet<string> liveDraftRules = [.. (await FwoRuleSets(request)).Where(ruleSet => UpdateType(ruleSet) != kUpdateTypeDelete)
+                .SelectMany(ruleSet => (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>())
+                .Where(rule => UpdateType(rule) != kUpdateTypeDelete).Select(RuleHref)];
+            List<JsonObject> activeRuleSets = await ReadCollection(request, orgPath + kActiveRuleSetsPath, [], kActiveRuleSetsDescription);
+            List<string> pending = [.. activeRuleSets.Where(IsOwned)
+                .SelectMany(ruleSet => (ruleSet[kRulesField] as JsonArray ?? []).OfType<JsonObject>())
+                .Where(rule => IllumioRules.BelongsTo(rule, marker))
+                .Select(rule => RuleHref(rule).Replace(kActiveSegment, kDraftSegment, StringComparison.Ordinal))
+                .Where(href => href.Length > 0 && !liveDraftRules.Contains(href))
+                .Select(ValidRuleHref)
+                .Distinct(StringComparer.Ordinal)];
+            foreach (string ruleHref in pending)
+            {
+                Track(changedRuleSets, ruleHref[..ruleHref.IndexOf(kRuleSegment, StringComparison.Ordinal)]);
+            }
+            return pending;
         }
 
         /// <summary>

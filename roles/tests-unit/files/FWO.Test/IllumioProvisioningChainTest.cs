@@ -303,6 +303,41 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// An earlier attempt deleted the rule of the connection in the draft and stopped before provisioning: the retry
+        /// finds the rule in the active policy only, and provisions its deletion instead of reporting nothing to do.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RuleDeletedInTheDraftOnly_IsDeletedInTheActivePolicyByTheRetry(bool withLiveDuplicate)
+        {
+            Chain chain = new();
+            chain.Pce.AddWorkload("srv-3", ["2.2.2.2"]);
+            await chain.Run([Connection()]);
+            JsonObject ruleSet = chain.Pce.DraftRuleSets.Values.Single(set => (set["rules"] as JsonArray ?? []).Any(rule => rule?["description"]?.GetValue<string>() == kMarker));
+            JsonArray rules = ruleSet["rules"]!.AsArray();
+            JsonNode deletedRule = rules.Single(rule => rule!["description"]?.GetValue<string>() == kMarker)!;
+            string deletedHref = deletedRule["href"]!.GetValue<string>();
+            string duplicateHref = withLiveDuplicate ? chain.Pce.AddRule(ruleSet["href"]!.GetValue<string>(), kMarker, true) : "";
+            rules.Remove(deletedRule);
+            ruleSet["update_type"] = "update";
+            ModellingConnection documentationOnly = Connection();
+            documentationOnly.ExtraConfigs = [new() { ExtraConfigType = "Doku_only" }];
+
+            ChainRun retry = await chain.Run([documentationOnly]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(retry.Failures, Is.Empty, retry.Titles);
+                Assert.That(retry.RuleTasks.Single().TaskType, Is.EqualTo(nameof(WfTaskType.rule_delete)));
+                Assert.That(chain.Pce.ActiveRules(kMarker), Is.Empty, "the deletion is provisioned");
+                Assert.That(chain.Pce.HasPendingDraft, Is.False);
+                string messages = string.Join(" ", retry.Written.SelectMany(write => write.Result.Steps).Select(step => step.Message));
+                Assert.That(messages, Does.Contain($"The rules {deletedHref} were deleted in the draft only"));
+                Assert.That(messages.Contains($"Deleted the rules {duplicateHref}."), Is.EqualTo(withLiveDuplicate));
+            });
+        }
+
+        /// <summary>
         /// A task that fails after it changed the draft reverts its draft changes: nothing of it is provisioned, and the
         /// active policy is unchanged. Here the label of the source is missing on the PCE, found only after the address IP
         /// list of the destination is written.

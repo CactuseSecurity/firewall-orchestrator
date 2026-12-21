@@ -69,6 +69,3 @@ insert into config (config_key, config_value, config_user) VALUES ('uiThemeSoftC
 
 -- uids of the rules the firewall write created, changed or deleted, shown in the review phase (#5980)
 ALTER TABLE request.impltask ADD COLUMN IF NOT EXISTS additional_info varchar;
-
--- issue #5993: each user keeps their own column layout of the workflow task list views
-INSERT INTO config_user_key (config_key) VALUES ('reqTaskListUserColumnLayouts') ON CONFLICT DO NOTHING;

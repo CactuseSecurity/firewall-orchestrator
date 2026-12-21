@@ -133,7 +133,17 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.AutoCalculatedInternetZoneAdditions, Is.EqualTo(1));
                 Assert.That(apiConnection.AutoCalculatedUndefinedInternalZoneRemovals, Is.Zero);
+                // the existing undefined-internal zone is updated in place and keeps its communications
+                Assert.That(apiConnection.NetworkZoneUpdates, Has.Count.EqualTo(1));
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "addZoneCommunication"), Is.Empty);
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "deleteZoneCommunicationExp"), Is.Empty);
             });
+        }
+
+        private static IEnumerable<object> ReadCollection(object? variables, string propertyName)
+        {
+            object? value = variables?.GetType().GetProperty(propertyName)?.GetValue(variables);
+            return value is System.Collections.IEnumerable collection ? collection.Cast<object>() : [];
         }
 
         [Test]
@@ -450,6 +460,7 @@ namespace FWO.Test
             public int AutoCalculatedInternetZoneAdditions { get; private set; }
             public int AutoCalculatedUndefinedInternalZoneRemovals { get; private set; }
             public int NetworkZoneLoads { get; private set; }
+            public List<object?> NetworkZoneUpdates { get; } = [];
             public bool DelayAutoCalculatedInternetZoneAddition { get; init; }
             public bool ThrowWhenAddingAutoCalculatedInternetZone { get; init; }
             public int RemovedCriterionCalls { get; private set; }
@@ -533,6 +544,12 @@ namespace FWO.Test
                         AddAutoCalculatedInternetZone();
                     }
 
+                    return Task.FromResult(default(QueryResponseType)!);
+                }
+
+                if (query == NetworkZoneQueries.updateNetworkZone)
+                {
+                    NetworkZoneUpdates.Add(variables);
                     return Task.FromResult(default(QueryResponseType)!);
                 }
 

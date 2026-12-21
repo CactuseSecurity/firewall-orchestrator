@@ -709,6 +709,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Workflow-Review: Beim automatischen Schreiben auf die Firewall wird die Uid jeder geschriebenen Regel aus der Antwort der Firewall gelesen und im Implementierungs-Auftrag gespeichert; die Listenansicht der Review-Phase zeigt sie in einer eigenen Spalte am linken Rand der Tabelle.</li>
     <li>Workflow: Die Aktion &quot;Email verschicken&quot; kann die Verantwortlichen des Eigent&uuml;mers als Empf&auml;nger w&auml;hlen (Hauptverantwortliche, alle Verantwortlichen, Eigent&uuml;mergruppe), z.B. um die App-Verantwortlichen &uuml;ber den Start der Implementierung zu informieren. Auf Ebene des Implementierungs-Auftrags gilt der Eigent&uuml;mer des zugeh&ouml;rigen Antrags-Auftrags; auf Ticket-Ebene erh&auml;lt jeder Eigent&uuml;mer der Antrags-Auftr&auml;ge eine eigene E-Mail. Neue Platzhalter f&uuml;gen Id und Titel von Ticket, Antrags- und Implementierungs-Auftrag ein: @@TICKET_ID@@, @@TICKET_TITLE@@, @@REQTASK_ID@@, @@REQTASK_TITLE@@, @@IMPLTASK_ID@@, @@IMPLTASK_TITLE@@.</li>
     <li>Post-Quanten-Kryptografie: Die Webschnittstellen von Firewall Orchestrator (UI, API, Middleware) und auf Red Hat / Rocky auch LDAPS handeln auf Servern mit OpenSSL ab 3.5 einen hybriden, quantensicheren Schl&uuml;sselaustausch (X25519MLKEM768) aus, wenn der Client ihn unterst&uuml;tzt; &auml;ltere Clients und Server verwenden weiter den klassischen Schl&uuml;sselaustausch. Der Schl&uuml;ssel, mit dem die Middleware die Anmelde-Token (JWT) signiert, hat nun mindestens 3072 Bit; ein k&uuml;rzerer Schl&uuml;ssel wird beim Upgrade ersetzt, danach melden sich alle Benutzer einmal neu an.</li>
+    <li>Import: Neue Importer f&uuml;r Palo Alto (Firewall mit virtuellen Systemen und Panorama mit Device Groups als Sub-Managements), VMware NSX (Distributed Firewall &uuml;ber die Policy API) und Cisco Secure Firewall Management Center (einzelne Domain oder Multi-Domain mit Global-Domain als Super-Management) lesen Objekte, Zonen und Zugriffsregeln &uuml;ber die REST-API. NAT-Regeln werden noch nicht importiert.</li>
     <li>Netzwerkmodellierung: Verbindungen lassen sich mit Zeitobjekten befristen (g&uuml;ltig von/bis, tagesgenau, Name aus dem Enddatum). Die Varianzanalyse beantragt Zeitobjekt und Regelzeit auf Check-Point-Managements, und die Firewall-Schreibfunktion schreibt Zeitobjekte und die Zeit von Regeln auf Check Point. Services k&ouml;nnen als eigene Objekt-Antr&auml;ge mit aus Protokoll und Port gebildeten Namen (z.B. tcp_8080, icmp_all) beantragt werden (Einstellung, bei Neuinstallationen eingeschaltet). Service-Gruppen erhalten wie App-Rollen eine Kennung, unter der sie auf Check Point geschrieben werden.</li>
     <li>Installer: Middleware, UI und KI-Dienste laufen auf der .NET-Laufzeit des Servers. Installation und Upgrade setzen nun eine Mindestversion (derzeit 10.0.16) mit ihren Sicherheitskorrekturen durch: Eine &auml;ltere Laufzeit wird &uuml;ber apt/dnf aktualisiert, sonst bricht die Installation mit einer Anleitung ab; Dienste, die noch auf einer &auml;lteren Laufzeit laufen, werden neu gestartet.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
@@ -732,6 +733,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Workflow review: when a task is written to the firewall automatically, the uid of every written rule is read from the answer of the firewall and stored in the implementation task; the list view of the review phase shows it in a separate column at the left of the table.</li>
     <li>Workflow: the action &quot;Send email&quot; can address the responsibles of the owner (main responsibles, all responsibles, owner group), e.g. to inform the app owners that the implementation has started. On implementation task level the owner of the related request task applies; on ticket level every owner of the request tasks gets an email of its own. New placeholders insert id and title of the ticket, request task and implementation task: @@TICKET_ID@@, @@TICKET_TITLE@@, @@REQTASK_ID@@, @@REQTASK_TITLE@@, @@IMPLTASK_ID@@, @@IMPLTASK_TITLE@@.</li>
     <li>Post-quantum cryptography: on servers with OpenSSL 3.5 or newer the web endpoints of Firewall Orchestrator (UI, API, middleware), and LDAPS on Red Hat / Rocky, negotiate a hybrid, quantum-safe key exchange (X25519MLKEM768) with every client that supports it; older clients and servers keep using the classical key exchange. The key the middleware signs the login tokens (JWT) with now has at least 3072 bits; a shorter key is replaced during the upgrade, after which all users log in once again.</li>
+    <li>Import: new importers for Palo Alto (firewall with virtual systems, and Panorama with device groups as sub-managements), VMware NSX (distributed firewall via the policy API) and Cisco Secure Firewall Management Center (single domain, or multi-domain with the Global domain as super management) read objects, zones and access rules via the REST API. NAT rules are not imported yet.</li>
     <li>Network modelling: connections can be limited in time by time objects (valid from/until, to the day, named by the end date). The variance analysis requests time object and rule time on Check Point managements, and the firewall write writes time objects and the time of rules to Check Point. Services can be requested as object tasks of their own with names built from protocol and port (e.g. tcp_8080, icmp_all) (setting, switched on for new installations). Like app roles, service groups get an id, the name they are written to Check Point with.</li>
     <li>Installer: middleware, UI and AI services run on the .NET runtime of the server. Installation and upgrade now enforce a minimum version (currently 10.0.16) with its security fixes: an older runtime is upgraded through apt/dnf, otherwise the installation stops with instructions; services still running on an older runtime are restarted.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
@@ -7604,9 +7606,10 @@ INSERT INTO txt VALUES ('H5102', 'German',  'Folgende Firewallprodukte k&ouml;nn
                 <li>Check Point R8x - Multi Domain Server (MDS)</li>
                 <li>FortiGate stand-alone (via REST API)</li>
                 <li>FortiManager 5ff - FortiManager. F&uuml;r diesen Management-Typ kann die komplette Struktur (ADOM, FortiGateway Devices) mittels AutoDiscovery automatisch ausgelesen werden.</li>
-                <li>Palo Alto Firewalls (nicht Panorama)</li>
+                <li>Palo Alto Firewall (virtuelle Systeme als Gateways) und Palo Alto Panorama (Device Groups als Sub-Managements; geschachtelte Device Groups werden ohne die Objekte und Regeln ihrer &uuml;bergeordneten Device Groups importiert). Regel-Targets (nur bestimmte Firewalls einer Device Group) werden nicht ber&uuml;cksichtigt, die impliziten Standardregeln (intrazone-default, interzone-default) nicht importiert. Quellbenutzer einer Regel werden nicht importiert, ohne sie wirkt die angezeigte Regel f&uuml;r alle Benutzer; der Regelkommentar nennt sie. Die Dienste einer Regel zeigen ihre Applikationen und Dienste in einer gemeinsamen Liste. PAN-OS l&auml;sst eine Verbindung aber nur zu, wenn eine Applikation und ein Dienst zugleich passen, die angezeigte Regel wirkt daher breiter als sie ist. Ist der Dienst application-default, sind die Applikationen nur auf ihren Standardports erlaubt; auch diese Einschr&auml;nkung nennt der Regelkommentar. Der Hostname eines FQDN-Objekts steht im Objektkommentar. Unterst&uuml;tzt wird PAN-OS ab Version 9.1. Eine von Panorama verwaltete Firewall zeigt beim direkten Import nur ihre lokalen Regeln; die von Panorama verteilten Regeln kommen &uuml;ber den Import des Panorama. Ein Panorama hat selbst keine Gateways; eine einzelne Firewall wird als &quot;Palo Alto Management&quot; ohne Super-Management angelegt.</li>
+                <li>VMware NSX (Distributed Firewall &uuml;ber die Policy API; Applied-To und Richtung der Regeln werden nicht importiert. Kontextprofile und die Beschr&auml;nkung einer Regel auf IPv4 oder IPv6 werden ebenfalls nicht importiert, ohne sie wirkt die angezeigte Regel breiter als sie ist; der Regelkommentar nennt sie)</li>
                 <li>Azure Firewall</li>
-                <li>Cisco FirePower Management Center</li>
+                <li>Cisco Secure Firewall Management Center (FirePower, ab Version 7): Zugriffsregeln; im Multi-Domain-Betrieb ist das Management Center das Super-Management mit der Global-Domain und jede Domain ein Sub-Management. Prefilter- und NAT-Regeln, die Vererbung von Zugriffsrichtlinien (Basisrichtlinie) und die Standardaktion einer Richtlinie werden nicht importiert, Regeln mit der Aktion Monitor werden &uuml;bersprungen. Regelkriterien, die nicht importiert werden (z.B. Benutzer, URLs, Quellports), nennt der Regelkommentar. Der Hostname eines FQDN-Objekts steht im Objektkommentar. Ein Management Center ohne Domains wird als &quot;Cisco Firepower Domain&quot; ohne Super-Management angelegt, da ein Super-Management keine eigenen Gateways hat.</li>
                 <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels werden als Netzwerkobjektgruppen ihrer IP-Adressen importiert, die Regeln je Abschnitt (Override Allow, Override Alert, Override Block, Allow, Alert, Block) und Ruleset in verkettete Regelwerke aufgeteilt.</li>
             </ul>
         </li>
@@ -7630,9 +7633,10 @@ INSERT INTO txt VALUES ('H5102', 'English', 'The following firewall products can
                 <li>Check Point R8x - MDS (Multi Domain Server)</li>
                 <li>FortiGate StandAlone (via REST API)</li>
                 <li>FortiManager 5ff - FortiManager - for this management type the complete infrastructure (ADOM, FortiGateway devices) can be auto discovered.</li>
-                <li>Palo Alto Firewalls (not Panorama)</li>
+                <li>Palo Alto firewall (virtual systems as gateways) and Palo Alto Panorama (device groups as sub-managements; nested device groups are imported without the objects and rules of their parent device groups). Rule targets (only some firewalls of a device group) are not considered, and the implicit default rules (intrazone-default, interzone-default) are not imported. Source users of a rule are not imported, without them the displayed rule seems to apply to all users; the rule comment names them. The services of a rule show its applications and services in one list. PAN-OS, however, allows a connection only if an application and a service match at the same time, so the displayed rule looks broader than it is. If the service is application-default, the applications are allowed on their default ports only; the rule comment names this restriction as well. The host name of an FQDN object is shown in the object comment. PAN-OS 9.1 and later is supported. A firewall managed by Panorama shows only its local rules when imported directly; the rules pushed by Panorama come with the import of the Panorama. A Panorama has no gateways of its own; a single firewall is set up as &quot;Palo Alto Management&quot; without a super management.</li>
+                <li>VMware NSX (distributed firewall via the policy API; applied-to and direction of the rules are not imported. Context profiles and the restriction of a rule to IPv4 or IPv6 are not imported either, without them the displayed rule looks broader than it is; the rule comment names them)</li>
                 <li>Azure Firewall</li>
-                <li>Cisco FirePower Management Center</li>
+                <li>Cisco Secure Firewall Management Center (FirePower, version 7 and later): access rules; in multi-domain mode the management center is the super management with the Global domain, and every domain is a sub-management. Prefilter and NAT rules, access policy inheritance (base policy) and the default action of a policy are not imported, rules with the action Monitor are skipped. The rule comment names rule criteria that are not imported (e.g. users, URLs, source ports). The host name of an FQDN object is shown in the object comment. A management center without domains is set up as &quot;Cisco Firepower Domain&quot; without a super management, as a super management has no gateways of its own.</li>
                 <li>Akamai Guardicore Segmentation (Guardicore Management REST). Labels are imported as network object groups of their IP addresses, the rules are split into chained rulebases per section (Override Allow, Override Alert, Override Block, Allow, Alert, Block) and ruleset.</li>
             </ul>
         </li>
@@ -7648,8 +7652,8 @@ INSERT INTO txt VALUES ('H5103', 'English', 'For firewall gateways without a sep
 ');
 INSERT INTO txt VALUES ('H5104', 'German',  'Wenn Beispieldaten (definiert durch die Endung "_demo" vom Namen) existieren, wird eine Schaltfl&auml;che angezeigt, um diese und alle verkn&uuml;pften <a href="/help/settings/gateways">Gateways</a> zu l&ouml;schen.');
 INSERT INTO txt VALUES ('H5104', 'English', 'If there are sample data (defined by the ending "_demo" of the name), a button is displayed to delete them and all related <a href="/help/settings/gateways">gateways</a>.');
-INSERT INTO txt VALUES ('H5110', 'German',  'Uid: Eindeutige ID des Managements.');
-INSERT INTO txt VALUES ('H5110', 'English', 'Uid: Unique id of the mangement.');
+INSERT INTO txt VALUES ('H5110', 'German',  'Uid: Eindeutige ID des Managements. Ein Super-Management und seine Sub-Managements brauchen jeweils eine eigene, eindeutige Uid (f&uuml;r Palo Alto Panorama und Cisco Firepower Management Center von Hand einzutragen, z.B. der Name der Device Group bzw. die Uid der Domain).');
+INSERT INTO txt VALUES ('H5110', 'English', 'Uid: Unique id of the management. A super management and its sub-managements each need a uid of their own (enter it by hand for Palo Alto Panorama and Cisco Firepower Management Center, e.g. the name of the device group or the uid of the domain).');
 INSERT INTO txt VALUES ('H5111', 'German',  'Name*: Name des Managements. <br>
     F&uuml;r die meisten Firewalls ist dies ein willk&uuml;rlicher Name. Ausnahmen sind direkt verbundene Gateways von Fortigate, Netscreen und Juniper.
     Hier muss der Name des Firewallgateways eingetragen werden.<br>
@@ -7676,11 +7680,11 @@ INSERT INTO txt VALUES ('H5114', 'English', 'Hostname*: Address of the host (eit
     For all firewall platforms which do not possess a separate management, use the IP address or the resolvable name of the firewall gateway.
 ');
 INSERT INTO txt VALUES ('H5115', 'German',  'Port*: Port-Nummer des Hosts.<br>
-    Wenn das Ziel Check Point R8x, FortiManager, Azure, Cisco FirePower oder Guardicore ist, wird die Verbindung via API aufgebaut. Die Standard-Port-Nummer ist 443. Denken Sie daran, den API-Zugang auf Ihrem Firewall Managment zu aktivieren.<br>
+    Wenn das Ziel Check Point R8x, FortiManager, Azure, Cisco FirePower, Palo Alto, NSX oder Guardicore ist, wird die Verbindung via API aufgebaut. Die Standard-Port-Nummer ist 443. Denken Sie daran, den API-Zugang auf Ihrem Firewall Managment zu aktivieren.<br>
     Wenn das Ziel eine andere Plattform ist, braucht Firewall Orchestrator einen ssh-basierten Zugang. Die Standard-Port-Nummer ist in diesem Fall 22.
 ');
 INSERT INTO txt VALUES ('H5115', 'English', 'Port*: Port number of the host.<br>
-    If the target is Check Point R8x, FortiManager, Azure, Cisco FirePower or Guardicore the connection is established via API. The default port number is 443. Remember to enable API access on your firewall managment.<br>
+    If the target is Check Point R8x, FortiManager, Azure, Cisco FirePower, Palo Alto, NSX or Guardicore the connection is established via API. The default port number is 443. Remember to enable API access on your firewall managment.<br>
     If the target any other platform Firewall Orchestrator needs ssh-based access. The default port number here is 22.
 ');
 INSERT INTO txt VALUES ('H5116', 'German',  'Login-Daten*: Zugangsdaten f&uuml;r den Import-Nutzer des Managements.<br>
@@ -7699,11 +7703,17 @@ INSERT INTO txt VALUES ('H5117', 'English', 'Export Credentials: User/Password c
 ');
 INSERT INTO txt VALUES ('H5119', 'German',  'Domain: Firewall Domain Name <br>
     f&uuml;r Check Point R8x MDS / Fortimanager Installationen, andernfall leer lassen.<br>
-    F&uuml;r Azure: Name der Ressourcengruppe der Firewall-Richtlinien. &Uuml;bergeordnete Richtlinien d&uuml;rfen in anderen Ressourcengruppen oder Abonnements liegen; der Service Principal braucht dort ebenfalls Leserechte. IP-Gruppen anderer Abonnements werden einzeln gelesen, daf&uuml;r gen&uuml;gen Leserechte auf die verwendeten IP-Gruppen.
+    F&uuml;r Azure: Name der Ressourcengruppe der Firewall-Richtlinien. &Uuml;bergeordnete Richtlinien d&uuml;rfen in anderen Ressourcengruppen oder Abonnements liegen; der Service Principal braucht dort ebenfalls Leserechte. IP-Gruppen anderer Abonnements werden einzeln gelesen, daf&uuml;r gen&uuml;gen Leserechte auf die verwendeten IP-Gruppen.<br>
+    F&uuml;r Palo Alto Panorama: beim Sub-Management der Name der Device Group (leer: Name des Sub-Managements).<br>
+    F&uuml;r NSX: Name der Policy-Domain (leer: "default").<br>
+    F&uuml;r Cisco FirePower: Name der Domain, vollst&auml;ndig (z.B. "Global/Filiale") oder ohne f&uuml;hrende Domains, wenn er eindeutig ist; leer: Global-Domain.
 ');
 INSERT INTO txt VALUES ('H5119', 'English', 'Domain: Firewall Domain Name<br>
     Empty except for Check Point R8x MDS / Fortimanager installations.<br>
-    For Azure: name of the resource group of the firewall policies. Parent policies may lie in other resource groups or subscriptions; the service principal needs reader rights there as well. IP groups of other subscriptions are read one by one, reader rights on the IP groups in use are sufficient for that.
+    For Azure: name of the resource group of the firewall policies. Parent policies may lie in other resource groups or subscriptions; the service principal needs reader rights there as well. IP groups of other subscriptions are read one by one, reader rights on the IP groups in use are sufficient for that.<br>
+    For Palo Alto Panorama: for a sub-management the name of the device group (empty: name of the sub-management).<br>
+    For NSX: name of the policy domain (empty: "default").<br>
+    For Cisco FirePower: name of the domain, either complete (e.g. "Global/Branch") or without its leading domains if that is unique; empty: Global domain.
 ');
 INSERT INTO txt VALUES ('H5120', 'German',  'Importer Hostname: wird in den ger&auml;tespezifischen Einstellungen auf den Ebenen Global, Ger&auml;tetyp oder Manager festgelegt.');
 INSERT INTO txt VALUES ('H5120', 'English', 'Importer host name: is set in the device specific settings on the levels Global, device type or manager.');
@@ -7801,8 +7811,8 @@ INSERT INTO txt VALUES ('H5141', 'English', 'Admins can create and administrate 
     The clone button helps defining new gateways by copying the data from existing ones.
     Before saving at least one of the parameters Device Type, Management or Rulebase has to be different from the existing gateways if the Import Disabled flag is not set.
 ');
-INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways. F&uuml;r Azure: die Ressourcen-ID der Azure Firewall, wie sie die Autodiscovery eintr&auml;gt; ohne UID bricht der Import ab.');
-INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway. For Azure: the resource id of the Azure Firewall, as entered by the autodiscovery; the import fails without a UID.');
+INSERT INTO txt VALUES ('H5150', 'German',  'UID*: Eindeutige ID des Gateways. F&uuml;r Azure: die Ressourcen-ID der Azure Firewall, wie sie die Autodiscovery eintr&auml;gt; ohne UID bricht der Import ab. F&uuml;r Cisco FirePower: die Id des Ger&auml;ts im Management Center, oder ein beliebiger eindeutiger Wert, wenn der Gateway-Name dem Ger&auml;tenamen entspricht.');
+INSERT INTO txt VALUES ('H5150', 'English', 'UID*: Unique ID of the Gateway. For Azure: the resource id of the Azure Firewall, as entered by the autodiscovery; the import fails without a UID. For Cisco FirePower: the id of the device in the management center, or any unique value if the gateway name equals the device name.');
 INSERT INTO txt VALUES ('H5151', 'German',  'Name*: Name des Gateways. F&uuml;r Legacy Fortinet (ssh) muss dies der reale Name des Firewallgateways sein wie in der Config definiert.');
 INSERT INTO txt VALUES ('H5151', 'English', 'Name*: Name of the Gateway. For legacy Fortinet (ssh) this must be the real name of the firewall gateway as defined in the config.');
 INSERT INTO txt VALUES ('H5152', 'German',  'Kommentar: Optionaler Kommentar zu diesem Gateway.');
@@ -7822,6 +7832,7 @@ INSERT INTO txt VALUES ('H5155', 'German',  'Lokale Rulebase* / Lokales Package*
         <li>F&uuml;r Legacy Fortinet-Systeme muss jedes Gateway (auch jede vdom) als separates Management mit einem einzelnen Gateway eingeragen werden.
             Bei vdoms sind sowohl Management-Name, Gateway-Name als auch Regelwerksname wie folgt zu bilden: Systemname___vdom-Name (Trennzeichen: 3x Unterstrich)</li>
         <li>Im Falle von FortiGate Stand-Alone (Import via REST API) wird dieses Feld automatisch ausgef&uuml;llt.</li>
+        <li>F&uuml;r Palo Alto Firewall der Name des virtuellen Systems (leer: "vsys1").</li>
     </ul>
 ');
 INSERT INTO txt VALUES ('H5155', 'English', 'Local Rulebase* / Local Package*: Enter the name of the rulebase here.
@@ -7831,6 +7842,7 @@ INSERT INTO txt VALUES ('H5155', 'English', 'Local Rulebase* / Local Package*: E
         <li>For legacy Fortinet systems every gateway (and every vdom) must be defined as a separate management system with a single gateway.
             When dealing with vdoms set management name, gateway name and rulebase name as follows: system name___vdom name (separator: 3x underscore)</li>
         <li>For FortiGatte stand-alne (import via REST API) this field is filled-in automatically.</li>
+        <li>For Palo Alto firewall the name of the virtual system (empty: "vsys1").</li>
     </ul>
 ');
 INSERT INTO txt VALUES ('H5156', 'German',  'Globale Rulebase / Globales Package: Hier wird der Name der Globalen Rulebase hinterlegt.');

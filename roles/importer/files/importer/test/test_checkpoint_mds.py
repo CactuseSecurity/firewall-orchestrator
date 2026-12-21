@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fw_modules.checkpointR8x import cp_const, cp_getter, fwcommon
+from fw_modules.checkpointR8x import cp_const, cp_getter, cp_policy_layers, fwcommon
 from fwo_exceptions import FwApiError
 
 if TYPE_CHECKING:
@@ -269,7 +269,7 @@ class TestSuperManagerRules:
                 "get_gateways_and_servers",
                 return_value=[{"uid": "gw-uid", "policy": {"access-policy-name": "local-policy"}}],
             ),
-            patch.object(fwcommon, "add_ordered_layers_to_native_config") as add_layers,
+            patch.object(cp_policy_layers, "add_ordered_layers_to_native_config") as add_layers,
             patch.object(fwcommon, "handle_nat_rules"),
         ):
             fwcommon.get_rules(native_config, import_state_mock())
@@ -325,10 +325,10 @@ class TestGlobalAssignments:
             cp_getter.parse_global_assignment(self.assignment(policy["name"])) for policy in global_policies
         ]
         with (
-            patch.object(fwcommon, "add_ordered_layers_to_native_config", add_layers),
-            patch.object(fwcommon, "define_global_rulebase_link") as define_link,
+            patch.object(cp_policy_layers, "add_ordered_layers_to_native_config", add_layers),
+            patch.object(cp_policy_layers, "define_global_rulebase_link") as define_link,
         ):
-            global_layer_count = fwcommon.handle_global_rulebase_links(
+            global_layer_count = cp_policy_layers.handle_global_rulebase_links(
                 manager_mock(domain_uid="domain-a"),
                 import_state_mock(),
                 device_config,
@@ -376,7 +376,7 @@ class TestGlobalAssignments:
         assignment = self.assignment("global-policy")
         assignment["dependent-domain"] = {"uid": "domain-b", "name": "domain-b"}
 
-        assigned = fwcommon.get_assigned_global_access_policies(
+        assigned = cp_policy_layers.get_assigned_global_access_policies(
             [cp_getter.parse_global_assignment(assignment)], [policy], "domain-a"
         )
 
@@ -388,8 +388,8 @@ class TestGlobalAssignments:
         global_assignments = [cp_getter.parse_global_assignment(self.assignment(None))]
         device_config: dict[str, Any] = {"name": "gw", "uid": "gw-uid", "rulebase_links": []}
 
-        with patch.object(fwcommon, "add_ordered_layers_to_native_config") as add_layers:
-            global_layer_count = fwcommon.handle_global_rulebase_links(
+        with patch.object(cp_policy_layers, "add_ordered_layers_to_native_config") as add_layers:
+            global_layer_count = cp_policy_layers.handle_global_rulebase_links(
                 manager_mock(domain_uid="domain-a"),
                 import_state_mock(),
                 device_config,
@@ -612,5 +612,5 @@ class TestDomainImportedOnItsOwn:
     def test_global_layers_of_a_policy_not_targeting_the_gateway_are_ignored(self) -> None:
         policy = {**self.POLICY, "targets": [{"name": "other", "uid": "other-gw"}]}
 
-        assert fwcommon.get_global_layer_uids(policy, {"uid": "gw-uid"}) == []
-        assert fwcommon.get_global_layer_uids(self.POLICY, {"uid": "gw-uid"}) == ["global-layer"]
+        assert cp_policy_layers.get_global_layer_uids(policy, {"uid": "gw-uid"}) == []
+        assert cp_policy_layers.get_global_layer_uids(self.POLICY, {"uid": "gw-uid"}) == ["global-layer"]

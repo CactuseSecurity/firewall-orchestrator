@@ -14,15 +14,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from fw_modules.checkpointR8x import cp_getter
-from fw_modules.checkpointR8x.fwcommon import (
+from fw_modules.checkpointR8x.cp_policy_layers import (
     add_ordered_layers_to_native_config,
-    create_ordered_manager_list,
     get_global_layer_uids,
     get_ordered_layer_uids,
     get_policy_for_device,
     get_rules_params,
     initialize_device_config,
 )
+from fw_modules.checkpointR8x.fwcommon import create_ordered_manager_list
 from fwo_log import FWOLogger
 from models.rule_hit import RuleHit
 

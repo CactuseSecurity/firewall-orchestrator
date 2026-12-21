@@ -2,7 +2,7 @@ import unittest.mock
 from typing import Any
 
 import pytest
-from fw_modules.checkpointR8x import fwcommon
+from fw_modules.checkpointR8x import cp_policy_layers, fwcommon
 from model_controllers.fwconfigmanagerlist_controller import (
     FwConfigManagerListController,
 )
@@ -57,7 +57,7 @@ class TestCheckpointNativeFileImport:
         }
         device_config = {"uid": "device-uid"}
 
-        ordered_layer_uids = fwcommon.get_ordered_layer_uids(policy, device_config, "domain-a")
+        ordered_layer_uids = cp_policy_layers.get_ordered_layer_uids(policy, device_config, "domain-a")
 
         assert ordered_layer_uids == ["policy-uid", "layer-1", "layer-2"]
 
@@ -89,7 +89,7 @@ class TestCheckpointNativeFileImport:
         }
         global_policy_rulebases_uid_list = ["global-policy-uid", "global-layer-uid"]
 
-        fwcommon.define_global_rulebase_link(
+        cp_policy_layers.define_global_rulebase_link(
             device_config,
             ordered_layer_uids,
             native_config_global_domain,

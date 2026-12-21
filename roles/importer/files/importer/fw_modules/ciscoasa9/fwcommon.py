@@ -18,7 +18,7 @@ from fw_modules.ciscoasa9.asa_normalize import normalize_config
 from fw_modules.ciscoasa9.asa_parser import parse_asa_config
 from fwo_base import write_native_config_to_file
 from fwo_const import ALERT_CODE_SSH_HOST_KEY_REJECTED, SSH_KNOWN_HOSTS_FILE
-from fwo_exceptions import FwoImporterError, SshHostKeyRejectedError
+from fwo_exceptions import FwoImporterError, SshHostKeyRejectedError, SshKeyExchangeRejectedError
 from fwo_log import FWOLogger
 from models.fw_common import FwCommon
 from scrapli.driver import GenericDriver
@@ -108,12 +108,8 @@ def _connect_to_device(mgm_details: ManagementController) -> GenericDriver:
         conn.open()
     except ScrapliAuthenticationFailed as e:
         # scrapli reports the offer of the device, e.g. "No matching key exchange found for host, their offer: ..."
-        if not mgm_details.ssh_legacy_key_exchange and "no matching key exchange" in str(e).lower():
-            raise FwoImporterError(
-                f"{mgm_details.hostname}:{mgm_details.port} offers no SSH key exchange method that is enabled ({e}). "
-                f"If the device only offers {LEGACY_SSH_KEY_EXCHANGE}, update it or switch on the device specific "
-                'setting "Allow SHA-1 SSH key exchange" for this management.'
-            ) from None
+        if "no matching key exchange" in str(e).lower():
+            raise SshKeyExchangeRejectedError(_key_exchange_error_message(mgm_details, e)) from None
         # ssh stops before the authentication, so no credential has been sent to the unverified host
         if "host key verification failed" in str(e).lower():
             raise SshHostKeyRejectedError(
@@ -123,6 +119,27 @@ def _connect_to_device(mgm_details: ManagementController) -> GenericDriver:
             ) from None
         raise
     return conn
+
+
+def _key_exchange_error_message(mgm_details: ManagementController, error: Exception) -> str:
+    """
+    Build the error message for a device that offers no SSH key exchange method that the importer has enabled.
+
+    Args:
+        mgm_details: ManagementController object with connection details.
+        error: The error of scrapli, which names the offer of the device.
+
+    Returns:
+        The error message, naming the device specific setting if switching it on could help.
+
+    """
+    message = f"{mgm_details.hostname}:{mgm_details.port} offers no SSH key exchange method that is enabled ({error})."
+    if mgm_details.ssh_legacy_key_exchange:
+        return message + " Update the SSH key exchange settings of the device."
+    return (
+        message + f" If the device only offers {LEGACY_SSH_KEY_EXCHANGE}, update it or switch on the device "
+        'specific setting "Allow SHA-1 SSH key exchange" for this management.'
+    )
 
 
 def _prepare_virtual_asa(conn: GenericDriver) -> None:
@@ -334,7 +351,8 @@ def _attempt_connection(mgm_details: ManagementController, is_virtual_asa: bool,
 
         return config
 
-    except SshHostKeyRejectedError:
+    except (SshHostKeyRejectedError, SshKeyExchangeRejectedError):
+        # configuration errors: another attempt fails the same way
         _safe_close_connection(conn)
         raise
     except Exception as e:
@@ -371,6 +389,9 @@ def load_config_from_management(mgm_details: ManagementController, is_virtual_as
             return _attempt_connection(mgm_details, is_virtual_asa, attempt, max_retries)
         except SshHostKeyRejectedError:
             FWOLogger.error(f"not retrying the connection to {mgm_details.hostname}: its SSH host key was rejected")
+            raise
+        except SshKeyExchangeRejectedError as e:
+            FWOLogger.error(f"not retrying the connection to {mgm_details.hostname}: {e}")
             raise
         except FwoImporterError as _:
             if attempt >= max_retries - 1:

@@ -170,11 +170,11 @@ internal class HarnessFwoAiConfigReaderTest
     /// Verifies that a failed login is passed on, without creating a connection.
     /// </summary>
     [Test]
-    public void ReadSettingsAsync_WhenLoginFails_Throws()
+    public async Task ReadSettingsAsync_WhenLoginFails_Throws()
     {
         using FwoAiConfigReader reader = new(new FailingTechnicalUserLogin(), Connect, clock);
 
-        Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadSettingsAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadSettingsAsync(CancellationToken.None));
         Assert.That(connectTokens, Is.Empty);
     }
 

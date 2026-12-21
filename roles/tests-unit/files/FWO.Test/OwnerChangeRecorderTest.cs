@@ -65,11 +65,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RecordChange_FailsWithoutImportControl()
+        public async Task RecordChange_FailsWithoutImportControl()
         {
             RecordingApiConnection api = new() { ReturnNoControl = true };
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => new OwnerChangeRecorder(api).RecordChange(kOwnerId, null));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => new OwnerChangeRecorder(api).RecordChange(kOwnerId, null));
             Assert.That(api.Calls.Exists(call => call.query == OwnerQueries.updateChangelogOwner), Is.False);
         }
     }

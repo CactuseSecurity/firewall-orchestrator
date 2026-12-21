@@ -62,12 +62,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void MarkStartedAndFinished_DoNotInterruptTheSyncWhenTheWriteFails()
+        public async Task MarkStartedAndFinished_DoNotInterruptTheSyncWhenTheWriteFails()
         {
             FlowSyncStatusStore store = new(new StatusApiConn { Fail = true });
 
-            Assert.DoesNotThrowAsync(() => store.MarkStartedAsync(7, kNow));
-            Assert.DoesNotThrowAsync(() => store.MarkFinishedAsync(7, kNow, true));
+            await Assert.DoesNotThrowAsync(() => store.MarkStartedAsync(7, kNow));
+            await Assert.DoesNotThrowAsync(() => store.MarkFinishedAsync(7, kNow, true));
         }
     }
 }

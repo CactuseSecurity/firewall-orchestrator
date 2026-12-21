@@ -167,12 +167,12 @@ internal class CreationRuleZoneResolverTest
     }
 
     [Test]
-    public void ResolveAsync_PropagatesPreCancellation()
+    public async Task ResolveAsync_PropagatesPreCancellation()
     {
         CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () => await Resolver().ResolveAsync(
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await Resolver().ResolveAsync(
             Input([Range("10.0.0.1")], [Range("10.0.0.2")]),
             [Zone(1, "Zone", "10.0.0.0", "10.0.0.255")],
             Config(autoCalculateInternetZone: false),
@@ -180,14 +180,14 @@ internal class CreationRuleZoneResolverTest
     }
 
     [Test]
-    public void ResolveAsync_CancellationDuringZoneEnumeration_Propagates()
+    public async Task ResolveAsync_CancellationDuringZoneEnumeration_Propagates()
     {
         CancellationTokenSource cancellation = new();
         CancellingZoneCollection zones = new(
             [Zone(1, "First", "10.0.0.0", "10.0.0.127"), Zone(2, "Second", "10.0.0.128", "10.0.0.255")],
             cancellation);
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await Resolver().ResolveAsync(
+        await Assert.CatchAsync<OperationCanceledException>(async () => await Resolver().ResolveAsync(
             Input([Range("10.0.0.1")], [Range("10.0.0.2")]),
             zones,
             Config(autoCalculateInternetZone: false),

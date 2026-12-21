@@ -355,13 +355,13 @@ public class RulebaseGraphSnapshotReaderTest
     }
 
     [Test]
-    public void ReadAsync_PreCancellationPropagatesWithoutCallingApi()
+    public async Task ReadAsync_PreCancellationPropagatesWithoutCallingApi()
     {
         SimulatedApiConnection api = SuccessfulApi();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() =>
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
             new RulebaseGraphSnapshotReader(api).ReadAsync(kManagementId, kGatewayId, cancellation.Token));
         Assert.That(api.Calls, Is.Empty);
     }
@@ -381,7 +381,7 @@ public class RulebaseGraphSnapshotReaderTest
 
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await read);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await read);
         Assert.That(api.Calls, Has.Count.EqualTo(cancelledStage + 1));
     }
 

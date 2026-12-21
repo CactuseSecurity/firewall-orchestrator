@@ -91,7 +91,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RejectsMissingQueryVariablesAndUnknownManagement()
+        public async Task RejectsMissingQueryVariablesAndUnknownManagement()
         {
             ReportChanges report = BuildReport();
             RecordingApiConnection api = new();
@@ -99,8 +99,8 @@ namespace FWO.Test
             Dictionary<string, object> unknownManagement = BuildQueryVariables(limit: 10);
             unknownManagement[QueryVar.MgmIds] = kManagementId + 1;
 
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(withoutLimit, ObjCategory.all, 5, api, _ => Task.CompletedTask));
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(unknownManagement, ObjCategory.all, 5, api, _ => Task.CompletedTask));
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(withoutLimit, ObjCategory.all, 5, api, _ => Task.CompletedTask));
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(unknownManagement, ObjCategory.all, 5, api, _ => Task.CompletedTask));
         }
 
         [Test]

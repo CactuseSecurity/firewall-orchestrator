@@ -807,7 +807,7 @@ internal class HarnessChatClientFactoryTest
         settings.RequestTimeout = kShortRequestTimeout;
         using IChatClient chatClient = ChatClientFactory.Create(settings);
 
-        OperationCanceledException? exception = Assert.CatchAsync<OperationCanceledException>(() => chatClient.GetResponseAsync(kPrompt));
+        OperationCanceledException? exception = await Assert.CatchAsync<OperationCanceledException>(() => chatClient.GetResponseAsync(kPrompt));
 
         Assert.That(exception!.InnerException, Is.InstanceOf<TimeoutException>());
     }
@@ -816,13 +816,13 @@ internal class HarnessChatClientFactoryTest
     /// Verifies that disposing the Ollama chat client disposes its HTTP client too, which OllamaSharp leaves to its owner.
     /// </summary>
     [Test]
-    public void Create_Ollama_DisposeFreesHttpClient()
+    public async Task Create_Ollama_DisposeFreesHttpClient()
     {
         IChatClient chatClient = ChatClientFactory.Create(CreateSettings(AiProvider.Ollama));
 
         chatClient.Dispose();
 
-        Assert.ThrowsAsync<ObjectDisposedException>(() => chatClient.GetResponseAsync(kPrompt));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => chatClient.GetResponseAsync(kPrompt));
     }
 
     /// <summary>

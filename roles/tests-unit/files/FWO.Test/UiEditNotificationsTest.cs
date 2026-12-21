@@ -934,7 +934,7 @@ namespace FWO.Test
             MethodInfo resetMethod = typeof(EditNotifications).GetMethod("ResetNotification", BindingFlags.NonPublic | BindingFlags.Instance,
                 binder: null, types: Type.EmptyTypes, modifiers: null)
                 ?? throw new MissingMethodException(typeof(EditNotifications).FullName, "ResetNotification()");
-            Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
+            await Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {

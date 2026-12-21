@@ -200,7 +200,7 @@ internal class HarnessFwoUserAgentTest
         List<AgentResponseUpdate> firstUpdates = await HarnessTestSetup.RunStreamingAsync(agent, kQuestion);
         List<ChatMessage> nextMessages = [.. HarnessTestSetup.GetSnapshot(firstUpdates), new ChatMessage(ChatRole.User, kNextQuestion)];
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync(nextMessages))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync(nextMessages)))!;
 
         Assert.That(exception.Message, Is.EqualTo(kProviderFailure));
         AgentResponse nextResponse = await agent.RunAsync(nextMessages);
@@ -233,7 +233,7 @@ internal class HarnessFwoUserAgentTest
 
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await cancelledTurn);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await cancelledTurn);
         AgentResponse nextResponse = await agent.RunAsync(nextMessages);
         Assert.That(nextResponse.Text, Is.EqualTo(kNextAnswer));
         Assert.That(HarnessTestSetup.GetTexts(chatClient.ReceivedMessages[^1]), Is.EqualTo(kSecondTurnRequest));
@@ -254,7 +254,7 @@ internal class HarnessFwoUserAgentTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, loggerFactory: loggerFactory);
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter);
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await agent.RunAsync(kQuestion));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await agent.RunAsync(kQuestion));
 
         List<(LogLevel Level, string Message)> errors = GetAgentErrors(loggerFactory);
         Assert.That(errors.Select(entry => entry.Message), Is.EqualTo(kRunFailedLogMessages));
@@ -278,7 +278,7 @@ internal class HarnessFwoUserAgentTest
 
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await cancelledTurn);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await cancelledTurn);
         Assert.That(GetAgentErrors(loggerFactory), Is.Empty);
     }
 
@@ -302,7 +302,7 @@ internal class HarnessFwoUserAgentTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient);
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter);
 
-        Assert.CatchAsync<ArgumentException>(async () => await agent.RunAsync(userMessage));
+        await Assert.CatchAsync<ArgumentException>(async () => await agent.RunAsync(userMessage));
 
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
     }
@@ -381,7 +381,7 @@ internal class HarnessFwoUserAgentTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient);
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Requester);
 
-        Assert.CatchAsync<McpException>(async () => await agent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(kUnknownPrompt)));
+        await Assert.CatchAsync<McpException>(async () => await agent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(kUnknownPrompt)));
 
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
     }
@@ -397,7 +397,7 @@ internal class HarnessFwoUserAgentTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient);
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Requester);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await agent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(McpTestPrompts.kEmptyPrompt)));
 
         Assert.That(chatClient.ReceivedMessages, Is.Empty);

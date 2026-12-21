@@ -259,7 +259,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("reject_interface") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("reject_interface") && message.Error));
                 Assert.That(UpdatedImplTaskStates(apiConn), Is.Empty);
                 Assert.That(test.DisplayChanges, Is.Empty);
                 Assert.That(RejectButton(popup, test.UserConfig).HasAttribute("disabled"), Is.False);

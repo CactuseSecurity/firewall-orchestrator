@@ -360,7 +360,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void TestSCLookupRequesterIdUnknownUserThrows()
+        public async Task TestSCLookupRequesterIdUnknownUserThrows()
         {
             ExternalTicketSystem lookupSystem = CreateTicketSystem(true);
             SimulatedSCClient scClient = new(lookupSystem);
@@ -369,12 +369,12 @@ namespace FWO.Test
 
             SCTicket ticket = new(lookupSystem, CertificateChecks, scClient) { Requester = "unknown" };
 
-            Assert.ThrowsAsync<ProcessingFailedException>(async () =>
+            await Assert.ThrowsAsync<ProcessingFailedException>(async () =>
                 await ticket.CreateRequestString(accessReqTask, ipProtos, NamingConvention));
         }
 
         [Test]
-        public void TestSCLookupRequesterIdHttpErrorThrows()
+        public async Task TestSCLookupRequesterIdHttpErrorThrows()
         {
             ExternalTicketSystem lookupSystem = CreateTicketSystem(true);
             SimulatedSCClient scClient = new(lookupSystem);
@@ -383,7 +383,7 @@ namespace FWO.Test
 
             SCTicket ticket = new(lookupSystem, CertificateChecks, scClient) { Requester = "error" };
 
-            Assert.ThrowsAsync<ProcessingFailedException>(async () =>
+            await Assert.ThrowsAsync<ProcessingFailedException>(async () =>
                 await ticket.CreateRequestString(accessReqTask, ipProtos, NamingConvention));
         }
 

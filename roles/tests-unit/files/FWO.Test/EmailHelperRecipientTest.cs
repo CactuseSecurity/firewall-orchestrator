@@ -287,7 +287,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SendEmailToNotificationRecipients_MarksLogFailed_WhenMailerThrows()
+        public async Task SendEmailToNotificationRecipients_MarksLogFailed_WhenMailerThrows()
         {
             SimulatedUserConfig userConfig = new() { UseDummyEmailAddress = false };
             RecordingNotificationLogApiConnection apiConnection = new();
@@ -303,7 +303,7 @@ namespace FWO.Test
                 EmailAddressTo = "to@example.test"
             };
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await helper.SendEmailToNotificationRecipients(notification, null, "Subject", "Body"));
 
             Assert.That(apiConnection.UpdateCalls, Is.EqualTo(new List<(int Id, string Status, string Error)>

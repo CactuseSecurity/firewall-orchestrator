@@ -45,7 +45,8 @@ namespace FWO.Test
         /// Management 3 ranks first. Flow object 1 has no name, 2 is named after an object of management 7, 3 has a name
         /// chosen by hand.
         /// </summary>
-        private IRenderedComponent<SettingsFlowGeneral> RenderPage(BunitContext context, out SimulatedFlowNamingApiConn apiConnection)
+        private IRenderedComponent<SettingsFlowGeneral> RenderPage(BunitContext context, out SimulatedFlowNamingApiConn apiConnection,
+            SimulatedGlobalConfig? globalConfig = null)
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             context.Services.AddAuthorizationCore();
@@ -63,7 +64,7 @@ namespace FWO.Test
                 Candidate(3, "my-name", (3, "other-3", true))
             ];
             context.Services.AddSingleton<ApiConnection>(apiConnection);
-            context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
+            context.Services.AddSingleton<GlobalConfig>(globalConfig ?? new SimulatedGlobalConfig());
             context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig { User = { Roles = [Roles.Admin] } });
 
             Action<Exception?, string, string, bool> displayMessage = (exception, title, message, error) => messages.Add((exception, title, message, error));
@@ -148,20 +149,89 @@ namespace FWO.Test
             Assert.That(GetField<bool>(component, "HardRenameConfirmMode"), Is.False);
         }
 
+        private static void SwapManagements(IRenderedComponent<SettingsFlowGeneral> component)
+        {
+            RowDragSimulation.DragRow(() => [.. component.Find("table").QuerySelectorAll("tbody tr")], 0, 1);
+        }
+
         [Test]
         public async Task Save_OpensTheRenameDialogOnlyWhenTheRankingChanged()
         {
             await using BunitContext context = new();
             IRenderedComponent<SettingsFlowGeneral> component = RenderPage(context, out SimulatedFlowNamingApiConn apiConnection);
 
+            // nothing is saved yet, but the order shown is the one by id that already applies
             await Invoke(component, "SaveNamingSource");
 
             Assert.That(apiConnection.Updates.Select(update => update.Id), Is.EqualTo(new List<long> { 1 }));
+            Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Null);
+
+            SwapManagements(component);
+            await Invoke(component, "SaveNamingSource");
+
             Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Not.Null);
 
             await Invoke(component, "CloseRenamePreview");
             await Invoke(component, "SaveNamingSource");
 
+            Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Null);
+        }
+
+        [Test]
+        public async Task Save_WithANewManagementAtTheEndDoesNotOpenTheRenameDialog()
+        {
+            await using BunitContext context = new();
+            IRenderedComponent<SettingsFlowGeneral> component = RenderPage(context, out _, new SimulatedGlobalConfig { FlowNamingSourceManagementRanking = "[3]" });
+
+            await Invoke(component, "SaveNamingSource");
+
+            Assert.That(messages.Exists(message => message.IsError), Is.False);
+            Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Null);
+        }
+
+        /// <summary>
+        /// Saving the ranking, loading the naming candidates and writing missing names can each fail. The next "Save" then
+        /// still has to open the dialog for the changed ranking.
+        /// </summary>
+        [TestCase(nameof(ConfigQueries.upsertConfigItems))]
+        [TestCase(nameof(FlowMutations.updateFlowNwObjects))]
+        [TestCase(nameof(FlowQueries.getFlowTimeObjectNamingCandidates))]
+        public async Task Save_AgainAfterAFailureOpensTheRenameDialog(string failingStep)
+        {
+            await using BunitContext context = new();
+            IRenderedComponent<SettingsFlowGeneral> component = RenderPage(context, out SimulatedFlowNamingApiConn apiConnection);
+            SwapManagements(component);
+            string failingQuery = failingStep switch
+            {
+                nameof(ConfigQueries.upsertConfigItems) => ConfigQueries.upsertConfigItems,
+                nameof(FlowMutations.updateFlowNwObjects) => FlowMutations.updateFlowNwObjects,
+                _ => FlowQueries.getFlowTimeObjectNamingCandidates
+            };
+            apiConnection.FailingQueries.Add(failingQuery);
+
+            await Invoke(component, "SaveNamingSource");
+
+            Assert.That(messages.Exists(message => message.IsError), Is.True);
+            Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Null);
+
+            apiConnection.FailingQueries.Clear();
+            await Invoke(component, "SaveNamingSource");
+
+            Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Not.Null);
+        }
+
+        [Test]
+        public async Task Save_AfterARenameWithAnUnsavedRankingDoesNotOpenTheDialogAgain()
+        {
+            await using BunitContext context = new();
+            IRenderedComponent<SettingsFlowGeneral> component = RenderPage(context, out _);
+            SwapManagements(component);
+
+            await Invoke(component, "OpenRenamePreview");
+            await Invoke(component, "ApplyRenames");
+            await Invoke(component, "SaveNamingSource");
+
+            Assert.That(messages.Exists(message => message.IsError), Is.False);
             Assert.That(GetField<FlowRenamePlan>(component, "renamePlan"), Is.Null);
         }
     }

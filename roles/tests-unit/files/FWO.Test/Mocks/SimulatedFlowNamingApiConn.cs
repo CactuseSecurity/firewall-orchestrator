@@ -18,8 +18,15 @@ namespace FWO.Test.Mocks
         /// <summary>Flow objects renamed by someone else in the meantime: their update affects no row.</summary>
         public HashSet<long> ChangedMeanwhile { get; } = [];
 
+        /// <summary>Queries and mutations that fail as long as they are listed.</summary>
+        public HashSet<string> FailingQueries { get; } = [];
+
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
+            if (FailingQueries.Contains(query))
+            {
+                throw new InvalidOperationException("Simulated failure.");
+            }
             if (AnswerNaming(query, variables, CandidatesByQuery, Updates, ChangedMeanwhile) is object namingResult)
             {
                 return Task.FromResult((QueryResponseType)namingResult);

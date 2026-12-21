@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data.Flow;
 using FWO.Services.Flow;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -18,7 +19,10 @@ namespace FWO.Test
             public Dictionary<string, List<FlowNamingCandidate>> CandidatesByQuery { get; } = [];
             public Dictionary<string, string> FilterByQuery { get; } = [];
             public List<SentUpdate> Updates { get; } = [];
-            public List<QueryChunkingOptions?> ChunkingOptions { get; } = [];
+            public List<int> BatchSizes { get; } = [];
+
+            /// <summary>Number of update mutations that succeed before the next one fails; null if none fails.</summary>
+            public int? BatchesBeforeFailure { get; init; }
 
             /// <summary>Flow objects renamed by someone else in the meantime: their update affects no row.</summary>
             public HashSet<long> ChangedMeanwhile { get; } = [];
@@ -32,8 +36,12 @@ namespace FWO.Test
                     return Task.FromResult((T)(object)CandidatesByQuery.GetValueOrDefault(query, []));
                 }
 
-                ChunkingOptions.Add(chunkingOptions);
+                if (BatchSizes.Count == BatchesBeforeFailure)
+                {
+                    throw new InvalidOperationException("Simulated failure.");
+                }
                 List<object> updates = (List<object>)(variables?.GetType().GetProperty("updates")?.GetValue(variables) ?? throw new AssertionException("Missing updates."));
+                BatchSizes.Add(updates.Count);
                 List<MutationResult> results = [];
                 foreach (object update in updates)
                 {
@@ -70,6 +78,11 @@ namespace FWO.Test
         private static List<(long Id, string Name)> SentNames(FlowNamingTestApiConn apiConn)
         {
             return [.. apiConn.Updates.Select(update => (update.Id, update.Name))];
+        }
+
+        private static List<FlowRenameChange> CreateChanges(FlowNamingKind kind, int count)
+        {
+            return [.. Enumerable.Range(1, count).Select(id => new FlowRenameChange(kind, id, $"old-{id}", $"new-{id}", FlowRenameReason.FromMappedObject, 3))];
         }
 
         private static readonly FlowRenameAudit kAudit = new("test", "tester", "uid=tester");
@@ -282,21 +295,56 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task ApplyNames_SendsTheUpdatesInChunks()
+        public async Task ApplyChanges_SendsTheUpdatesInBatches()
         {
-            FlowNamingTestApiConn apiConn = CreateApiConn(Candidate(1, null, (3, "from-3", true)));
+            FlowNamingTestApiConn apiConn = new();
+            List<FlowRenameChange> changes = CreateChanges(FlowNamingKind.NetworkObject, 501);
 
-            await new FlowNaming(apiConn).ApplyNamesAsync([]);
+            int renamedCount = await new FlowNaming(apiConn).ApplyChangesAsync(changes, kAudit);
 
-            QueryChunkingOptions? options = apiConn.ChunkingOptions.Single();
-            Assert.That(options, Is.Not.Null);
-            Assert.Multiple(() =>
+            Assert.That(renamedCount, Is.EqualTo(501));
+            Assert.That(apiConn.BatchSizes, Is.EqualTo(new List<int> { 500, 1 }));
+            Assert.That(apiConn.Updates.Select(update => update.Id), Is.EqualTo(changes.Select(change => change.Id)));
+        }
+
+        /// <summary>
+        /// The names of the batches before the failing one are in the database, so they have to be in the audit log. The
+        /// second batch belongs to the same kind, the third to another one.
+        /// </summary>
+        [TestCase(1, "500 flow objects renamed (500 network objects;")]
+        [TestCase(2, "501 flow objects renamed (501 network objects;")]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ApplyChanges_AuditsTheWrittenNamesWhenALaterBatchFails(int batchesBeforeFailure, string expectedAuditText)
+        {
+            FlowNamingTestApiConn apiConn = new() { BatchesBeforeFailure = batchesBeforeFailure };
+            List<FlowRenameChange> changes = [.. CreateChanges(FlowNamingKind.NetworkObject, 501), .. CreateChanges(FlowNamingKind.ServiceObject, 2)];
+
+            string log = await ConsoleOutput.CaptureAsync(_ =>
             {
-                Assert.That(options!.Enabled, Is.True);
-                Assert.That(options.ChunkVariableName, Is.EqualTo("updates"));
-                Assert.That(options.ChunkSize, Is.EqualTo(500));
-                Assert.That(options.MergeMode, Is.EqualTo(ChunkMergeMode.TopLevelArrayConcat));
+                Assert.That(async () => await new FlowNaming(apiConn).ApplyChangesAsync(changes, kAudit),
+                    Throws.InvalidOperationException.With.Message.EqualTo("Simulated failure."));
+                return Task.CompletedTask;
             });
+
+            Assert.That(log, Does.Contain(expectedAuditText));
+            Assert.That(log, Does.Contain("stopped by an error"));
+            Assert.That(log, Does.Contain("by User: tester"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ApplyChanges_WritesNoAuditLineWhenTheFirstBatchFails()
+        {
+            FlowNamingTestApiConn apiConn = new() { BatchesBeforeFailure = 0 };
+
+            string log = await ConsoleOutput.CaptureAsync(_ =>
+            {
+                Assert.That(async () => await new FlowNaming(apiConn).ApplyChangesAsync(CreateChanges(FlowNamingKind.NetworkObject, 2), kAudit),
+                    Throws.InvalidOperationException);
+                return Task.CompletedTask;
+            });
+
+            Assert.That(log, Does.Not.Contain("Audit - Flow naming"));
         }
 
         [Test]

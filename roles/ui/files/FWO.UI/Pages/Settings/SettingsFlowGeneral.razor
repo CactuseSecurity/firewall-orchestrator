@@ -227,8 +227,17 @@
 
     private static readonly List<FlowZoneNameMatchType> ZoneNameMatchTypes = [.. Enum.GetValues<FlowZoneNameMatchType>()];
 
-    /// <summary>Management order as last loaded from or saved to the configuration.</summary>
+    /// <summary>
+    /// Management order as last loaded from or saved to the configuration, including the managements that are not in the
+    /// stored ranking and follow by id.
+    /// </summary>
     private List<int> savedNamingManagementRanking = [];
+
+    /// <summary>
+    /// True from saving a changed ranking until its renames were computed or applied, so that "Save" still opens the
+    /// rename dialog if a step after saving the ranking failed.
+    /// </summary>
+    private bool renamePreviewPending = false;
 
     /// <summary>True if the order shown differs from the stored one, so it is lost unless saved.</summary>
     private bool NamingManagementRankingChanged => !GetNamingManagementRankingIds().SequenceEqual(savedNamingManagementRanking);
@@ -279,11 +288,11 @@
             workInProgress = true;
             StateHasChanged();
 
-            bool rankingChanged = await SaveNamingManagementRankingAsync();
+            await SaveNamingManagementRankingAsync();
             FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds());
 
             DisplayMessageInUi(null, userConfig.GetText("flow_naming"), $"{userConfig.GetText("U5301")} {FormatCount("U5338", result.UpdatedCount)}", false);
-            if (rankingChanged)
+            if (renamePreviewPending)
             {
                 await LoadRenamePlan(onlyIfNamesChange: true);
             }
@@ -299,23 +308,21 @@
     }
 
     /// <summary>
-    /// Saves the ranking shown on the page.
+    /// Saves the ranking shown on the page. If it differs from the order that applied so far, its renames are pending.
     /// </summary>
-    /// <returns>True if the saved ranking changed.</returns>
-    private async Task<bool> SaveNamingManagementRankingAsync()
+    private async Task SaveNamingManagementRankingAsync()
     {
         if (configData == null)
         {
-            return false;
+            return;
         }
 
-        string previousRanking = FlowNamingHelper.SerializeManagementRanking(
-            FlowNamingHelper.ParseManagementRanking(configData.FlowNamingSourceManagementRanking));
-        string newRanking = FlowNamingHelper.SerializeManagementRanking(GetNamingManagementRankingIds());
-        configData.FlowNamingSourceManagementRanking = newRanking;
+        bool rankingChanged = NamingManagementRankingChanged;
+        List<int> newRanking = GetNamingManagementRankingIds();
+        configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(newRanking);
         await globalConfig.WriteToDatabase(configData, apiConnection);
-        savedNamingManagementRanking = GetNamingManagementRankingIds();
-        return previousRanking != newRanking;
+        savedNamingManagementRanking = newRanking;
+        renamePreviewPending |= rankingChanged;
     }
 
     /// <summary>
@@ -372,6 +379,7 @@
     private async Task LoadRenamePlan(bool onlyIfNamesChange)
     {
         FlowRenamePlan plan = await new FlowNaming(apiConnection).PlanRenamesAsync(GetNamingManagementRankingIds());
+        renamePreviewPending = false;
         if (onlyIfNamesChange && plan.ChangesFor(FlowRenameMode.Hard).Count == 0)
         {
             return;
@@ -434,6 +442,7 @@
             string trigger = $"{renameMode.ToString().ToLowerInvariant()} rename in {kRenameTrigger}";
             int renamedCount = await new FlowNaming(apiConnection).ApplyChangesAsync(selectedRenameChanges,
                 new FlowRenameAudit(trigger, userConfig.User.Name, userConfig.User.Dn));
+            renamePreviewPending = false;
             CloseRenamePreview();
 
             workInProgress = false;

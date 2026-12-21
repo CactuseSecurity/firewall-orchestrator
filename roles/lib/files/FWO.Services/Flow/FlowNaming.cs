@@ -16,8 +16,7 @@ namespace FWO.Services.Flow
     public class FlowNaming(ApiConnection apiConnection)
     {
         private const string kLogTitle = "Flow naming";
-        private const string kUpdatesVariable = "updates";
-        private const int kUpdateChunkSize = 500;
+        private const int kUpdateBatchSize = 500;
         private const int kMaxLoggedIds = 20;
         private const string kBlankNamePattern = "^\\s*$";
         private const string kNameColumn = "name";
@@ -83,24 +82,39 @@ namespace FWO.Services.Flow
         /// <summary>
         /// Writes the name changes in batches. A change is only written if the flow object still has the old name, so a
         /// name changed by someone else since the plan was computed stays. Renames of named flow objects get one audit
-        /// log line per call (<see cref="DescribeAudit"/>); filling in missing names is not audited.
+        /// log line per call (<see cref="DescribeAudit"/>), also if a later batch fails; filling in missing names is not
+        /// audited.
         /// </summary>
         /// <returns>Number of flow objects whose name was written.</returns>
         public async Task<int> ApplyChangesAsync(IReadOnlyList<FlowRenameChange> changes, FlowRenameAudit audit)
         {
             List<FlowRenameChange> writtenChanges = [];
-            foreach (KindDefinition kind in kKinds)
+            bool completed = false;
+            try
             {
-                List<FlowRenameChange> changesOfKind = [.. changes.Where(change => change.Kind == kind.Kind)];
-                writtenChanges.AddRange(await SendUpdatesAsync(kind, changesOfKind));
+                foreach (KindDefinition kind in kKinds)
+                {
+                    List<FlowRenameChange> changesOfKind = [.. changes.Where(change => change.Kind == kind.Kind)];
+                    await SendUpdatesAsync(kind, changesOfKind, writtenChanges);
+                }
+                completed = true;
             }
+            finally
+            {
+                // the names of the batches before a failed one are already in the database
+                WriteAudit(writtenChanges, audit, completed);
+            }
+            return writtenChanges.Count;
+        }
 
+        private static void WriteAudit(List<FlowRenameChange> writtenChanges, FlowRenameAudit audit, bool completed)
+        {
             string? auditText = DescribeAudit(writtenChanges, audit);
             if (auditText != null)
             {
-                Log.WriteAudit(kLogTitle, auditText, audit.UserName, audit.UserDn, WithSeparatorLine: false);
+                string failureText = completed ? "" : ", stopped by an error before all names were written,";
+                Log.WriteAudit(kLogTitle, $"{auditText}{failureText}", audit.UserName, audit.UserDn, WithSeparatorLine: false);
             }
-            return writtenChanges.Count;
         }
 
         /// <summary>
@@ -245,36 +259,22 @@ namespace FWO.Services.Flow
         }
 
         /// <summary>
-        /// Sends the name changes of one kind and returns those that were written.
+        /// Sends the name changes of one kind and adds those that were written to the list after each batch. The batches
+        /// are not left to the chunking of the API connection, which drops the results of the earlier batches if a later
+        /// one fails.
         /// </summary>
-        private async Task<List<FlowRenameChange>> SendUpdatesAsync(KindDefinition kind, List<FlowRenameChange> changes)
+        private async Task SendUpdatesAsync(KindDefinition kind, List<FlowRenameChange> changes, List<FlowRenameChange> writtenChanges)
         {
-            if (changes.Count == 0)
+            foreach (FlowRenameChange[] batch in changes.Chunk(kUpdateBatchSize))
             {
-                return [];
-            }
+                List<object> updates = [.. batch.Select(change => CreateUpdate(kind, change))];
+                List<MutationResult> results = await apiConnection.SendQueryAsync<List<MutationResult>>(kind.Mutation, new { updates }) ?? [];
 
-            List<object> payload = [.. changes.Select(change => CreateUpdate(kind, change))];
-            QueryChunkingOptions chunkingOptions = new()
-            {
-                Enabled = true,
-                ChunkVariableName = kUpdatesVariable,
-                ChunkSize = kUpdateChunkSize,
-                MergeMode = ChunkMergeMode.TopLevelArrayConcat
-            };
-            List<MutationResult> results = await apiConnection.SendQueryAsync<List<MutationResult>>(
-                kind.Mutation, new { updates = payload }, chunkingOptions: chunkingOptions) ?? [];
-
-            // update_*_many answers one result per update, in the order of the updates
-            List<FlowRenameChange> writtenChanges = [];
-            for (int index = 0; index < changes.Count && index < results.Count; index++)
-            {
-                if (results[index].AffectedRows > 0)
-                {
-                    writtenChanges.Add(changes[index]);
-                }
+                // update_*_many answers one result per update, in the order of the updates
+                writtenChanges.AddRange(batch.Zip(results)
+                    .Where(pair => pair.Second.AffectedRows > 0)
+                    .Select(pair => pair.First));
             }
-            return writtenChanges;
         }
 
         /// <summary>

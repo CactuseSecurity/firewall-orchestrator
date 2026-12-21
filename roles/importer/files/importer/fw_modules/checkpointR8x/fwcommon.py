@@ -240,14 +240,21 @@ def normalize_single_manager_config(
     import_state: ImportState,
     is_global_loop_iteration: bool,
 ):
+    # groups of a domain may have predefined or global members, which are in the config of the super manager only
     cp_network.normalize_network_objects(
         native_config,
         normalized_config_dict,
         import_state.import_id,
         mgm_id=import_state.mgm_details.mgm_id,
+        global_nw_objects=normalized_config_global.get("network_objects"),
     )
     FWOLogger.info("completed normalizing network objects")
-    cp_service.normalize_service_objects(native_config, normalized_config_dict, import_state.import_id)
+    cp_service.normalize_service_objects(
+        native_config,
+        normalized_config_dict,
+        import_state.import_id,
+        global_svc_objects=normalized_config_global.get("service_objects"),
+    )
     FWOLogger.info("completed normalizing service objects")
     cp_network.normalize_time_objects(
         native_config, normalized_config_dict, import_state.mgm_details.management_time_zone
@@ -476,6 +483,18 @@ def process_devices(
             native_config_domain=native_config_domain,
             is_initial=global_ordered_layer_count == 0,
         )
+
+        if not import_state.mgm_details.is_super_manager:
+            # a domain imported on its own (without its MDS) holds the global rules of its policy itself
+            global_ordered_layer_count = add_global_layers_of_domain(
+                policy,
+                device_config,
+                ordered_layer_uids,
+                native_config_domain,
+                get_rules_params(import_state),
+                cp_manager_api_base_url,
+                sid,
+            )
 
         add_ordered_layers_to_native_config(
             ordered_layer_uids,
@@ -750,8 +769,7 @@ def get_ordered_layer_uids(policy: dict[str, Any], device_config: dict[str, Any]
     """
     ordered_layer_uids: list[str] = [policy["uid"]] if "uid" in policy else []
 
-    is_targeted = any(target["uid"] == device_config["uid"] or target["uid"] == "all" for target in policy["targets"])
-    if is_targeted:
+    if is_policy_targeting_device(policy, device_config):
         ordered_layer_uids.extend(
             [
                 access_layer["uid"]
@@ -761,6 +779,67 @@ def get_ordered_layer_uids(policy: dict[str, Any], device_config: dict[str, Any]
         )
 
     return list(dict.fromkeys(ordered_layer_uids))
+
+
+def is_policy_targeting_device(policy: dict[str, Any], device_config: dict[str, Any]) -> bool:
+    return any(target["uid"] == device_config["uid"] or target["uid"] == "all" for target in policy["targets"])
+
+
+def get_global_layer_uids(policy: dict[str, Any], device_config: dict[str, Any]) -> list[str]:
+    """
+    Return the UIDs of the layers of the global policy assigned to a domain, as listed in the policy of the domain.
+
+    A stand-alone management and a domain without assigned global access policy have none.
+    """
+    if not is_policy_targeting_device(policy, device_config):
+        return []
+    global_layer_uids = [
+        access_layer["uid"]
+        for access_layer in policy["access-layers"]
+        if access_layer.get("domain-type") == cp_const.GLOBAL_DOMAIN_TYPE
+    ]
+    return list(dict.fromkeys(global_layer_uids))
+
+
+def add_global_layers_of_domain(
+    policy: dict[str, Any],
+    device_config: dict[str, Any],
+    ordered_layer_uids: list[str],
+    native_config_domain: dict[str, Any],
+    show_params_rules: dict[str, Any],
+    cp_manager_api_base_url: str,
+    sid: str,
+) -> int:
+    """
+    Fetch and link the global layers of the policy of a domain that is imported on its own, without its MDS.
+
+    The domain session reads the layers of its assigned global policy like its own layers. As for a domain of an
+    imported MDS, the global layers follow the policy and their placeholder rules link to the ordered layers of the
+    domain (ordered_layer_uids, starting with the policy). Unlike there, the global rules belong to the config of the
+    domain, so none of the links is global.
+
+    Returns:
+        The number of global ordered layers including the policy (as handle_global_rulebase_links counts them), so
+        that the domain layers are only chained after them; 0 if the policy has no global layers.
+
+    """
+    global_layer_uids = get_global_layer_uids(policy, device_config)
+    if not global_layer_uids:
+        return 0
+
+    global_ordered_layer_uids = [policy["uid"], *global_layer_uids]
+    global_rulebase_uids = add_ordered_layers_to_native_config(
+        global_ordered_layer_uids,
+        show_params_rules,
+        cp_manager_api_base_url,
+        sid,
+        native_config_domain,
+        device_config,
+        is_global=False,
+        global_ordered_layer_count=0,
+    )
+    define_global_rulebase_link(device_config, ordered_layer_uids, native_config_domain, global_rulebase_uids)
+    return len(global_ordered_layer_uids)
 
 
 def get_objects(native_config_dict: dict[str, Any], import_state: ImportState) -> int:

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import common
 import fwo_globals
@@ -23,7 +24,11 @@ LAST_IMPORT_START_INSTANT = datetime(2026, 12, 18, 10, 0, 0, 123450, tzinfo=time
 
 
 def manager_mock(
-    mgm_id: int, is_super_manager: bool = False, domain_uid: str = "", import_disabled: bool = False
+    mgm_id: int,
+    is_super_manager: bool = False,
+    domain_uid: str = "",
+    import_disabled: bool = False,
+    management_time_zone: str = "UTC",
 ) -> ManagementController:
     mock = SimpleNamespace(
         mgm_id=mgm_id,
@@ -34,6 +39,7 @@ def manager_mock(
         domain_name=domain_uid,
         hostname="mds.invalid",
         port=443,
+        management_time_zone=management_time_zone,
         get_domain_string=lambda: domain_uid,
         build_fw_api_string=lambda: "https://mds.invalid:443/web_api/",
     )
@@ -51,20 +57,19 @@ def device(mgm_id: int, do_not_import: bool, active_links: int) -> dict[str, Any
 
 
 class ApiStub:
-    """Answers the two change detection queries; the import with id 7 started at LAST_IMPORT_START."""
+    """Answers the two change detection queries; the import with id 7 started at start_time (LAST_IMPORT_START)."""
 
     def __init__(
         self,
         mgm_ids: list[int],
         devices: list[dict[str, Any]] | None = None,
         successful_imports: list[dict[str, Any]] | None = None,
+        start_time: str = LAST_IMPORT_START,
     ) -> None:
         self.latest_configs = [{"mgm_id": mgm_id, "import_id": 7} for mgm_id in mgm_ids]
         self.devices = devices if devices is not None else [device(mgm_id, False, 3) for mgm_id in mgm_ids]
         self.successful_imports = (
-            successful_imports
-            if successful_imports is not None
-            else [{"control_id": 7, "start_time": LAST_IMPORT_START}]
+            successful_imports if successful_imports is not None else [{"control_id": 7, "start_time": start_time}]
         )
         self.variables: list[dict[str, Any]] = []
 
@@ -86,13 +91,15 @@ class FirewallStub:
     def __init__(self, results: dict[str, int] | None = None) -> None:
         self.results = results or {}
         self.checks: list[tuple[str, datetime]] = []
+        self.zone_names: list[str] = []
 
     def login(self, login_details: Any) -> str:
         return f"sid-{login_details.domain_uid}"
 
-    def get_changes(self, sid: str, _host: str, _port: str, from_time: datetime) -> int:
+    def get_changes(self, sid: str, _base_url: str, from_time: datetime, zone_name: str) -> int:
         domain = sid.removeprefix("sid-")
         self.checks.append((domain, from_time))
+        self.zone_names.append(zone_name)
         return self.results.get(domain, 0)
 
 
@@ -102,7 +109,7 @@ def run_change_detection(
     with (
         patch.object(cp_getter, "login", side_effect=firewall.login),
         patch.object(cp_getter, "logout"),
-        patch.object(cp_getter, "get_changes", side_effect=firewall.get_changes),
+        patch.object(cp_change_detection, "get_changes", side_effect=firewall.get_changes),
     ):
         return cp_change_detection.has_changes_since_last_import(managers, api.as_api_call(), now=now)
 
@@ -199,38 +206,66 @@ class TestHasChangesSinceLastImport:
         assert [domain for domain, _ in firewall.checks] == [""]
         assert api.variables == [{"mgmIds": [5]}, {"importIds": [7]}]
 
+    def test_every_domain_is_checked_in_the_time_zone_of_the_imported_management(self) -> None:
+        managers = [
+            manager_mock(1, is_super_manager=True, management_time_zone="America/New_York"),
+            manager_mock(2, domain_uid="domain-a", management_time_zone="UTC"),
+        ]
+        firewall = FirewallStub()
+
+        assert run_change_detection(managers, ApiStub([1, 2]), firewall) is False
+        assert firewall.zone_names == ["America/New_York"] * 3
+
 
 class CheckPointApiStub:
-    """Answers show-changes and show-task like Check Point, with the given show-task answer or error."""
+    """
+    Answers show-changes, show-task and show-last-published-session like Check Point.
 
-    def __init__(self, task_answer: dict[str, Any] | Exception, show_changes_error: Exception | None = None) -> None:
+    show-changes starts a task unless show_changes_answer replaces its answer (e.g. an error message).
+    """
+
+    def __init__(
+        self,
+        task_answer: dict[str, Any] | Exception,
+        show_changes_error: Exception | None = None,
+        show_changes_answer: dict[str, Any] | None = None,
+        last_published_answer: dict[str, Any] | None = None,
+    ) -> None:
         self.task_answer = task_answer
         self.show_changes_error = show_changes_error
+        self.show_changes_answer = show_changes_answer
+        self.last_published_answer = last_published_answer
         self.commands: list[str] = []
+        self.payloads: list[dict[str, Any]] = []
 
-    def cp_api_call(self, _url: str, command: str, _payload: dict[str, Any], _sid: str) -> dict[str, Any]:
+    def cp_api_call(self, _url: str, command: str, payload: dict[str, Any], _sid: str) -> dict[str, Any]:
         self.commands.append(command)
+        self.payloads.append(payload)
         if command == "show-changes":
             if self.show_changes_error is not None:
                 raise self.show_changes_error
-            return {"task-id": "task-1"}
+            return self.show_changes_answer if self.show_changes_answer is not None else {"task-id": "task-1"}
         if command == "show-task":
             if isinstance(self.task_answer, Exception):
                 raise self.task_answer
             return self.task_answer
+        if command == "show-last-published-session" and self.last_published_answer is not None:
+            return self.last_published_answer
         raise AssertionError(f"unexpected command {command}")
 
 
-def run_with_check_point(cp_api: CheckPointApiStub, api: ApiStub | None = None) -> bool:
+def run_with_check_point(
+    cp_api: CheckPointApiStub, api: ApiStub | None = None, managers: list[ManagementController] | None = None
+) -> bool:
     """Run the change detection of an MDS with one domain against the simulated Check Point API."""
     with (
         patch.object(cp_getter, "login", side_effect=FirewallStub().login),
         patch.object(cp_getter, "logout") as logout,
         patch.object(cp_getter, "cp_api_call", side_effect=cp_api.cp_api_call),
-        patch.object(cp_getter.time, "sleep"),
+        patch.object(cp_change_detection.time, "sleep"),
     ):
         changed = cp_change_detection.has_changes_since_last_import(
-            mds_managers(), (api or ApiStub([1, 2])).as_api_call(), now=NOW
+            managers or mds_managers(), (api or ApiStub([1, 2])).as_api_call(), now=NOW
         )
     # every session of a change check is closed again, also after an error
     assert logout.call_count == cp_api.commands.count("show-changes")
@@ -239,6 +274,38 @@ def run_with_check_point(cp_api: CheckPointApiStub, api: ApiStub | None = None) 
 
 def succeeded_task(task: dict[str, Any]) -> dict[str, Any]:
     return {"tasks": [{"status": "succeeded", **task}]}
+
+
+def published_session(published_at: datetime) -> dict[str, Any]:
+    """Answer of show-last-published-session for a session published at the given instant."""
+    posix_milliseconds = int(published_at.timestamp() * 1000)
+    return {"type": "session", "state": "published", "publish-time": {"posix": posix_milliseconds}}
+
+
+# answers as recorded on a Check Point R81.20 management and an MDS with API 2.2.1
+NO_CHANGES_TASK: dict[str, Any] = {
+    "tasks": [
+        {
+            "task-name": "Show Changes",
+            "status": "failed",
+            "progress-percentage": 100,
+            "progress-description": "Diff operation failed: Unable to build the diff reply.",
+            "task-details": [None],
+        }
+    ]
+}
+TOO_FEW_SESSIONS_ANSWER: dict[str, Any] = {
+    "message": "A minimum of two published sessions is required to perform this operation"
+}
+NO_PUBLISHED_SESSION_ANSWER: dict[str, Any] = {
+    "code": "generic_err_object_not_found",
+    "message": "No published session was found in the system, or your permission profile does not allow you to "
+    "view the last published session.",
+}
+INVALID_DATE_ANSWER: dict[str, Any] = {
+    "code": "generic_err_invalid_parameter",
+    "message": "Invalid ISO 8601 date. Use the following format YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS",
+}
 
 
 class TestCheckPointAnswers:
@@ -262,6 +329,8 @@ class TestCheckPointAnswers:
             CheckPointApiStub(succeeded_task({"task-details": []})),
             CheckPointApiStub(succeeded_task({"task-details": [{"uid": "detail-without-changes"}]})),
             CheckPointApiStub({"tasks": [{"status": "failed"}]}),
+            CheckPointApiStub({"tasks": [{"status": "failed", "progress-description": "Diff operation timed out"}]}),
+            CheckPointApiStub({}, show_changes_answer=INVALID_DATE_ANSWER),
         ],
         ids=[
             "show-changes timeout",
@@ -270,10 +339,78 @@ class TestCheckPointAnswers:
             "empty task details",
             "task detail without changes",
             "failed task",
+            "failed task for another reason",
+            "show-changes rejects its parameters",
         ],
     )
     def test_failed_or_incomplete_answer_leads_to_an_import(self, cp_api: CheckPointApiStub) -> None:
         assert run_with_check_point(cp_api) is True
+
+    def test_failed_task_that_finds_no_changes_skips_the_import(self) -> None:
+        cp_api = CheckPointApiStub(NO_CHANGES_TASK)
+
+        assert run_with_check_point(cp_api) is False
+        assert cp_api.commands.count("show-changes") == 3
+
+    def test_show_changes_gets_the_start_as_management_wall_clock(self) -> None:
+        managers = [
+            manager_mock(1, is_super_manager=True, management_time_zone="Europe/Berlin"),
+            manager_mock(2, domain_uid="domain-a"),  # domains carry no time zone of their own
+        ]
+        cp_api = CheckPointApiStub(NO_CHANGES_TASK)
+
+        assert run_with_check_point(cp_api, managers=managers) is False
+
+        # 10:00:00.12345 UTC minus the clock skew margin, read on a clock in Berlin (UTC+1 in December)
+        from_dates = [
+            payload["from-date"]
+            for command, payload in zip(cp_api.commands, cp_api.payloads, strict=True)
+            if command == "show-changes"
+        ]
+        assert from_dates == ["2026-12-18T10:50:00"] * 3
+
+    @pytest.mark.parametrize(
+        ("last_published_answer", "expected"),
+        [
+            (published_session(LAST_IMPORT_START_INSTANT), True),
+            (published_session(LAST_IMPORT_START_INSTANT - timedelta(hours=1)), False),
+            (NO_PUBLISHED_SESSION_ANSWER, False),
+            ({"code": "generic_err_internal", "message": "boom"}, True),
+            ({"type": "session", "publish-time": "2026-12-18T10:00+0000"}, True),
+        ],
+        ids=[
+            "published after the start",
+            "published before the start",
+            "no published session",
+            "unexpected error",
+            "publish time without posix value",
+        ],
+    )
+    def test_domain_with_too_few_sessions_is_checked_by_its_last_published_session(
+        self, last_published_answer: dict[str, Any], expected: bool
+    ) -> None:
+        cp_api = CheckPointApiStub(
+            {}, show_changes_answer=TOO_FEW_SESSIONS_ANSWER, last_published_answer=last_published_answer
+        )
+
+        assert run_with_check_point(cp_api) is expected
+        assert "show-task" not in cp_api.commands
+        assert "show-last-published-session" in cp_api.commands
+
+    def test_unknown_management_time_zone_leads_to_an_import(self) -> None:
+        managers = [manager_mock(1, is_super_manager=True, management_time_zone="Mars/Olympus_Mons")]
+        cp_api = CheckPointApiStub(NO_CHANGES_TASK)
+
+        with (
+            patch.object(cp_getter, "login", side_effect=FirewallStub().login),
+            patch.object(cp_getter, "logout") as logout,
+            patch.object(cp_getter, "cp_api_call", side_effect=cp_api.cp_api_call),
+        ):
+            changed = cp_change_detection.has_changes_since_last_import(managers, ApiStub([1]).as_api_call(), now=NOW)
+
+        assert changed is True
+        assert cp_api.commands == []
+        logout.assert_called_once()
 
     @pytest.mark.parametrize("missing_field", ["device", "latest_config"])
     def test_import_state_without_a_field_leads_to_an_import(self, missing_field: str) -> None:
@@ -338,14 +475,14 @@ class TestShutdownDuringChangeDetection:
         monkeypatch.setattr(fwo_globals, "shutdown_requested", False)
         firewall = FirewallStub()
 
-        def check_and_request_shutdown(sid: str, host: str, port: str, from_time: datetime) -> int:
+        def check_and_request_shutdown(sid: str, base_url: str, from_time: datetime, zone_name: str) -> int:
             fwo_globals.shutdown_requested = True
-            return firewall.get_changes(sid, host, port, from_time)
+            return firewall.get_changes(sid, base_url, from_time, zone_name)
 
         with (
             patch.object(cp_getter, "login", side_effect=firewall.login),
             patch.object(cp_getter, "logout"),
-            patch.object(cp_getter, "get_changes", side_effect=check_and_request_shutdown),
+            patch.object(cp_change_detection, "get_changes", side_effect=check_and_request_shutdown),
             pytest.raises(ShutdownRequestedError),
         ):
             cp_change_detection.has_changes_since_last_import(mds_managers(), ApiStub([1, 2]).as_api_call(), now=NOW)
@@ -376,7 +513,7 @@ class TestConfigRetrievalWithChangeDetection:
             patch.object(cp_getter, "login", side_effect=FirewallStub().login),
             patch.object(cp_getter, "logout"),
             patch.object(cp_getter, "cp_api_call", side_effect=cp_api.cp_api_call),
-            patch.object(cp_getter.time, "sleep"),
+            patch.object(cp_change_detection.time, "sleep"),
         ):
             changed, _ = common.get_config_from_api(import_state, config_in)
         return changed, get_config
@@ -391,8 +528,10 @@ class TestConfigRetrievalWithChangeDetection:
 
     def test_unchanged_managements_fetch_no_config(self) -> None:
         cp_api = CheckPointApiStub(succeeded_task({"task-details": [{"changes": []}]}))
+        # the import flow checks against the current time, so the last import has to be recent
+        recent_start = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
 
-        changed, get_config = self.run(self.import_state(ApiStub([1, 2])), cp_api)
+        changed, get_config = self.run(self.import_state(ApiStub([1, 2], start_time=recent_start)), cp_api)
 
         assert changed is False
         get_config.assert_not_called()
@@ -474,3 +613,130 @@ class TestParseDbInstant:
     def test_rejects_unexpected_formats(self, value: str) -> None:
         with pytest.raises(FwoImporterError):
             cp_change_detection.parse_db_instant(value)
+
+
+class TestManagementWallClock:
+    @pytest.mark.parametrize(
+        ("instant", "zone_name", "expected"),
+        [
+            (datetime(2026, 12, 18, 9, 50, 0, 123450, tzinfo=timezone.utc), "Europe/Berlin", "2026-12-18T10:50:00"),
+            (datetime(2026, 7, 1, 10, 0, 0, tzinfo=timezone.utc), "Europe/Berlin", "2026-07-01T12:00:00"),
+            (datetime(2026, 7, 1, 10, 0, 0, tzinfo=timezone.utc), "America/New_York", "2026-07-01T06:00:00"),
+            (datetime(2026, 7, 1, 10, 0, 59, 999999, tzinfo=timezone.utc), "UTC", "2026-07-01T10:00:59"),
+        ],
+        ids=["winter time", "summer time", "west of UTC", "UTC without microseconds"],
+    )
+    def test_reads_the_instant_on_the_management_clock(self, instant: datetime, zone_name: str, expected: str) -> None:
+        assert cp_change_detection.management_wall_clock(instant, zone_name) == expected
+
+    @pytest.mark.parametrize(
+        ("instant", "expected"),
+        [
+            # 02:30 CEST, its reading 02:30 recurs at 02:30 CET one hour later: moved back to 01:30 CEST
+            (datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc), "2026-10-25T01:30:00"),
+            # 02:30 CET, the later occurrence of its reading: the earlier one is before the instant anyway
+            (datetime(2026, 10, 25, 1, 30, tzinfo=timezone.utc), "2026-10-25T02:30:00"),
+        ],
+        ids=["first occurrence", "second occurrence"],
+    )
+    def test_repeated_reading_at_the_end_of_daylight_saving_time_is_never_after_the_instant(
+        self, instant: datetime, expected: str
+    ) -> None:
+        reading = cp_change_detection.management_wall_clock(instant, "Europe/Berlin")
+
+        assert reading == expected
+        zone = ZoneInfo("Europe/Berlin")
+        for fold in (0, 1):
+            read_back = datetime.fromisoformat(reading).replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+            assert read_back <= instant
+
+    def test_unknown_time_zone_is_rejected(self) -> None:
+        with pytest.raises(FwoImporterError, match="unknown management time zone"):
+            cp_change_detection.management_wall_clock(NOW, "Mars/Olympus_Mons")
+
+
+class TestShowChangesTask:
+    def test_get_changes_sends_the_start_as_wall_clock_and_waits_for_the_task(self) -> None:
+        from_time = datetime(2026, 7, 1, 10, 0, 0, 123456, tzinfo=timezone.utc)
+        with (
+            patch.object(cp_getter, "cp_api_call", return_value={"task-id": "t1"}) as api_call,
+            patch.object(cp_change_detection, "process_changes_task", return_value=1) as process_task,
+        ):
+            result = cp_change_detection.get_changes(
+                "sid-1", "https://mgm.invalid/web_api/", from_time, "Europe/Berlin"
+            )
+
+        assert result == cp_change_detection.CHANGES_FOUND
+        assert api_call.call_args.args[2] == {"from-date": "2026-07-01T12:00:00", "details-level": "uid"}
+        assert process_task.call_args.args == ("https://mgm.invalid/web_api/", {"task-id": "t1"}, "sid-1")
+
+    def test_process_single_task_without_status_fails(self) -> None:
+        assert cp_change_detection.process_single_task({}) == ("failed", cp_change_detection.CHANGES_UNDETERMINED)
+
+    def test_process_single_task_succeeded_with_changes(self) -> None:
+        task = {"status": "succeeded", "task-details": [{"changes": True}]}
+        assert cp_change_detection.process_single_task(task) == ("succeeded", cp_change_detection.CHANGES_FOUND)
+
+    def test_process_single_task_succeeded_without_changes(self) -> None:
+        task = {"status": "succeeded", "task-details": [{"changes": False}]}
+        assert cp_change_detection.process_single_task(task) == ("succeeded", cp_change_detection.NO_CHANGES)
+
+    def test_process_single_task_failed_because_nothing_changed(self) -> None:
+        task = NO_CHANGES_TASK["tasks"][0]
+        assert cp_change_detection.process_single_task(task) == ("failed", cp_change_detection.NO_CHANGES)
+
+    def test_process_single_task_failed_in_progress_and_unknown(self) -> None:
+        undetermined = cp_change_detection.CHANGES_UNDETERMINED
+        assert cp_change_detection.process_single_task({"status": "failed"}) == ("failed", undetermined)
+        in_progress = cp_change_detection.process_single_task({"status": "in progress"})
+        assert in_progress == ("in progress", cp_change_detection.NO_CHANGES)
+        assert cp_change_detection.process_single_task({"status": "bogus"}) == ("failed", undetermined)
+
+    def test_process_changes_task_returns_first_final_result(self) -> None:
+        responses = [
+            {"tasks": [{"status": "in progress"}]},
+            {"tasks": [{"status": "succeeded", "task-details": [{"changes": True}]}]},
+        ]
+        with (
+            patch.object(cp_change_detection.time, "sleep"),
+            patch.object(cp_getter, "cp_api_call", side_effect=responses),
+        ):
+            result = cp_change_detection.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1")
+
+        assert result == cp_change_detection.CHANGES_FOUND
+
+    def test_process_changes_task_without_tasks_fails(self) -> None:
+        with patch.object(cp_change_detection.time, "sleep"), patch.object(cp_getter, "cp_api_call", return_value={}):
+            result = cp_change_detection.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1")
+
+        assert result == cp_change_detection.CHANGES_UNDETERMINED
+
+    def test_process_changes_task_aborts_when_task_takes_too_long(self) -> None:
+        in_progress = {"tasks": [{"status": "in progress"}]}
+        with (
+            patch.object(cp_change_detection.time, "sleep"),
+            patch.object(cp_getter, "cp_api_call", return_value=in_progress),
+        ):
+            result = cp_change_detection.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1")
+
+        assert result == cp_change_detection.CHANGES_UNDETERMINED
+
+
+class TestLastPublishedSession:
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            (published_session(NOW), cp_change_detection.CHANGES_FOUND),
+            (published_session(NOW - timedelta(milliseconds=1)), cp_change_detection.NO_CHANGES),
+            (NO_PUBLISHED_SESSION_ANSWER, cp_change_detection.NO_CHANGES),
+            ({}, cp_change_detection.CHANGES_UNDETERMINED),
+            ({"publish-time": {"iso-8601": "2026-12-18T13:00+0100"}}, cp_change_detection.CHANGES_UNDETERMINED),
+        ],
+        ids=["published at the start", "published just before", "none published", "empty answer", "no posix value"],
+    )
+    def test_compares_the_publish_time_with_the_start(self, answer: dict[str, Any], expected: int) -> None:
+        with patch.object(cp_getter, "cp_api_call", return_value=answer) as api_call:
+            result = cp_change_detection.get_changes_from_last_published_session("https://mgm.invalid/", "sid-1", NOW)
+
+        assert result == expected
+        assert api_call.call_args.args[1] == "show-last-published-session"

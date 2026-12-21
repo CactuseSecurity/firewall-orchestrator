@@ -243,7 +243,11 @@ class TestSuperManagerRules:
             "name": "local-policy",
             "uid": "local-policy-uid",
             "targets": [{"name": "gw", "uid": "gw-uid"}],
-            "access-layers": [{"name": "local layer", "uid": "local-layer-uid", "domain": "domain-a"}],
+            "access-layers": [
+                # global layers in the package of a domain of an imported MDS come from the global domain instead
+                {"name": "global layer", "uid": "global-layer-uid", "domain": "global", "domain-type": "global domain"},
+                {"name": "local layer", "uid": "local-layer-uid", "domain": "domain-a", "domain-type": "domain"},
+            ],
         }
 
         def fill_policy_structure(*_args: Any, policy_structure: list[dict[str, Any]], **_kwargs: Any) -> int:
@@ -281,6 +285,7 @@ class TestSuperManagerRules:
                 "is_section": False,
             }
         ]
+        add_layers.assert_called_once()
         assert add_layers.call_args.args[0] == ["local-policy-uid", "local-layer-uid"]
         assert add_layers.call_args.kwargs["global_ordered_layer_count"] == 0
 
@@ -508,3 +513,104 @@ class TestPolicyStructurePaging:
 
         assert policy_structure == []
         api_call.assert_called_once()
+
+
+class TestDomainImportedOnItsOwn:
+    """A domain imported without its MDS reads its global layers in its own session and keeps them in its config."""
+
+    POLICY: dict[str, Any] = {  # noqa: RUF012
+        "name": "Standard",
+        "uid": "policy-uid",
+        "targets": [{"name": "gw", "uid": "gw-uid"}],
+        "access-layers": [
+            {"name": "Network", "uid": "global-layer", "domain": "global-uid", "domain-type": "global domain"},
+            {"name": "Access", "uid": "access-layer", "domain": "domain-a", "domain-type": "domain"},
+            {"name": "AccessPost", "uid": "post-layer", "domain": "domain-a", "domain-type": "domain"},
+        ],
+    }
+
+    @staticmethod
+    def fetch_rulebase(*args: Any, **kwargs: Any) -> list[str]:
+        """Simulate cp_getter.get_rulebases: the global layer starts with the placeholder for the domain rules."""
+        native_config_domain: dict[str, Any] = args[3]
+        policy_rulebases_uid_list: list[str] = args[5]
+        rulebase_uid: str = kwargs["rulebase_uid"]
+        policy_rulebases_uid_list.append(rulebase_uid)
+        if all(rulebase["uid"] != rulebase_uid for rulebase in native_config_domain["rulebases"]):
+            rules: list[dict[str, Any]] = [{"type": "access-rule", "uid": f"{rulebase_uid}-rule"}]
+            if rulebase_uid == "global-layer":
+                rules.insert(0, {"type": "place-holder", "uid": "placeholder-rule"})
+            native_config_domain["rulebases"].append({"uid": rulebase_uid, "chunks": [{"rulebase": rules}]})
+        return policy_rulebases_uid_list
+
+    def process(self, policy: dict[str, Any]) -> tuple[dict[str, Any], MagicMock]:
+        gateway: dict[str, Any] = {"name": "gw", "uid": "gw-uid", "importDisabled": False}
+        manager = manager_mock(domain_uid="domain-a", devices=[gateway])
+        import_state = cast(
+            "ImportState",
+            SimpleNamespace(fwo_config=SimpleNamespace(api_fetch_size=100), mgm_details=manager, force_import=False),
+        )
+        domain = native_domain()
+        with (
+            patch.object(cp_getter, "get_rulebases", side_effect=self.fetch_rulebase) as get_rulebases,
+            patch.object(fwcommon, "handle_nat_rules"),
+        ):
+            fwcommon.process_devices(
+                manager,
+                [policy],
+                None,
+                None,
+                None,
+                None,
+                CP_URL,
+                "sid-domain-a",
+                domain,
+                domain,
+                import_state,
+                [{"uid": "gw-uid", "policy": {"access-policy-name": policy["name"]}}],
+            )
+        return domain, get_rulebases
+
+    @staticmethod
+    def links(domain: dict[str, Any]) -> list[tuple[str, str | None, str, bool, bool]]:
+        return [
+            (link["type"], link["from_rulebase_uid"], link["to_rulebase_uid"], link["is_initial"], link["is_global"])
+            for link in domain["gateways"][0]["rulebase_links"]
+        ]
+
+    def test_global_layer_comes_first_and_its_placeholder_leads_to_the_domain_layers(self) -> None:
+        domain, get_rulebases = self.process(self.POLICY)
+
+        assert self.links(domain) == [
+            ("policy", None, "policy-uid", True, False),
+            ("ordered", "policy-uid", "global-layer", False, False),
+            # the placeholder rule is the rulebase the domain rules are linked from, as in an MDS import
+            ("domain", "placeholder-rule", "access-layer", False, False),
+            ("ordered", "access-layer", "post-layer", False, False),
+        ]
+        # read in the session of the domain, as rulebases of the domain itself
+        assert {call.args[1] for call in get_rulebases.call_args_list} == {"sid-domain-a"}
+        assert all(call.kwargs["is_global"] is False for call in get_rulebases.call_args_list)
+        assert [rulebase["uid"] for rulebase in domain["rulebases"]] == [
+            "policy-uid",
+            "global-layer",
+            "access-layer",
+            "post-layer",
+        ]
+
+    def test_policy_without_global_layers_is_linked_as_before(self) -> None:
+        policy = {**self.POLICY, "access-layers": self.POLICY["access-layers"][1:]}
+
+        domain, _ = self.process(policy)
+
+        assert self.links(domain) == [
+            ("policy", None, "policy-uid", True, False),
+            ("ordered", "policy-uid", "access-layer", False, False),
+            ("ordered", "access-layer", "post-layer", False, False),
+        ]
+
+    def test_global_layers_of_a_policy_not_targeting_the_gateway_are_ignored(self) -> None:
+        policy = {**self.POLICY, "targets": [{"name": "other", "uid": "other-gw"}]}
+
+        assert fwcommon.get_global_layer_uids(policy, {"uid": "gw-uid"}) == []
+        assert fwcommon.get_global_layer_uids(self.POLICY, {"uid": "gw-uid"}) == ["global-layer"]

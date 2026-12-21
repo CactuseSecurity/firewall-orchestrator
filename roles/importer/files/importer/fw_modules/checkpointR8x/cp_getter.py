@@ -2,9 +2,8 @@ from __future__ import annotations
 
 # library for API get functions
 import json
-import time
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import fwo_const
 import fwo_globals
@@ -25,14 +24,9 @@ from services.service_provider import ServiceProvider
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-    from datetime import datetime
 
     from model_controllers.management_controller import ManagementController
 
-# Constants for status values
-STATUS_IN_PROGRESS = "in progress"
-STATUS_SUCCEEDED = "succeeded"
-STATUS_FAILED = "failed"
 # api sessions are only logged by their fingerprint, never by the session id itself
 SESSION_LOG_PREFIX = "session: "
 
@@ -119,92 +113,6 @@ def api_session(mgm_details: ManagementController) -> Generator[str, None, None]
         yield sid
     finally:
         logout_quietly(mgm_details.build_fw_api_string(), sid)
-
-
-def process_single_task(task: dict[str, Any]) -> tuple[str, int]:
-    """Process a single task and return status and result code."""
-    FWOLogger.debug("task: " + json.dumps(task), 6)
-
-    if "status" not in task:
-        FWOLogger.error("no status in task")
-        return STATUS_FAILED, -1
-
-    status = task["status"]
-
-    if STATUS_SUCCEEDED in status:
-        result = check_task_details_for_changes(task)
-        return status, result
-    if status == STATUS_FAILED:
-        # a failed change check cannot rule out changes, so the import runs
-        FWOLogger.info("show-changes - status: failed -> changes could not be determined")
-        return status, -1
-    if status == STATUS_IN_PROGRESS:
-        FWOLogger.debug("status: in progress")
-        return status, 0
-    FWOLogger.error("unknown status: " + status)
-    return STATUS_FAILED, -1
-
-
-def process_changes_task(base_url: str, task_id: dict[str, Any], sid: str) -> int:
-    """Process the changes task and return the result."""
-    sleeptime = 1
-    status = STATUS_IN_PROGRESS
-
-    while status == STATUS_IN_PROGRESS:
-        time.sleep(sleeptime)
-        tasks = cp_api_call(base_url, "show-task", task_id, sid)
-
-        if "tasks" not in tasks:
-            FWOLogger.error("no tasks in task response")
-            return -1
-
-        for task in tasks["tasks"]:
-            status, result = process_single_task(task)
-            if status != STATUS_IN_PROGRESS:
-                return result
-
-        sleeptime += 2
-        if sleeptime > 40:  # noqa: PLR2004
-            FWOLogger.error("task took too long, aborting")
-            return -1
-
-    return 0
-
-
-def check_task_details_for_changes(task: dict[str, Any]) -> int:
-    """Check task details to see if changes were found."""
-    # only a complete answer rules out changes, an incomplete one counts as undetermined (-1), so the import runs
-    raw_task_details: Any = task.get("task-details")
-    task_details: list[Any] = cast("list[Any]", raw_task_details) if isinstance(raw_task_details, list) else []
-    if len(task_details) == 0:
-        FWOLogger.warning("show-changes - succeeded task without task details -> changes could not be determined")
-        return -1
-    for detail in task_details:
-        if not isinstance(detail, dict) or "changes" not in cast("dict[str, Any]", detail):
-            FWOLogger.warning("show-changes - task detail without changes -> changes could not be determined")
-            return -1
-        if cast("dict[str, Any]", detail)["changes"]:
-            FWOLogger.debug("status: succeeded -> changes found")
-            return 1
-    FWOLogger.debug("status: succeeded -> but no changes found")
-    return 0
-
-
-def get_changes(sid: str, api_host: str, api_port: str, from_time: datetime) -> int:
-    """
-    Return 1 if Check Point reports changes since from_time in the domain of the session, 0 if not,
-    and -1 if this could not be determined.
-    """
-    # ISO 8601 with offset, so that the management does not read the time in its own time zone
-    from_date = from_time.replace(microsecond=0).isoformat()
-
-    payload = {"from-date": from_date, "details-level": "uid"}
-    FWOLogger.debug("payload: " + json.dumps(payload))
-    base_url = "https://" + api_host + ":" + str(api_port) + "/web_api/"
-    task_id = cp_api_call(base_url, "show-changes", payload, sid)
-
-    FWOLogger.debug("task_id: " + json.dumps(task_id))
-    return process_changes_task(base_url, task_id, sid)
 
 
 def get_policy_structure(
@@ -325,11 +233,22 @@ def is_valid_installation_target(installation_target: dict[str, Any], manager_de
 
 
 def add_access_layers_to_current_package(package: dict[str, Any], current_package: dict[str, Any]) -> None:
+    """
+    Add the access layers of a package to the parsed package.
+
+    The domain type tells the layers of an assigned global policy ("global domain") in the package of a domain
+    from the layers of the domain itself.
+    """
     if "access-layers" in package:
         for access_layer in package["access-layers"]:
             if "name" in access_layer and "uid" in access_layer:
                 current_package["access-layers"].append(
-                    {"name": access_layer["name"], "uid": access_layer["uid"], "domain": access_layer["domain"]["uid"]}
+                    {
+                        "name": access_layer["name"],
+                        "uid": access_layer["uid"],
+                        "domain": access_layer["domain"]["uid"],
+                        "domain-type": access_layer["domain"].get("domain-type", ""),
+                    }
                 )
             else:
                 raise FwApiError("access layer in package: " + package["uid"] + " is missing name or uid")

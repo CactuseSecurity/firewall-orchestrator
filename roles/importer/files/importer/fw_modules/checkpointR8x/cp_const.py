@@ -94,6 +94,9 @@ api_obj_types = (
 
 types_to_remove_globals_from = ["service-groups"]
 
+# domain type of the layers of an assigned global policy, as listed in the package of a domain
+GLOBAL_DOMAIN_TYPE = "global domain"
+
 obj_types_full_fetch_needed = [
     "access-roles",
     "groups",

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
@@ -37,10 +36,6 @@ def manager_mock(
         build_fw_api_string=lambda: "https://mgm.invalid/web_api/",
     )
     return cast("ManagementController", mock)
-
-
-def no_sleep(_seconds: float) -> None:
-    return None
 
 
 class TestCpApiCall:
@@ -126,62 +121,20 @@ class TestLoginLogout:
         assert api_call.call_args.args == ("https://mgm.invalid/", "logout", {}, "sid-1")
 
 
-class TestChangeTasks:
-    def test_process_single_task_without_status_fails(self):
-        assert cp_getter.process_single_task({}) == (cp_getter.STATUS_FAILED, -1)
-
-    def test_process_single_task_succeeded_with_changes(self):
-        task = {"status": "succeeded", "task-details": [{"changes": True}]}
-        assert cp_getter.process_single_task(task) == ("succeeded", 1)
-
-    def test_process_single_task_succeeded_without_changes(self):
-        task = {"status": "succeeded", "task-details": [{"changes": False}]}
-        assert cp_getter.process_single_task(task) == ("succeeded", 0)
-
-    def test_process_single_task_failed_in_progress_and_unknown(self):
-        assert cp_getter.process_single_task({"status": "failed"}) == ("failed", -1)
-        assert cp_getter.process_single_task({"status": "in progress"}) == ("in progress", 0)
-        assert cp_getter.process_single_task({"status": "bogus"}) == (cp_getter.STATUS_FAILED, -1)
-
-    def test_process_changes_task_returns_first_final_result(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(cp_getter.time, "sleep", no_sleep)
-        responses = [
-            {"tasks": [{"status": "in progress"}]},
-            {"tasks": [{"status": "succeeded", "task-details": [{"changes": True}]}]},
-        ]
-        with patch.object(cp_getter, "cp_api_call", side_effect=responses):
-            assert cp_getter.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1") == 1
-
-    def test_process_changes_task_without_tasks_fails(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(cp_getter.time, "sleep", no_sleep)
-        with patch.object(cp_getter, "cp_api_call", return_value={}):
-            assert cp_getter.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1") == -1
-
-    def test_process_changes_task_aborts_when_task_takes_too_long(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setattr(cp_getter.time, "sleep", no_sleep)
-        with patch.object(cp_getter, "cp_api_call", return_value={"tasks": [{"status": "in progress"}]}):
-            assert cp_getter.process_changes_task("https://mgm.invalid/", {"task-id": "t1"}, "sid-1") == -1
-
-    def test_get_changes_sends_instant_with_offset_without_microseconds(self):
-        from_time = datetime(2026, 7, 1, 10, 0, 0, 123456, tzinfo=timezone.utc)
-        with (
-            patch.object(cp_getter, "cp_api_call", return_value={"task-id": "t1"}) as api_call,
-            patch.object(cp_getter, "process_changes_task", return_value=1) as process_task,
-        ):
-            result = cp_getter.get_changes("sid-1", "mgm.invalid", "443", from_time)
-
-        assert result == 1
-        assert api_call.call_args.args[2]["from-date"] == "2026-07-01T10:00:00+00:00"
-        assert process_task.call_args.args == ("https://mgm.invalid:443/web_api/", {"task-id": "t1"}, "sid-1")
-
-
 class TestPolicyStructure:
     def test_get_policy_structure_collects_matching_packages(self):
         package: dict[str, Any] = {
             "name": "pkg-1",
             "uid": "pkg-uid-1",
             "installation-targets": "all",
-            "access-layers": [{"name": "layer-1", "uid": "layer-uid-1", "domain": {"uid": "dom-1"}}],
+            "access-layers": [
+                {
+                    "name": "global-layer",
+                    "uid": "global-layer-uid",
+                    "domain": {"uid": "g", "domain-type": "global domain"},
+                },
+                {"name": "layer-1", "uid": "layer-uid-1", "domain": {"uid": "dom-1"}},
+            ],
         }
         skipped_package: dict[str, Any] = {"name": "pkg-2", "uid": "pkg-uid-2"}
         policy_structure: list[dict[str, Any]] = []
@@ -200,7 +153,10 @@ class TestPolicyStructure:
                 "name": "pkg-1",
                 "uid": "pkg-uid-1",
                 "targets": [{"name": "all", "uid": "all"}],
-                "access-layers": [{"name": "layer-1", "uid": "layer-uid-1", "domain": "dom-1"}],
+                "access-layers": [
+                    {"name": "global-layer", "uid": "global-layer-uid", "domain": "g", "domain-type": "global domain"},
+                    {"name": "layer-1", "uid": "layer-uid-1", "domain": "dom-1", "domain-type": ""},
+                ],
             }
         ]
 

@@ -568,6 +568,30 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// For imports with access rule changes, a failure of the NAT rule change notifications before their delivery result
+        /// (e.g. of their attachment) must not hold back the rule change notifications. The imports stay unnotified.
+        /// </summary>
+        [Test]
+        public void Run_MixedChangesNatNotificationFails_RuleChangeNotificationsAreSent()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                [CreateLogOnlyNotificationWithRecipient(kRuleNotificationId)],
+                [CreateLogOnlyNotificationWithRecipient(kNatNotificationId)],
+                ruleChanges: 1, natRuleChanges: 1);
+            apiConnection.FailingNotificationLogId = kNatNotificationId;
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await notifier.Run());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.LoggedNotificationIds, Is.EqualTo(new List<int> { kRuleNotificationId }), "the rule change notification is processed");
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId }));
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(0));
+            });
+        }
+
+        /// <summary>
         /// One NAT rule change notification with a recipient is enough for the NAT-only changes to reach someone.
         /// </summary>
         [Test]
@@ -606,7 +630,7 @@ namespace FWO.Test
             });
         }
 
-        [TestCase(true, true, 1, 1, new[] { kNatNotificationId, kRuleNotificationId }, TestName = "Run_RuleAndNatChanges_SendsBothNotifications")]
+        [TestCase(true, true, 1, 1, new[] { kRuleNotificationId, kNatNotificationId }, TestName = "Run_RuleAndNatChanges_SendsBothNotifications")]
         [TestCase(true, true, 1, 0, new[] { kRuleNotificationId }, TestName = "Run_NoNatChanges_SendsOnlyRuleChangeNotifications")]
         [TestCase(false, true, 1, 1, new[] { kNatNotificationId }, TestName = "Run_OnlyNatNotificationsConfigured_SendsNatChangeNotifications")]
         [TestCase(true, false, 1, 1, new[] { kRuleNotificationId }, TestName = "Run_OnlyRuleNotificationsConfigured_SendsRuleChangeNotifications")]
@@ -648,7 +672,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.DevicesQueryCalls, Is.EqualTo(2), "generation of both reports is attempted");
-                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId, kRuleNotificationId }));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
                 Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
             });
         }
@@ -677,7 +701,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
-                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId, kRuleNotificationId }));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
                 Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
             });
         }
@@ -750,7 +774,7 @@ namespace FWO.Test
         {
             FwoNotification notification = CreateNotification(id, NotificationLayout.SimpleText);
             notification.RecipientTo = EmailRecipientOption.OtherAddresses;
-            notification.EmailAddressTo = "nat-team@example.com";
+            notification.EmailAddressTo = $"notification-{id}@example.com";
             notification.Logging = NotificationLoggingMode.LogOnly;
             return notification;
         }
@@ -903,6 +927,7 @@ namespace FWO.Test
             public int NatChangesReportQueries { get; private set; }
             public List<int> NotificationIdsMarkedSent { get; } = [];
             public List<int> LoggedNotificationIds { get; } = [];
+            public int? FailingNotificationLogId { get; set; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -949,6 +974,11 @@ namespace FWO.Test
                 if (query == NotificationQueries.insertNotificationLog)
                 {
                     List<NotificationLogInsertEntry> entries = (List<NotificationLogInsertEntry>)variables!.GetType().GetProperty("entries")!.GetValue(variables)!;
+                    if (entries.Any(entry => entry.NotificationId == FailingNotificationLogId))
+                    {
+                        // fails like an attachment that cannot be built: before the notification has a delivery result
+                        throw new InvalidOperationException("Notification preparation failed.");
+                    }
                     LoggedNotificationIds.AddRange(entries.Select(entry => entry.NotificationId));
                     return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { Id = LoggedNotificationIds.Count }] });
                 }

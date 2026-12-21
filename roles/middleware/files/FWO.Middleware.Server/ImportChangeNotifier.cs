@@ -169,7 +169,8 @@ namespace FWO.Middleware.Server
         /// used in them (or could not be generated). If the imports only contain NAT rule changes, these are reported by the
         /// NAT rule change notifications only; if no NAT rule change notification is configured or none of them resolved a
         /// recipient, the rule change notifications carry the NAT changes report instead of the empty rule changes report.
-        /// The NAT rule change notifications are therefore sent first.
+        /// Only for such imports, the rule change notifications are sent after the NAT rule change notifications; otherwise
+        /// they are sent first, so that a failure of the NAT rule change notifications (e.g. of their attachment) cannot hold them back.
         /// </summary>
         /// <param name="ruleChangeNotificationService">Notification service holding the rule change notifications.</param>
         /// <param name="natChangeNotificationService">Notification service holding the NAT rule change notifications.</param>
@@ -195,21 +196,36 @@ namespace FWO.Middleware.Server
             }
             // last checkpoint: once the first notification is sent, all of them are sent and the imports marked as notified
             cancellationToken.ThrowIfCancellationRequested();
-            bool natChangeNotificationsResolvedRecipients = false;
-            if (natChangeNotificationsConfigured && HasNatChangesToNotify(natChangeReport))
+            // only for imports with NAT rule changes only, the content of the rule change notifications depends on the
+            // NAT rule change notifications reaching someone
+            bool ruleChangeNotificationsWaitForNat = notifyRuleChanges && ImportsContainOnlyNatChanges(changeReport, natChangeReport);
+            if (notifyRuleChanges && !ruleChangeNotificationsWaitForNat)
             {
-                string natBody = natChangeReport != null ? CreateNatChangesBody(natChangeReport) : CreateBody();
-                natChangeNotificationsResolvedRecipients = await SendNotifications(natChangeNotificationService, natBody, natChangeReport);
-                if (!natChangeNotificationsResolvedRecipients)
-                {
-                    Log.WriteWarning(LogMessageTitle, "No NAT rule change notification resolved a recipient. NAT rule changes only are reported by the rule change notifications.");
-                }
+                await SendNotifications(ruleChangeNotificationService, CreateBody(), changeReport);
             }
-            if (notifyRuleChanges)
+            bool natChangeNotificationsResolvedRecipients = natChangeNotificationsConfigured && HasNatChangesToNotify(natChangeReport)
+                && await SendNatChangeNotifications(natChangeNotificationService);
+            if (ruleChangeNotificationsWaitForNat)
             {
                 await SendRuleChangeNotifications(ruleChangeNotificationService, natChangeNotificationsResolvedRecipients);
             }
             await SetImportsNotified();
+        }
+
+        /// <summary>
+        /// Sends the NAT rule change notifications, with the NAT changes report if it could be generated.
+        /// </summary>
+        /// <param name="natChangeNotificationService">Notification service holding the NAT rule change notifications.</param>
+        /// <returns>True if at least one NAT rule change notification resolved a recipient.</returns>
+        private async Task<bool> SendNatChangeNotifications(NotificationService natChangeNotificationService)
+        {
+            string natBody = natChangeReport != null ? CreateNatChangesBody(natChangeReport) : CreateBody();
+            bool recipientsResolved = await SendNotifications(natChangeNotificationService, natBody, natChangeReport);
+            if (!recipientsResolved)
+            {
+                Log.WriteWarning(LogMessageTitle, "No NAT rule change notification resolved a recipient.");
+            }
+            return recipientsResolved;
         }
 
         /// <summary>

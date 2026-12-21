@@ -240,11 +240,11 @@ namespace FWO.Test
 
         [TestCase(FlowObjectMappingKind.NetworkGroup)]
         [TestCase(FlowObjectMappingKind.ServiceGroup)]
-        public void RemoveMappingAsync_RefusesGroups(FlowObjectMappingKind kind)
+        public async Task RemoveMappingAsync_RefusesGroups(FlowObjectMappingKind kind)
         {
             MappingApiConn apiConn = new();
 
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.RemoveMappingAsync(apiConn, kind, 1));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.RemoveMappingAsync(apiConn, kind, 1));
             Assert.That(apiConn.Calls, Is.Empty);
         }
 
@@ -286,11 +286,11 @@ namespace FWO.Test
 
         [TestCase(FlowObjectMappingKind.NetworkGroup)]
         [TestCase(FlowObjectMappingKind.ServiceGroup)]
-        public void GetDependentsAsync_RefusesGroups(FlowObjectMappingKind kind)
+        public async Task GetDependentsAsync_RefusesGroups(FlowObjectMappingKind kind)
         {
             MappingApiConn apiConn = new();
 
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.GetDependentsAsync(apiConn, kind, 1));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => FlowCustomObjectMappings.GetDependentsAsync(apiConn, kind, 1));
             Assert.That(apiConn.Calls, Is.Empty);
         }
 

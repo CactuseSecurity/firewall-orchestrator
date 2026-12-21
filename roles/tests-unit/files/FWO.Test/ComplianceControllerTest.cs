@@ -76,13 +76,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void WaitForTerminalStatusAsync_ReturnsFaultedTaskForUnknownJob()
+        public async Task WaitForTerminalStatusAsync_ReturnsFaultedTaskForUnknownJob()
         {
             ComplianceCheckStatusTracker tracker = new();
 
             Task<ComplianceCheckJobStatus> result = tracker.WaitForTerminalStatusAsync("missing");
 
-            Assert.ThrowsAsync<KeyNotFoundException>(async () => await result);
+            await Assert.ThrowsAsync<KeyNotFoundException>(async () => await result);
         }
 
         [Test]
@@ -95,7 +95,7 @@ namespace FWO.Test
             Task<ComplianceCheckJobStatus> canceledWait = tracker.WaitForTerminalStatusAsync(jobStatus.JobId, cancellationTokenSource.Token);
             cancellationTokenSource.Cancel();
 
-            Assert.ThrowsAsync<TaskCanceledException>(async () => await canceledWait);
+            await Assert.ThrowsAsync<TaskCanceledException>(async () => await canceledWait);
 
             Task<ComplianceCheckJobStatus> terminalWait = tracker.WaitForTerminalStatusAsync(jobStatus.JobId);
             tracker.SetSucceeded(jobStatus.JobId);

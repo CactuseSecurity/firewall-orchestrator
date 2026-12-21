@@ -64,20 +64,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Load_MoreRuleUidsThanTheLimit_IsRefused()
+        public async Task Load_MoreRuleUidsThanTheLimit_IsRefused()
         {
             List<string> ruleUids = [.. Enumerable.Range(0, RuleEnforcingGateways.kMaxRules + 1).Select(index => $"r{index}")];
 
-            Assert.ThrowsAsync<CollectionLimitExceededException>(() => RuleEnforcingGateways.Load(Api(), kManagementId, ruleUids));
+            await Assert.ThrowsAsync<CollectionLimitExceededException>(() => RuleEnforcingGateways.Load(Api(), kManagementId, ruleUids));
         }
 
         [Test]
-        public void Load_MoreRulesReturnedThanTheLimit_IsRefused()
+        public async Task Load_MoreRulesReturnedThanTheLimit_IsRefused()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = new();
             api.EnforcingRules.AddRange(Enumerable.Range(0, RuleEnforcingGateways.kMaxRules + 1).Select(_ => new Rule { Uid = "r1", EnforcingGateways = kGatewayD }));
 
-            Assert.ThrowsAsync<CollectionLimitExceededException>(() => RuleEnforcingGateways.Load(api, kManagementId, kFirstRule));
+            await Assert.ThrowsAsync<CollectionLimitExceededException>(() => RuleEnforcingGateways.Load(api, kManagementId, kFirstRule));
         }
 
         [Test]

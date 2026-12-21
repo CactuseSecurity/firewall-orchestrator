@@ -331,12 +331,12 @@ public class CheckPointStructuralBlocksTest
     }
 
     [Test]
-    public void EndAvoidingTrailingDrops_PropagatesCancellation()
+    public async Task EndAvoidingTrailingDrops_PropagatesCancellation()
     {
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() => Execute(
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Execute(
             new EndOfBlockAvoidingTrailingDropRules(InitialLayer()),
             StandardContext(),
             cancellation.Token));

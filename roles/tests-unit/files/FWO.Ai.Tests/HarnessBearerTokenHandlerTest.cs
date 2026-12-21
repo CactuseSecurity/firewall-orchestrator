@@ -45,12 +45,12 @@ internal class HarnessBearerTokenHandlerTest
     /// </summary>
     [TestCase("")]
     [TestCase("  ")]
-    public void SendAsync_WithBlankToken_ThrowsWithoutSending(string token)
+    public async Task SendAsync_WithBlankToken_ThrowsWithoutSending(string token)
     {
         RecordingHandler recordingHandler = new();
         using HttpMessageInvoker invoker = new(new BearerTokenHandler(_ => ValueTask.FromResult(token)) { InnerHandler = recordingHandler });
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Post, kRequestUri), CancellationToken.None));
         Assert.That(recordingHandler.AuthorizationHeaders, Is.Empty);
     }

@@ -190,7 +190,7 @@ namespace FWO.Test
 
             RenderAppServerList(context, messages);
 
-            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("fetch_data") && message.Error));
+            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("fetch_data") && message.Error));
         }
 
         private static IRenderedComponent<EditAppServer> RenderAppServerEditor(BunitContext context, ModellingAppServerHandler handler, List<UiMessage> messages,
@@ -276,7 +276,7 @@ namespace FWO.Test
 
             await component.InvokeAsync(() => ButtonsWithText(component, userConfig.GetText("save")).Single().Click());
 
-            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("dns_lookup") && message.Error));
+            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("dns_lookup") && message.Error));
         }
 
         [Test]
@@ -294,7 +294,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("save_app_server") && message.Error));
+                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("save_app_server") && message.Error));
                 Assert.That(apiConn.NewAppServerCalls, Is.Zero);
                 Assert.That(displayChanged, Is.True, "the editor stays open");
             });
@@ -310,7 +310,7 @@ namespace FWO.Test
 
             RenderAppServerEditor(context, handler, messages);
 
-            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("fetch_data") && message.Error));
+            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("fetch_data") && message.Error));
         }
     }
 }

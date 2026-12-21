@@ -169,7 +169,7 @@ namespace FWO.Test
 
         [TestCase(true)]
         [TestCase(false)]
-        public void Login_CancellationDuringTheSearchIsNoInvalidLogin(bool validateCredentials)
+        public async Task Login_CancellationDuringTheSearchIsNoInvalidLogin(bool validateCredentials)
         {
             using CancellationTokenSource cancellation = new();
             RecordingLdapClient connection = new()
@@ -186,12 +186,12 @@ namespace FWO.Test
                 UserSearchPath = "ou=users,dc=example,dc=com"
             };
 
-            Assert.CatchAsync<OperationCanceledException>(async () =>
+            await Assert.CatchAsync<OperationCanceledException>(async () =>
                 await ldap.GetLdapEntry(new UiUser { Name = "user", Password = "secret" }, validateCredentials, cancellation.Token));
         }
 
         [Test]
-        public void Memberships_CancellationDuringTheLookupIsNoEmptyResult()
+        public async Task Memberships_CancellationDuringTheLookupIsNoEmptyResult()
         {
             using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
             using CancellationTokenSource cancellation = new();
@@ -210,19 +210,19 @@ namespace FWO.Test
                 GroupSearchPath = "ou=groups,dc=example,dc=com"
             };
 
-            Assert.CatchAsync<OperationCanceledException>(async () =>
+            await Assert.CatchAsync<OperationCanceledException>(async () =>
                 await ldap.GetGroups(kUserDnList, cancellation.Token));
         }
 
         [Test]
-        public void Login_CancelledRequestDoesNotConnect()
+        public async Task Login_CancelledRequestDoesNotConnect()
         {
             RecordingLdapClient connection = new();
             global::FWO.Test.TestableLdap ldap = new(connection);
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await ldap.GetLdapEntry(new UiUser { Name = "user", Password = "secret" }, true, cancellation.Token));
             Assert.That(ldap.ConnectCount, Is.Zero);
         }

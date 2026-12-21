@@ -206,7 +206,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void StateMatrixConfigurationRepository_Update_RejectsEditingPlaceholderPhases()
+        public async Task StateMatrixConfigurationRepository_Update_RejectsEditingPlaceholderPhases()
         {
             GlobalStateMatrix stateMatrix = GlobalStateMatrix.Create();
             stateMatrix.GlobalMatrix = new Dictionary<WorkflowPhases, StateMatrix>
@@ -228,8 +228,8 @@ namespace FWO.Test
                 }
             });
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await StateMatrixConfigurationRepository.Update(new RecordingWorkflowApiConnection(), stateMatrix))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await StateMatrixConfigurationRepository.Update(new RecordingWorkflowApiConnection(), stateMatrix)))!;
 
             Assert.That(exception.Message, Does.Contain("missing a persistence binding"));
         }

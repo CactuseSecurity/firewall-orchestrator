@@ -115,7 +115,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CheckRecertifications_CanceledAfterFirstOwner_UpdatesLastSentOfProcessedNotificationsAndRethrows()
+        public async Task CheckRecertifications_CanceledAfterFirstOwner_UpdatesLastSentOfProcessedNotificationsAndRethrows()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             RecertCheckApiConnection apiConnection = new()
@@ -130,7 +130,7 @@ namespace FWO.Test
             };
             RecertCheck recertCheck = CreateRecertCheck(apiConnection, CreateGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await recertCheck.CheckRecertifications(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await recertCheck.CheckRecertifications(cancellationTokenSource.Token));
 
             Assert.Multiple(() =>
             {

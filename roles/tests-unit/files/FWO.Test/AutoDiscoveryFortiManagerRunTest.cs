@@ -95,17 +95,17 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_RejectsBadLoginAndCancellation()
+        public async Task Run_RejectsBadLoginAndCancellation()
         {
             Management management = CreateManagement();
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.Unauthorized, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
-            Assert.ThrowsAsync<AuthenticationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<AuthenticationException>(() => discovery.Run());
 
             using CancellationTokenSource canceled = new();
             canceled.Cancel();
-            Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
             Assert.That(handler.Requests, Has.Count.EqualTo(1));
         }
 
@@ -144,7 +144,7 @@ namespace FWO.Test
             Assert.That(additional, Is.Empty);
             using CancellationTokenSource canceled = new();
             canceled.Cancel();
-            Assert.ThrowsAsync<OperationCanceledException>(() => discovery.BuildAdomDeviceVdomStructure("session", adoms, client, canceled.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => discovery.BuildAdomDeviceVdomStructure("session", adoms, client, canceled.Token));
         }
 
         [Test]

@@ -175,7 +175,7 @@ namespace FWO.Test
         /// Enabling TLS installs the certificate callback before attempting the network connection.
         /// </summary>
         [Test]
-        public void Connect_WithTlsEnabledConfiguresCertificateValidation()
+        public async Task Connect_WithTlsEnabledConfiguresCertificateValidation()
         {
             Ldap ldap = new()
             {
@@ -184,7 +184,7 @@ namespace FWO.Test
                 Tls = true
             };
 
-            Assert.ThrowsAsync<LdapConnectionException>(() => ldap.TestConnection());
+            await Assert.ThrowsAsync<LdapConnectionException>(() => ldap.TestConnection());
         }
 
         /// <summary>

@@ -157,7 +157,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CheckRuleExpiry_CanceledAfterFirstOwner_SkipsRemainingOwnersAndUpdatesLastSent()
+        public async Task CheckRuleExpiry_CanceledAfterFirstOwner_SkipsRemainingOwnersAndUpdatesLastSent()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             RuleExpiryCheckTestApiConn apiConnection = new()
@@ -168,7 +168,7 @@ namespace FWO.Test
             };
             RuleExpiryCheck check = new(apiConnection, CreateGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await check.CheckRuleExpiry(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await check.CheckRuleExpiry(cancellationTokenSource.Token));
 
             Assert.That(apiConnection.InsertNotificationLogCalls, Is.EqualTo(1));
             Assert.That(apiConnection.UpdateLastSentCalls, Is.EqualTo(1));

@@ -232,157 +232,129 @@ namespace FWO.Services
         }
 
         /// <summary>
-        /// Adds the auto-calculated Internet zone without replacing other existing special zones.
+        /// Adds the auto-calculated Internet zone to a matrix that has none yet, e.g. a matrix created before auto-calculation was enabled.
+        /// Recalculates all special zones, see <see cref="UpdateSpecialZones"/>.
         /// </summary>
-        /// <param name="matrixId">Compliance matrix identifier.</param>
-        /// <param name="apiConnection">API connection used to persist the zone.</param>
-        /// <param name="globalConfig">Global configuration that defines the internal address ranges.</param>
         public static async Task AddAutoCalculatedInternetZone(int matrixId, ApiConnection apiConnection, GlobalConfig globalConfig)
         {
-            if (!globalConfig.AutoCalculateInternetZone)
+            if (globalConfig.AutoCalculateInternetZone)
             {
-                return;
+                await UpdateSpecialZones(matrixId, apiConnection, globalConfig);
             }
-            List<NetworkZone> existingZones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
-                NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId });
-            if (existingZones.Any(zone => zone.IsAutoCalculatedInternetZone))
-            {
-                return;
-            }
-
-            if (!existingZones.Any(zone => zone.IsAutoCalculatedUndefinedInternalZone))
-            {
-                await CreateAndAddUndefinedInternalZone(matrixId, apiConnection, globalConfig, existingZones);
-            }
-
-            await AddOrUpdateInternetZone(matrixId, apiConnection, existingZones);
         }
 
+        /// <summary>
+        /// Recalculates the auto-calculated zones of a matrix from its explicitly defined zones and the private ranges enabled in the settings.
+        /// Each special zone is handled on its own flag: an enabled zone is created or updated in place, keeping its id and its communications,
+        /// a disabled zone is removed. A legacy placeholder with the reserved internet id string is adopted as internet zone.
+        /// </summary>
+        /// <param name="matrixId">Compliance matrix identifier.</param>
+        /// <param name="apiConnection">API connection used to read and persist the zones.</param>
+        /// <param name="globalConfig">Global configuration with the auto-calculation flags and the private ranges.</param>
         public static async Task UpdateSpecialZones(int matrixId, ApiConnection apiConnection, GlobalConfig globalConfig)
         {
-            // Get all zones of the matrix.
+            List<NetworkZone> existingZones = await apiConnection.SendQueryAsync<List<NetworkZone>>(
+                NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId });
 
-            List<NetworkZone> existingZones = await apiConnection.SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, new { criterionId = matrixId });
+            NetworkZone? oldUndefinedInternalZone = existingZones.Find(zone => zone.IsAutoCalculatedUndefinedInternalZone);
+            // also adopts a legacy placeholder imported with the reserved id string but without the flag
+            NetworkZone? oldInternetZone = existingZones.Find(zone =>
+                zone.IsAutoCalculatedInternetZone || zone.IdString == kAutoCalculatedInternetZoneIdString);
+            List<NetworkZone> definedZones = [.. existingZones.Where(zone => zone != oldUndefinedInternalZone && zone != oldInternetZone)];
+            List<IPAddressRange> privateRanges = GetInternalZoneRanges(globalConfig);
 
-            // Remove existing special zones.
-
-            foreach (NetworkZone specialZone in existingZones.Where(zone => zone.IsAutoCalculatedInternetZone || zone.IsAutoCalculatedUndefinedInternalZone).ToList())
+            if (globalConfig.AutoCalculateUndefinedInternalZone)
             {
-                await RemoveZone(specialZone, apiConnection);
-                existingZones.Remove(specialZone);
+                NetworkZone undefinedInternalZone = NewUndefinedInternalZone(matrixId);
+                CalculateUndefinedInternalZone(undefinedInternalZone, privateRanges, definedZones);
+                await AddOrUpdateSpecialZone(oldUndefinedInternalZone, undefinedInternalZone, apiConnection);
+            }
+            else if (oldUndefinedInternalZone != null)
+            {
+                await RemoveZone(oldUndefinedInternalZone, apiConnection);
             }
 
             if (globalConfig.AutoCalculateInternetZone)
             {
-
-                await CreateAndAddUndefinedInternalZone(matrixId, apiConnection, globalConfig, existingZones);
-
-                // Add new internet zone
-
-                await AddOrUpdateInternetZone(matrixId, apiConnection, existingZones);
-
+                NetworkZone internetZone = NewInternetZone(matrixId);
+                CalculateInternetZone(internetZone, definedZones, privateRanges);
+                await AddOrUpdateSpecialZone(oldInternetZone, internetZone, apiConnection);
+            }
+            else if (oldInternetZone?.IsAutoCalculatedInternetZone == true)
+            {
+                await RemoveZone(oldInternetZone, apiConnection);
             }
         }
 
         /// <summary>
-        /// Calculates and persists the Internet zone, replacing the ranges of an imported placeholder when present.
+        /// Persists a calculated special zone. A new zone is added with its ranges. An existing zone keeps its id and its
+        /// communications, only the ranges that differ are exchanged.
         /// </summary>
-        private static async Task AddOrUpdateInternetZone(int matrixId, ApiConnection apiConnection, List<NetworkZone> existingZones)
+        private static async Task AddOrUpdateSpecialZone(NetworkZone? existingZone, NetworkZone calculatedZone, ApiConnection apiConnection)
         {
-            bool dummyInternetZoneExists = TryUpdateInternetZoneObject(existingZones, matrixId, out NetworkZone internetZone);
-            List<IPAddressRange> dummyInternetZoneRanges = internetZone.IPRanges.ToList();
-            if (dummyInternetZoneExists)
+            if (existingZone == null)
             {
-                existingZones.Remove(internetZone);
+                await AddZone(calculatedZone, new AdditionsDeletions { IpRangesToAdd = [.. calculatedZone.IPRanges] }, apiConnection);
+                return;
             }
-
-            CalculateInternetZone(internetZone, existingZones);
-            AdditionsDeletions internetZoneAddDel = new()
+            AdditionsDeletions addDel = new()
             {
-                IpRangesToAdd = internetZone.IPRanges.ToList(),
-                IpRangesToDelete = dummyInternetZoneRanges
+                IpRangesToAdd = [.. calculatedZone.IPRanges.Except(existingZone.IPRanges)],
+                IpRangesToDelete = [.. existingZone.IPRanges.Except(calculatedZone.IPRanges)]
             };
-
-            if (dummyInternetZoneExists)
-            {
-                await UpdateZone(internetZone, internetZoneAddDel, apiConnection);
-            }
-            else
-            {
-                await AddZone(internetZone, internetZoneAddDel, apiConnection);
-            }
+            existingZone.IsAutoCalculatedInternetZone = calculatedZone.IsAutoCalculatedInternetZone;   // flags a legacy placeholder
+            await UpdateZone(existingZone, addDel, apiConnection);
         }
 
         /// <summary>
-        /// Creates the undefined-internal zone, optionally persists it, and adds it to the ranges excluded from the Internet zone.
+        /// Creates the unsaved Undefined-internal zone object of a matrix, without ranges.
         /// </summary>
-        /// <param name="matrixId">Compliance matrix identifier.</param>
-        /// <param name="apiConnection">API connection used to persist the zone.</param>
-        /// <param name="globalConfig">Global configuration that defines internal address ranges.</param>
-        /// <param name="existingZones">Zones that define the calculated Internet zone.</param>
-        private static async Task CreateAndAddUndefinedInternalZone(int matrixId, ApiConnection apiConnection, GlobalConfig globalConfig, List<NetworkZone> existingZones)
+        private static NetworkZone NewUndefinedInternalZone(int matrixId)
         {
-            NetworkZone undefinedInternalZone = new()
+            return new()
             {
                 IdString = kAutoCalculatedUndefinedInternalZoneIdString,
                 Name = "Auto-calculated Undefined-internal Zone",
                 IsAutoCalculatedUndefinedInternalZone = true,
                 CriterionId = matrixId,
             };
-
-            CalculateUndefinedInternalZone(undefinedInternalZone, GetInternalZoneRanges(globalConfig), existingZones);
-            if (globalConfig.AutoCalculateUndefinedInternalZone)
-            {
-                AdditionsDeletions undefinedInternalZoneAddDel = new()
-                {
-                    IpRangesToAdd = undefinedInternalZone.IPRanges.ToList()
-                };
-                await AddZone(undefinedInternalZone, undefinedInternalZoneAddDel, apiConnection);
-            }
-
-            existingZones.Add(undefinedInternalZone);
         }
 
         /// <summary>
-        /// Returns the internet zone object to persist. A pre-existing zone with the reserved id string
-        /// (legacy imports before 9.5 without auto-calculation) is adopted instead of creating a duplicate.
+        /// Creates the unsaved Internet zone object of a matrix, without ranges.
         /// </summary>
-        private static bool TryUpdateInternetZoneObject(List<NetworkZone> existingZones, int matrixId, out NetworkZone internetZone)
+        private static NetworkZone NewInternetZone(int matrixId)
         {
-            bool updated = false;
-            NetworkZone? dummyInternetZone = existingZones.FirstOrDefault(zone => zone.IdString == kAutoCalculatedInternetZoneIdString);
-
-            if (dummyInternetZone == null)
+            return new()
             {
-                internetZone = new() { IdString = kAutoCalculatedInternetZoneIdString };
-            }
-            else
-            {
-                updated = true;
-                internetZone = dummyInternetZone;
-            }
-
-            internetZone.CriterionId = matrixId;
-            internetZone.IsAutoCalculatedInternetZone = true;
-
-            if (string.IsNullOrWhiteSpace(internetZone.Name))
-            {
-                internetZone.Name = "Auto-calculated Internet Zone";
-            }
-
-            return updated;
+                IdString = kAutoCalculatedInternetZoneIdString,
+                Name = "Auto-calculated Internet Zone",
+                IsAutoCalculatedInternetZone = true,
+                CriterionId = matrixId,
+            };
         }
 
-        public static void CalculateInternetZone(NetworkZone internetZone, List<NetworkZone> excludedZones)
+        /// <summary>
+        /// Calculates the Internet zone: the IPv4 address space minus the ranges of the defined zones and the private ranges.
+        /// </summary>
+        /// <param name="internetZone">Zone whose ranges are replaced by the result.</param>
+        /// <param name="excludedZones">Explicitly defined zones, without the auto-calculated special zones.</param>
+        /// <param name="privateRanges">Private address ranges enabled in the settings.</param>
+        public static void CalculateInternetZone(NetworkZone internetZone, List<NetworkZone> excludedZones, List<IPAddressRange> privateRanges)
         {
             IPAddressRange fullRangeIPv4 = IPAddressRange.Parse("0.0.0.0/0");
-
-            List<IPAddressRange> excludedZonesIPRanges = ParseNetworkZoneToListOfRanges(excludedZones, true);
-            List<IPAddressRange> internetZoneIPRanges = fullRangeIPv4.Subtract(excludedZonesIPRanges);
-
-            internetZone.IPRanges = internetZoneIPRanges.ToArray();
+            List<IPAddressRange> excludedRanges = ParseNetworkZoneToListOfRanges(excludedZones, false);
+            excludedRanges.AddRange(privateRanges);
+            excludedRanges.Sort(new IPAddressRangeComparer());
+            internetZone.IPRanges = [.. fullRangeIPv4.Subtract(excludedRanges)];
         }
 
+        /// <summary>
+        /// Calculates the Undefined-internal zone: the private ranges minus the ranges of the defined zones.
+        /// </summary>
+        /// <param name="undefinedInternalZone">Zone whose ranges are replaced by the result.</param>
+        /// <param name="internalZoneRanges">Private address ranges enabled in the settings.</param>
+        /// <param name="definedZones">Explicitly defined zones; a zone with the reserved internet id string is ignored.</param>
         public static void CalculateUndefinedInternalZone(NetworkZone undefinedInternalZone, List<IPAddressRange> internalZoneRanges, List<NetworkZone> definedZones)
         {
             List<NetworkZone> definedNonInternetZones = definedZones

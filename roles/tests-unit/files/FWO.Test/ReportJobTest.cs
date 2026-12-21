@@ -249,13 +249,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void WriteReportFile_UnsupportedFormat_Throws()
+        public async Task WriteReportFile_UnsupportedFormat_Throws()
         {
             MethodInfo writeReportFile = GetPrivateStaticMethod("WriteReportFile");
             TestReport report = new(ReportType.TicketChangeReport, detailedView: false);
             ReportFile reportFile = new();
 
-            Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
                 await (Task)writeReportFile.Invoke(null, [report, new List<FileFormat> { new() { Name = "xml" } }, reportFile, TimeProvider.System])!);
         }
 
@@ -326,13 +326,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AdaptDeviceFilter_PropagatesDeviceQueryFailure()
+        public async Task AdaptDeviceFilter_PropagatesDeviceQueryFailure()
         {
             MethodInfo adaptDeviceFilter = GetPrivateStaticMethod("AdaptDeviceFilter");
             ReportParams reportParams = new() { ReportType = (int)ReportType.Rules };
             ThrowingJobApiConnection apiConnection = new();
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await (Task)adaptDeviceFilter.Invoke(null, [reportParams, apiConnection])!);
         }
 
@@ -355,14 +355,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void InitUserEnvironment_DisposesContextWhenOwnershipLookupCannotReachApi()
+        public async Task InitUserEnvironment_DisposesContextWhenOwnershipLookupCannotReachApi()
         {
             UnreachableJobApiConnection scheduler = new();
             AuthorizedContextReportJob job = new(scheduler);
             ReportSchedule schedule = CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0));
             schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
 
-            Assert.ThrowsAsync<HttpRequestException>(async () => await job.Initialize(schedule));
+            await Assert.ThrowsAsync<HttpRequestException>(async () => await job.Initialize(schedule));
             Assert.That(job.ContextConnections.Single().DisposeCount, Is.EqualTo(1));
             Assert.Throws<ObjectDisposedException>(() => job.ContextConfigs.Single().GetUserLanguage());
         }
@@ -451,14 +451,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CreateAuthorizedUserContext_DisposesContextWhenUserIsMissing()
+        public async Task CreateAuthorizedUserContext_DisposesContextWhenUserIsMissing()
         {
             using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(RespondWithoutUser);
             SetApiServerUri(server.BaseUrl);
             SetProductVersion("test-version");
             AuthorizedContextWithJwtReportJob job = new(new ReportJobApiConnection());
 
-            Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+            await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
                 await job.CreateContext(CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0))));
         }
 
@@ -624,7 +624,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Execute_TimeoutWithoutRequestedCancellation_IsReportedAsJobFailure()
+        public async Task Execute_TimeoutWithoutRequestedCancellation_IsReportedAsJobFailure()
         {
             ReportJobApiConnection apiConnection = new()
             {
@@ -632,12 +632,12 @@ namespace FWO.Test
             };
             ReportJob reportJob = CreateReportJob(apiConnection);
 
-            Assert.ThrowsAsync<TaskCanceledException>(async () => await reportJob.Execute(null!));
+            await Assert.ThrowsAsync<TaskCanceledException>(async () => await reportJob.Execute(null!));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
         [Test]
-        public void Execute_OperationCanceledWithoutRequestedCancellation_IsReportedAsJobFailure()
+        public async Task Execute_OperationCanceledWithoutRequestedCancellation_IsReportedAsJobFailure()
         {
             ReportJobApiConnection apiConnection = new()
             {
@@ -645,7 +645,7 @@ namespace FWO.Test
             };
             ReportJob reportJob = CreateReportJob(apiConnection);
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await reportJob.Execute(null!));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await reportJob.Execute(null!));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
@@ -660,7 +660,7 @@ namespace FWO.Test
             using CancellationTokenSource cancellationTokenSource = new();
             await cancellationTokenSource.CancelAsync();
 
-            Assert.DoesNotThrowAsync(async () => await reportJob.Execute(null!, cancellationTokenSource.Token));
+            await Assert.DoesNotThrowAsync(async () => await reportJob.Execute(null!, cancellationTokenSource.Token));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
@@ -1170,7 +1170,7 @@ namespace FWO.Test
                 Name = "scheduled-report"
             };
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await (Task)saveReportToArchive.Invoke(null, [reportFile, "description", apiConnection])!);
         }
 

@@ -72,7 +72,7 @@ internal class HarnessKeepAliveAgentTest
         release.SetResult();
         List<AgentResponseUpdate> afterRelease = await CollectRestAsync(enumerator);
 
-        Assert.That(beforeRelease, Has.All.Matches<AgentResponseUpdate>(IsKeepAlive));
+        Assert.That(beforeRelease, Has.All.Matches<AgentResponseUpdate>(update => update is not null && IsKeepAlive(update)));
         Assert.That(afterRelease.Where(update => !IsKeepAlive(update)).Select(GetText), Is.EqualTo(kSecondTextOnly));
     }
 
@@ -95,12 +95,12 @@ internal class HarnessKeepAliveAgentTest
     /// Verifies that a failure of the run is passed on after the updates before it.
     /// </summary>
     [Test]
-    public void Failure_IsPassedOnAfterPreviousUpdates()
+    public async Task Failure_IsPassedOnAfterPreviousUpdates()
     {
         List<AgentResponseUpdate> received = [];
         IAsyncEnumerable<AgentResponseUpdate> updates = KeepAliveAgent.WithKeepAliveAsync(TextThenFailureAsync(kFirstText), kLongInterval, CancellationToken.None);
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await foreach (AgentResponseUpdate update in updates)
             {
@@ -126,7 +126,7 @@ internal class HarnessKeepAliveAgentTest
 
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await pendingMove);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await pendingMove);
         await enumerator.DisposeAsync();
         Assert.That(tracker.Disposed, Is.True);
     }

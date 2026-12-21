@@ -546,7 +546,7 @@ namespace FWO.Test
 
             MethodInfo getReportObjectsForExport = typeof(ReportExport).GetMethod("GetReportObjectsForExport", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-            Assert.DoesNotThrowAsync(async () => await component.InvokeAsync(async () => await (Task)getReportObjectsForExport.Invoke(component.Instance, null)!));
+            await Assert.DoesNotThrowAsync(async () => await component.InvokeAsync(async () => await (Task)getReportObjectsForExport.Invoke(component.Instance, null)!));
         }
 
         private static T GetProperty<T>(object instance, string propertyName)

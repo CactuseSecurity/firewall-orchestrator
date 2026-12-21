@@ -2046,7 +2046,7 @@ namespace FWO.Test
                 Owners = []
             };
 
-            Assert.DoesNotThrowAsync(async () => await dbAccess.UpdateReqTaskInDb(reqTask));
+            await Assert.DoesNotThrowAsync(async () => await dbAccess.UpdateReqTaskInDb(reqTask));
             Assert.That(apiConn.UpdateReqTaskCallCount, Is.EqualTo(0));
         }
 
@@ -2075,7 +2075,7 @@ namespace FWO.Test
             };
 
             long newId = 0;
-            Assert.DoesNotThrowAsync(async () => newId = await dbAccess.AddReqTaskToDb(reqTask));
+            await Assert.DoesNotThrowAsync(async () => newId = await dbAccess.AddReqTaskToDb(reqTask));
             Assert.Multiple(() =>
             {
                 Assert.That(newId, Is.EqualTo(0));

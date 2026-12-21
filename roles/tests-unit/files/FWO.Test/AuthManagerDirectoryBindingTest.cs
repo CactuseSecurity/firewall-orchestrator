@@ -84,26 +84,26 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_WhenDirectoryResolvesToAnotherLocalUser_Rejects()
+        public async Task AuthenticateAndBuildUser_WhenDirectoryResolvesToAnotherLocalUser_Rejects()
         {
             DirectoryApiConnection apiConnection = new() { ResolvedUserId = 99 };
             object authManager = CreateAuthManager(apiConnection, CreateLdap(kFirstLdapId, CreateDirectoryHoldingSharedDn()));
             UiUser storedUser = new() { DbId = kStoredUserId, Name = "shared", Dn = kSharedDn, LdapConnection = new() { Id = kFirstLdapId } };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser)))!;
 
             Assert.That(exception.Message, Does.StartWith("A0003"));
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_WhenStoredDirectoryIsNotConnected_DoesNotFallBackToAnotherDirectory()
+        public async Task AuthenticateAndBuildUser_WhenStoredDirectoryIsNotConnected_DoesNotFallBackToAnotherDirectory()
         {
             RecordingLdapClient otherDirectory = CreateDirectoryHoldingSharedDn();
             DirectoryApiConnection apiConnection = new() { ResolvedUserId = kStoredUserId };
             object authManager = CreateAuthManager(apiConnection, CreateLdap(kFirstLdapId, otherDirectory));
             UiUser storedUser = new() { DbId = kStoredUserId, Name = "shared", Dn = kSharedDn, LdapConnection = new() { Id = kSecondLdapId } };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser)))!;
 
             Assert.Multiple(() =>
             {
@@ -114,13 +114,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_WhenLocalUserIdIsUnknown_Rejects()
+        public async Task AuthenticateAndBuildUser_WhenLocalUserIdIsUnknown_Rejects()
         {
             DirectoryApiConnection apiConnection = new() { ResolvedUserId = kStoredUserId };
             object authManager = CreateAuthManager(apiConnection, CreateLdap(kFirstLdapId, CreateDirectoryHoldingSharedDn()));
             UiUser callerFromToken = new() { DbId = kStoredUserId, Name = "shared", Dn = kSharedDn };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, callerFromToken))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, callerFromToken)))!;
 
             Assert.That(exception.Message, Does.StartWith("A0004"));
         }
@@ -167,7 +167,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void DelegatedTarget_WithoutDirectory_RejectsAmbiguousAccount()
+        public async Task DelegatedTarget_WithoutDirectory_RejectsAmbiguousAccount()
         {
             DirectoryApiConnection apiConnection = new() { ResolvedUserId = kStoredUserId };
             object authManager = CreateAuthManager(apiConnection,
@@ -175,8 +175,8 @@ namespace FWO.Test
                 CreateLdap(kSecondLdapId, CreateDirectoryHoldingUserByName(kSharedDn)));
             AuthenticationTokenGetForUserParameters parameters = new() { TargetUserName = "shared" };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
-                await AuthenticateAndBuildUser(authManager, AuthDirectoryBinding.BuildDelegatedTargetUser(parameters)))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await AuthenticateAndBuildUser(authManager, AuthDirectoryBinding.BuildDelegatedTargetUser(parameters))))!;
 
             Assert.Multiple(() =>
             {
@@ -205,7 +205,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_WithStoredDirectory_RefusesDnOutsideItsPaths()
+        public async Task AuthenticateAndBuildUser_WithStoredDirectory_RefusesDnOutsideItsPaths()
         {
             // an external directory reporting the dn of an internal subject must not log in as that dn
             RecordingLdapClient externalDirectory = CreateDirectoryHoldingSharedDn();
@@ -215,7 +215,7 @@ namespace FWO.Test
                 CreateLdap(kSecondLdapId, externalDirectory, kOtherRoot));
             UiUser storedUser = new() { DbId = kStoredUserId, Name = "shared", Dn = kSharedDn, LdapConnection = new() { Id = kSecondLdapId } };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, storedUser)))!;
 
             Assert.Multiple(() =>
             {
@@ -226,7 +226,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_WithoutLocalUser_RefusesDnClaimedByTwoDirectories()
+        public async Task AuthenticateAndBuildUser_WithoutLocalUser_RefusesDnClaimedByTwoDirectories()
         {
             DirectoryApiConnection apiConnection = new() { ResolvedUserId = kStoredUserId };
             object authManager = CreateAuthManager(apiConnection,
@@ -234,7 +234,7 @@ namespace FWO.Test
                 CreateLdap(kSecondLdapId, CreateDirectoryHoldingSharedDn()));
             UiUser newLogin = new() { Name = "shared", Dn = kSharedDn };
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, newLogin))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () => await AuthenticateAndBuildUser(authManager, newLogin)))!;
 
             Assert.Multiple(() =>
             {

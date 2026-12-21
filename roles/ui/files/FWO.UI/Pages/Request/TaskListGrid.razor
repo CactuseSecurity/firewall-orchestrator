@@ -11,7 +11,7 @@
     <FancyTable @key="tableGeneration" TItem="TItem"
                 Items="Items"
                 Columns="orderedColumns"
-                InitialColumnLayout="savedLayout"
+                InitialColumnLayout="initialLayout"
                 ColumnLayoutChanged="SaveLayout"
                 EnableColumnResizing="true"
                 EnableColumnReordering="true"
@@ -59,6 +59,11 @@
     private IReadOnlyList<FancyColumnLayout> savedLayout = [];
     /// <summary>The config value <see cref="savedLayout"/> was read from, so that it is only parsed again after a change.</summary>
     private string? savedLayoutSource;
+    /// <summary>
+    /// The layout of all columns in the order of <see cref="orderedColumns"/>, with the saved widths and hidden columns. It
+    /// must be complete: the FancyTable places the columns of its initial layout first and appends all others at the end.
+    /// </summary>
+    private IReadOnlyList<FancyColumnLayout> initialLayout = [];
 
     /// <summary>Initializes the localized table texts.</summary>
     protected override void OnInitialized()
@@ -80,6 +85,8 @@
             savedLayout = TaskListUserColumnLayout.Get(configValue, Phase, Table);
         }
         orderedColumns = TaskListColumnLayout.ApplyOrder(Columns, column => column.Key, savedLayout.Select(entry => entry.Key).ToList());
+        Dictionary<string, FancyColumnLayout> savedEntries = savedLayout.DistinctBy(entry => entry.Key).ToDictionary(entry => entry.Key);
+        initialLayout = [.. orderedColumns.Select(column => savedEntries.GetValueOrDefault(column.Key) ?? new FancyColumnLayout(column.Key))];
         List<string> columnOrder = [.. orderedColumns.Select(column => column.Key)];
         if (!columnOrder.SequenceEqual(tableOrder))
         {

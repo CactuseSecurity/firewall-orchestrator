@@ -28,6 +28,7 @@
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
   - a name is only written if the flow object still has the old name, and renaming named flow objects is written to the audit log (one line with the old and new name for a single object, otherwise a summary with the counts per kind and one line with the old and new name for each replaced name chosen by hand); the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
+- dependencies: update NuGet packages (AngleSharp 1.11.2, Anthropic 13.23.0, MailKit 5.1.1, Markdig 1.8.0, Microsoft.Playwright 1.66.1, MimeKit 5.1.1, ModelContextProtocol.AspNetCore 2.5.0, ModelContextProtocol.Core 2.5.0, OllamaSharp 5.5.7, PuppeteerSharp 26.3.0, Scalar.AspNetCore 3.6.0, SoPro.FancyTable 1.8.1)
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

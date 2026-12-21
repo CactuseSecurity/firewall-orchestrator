@@ -14,6 +14,9 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+- scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
+  - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
+  - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again
 - flow sync fix (naming): flow objects get their names in one step after all managements of a flow sync are synchronized, from the leading object of the highest-ranked management that has an object mapped to them; so far the management synchronized first named them, and a sub-management ranked above its super-management never named their shared global objects (#5924)
   - without a saved ranking the managements rank by id, also on Settings > Flow > General; so far new flow objects stayed unnamed until the ranking was saved (#5889)
   - blank names count as missing; flow objects with a blank name and unnamed flow objects that cannot be named are logged as warnings
@@ -25,9 +28,6 @@
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
   - a name is only written if the flow object still has the old name, and renaming named flow objects writes one audit log line (old and new name for a single object, otherwise a summary with the counts per kind); the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
-- scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
-  - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
-  - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

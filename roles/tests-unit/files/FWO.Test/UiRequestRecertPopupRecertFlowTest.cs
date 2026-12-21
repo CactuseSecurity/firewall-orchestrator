@@ -363,7 +363,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("recertification_error") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("recertification_error") && message.Error));
                 Assert.That(test.RefreshedOwners, Is.Empty);
             });
         }
@@ -381,7 +381,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("recertify") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("recertify") && message.Error));
                 Assert.That(apiConn.RecertifiedWithRoles, Is.Empty);
                 Assert.That(test.DisplayChanges, Is.Empty, "the popup stays open");
             });

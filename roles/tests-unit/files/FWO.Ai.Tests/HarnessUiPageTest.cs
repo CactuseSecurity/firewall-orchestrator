@@ -216,7 +216,7 @@ internal class HarnessUiPageTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient);
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter);
 
-        Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             HarnessTestSetup.RunStreamingAsync(agent, kQuestionMessages, null, CreatePageRunOptions(kMalformedPage)));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
     }

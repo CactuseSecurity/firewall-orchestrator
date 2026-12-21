@@ -41,7 +41,7 @@ namespace FWO.Test
 
         private static string? Missing(FirewallWriteStep step, string placeholder) => step.Values[placeholder].MissingReason;
 
-        private static void AssertKind(FirewallWriteErrorKind kind, TestDelegate planning)
+        private static void AssertKind(FirewallWriteErrorKind kind, Action planning)
         {
             FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(planning);
             Assert.That(exception?.Error.Kind, Is.EqualTo(kind));

@@ -25,6 +25,7 @@ query getImplTasksAwaitingRulePositioning(
   ) {
     id
     device_id
+    mgm_id
     reqtask_id
     reqtask {
       ticket_id

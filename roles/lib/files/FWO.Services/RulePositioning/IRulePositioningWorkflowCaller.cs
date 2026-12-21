@@ -20,13 +20,13 @@ public interface IRulePositioningWorkflowCaller
 
     /// <summary>
     /// Records that the position of an implementation task is not calculated, as the task cannot be positioned any more,
-    /// so that it is not retried. Nothing is recorded if the gateway of the task is not the given one any more: the
-    /// task then waits for the calculation for its new gateway.
+    /// so that it is not retried. Nothing is recorded if the gateway or management of the task is not the given one
+    /// any more: the task then waits for the calculation for its new target.
     /// </summary>
     /// <param name="implementationTaskId">Implementation task to give up.</param>
-    /// <param name="gatewayId">Gateway of the task when it was given up; null if it had none.</param>
+    /// <param name="target">Gateway and management of the task when it was given up.</param>
     /// <returns>True if the status was written.</returns>
-    Task<bool> RecordNotRetriedAsync(long implementationTaskId, int? gatewayId);
+    Task<bool> RecordNotRetriedAsync(long implementationTaskId, RulePositioningTarget target);
 }
 
 /// <summary>Stable outcomes of a rule-positioning workflow call.</summary>
@@ -37,7 +37,7 @@ public enum RulePositioningWorkflowStatus
     ClearedAfterFailure,
     PersistenceFailed,
     TimedOut,
-    /// <summary>The gateway of the task was changed during the calculation; its result was not stored.</summary>
+    /// <summary>The gateway or management of the task was changed during the calculation; its result was not stored.</summary>
     TargetChanged
 }
 

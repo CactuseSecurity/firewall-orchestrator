@@ -141,7 +141,7 @@ public class ActionHandlerRulePositioningTest
     }
 
     [Test]
-    public void RecalculateRulePositionAfterTargetChange_ThrowsWhenTheMiddlewareRefuses()
+    public async Task RecalculateRulePositionAfterTargetChange_ThrowsWhenTheMiddlewareRefuses()
     {
         using TestMiddlewareClient middlewareClient = new();
         middlewareClient.UseHandler(new RecordingWorkflowActionsHandler(false));
@@ -150,18 +150,18 @@ public class ActionHandlerRulePositioningTest
             apiConnection, middlewareClient, WorkflowPhases.planning);
         ActionHandler handler = new(apiConnection, wfHandler);
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await handler.RecalculateRulePositionAfterTargetChange(ImplementationTask(41), 7));
 
         Assert.That(exception!.Message, Does.StartWith("Middleware rule position recalculation failed."));
     }
 
     [Test]
-    public void RecalculateRulePositionAfterTargetChange_WithoutMiddlewareDoesNothing()
+    public async Task RecalculateRulePositionAfterTargetChange_WithoutMiddlewareDoesNothing()
     {
         ActionHandler handler = new(new SimulatedApiConnection(), new WfHandler());
 
-        Assert.DoesNotThrowAsync(async () => await handler.RecalculateRulePositionAfterTargetChange(ImplementationTask(41), 7));
+        await Assert.DoesNotThrowAsync(async () => await handler.RecalculateRulePositionAfterTargetChange(ImplementationTask(41), 7));
     }
 
     private static ActionHandler Handler(RecordingRulePositioningWorkflowCaller caller, TimeSpan timeLimit)

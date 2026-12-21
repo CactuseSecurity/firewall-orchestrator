@@ -147,12 +147,13 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
     /// <summary>
     /// Marks the start of an attempt, so a stop of the middleware during it leaves a task to retry.
     /// </summary>
-    /// <returns>False if the gateway of the task was changed since it was loaded, so the attempt is void.</returns>
+    /// <returns>False if the gateway or management of the task was changed since it was loaded, so the attempt is void.</returns>
     private async Task<bool> RecordStartAsync(WfImplTask implementationTask)
     {
-        int? affectedRows = await WriteForGatewayAsync(
+        RulePositioningTarget target = RulePositioningTarget.Of(implementationTask);
+        int? affectedRows = await WriteForTargetAsync(
             RequestQueries.startImplementationTaskRulePositioning,
-            new { id = implementationTask.Id, gateway = GatewayFilter(implementationTask.DeviceId), time = DateTime.UtcNow });
+            new { id = implementationTask.Id, gateway = target.GatewayCondition, management = target.ManagementCondition, time = DateTime.UtcNow });
         if (affectedRows == null)
         {
             Log.WriteWarning(kLogTitle, $"The start of the rule positioning of implementation task {implementationTask.Id} could not be recorded.");
@@ -173,41 +174,49 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             $"after {tracker.Elapsed.TotalSeconds:F1} s in step '{tracker.CurrentStep}'; it is retried later.");
         int? affectedRows = await UpdateStatusAsync(
             implementationTask.Id,
-            implementationTask.DeviceId,
+            RulePositioningTarget.Of(implementationTask),
             RulePositioningTaskStatus.kTimedOut);
         return LoggedOutcome(implementationTask.Id, StatusOfWrite(affectedRows, RulePositioningWorkflowStatus.TimedOut), tracker);
     }
 
     /// <inheritdoc />
-    public async Task<bool> RecordNotRetriedAsync(long implementationTaskId, int? gatewayId)
+    public async Task<bool> RecordNotRetriedAsync(long implementationTaskId, RulePositioningTarget target)
     {
         return await UpdateStatusAsync(
             implementationTaskId,
-            gatewayId,
+            target,
             RulePositioningTaskStatus.kFailed,
             RulePositioningFailureCategory.UnsupportedTask) > 0;
     }
 
     /// <summary>Writes a positioning status without changing the stored position.</summary>
-    /// <returns>Number of tasks written, 0 if the gateway was changed; null if the write failed.</returns>
+    /// <returns>Number of tasks written, 0 if the target was changed; null if the write failed.</returns>
     private Task<int?> UpdateStatusAsync(
         long implementationTaskId,
-        int? gatewayId,
+        RulePositioningTarget target,
         string status,
         RulePositioningFailureCategory? failureCategory = null)
     {
-        return WriteForGatewayAsync(
+        return WriteForTargetAsync(
             RequestQueries.updateImplementationTaskRulePositioningStatus,
-            new { id = implementationTaskId, gateway = GatewayFilter(gatewayId), status, failure = failureCategory?.ToString(), time = DateTime.UtcNow });
+            new
+            {
+                id = implementationTaskId,
+                gateway = target.GatewayCondition,
+                management = target.ManagementCondition,
+                status,
+                failure = failureCategory?.ToString(),
+                time = DateTime.UtcNow
+            });
     }
 
     /// <summary>
-    /// Writes positioning columns of an implementation task only while it still has the gateway they were determined
-    /// for: a planner may change the gateway while the position is calculated, and the database then discards the
-    /// position and marks the task for a new calculation, which a late write must not overwrite.
+    /// Writes positioning columns of an implementation task only while it still has the gateway and management they
+    /// were determined for: a planner may change either while the position is calculated, and the database then
+    /// discards the position and marks the task for a new calculation, which a late write must not overwrite.
     /// </summary>
-    /// <returns>Number of tasks written, 0 if the gateway was changed; null if the write failed.</returns>
-    private async Task<int?> WriteForGatewayAsync(string mutation, object variables)
+    /// <returns>Number of tasks written, 0 if the target was changed; null if the write failed.</returns>
+    private async Task<int?> WriteForTargetAsync(string mutation, object variables)
     {
         try
         {
@@ -218,10 +227,6 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             return null;
         }
     }
-
-    /// <summary>Condition on the gateway of an implementation task, see the positioning mutations.</summary>
-    private static object GatewayFilter(int? gatewayId) =>
-        gatewayId.HasValue ? new { _eq = gatewayId.Value } : new { _is_null = true };
 
     /// <summary>Outcome of a positioning write.</summary>
     private static RulePositioningWorkflowStatus StatusOfWrite(int? affectedRows, RulePositioningWorkflowStatus successfulStatus) =>
@@ -344,12 +349,14 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
         RulePositioningFailureCategory? failureCategory,
         RulePositioningStepTracker tracker)
     {
-        int? affectedRows = await WriteForGatewayAsync(
+        RulePositioningTarget target = RulePositioningTarget.Of(implementationTask);
+        int? affectedRows = await WriteForTargetAsync(
             RequestQueries.updateImplementationTaskRulePosition,
             new
             {
                 id = implementationTask.Id,
-                gateway = GatewayFilter(implementationTask.DeviceId),
+                gateway = target.GatewayCondition,
+                management = target.ManagementCondition,
                 rulePosition = position,
                 status = position != null ? RulePositioningTaskStatus.kStored : RulePositioningTaskStatus.kFailed,
                 failure = failureCategory?.ToString(),

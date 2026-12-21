@@ -92,14 +92,14 @@ namespace FWO.Middleware.Server.Services
                 new { staleBefore, maxAttempts = RulePositioningTaskStatus.kMaxAttempts, limit = kMaxTasksPerRun });
             foreach (AwaitingImplTask taskWithoutTicket in awaitingTasks.Where(task => !HasTicket(task)))
             {
-                await GiveUp(taskWithoutTicket.Id, taskWithoutTicket.DeviceId, "has no ticket");
+                await GiveUp(taskWithoutTicket.Id, taskWithoutTicket.Target, "has no ticket");
             }
 
             int attempted = 0;
             foreach (IGrouping<long, AwaitingImplTask> ticketTasks in awaitingTasks.Where(HasTicket).GroupBy(task => task.ReqTask!.TicketId))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                attempted += await RetryTicket(ticketTasks.Key, ticketTasks.ToDictionary(task => task.Id, task => task.DeviceId), cancellationToken);
+                attempted += await RetryTicket(ticketTasks.Key, ticketTasks.ToDictionary(task => task.Id, task => task.Target), cancellationToken);
             }
             return attempted;
         }
@@ -109,11 +109,11 @@ namespace FWO.Middleware.Server.Services
 
         /// <summary>Retries the waiting tasks of one ticket within one time limit, if the ticket is not busy.</summary>
         /// <param name="ticketId">Ticket of the tasks.</param>
-        /// <param name="awaitingGateways">Gateway of each waiting implementation task, by task id.</param>
+        /// <param name="awaitingTargets">Gateway and management of each waiting implementation task, by task id.</param>
         /// <param name="cancellationToken">Stops the run.</param>
-        private async Task<int> RetryTicket(long ticketId, Dictionary<long, int?> awaitingGateways, CancellationToken cancellationToken)
+        private async Task<int> RetryTicket(long ticketId, Dictionary<long, RulePositioningTarget> awaitingTargets, CancellationToken cancellationToken)
         {
-            List<(WfReqTask ReqTask, WfImplTask ImplTask)>? tasksToRetry = await LoadTasksToRetry(ticketId, awaitingGateways);
+            List<(WfReqTask ReqTask, WfImplTask ImplTask)>? tasksToRetry = await LoadTasksToRetry(ticketId, awaitingTargets);
             if (tasksToRetry == null)
             {
                 return 0;
@@ -128,7 +128,7 @@ namespace FWO.Middleware.Server.Services
                 RulePositioningWorkflowOutcome outcome = await positioningCaller.CalculateAndPersistAsync(reqTask, implTask, stop.Token);
                 if (outcome.Status == RulePositioningWorkflowStatus.NotApplicable)
                 {
-                    await GiveUp(implTask.Id, implTask.DeviceId, "does not need a rule position any more");
+                    await GiveUp(implTask.Id, RulePositioningTarget.Of(implTask), "does not need a rule position any more");
                     continue;
                 }
                 ++attempted;
@@ -142,13 +142,13 @@ namespace FWO.Middleware.Server.Services
         /// action changes the ticket. Each task gets the request-task context it was created for, a merged bundle task if
         /// it implements a bundle. Gives up the tasks that are not part of the ticket any more. The lock is released
         /// before the calculation, which may take up to <see cref="RetryTimeLimit"/>: a workflow action on the ticket must
-        /// not wait for it. A planner may change the gateway of a task meanwhile, which does not take the lock either. The
-        /// calculation therefore writes the positioning columns only while the task still has the gateway it was loaded
-        /// with; the change itself discards the position and makes the task wait for a new calculation. The retry job
-        /// does not run concurrently with itself.
+        /// not wait for it. A planner may change the gateway or management of a task meanwhile, which does not take the
+        /// lock either. The calculation therefore writes the positioning columns only while the task still has the gateway
+        /// and management it was loaded with; the change itself discards the position and makes the task wait for a new
+        /// calculation. The retry job does not run concurrently with itself.
         /// </summary>
         /// <returns>The tasks to retry with their request task, or null if a workflow action holds the ticket lock.</returns>
-        private async Task<List<(WfReqTask ReqTask, WfImplTask ImplTask)>?> LoadTasksToRetry(long ticketId, Dictionary<long, int?> awaitingGateways)
+        private async Task<List<(WfReqTask ReqTask, WfImplTask ImplTask)>?> LoadTasksToRetry(long ticketId, Dictionary<long, RulePositioningTarget> awaitingTargets)
         {
             using IDisposable? ticketLock = ticketLocks.TryAcquireImmediately(ticketId, kTicketLockOwner);
             if (ticketLock == null)
@@ -160,11 +160,11 @@ namespace FWO.Middleware.Server.Services
             WfTicket? ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ticketId });
             List<(WfReqTask ReqTask, WfImplTask ImplTask)> tasksToRetry = [.. (ticket?.Tasks ?? [])
                 .SelectMany(reqTask => reqTask.ImplementationTasks
-                    .Where(implTask => awaitingGateways.ContainsKey(implTask.Id))
+                    .Where(implTask => awaitingTargets.ContainsKey(implTask.Id))
                     .Select(implTask => (ResolveRequestTask(ticket!, reqTask, implTask), implTask)))];
-            foreach (long missingImplTaskId in awaitingGateways.Keys.Except(tasksToRetry.Select(task => task.ImplTask.Id)))
+            foreach (long missingImplTaskId in awaitingTargets.Keys.Except(tasksToRetry.Select(task => task.ImplTask.Id)))
             {
-                await GiveUp(missingImplTaskId, awaitingGateways[missingImplTaskId], $"is not part of ticket {ticketId}");
+                await GiveUp(missingImplTaskId, awaitingTargets[missingImplTaskId], $"is not part of ticket {ticketId}");
             }
             return tasksToRetry;
         }
@@ -179,13 +179,13 @@ namespace FWO.Middleware.Server.Services
         }
 
         /// <summary>
-        /// Marks a task the retry cannot handle as failed, so that it is not selected again, unless its gateway was changed
-        /// in the meantime.
+        /// Marks a task the retry cannot handle as failed, so that it is not selected again, unless its gateway or
+        /// management was changed in the meantime.
         /// </summary>
-        private async Task GiveUp(long implTaskId, int? gatewayId, string reason)
+        private async Task GiveUp(long implTaskId, RulePositioningTarget target, string reason)
         {
             Log.WriteWarning(kLogTitle, $"Implementation task {implTaskId} {reason}; its rule position is not retried any more.");
-            if (!await positioningCaller.RecordNotRetriedAsync(implTaskId, gatewayId))
+            if (!await positioningCaller.RecordNotRetriedAsync(implTaskId, target))
             {
                 Log.WriteWarning(kLogTitle, $"The end of the rule positioning retries of implementation task {implTaskId} could not be recorded.");
             }
@@ -211,6 +211,13 @@ namespace FWO.Middleware.Server.Services
             /// <summary>Gateway of the implementation task; null if it has none.</summary>
             [JsonProperty("device_id"), JsonPropertyName("device_id")]
             public int? DeviceId { get; set; }
+
+            /// <summary>Management of the implementation task; null if it has none.</summary>
+            [JsonProperty("mgm_id"), JsonPropertyName("mgm_id")]
+            public int? ManagementId { get; set; }
+
+            /// <summary>Gateway and management the task waits for its position for.</summary>
+            internal RulePositioningTarget Target => new(DeviceId, ManagementId);
 
             /// <summary>Request task of the implementation task.</summary>
             [JsonProperty("reqtask"), JsonPropertyName("reqtask")]

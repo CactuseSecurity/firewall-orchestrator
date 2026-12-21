@@ -55,7 +55,7 @@ namespace FWO.Data.Workflow
 
         /// <summary>
         /// Removes the rule position with the state of its calculation, as for a newly created task, e.g. because the
-        /// position was removed in the database after the gateway of the task was changed.
+        /// position was removed in the database after the gateway or management of the task was changed.
         /// </summary>
         public void ClearRulePositioning()
         {

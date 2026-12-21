@@ -300,8 +300,9 @@ public class RulePositionPersistenceTest
     }
 
     [Test]
-    public void PositioningWrites_AreGuardedByTheGatewayOfTheCalculation()
+    public void PositioningWrites_AreGuardedByTheGatewayAndManagementOfTheCalculation()
     {
+        // the database discards the position when either changes, see fworch-rule-positioning.sql
         Assert.Multiple(() =>
         {
             foreach (string mutation in new[]
@@ -312,7 +313,8 @@ public class RulePositionPersistenceTest
             })
             {
                 Assert.That(mutation, Does.Contain("$gateway: Int_comparison_exp!"));
-                Assert.That(mutation, Does.Contain("where: { id: { _eq: $id }, device_id: $gateway }"));
+                Assert.That(mutation, Does.Contain("$management: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("where: { id: { _eq: $id }, device_id: $gateway, mgm_id: $management }"));
                 Assert.That(mutation, Does.Contain("affected_rows"));
             }
         });

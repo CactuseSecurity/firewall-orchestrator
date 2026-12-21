@@ -16,10 +16,17 @@
 
     <SettingsRow LabelKey="autoCalcInternetZone" TooltipKey="H5817" LabelFor="lbl_auto_calc_internet_zone">
         <div class="form-check form-switch">
-            <input id="lbl_auto_calc_internet_zone" type="checkbox" role="switch" class="form-check-input" @bind="configData!.AutoCalculateInternetZone" />
+            <input id="lbl_auto_calc_internet_zone" type="checkbox" role="switch" class="form-check-input"
+                @bind="configData!.AutoCalculateInternetZone" />
         </div>
     </SettingsRow>
-    @if (configData!.AutoCalculateInternetZone)
+    <SettingsRow LabelKey="autoCalcUndefinedInternalZone" TooltipKey="H5819" LabelFor="lbl_auto_calc_undefined_internal_zone">
+        <div class="form-check form-switch">
+            <input id="lbl_auto_calc_undefined_internal_zone" type="checkbox" role="switch" class="form-check-input"
+                @bind="configData!.AutoCalculateUndefinedInternalZone" />
+        </div>
+    </SettingsRow>
+    @if (configData!.AutoCalculateInternetZone || configData!.AutoCalculateUndefinedInternalZone)
     {
         <SettingsRow LabelKey="excludeFromInternetZone" TooltipKey="H5818" AlignTop="true">
             <div class="settings-check-groups">
@@ -112,12 +119,7 @@
                         </div>
                     </div>
                 </div>
-            </div>
-        </SettingsRow>
-        <SettingsRow LabelKey="autoCalcUndefinedInternalZone" TooltipKey="H5819" LabelFor="lbl_auto_calc_undefined_internal_zone">
-            <div class="form-check form-switch">
-                <input id="lbl_auto_calc_undefined_internal_zone" type="checkbox" role="switch" class="form-check-input" @bind="configData!.AutoCalculateUndefinedInternalZone" />
-            </div>
+            </div>  
         </SettingsRow>
         <SettingsRow LabelKey="autoCalculatedZonesAtTheEnd" TooltipKey="H5834" LabelFor="lbl_auto_calc_zones_at_the_end">
             <div class="form-check form-switch">

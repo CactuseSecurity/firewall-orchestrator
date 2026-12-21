@@ -234,6 +234,44 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task NavigationMenu_ModeChangeWhileTheStateMatrixLoads_LoadsItOnceWithoutError()
+        {
+            await using BunitContext context = CreateContext([Roles.Admin, Roles.Modeller], true, true,
+                out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            userConfig.SetExecutionMode(GlobalConst.kUserRolesSelection);
+            List<string> messages = [];
+            Action<Exception?, string, string, bool> display = (_, title, _, isError) =>
+            {
+                if (isError)
+                    messages.Add(title);
+            };
+            IRenderedComponent<NavigationMenu> menu = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(p => p.Value, display)
+                    .AddChildContent<NavigationMenu>()))
+                .FindComponent<NavigationMenu>();
+            menu.WaitForElement("nav#navbar");
+            TaskCompletionSource statesGate = new();
+            apiConnection.StatesGate = statesGate;
+
+            // the first switch to admin starts loading the state matrix; switching away and back while it loads must not start a second load
+            foreach (string mode in new[] { Roles.Admin, GlobalConst.kUserRolesSelection, Roles.Admin })
+            {
+                userConfig.SetExecutionMode(mode);
+                apiConnection.RaiseExecutionModeChanged(mode);
+            }
+            await menu.InvokeAsync(statesGate.SetResult);
+
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.StatesQueries, Is.EqualTo(1));
+                Assert.That(messages, Is.Empty);
+                Assert.That(GetStateMatrix(menu).PhaseActive, Is.Not.Empty);
+            });
+        }
+
+        [Test]
         public async Task NavigationMenu_StateMatrixFailureOnExecutionModeChange_IsReported()
         {
             await using BunitContext context = CreateContext([Roles.Admin, Roles.Modeller], true, true,
@@ -259,6 +297,20 @@ namespace FWO.Test
             // the overview of admins needs no state matrix, so the link is still offered
             menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview")));
             Assert.That(messages, Has.Count.EqualTo(1));
+
+            // the failed load is tried again at the next mode change
+            apiConnection.FailQueries = false;
+            foreach (string mode in new[] { GlobalConst.kUserRolesSelection, Roles.Admin })
+            {
+                userConfig.SetExecutionMode(mode);
+                apiConnection.RaiseExecutionModeChanged(mode);
+            }
+            menu.WaitForAssertion(() => Assert.That(GetStateMatrix(menu).PhaseActive, Is.Not.Empty));
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.StatesQueries, Is.EqualTo(1));
+                Assert.That(messages, Has.Count.EqualTo(1));
+            });
         }
 
         [TestCase(Roles.Approver, "/request/approvals")]
@@ -523,10 +575,23 @@ namespace FWO.Test
                 if (query == RequestQueries.getStates && typeof(QueryResponseType) == typeof(List<WfState>))
                 {
                     QueryRoles.Add(ActiveRole);
-                    return Task.FromResult((QueryResponseType)(object)new List<WfState>());
+                    StatesQueries++;
+                    List<WfState> states = [];
+                    return StatesGate == null ? Task.FromResult((QueryResponseType)(object)states) : AfterGate<QueryResponseType>(StatesGate.Task, states);
                 }
 
                 throw new NotImplementedException($"Unhandled query {query} for {typeof(QueryResponseType).Name}");
+            }
+
+            /// <summary>Holds back the answers to the state queries until it is completed, if set.</summary>
+            public TaskCompletionSource? StatesGate { get; set; }
+
+            public int StatesQueries { get; private set; }
+
+            private static async Task<T> AfterGate<T>(Task gate, object result)
+            {
+                await gate;
+                return (T)result;
             }
         }
     }

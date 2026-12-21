@@ -20,8 +20,9 @@ namespace FWO.Services.Workflow
         /// visibility groups. The page becomes the <see cref="TicketList"/>, so that opened tickets update it.
         /// </summary>
         /// <param name="pageQuery">Where and order of the tickets, the start position and the page size.</param>
+        /// <param name="cancellationToken">Stops loading further batches, e.g. when a newer request replaced this one.</param>
         /// <returns>The page; an empty page without further tickets if the handler is not initialized or loading failed.</returns>
-        public async Task<WfTicketPage> LoadTicketPage(WfTicketPageQuery pageQuery)
+        public async Task<WfTicketPage> LoadTicketPage(WfTicketPageQuery pageQuery, CancellationToken cancellationToken = default)
         {
             if (!InitDone || dbAcc == null || apiConnection == null)
             {
@@ -32,7 +33,7 @@ namespace FWO.Services.Workflow
             {
                 List<long>? ownerTicketIds = ownerTicketRegistrationsLoaded ? responsibleOwnerTicketIds : null;
                 await RunWithWorkflowRole(apiConnection, async () =>
-                    page = await dbAcc.FetchTicketPage(pageQuery, scopedOwnerIds, GetTicketFilter(), ownerTicketIds));
+                    page = await dbAcc.FetchTicketPage(pageQuery, scopedOwnerIds, GetTicketFilter(), ownerTicketIds, cancellationToken));
                 TicketList = [.. page.Tickets];
             }
             catch (Exception exception)

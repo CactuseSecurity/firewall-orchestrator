@@ -9,7 +9,8 @@ namespace FWO.Test
     internal class TicketOverviewLoaderTest
     {
         private const int kPageSize = 2;
-        private static readonly TicketOverviewSettings kSettings = new(false, 600, new Dictionary<int, string>(), new Dictionary<int, string>());
+        private static readonly TicketOverviewSettings kSettings = new(false, 600, new Dictionary<int, string>(), new Dictionary<int, string>(),
+            TimeZoneInfo.Utc);
         private static readonly List<FancyColumnFilter> kNoFilters = [];
 
         /// <summary>
@@ -21,11 +22,13 @@ namespace FWO.Test
             private const int kStep = 3;
 
             public List<WfTicketPageQuery> Queries { get; } = [];
+            public List<CancellationToken> Tokens { get; } = [];
             public int TicketCount { get; set; } = 20;
 
-            public Task<WfTicketPage> Load(WfTicketPageQuery query)
+            public Task<WfTicketPage> Load(WfTicketPageQuery query, CancellationToken cancellationToken)
             {
                 Queries.Add(query);
+                Tokens.Add(cancellationToken);
                 int firstVisible = (query.StartOffset + kStep - 1) / kStep * kStep;
                 List<int> visible = [.. Enumerable.Range(0, query.PageSize + 1).Select(index => firstVisible + index * kStep).Where(position => position < TicketCount)];
                 List<WfTicket> tickets = [.. visible.Take(query.PageSize).Select(position => new WfTicket { Id = position })];
@@ -46,7 +49,7 @@ namespace FWO.Test
         {
             List<WfTicketPageQuery> queries = [];
             int counts = 0;
-            TicketOverviewLoader loader = new(query =>
+            TicketOverviewLoader loader = new((query, _) =>
             {
                 queries.Add(query);
                 return Task.FromResult(new WfTicketPage([new WfTicket { Id = query.StartOffset }], true, query.StartOffset + query.PageSize));
@@ -74,7 +77,7 @@ namespace FWO.Test
         public async Task Load_UnfilteredWithoutCount_CountsAgainNextTime()
         {
             int counts = 0;
-            TicketOverviewLoader loader = new(query => Task.FromResult(WfTicketPage.Empty(query.StartOffset)), where =>
+            TicketOverviewLoader loader = new((query, _) => Task.FromResult(WfTicketPage.Empty(query.StartOffset)), where =>
             {
                 counts++;
                 return Task.FromResult<int?>(null);
@@ -184,10 +187,10 @@ namespace FWO.Test
         {
             FilteredPages pages = new();
             using CancellationTokenSource cancellation = new();
-            TicketOverviewLoader loader = new(query =>
+            TicketOverviewLoader loader = new((query, cancellationToken) =>
             {
                 cancellation.Cancel();
-                return pages.Load(query);
+                return pages.Load(query, cancellationToken);
             }, NoCount);
 
             await loader.Load(Request(2), kSettings, false, cancellation.Token);
@@ -196,6 +199,19 @@ namespace FWO.Test
 
             // the position of page 2 was not stored by the cancelled request, so page 1 is loaded again first
             Assert.That(pages.Queries.Select(query => query.StartOffset), Is.EqualTo((List<int>)[0, 6]));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Load_PassesTheCancellationTokenToThePageLoader(bool unfiltered)
+        {
+            FilteredPages pages = new();
+            using CancellationTokenSource cancellation = new();
+            TicketOverviewLoader loader = new(pages.Load, NoCount);
+
+            await loader.Load(Request(1), kSettings, unfiltered, cancellation.Token);
+
+            Assert.That(pages.Tokens, Is.EqualTo((List<CancellationToken>)[cancellation.Token]));
         }
     }
 }

@@ -90,24 +90,69 @@ namespace FWO.Test
         [Test]
         public async Task FetchTicketPage_EndsAfterTheBatchLimitIfThePageHoldsATicket()
         {
-            TicketPageApiConnection apiConnection = new(CreateTickets(2000));
+            TicketPageApiConnection apiConnection = new(CreateTickets(5000));
             WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
 
-            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5), ticketFilter: ticket => ticket.Id is 2000 or 10);
+            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5), ticketFilter: ticket => ticket.Id is 5000 or 10);
 
             Assert.Multiple(() =>
             {
-                Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 2000 }));
+                Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 5000 }));
                 Assert.That(page.HasMore, Is.True);
-                Assert.That(page.NextOffset, Is.EqualTo(500));
-                Assert.That(apiConnection.PageQueries, Has.Count.EqualTo(10));
+                Assert.That(page.NextOffset, Is.EqualTo(3300));
+                // the first batch adds a ticket, so the second keeps its size; each further batch without a ticket doubles it up to 500
+                Assert.That(apiConnection.PageQueries.Select(query => query.Limit),
+                    Is.EqualTo((List<int>)[50, 50, 100, 200, 400, 500, 500, 500, 500, 500]));
+            });
+        }
+
+        [Test]
+        public async Task FetchTicketPage_Cancelled_EndsWhereLoadingStopped()
+        {
+            TicketPageApiConnection apiConnection = new(CreateTickets(100));
+            WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
+            using CancellationTokenSource cancellation = new();
+            int checkedTickets = 0;
+
+            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5), ticketFilter: _ =>
+            {
+                // cancelled while the first batch is checked
+                if (++checkedTickets == 1)
+                {
+                    cancellation.Cancel();
+                }
+                return false;
+            }, cancellationToken: cancellation.Token);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Tickets, Is.Empty);
+                Assert.That(page.HasMore, Is.True);
+                Assert.That(page.NextOffset, Is.EqualTo(50));
+                Assert.That(apiConnection.PageQueries, Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task FetchTicketPage_AlreadyCancelled_LoadsNothing()
+        {
+            TicketPageApiConnection apiConnection = new(CreateTickets(10));
+            WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
+
+            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 3, 5), cancellationToken: new CancellationToken(true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Tickets, Is.Empty);
+                Assert.That(page.NextOffset, Is.EqualTo(3));
+                Assert.That(apiConnection.PageQueries, Is.Empty);
             });
         }
 
         [Test]
         public async Task FetchTicketPage_ContinuesAfterTheBatchLimitUntilATicketIsFound()
         {
-            TicketPageApiConnection apiConnection = new(CreateTickets(690));
+            TicketPageApiConnection apiConnection = new(CreateTickets(4000));
             WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
 
             WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5), ticketFilter: ticket => ticket.Id == 3);
@@ -116,8 +161,10 @@ namespace FWO.Test
             {
                 Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 3 }));
                 Assert.That(page.HasMore, Is.False);
-                Assert.That(page.NextOffset, Is.EqualTo(690));
-                Assert.That(apiConnection.PageQueries, Has.Count.EqualTo(14));
+                Assert.That(page.NextOffset, Is.EqualTo(4000));
+                // 4000 tickets without a visible one take 11 queries thanks to the growing batches, not 80 of 50 tickets
+                Assert.That(apiConnection.PageQueries.Select(query => query.Limit),
+                    Is.EqualTo((List<int>)[50, 100, 200, 400, 500, 500, 500, 500, 500, 500, 500]));
             });
         }
 

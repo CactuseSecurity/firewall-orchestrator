@@ -152,8 +152,8 @@
     string NavPaddingCollapseClass => (collapseNavMenu ? "" : " px-3 py-1");
 
     string firstWorkflowPage = "";
-    private readonly StateMatrix stateMatrix = new();
-    private bool stateMatrixLoaded = false;
+    private StateMatrix stateMatrix = new();
+    private Task? stateMatrixLoading;
     private static readonly string kReportSectionPath = GetSectionPath(PageName.ReportGeneration);
     private static readonly string kCertificationSectionPath = GetSectionPath(PageName.Certification);
     private static readonly string kModellingSectionPath = GetSectionPath(PageName.Modelling);
@@ -246,24 +246,49 @@
     }
 
     /// <summary>
-    /// Loads the state matrix of the request phase once, if the displayed execution mode has a workflow role.
+    /// Loads the state matrix of the request phase once, if the displayed execution mode has a workflow role. A load that
+    /// is still running, e.g. of the first rendering when the mode changes, is awaited instead of starting a second one;
+    /// a failed load is tried again at the next mode change.
     /// </summary>
     private async Task LoadWorkflowStateMatrixIfRequired()
     {
-        if (stateMatrixLoaded || !RequiresWorkflowStateInitialization())
+        if (!RequiresWorkflowStateInitialization())
         {
             return;
         }
+        Task loading = stateMatrixLoading ??= LoadWorkflowStateMatrix();
+        try
+        {
+            await loading;
+        }
+        catch
+        {
+            // only the caller of the failed load forgets it, not a newer load started meanwhile
+            if (ReferenceEquals(stateMatrixLoading, loading))
+            {
+                stateMatrixLoading = null;
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Loads the state matrix of the request phase into a new instance, which replaces the displayed one only when it is
+    /// complete, so that a failed load leaves no partly filled matrix behind.
+    /// </summary>
+    private async Task LoadWorkflowStateMatrix()
+    {
+        StateMatrix loadedMatrix = new();
         if (authenticationStateTask == null)
         {
-            await stateMatrix.Init(WorkflowPhases.request, apiConnection);
+            await loadedMatrix.Init(WorkflowPhases.request, apiConnection);
         }
         else
         {
             await apiConnection.RunWithWorkflowRole(authenticationStateTask.Result.User,
-                async () => await stateMatrix.Init(WorkflowPhases.request, apiConnection));
+                async () => await loadedMatrix.Init(WorkflowPhases.request, apiConnection));
         }
-        stateMatrixLoaded = true;
+        stateMatrix = loadedMatrix;
     }
 
     /// <summary>

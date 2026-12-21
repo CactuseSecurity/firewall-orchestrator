@@ -1,3 +1,4 @@
+using FWO.Basics;
 using System.Globalization;
 
 namespace FWO.Ui.Services
@@ -33,6 +34,7 @@ namespace FWO.Ui.Services
         private const string kWildcard = "%";
         private const string kDayFormat = "yyyy-MM-dd";
         private const string kAfterLastDay = "infinity";
+        private const string kBeforeFirstDay = "-infinity";
 
         /// <summary>
         /// Returns the operator whose result a negated operator inverts, or the operator itself if it is not negated.
@@ -61,6 +63,27 @@ namespace FWO.Ui.Services
                 return null;
             }
             return PositiveOperator(filterOperator) == filterOperator ? positiveCondition : new Dictionary<string, object> { [kNot] = positiveCondition };
+        }
+
+        /// <summary>
+        /// Like <see cref="ApplyNegation"/>, for a field that may be null: a negated comparison ("does not equal", "does not
+        /// contain") also matches the rows without value. "_not" alone drops them, as a comparison with null is null in SQL
+        /// and so is its negation. "Is empty" already matches them, as "is not empty" is false for null.
+        /// </summary>
+        /// <param name="filterOperator">Operator of the filter.</param>
+        /// <param name="positiveCondition">Condition of the positive operator, null if the filter is ignored.</param>
+        /// <param name="nullableField">The field that may be null.</param>
+        /// <returns>The condition of the filter, null if it is ignored.</returns>
+        public static Dictionary<string, object>? ApplyNegationKeepingNulls(FancyColumnFilterOperator filterOperator,
+            Dictionary<string, object>? positiveCondition, string nullableField)
+        {
+            Dictionary<string, object>? condition = ApplyNegation(filterOperator, positiveCondition);
+            if (condition == null || ReferenceEquals(condition, positiveCondition) || filterOperator == FancyColumnFilterOperator.IsEmpty)
+            {
+                return condition;
+            }
+            List<object> alternatives = [Field(nullableField, Comparison(kIsNull, true)), condition];
+            return new Dictionary<string, object> { [kOr] = alternatives };
         }
 
         /// <summary>
@@ -97,25 +120,48 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Translates a date operator into a range of timestamps: a day reaches from its start up to the start of the next day.
-        /// The table sends the days as invariant "yyyy-MM-dd" strings.
+        /// Translates a date operator on a calendar date column (PostgreSQL date) into a range of days: a day reaches from
+        /// its start up to the start of the next day. The table sends the days as invariant "yyyy-MM-dd" strings.
         /// </summary>
         /// <returns>The comparison, or null for another format or an operator without day comparison.</returns>
         public static Dictionary<string, object>? DayComparison(FancyColumnFilterOperator positiveOperator, string value, string? valueTo)
+        {
+            return DayComparison(positiveOperator, value, valueTo, CalendarDayStart);
+        }
+
+        /// <summary>
+        /// Translates a date operator on an instant column (PostgreSQL timestamptz) into a range of instants: a day reaches
+        /// from its midnight in the given zone up to the midnight of the next day, so that it matches the day the table shows.
+        /// The bounds are sent as UTC instants, never as days the database would read in its own session zone.
+        /// </summary>
+        /// <param name="positiveOperator">Operator of the filter.</param>
+        /// <param name="value">The day, as invariant "yyyy-MM-dd" string.</param>
+        /// <param name="valueTo">The last day of a "between" filter.</param>
+        /// <param name="zone">Zone the days are shown in, normally the display zone of the user.</param>
+        /// <returns>The comparison, or null for another format or an operator without day comparison.</returns>
+        public static Dictionary<string, object>? InstantDayComparison(FancyColumnFilterOperator positiveOperator, string value, string? valueTo,
+            TimeZoneInfo zone)
+        {
+            return DayComparison(positiveOperator, value, valueTo, day => InstantDayStart(day, zone));
+        }
+
+        private static Dictionary<string, object>? DayComparison(FancyColumnFilterOperator positiveOperator, string value, string? valueTo,
+            Func<DateOnly, string> dayStart)
         {
             if (!TryParseDay(value, out DateOnly day))
             {
                 return null;
             }
 
+            DayBounds bounds = new(dayStart);
             return positiveOperator switch
             {
-                FancyColumnFilterOperator.Equals => DayRange(day, day),
-                FancyColumnFilterOperator.GreaterThan => Comparison(kGte, StartOfNextDay(day)),
-                FancyColumnFilterOperator.GreaterThanOrEqual => Comparison(kGte, StartOfDay(day)),
-                FancyColumnFilterOperator.LessThan => Comparison(kLt, StartOfDay(day)),
-                FancyColumnFilterOperator.LessThanOrEqual => Comparison(kLt, StartOfNextDay(day)),
-                FancyColumnFilterOperator.Between when TryParseDay(valueTo, out DateOnly dayTo) => day <= dayTo ? DayRange(day, dayTo) : DayRange(dayTo, day),
+                FancyColumnFilterOperator.Equals => bounds.Range(day, day),
+                FancyColumnFilterOperator.GreaterThan => Comparison(kGte, bounds.StartOfNextDay(day)),
+                FancyColumnFilterOperator.GreaterThanOrEqual => Comparison(kGte, bounds.StartOfDay(day)),
+                FancyColumnFilterOperator.LessThan => Comparison(kLt, bounds.StartOfDay(day)),
+                FancyColumnFilterOperator.LessThanOrEqual => Comparison(kLt, bounds.StartOfNextDay(day)),
+                FancyColumnFilterOperator.Between when TryParseDay(valueTo, out DateOnly dayTo) => day <= dayTo ? bounds.Range(day, dayTo) : bounds.Range(dayTo, day),
                 _ => null
             };
         }
@@ -156,27 +202,47 @@ namespace FWO.Ui.Services
             };
         }
 
-        private static Dictionary<string, object> DayRange(DateOnly firstDay, DateOnly lastDay)
-        {
-            return new Dictionary<string, object> { [kGte] = StartOfDay(firstDay), [kLt] = StartOfNextDay(lastDay) };
-        }
-
         private static bool TryParseDay(string? value, out DateOnly day)
         {
             return DateOnly.TryParseExact(value?.Trim(), kDayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
         }
 
-        private static string StartOfDay(DateOnly day)
+        private static string CalendarDayStart(DateOnly day)
         {
             return day.ToString(kDayFormat, CultureInfo.InvariantCulture);
         }
 
         /// <summary>
-        /// The last representable day has no next day, so PostgreSQL's "infinity" timestamp ends it.
+        /// Midnight of the day in the zone as UTC instant; the first representable day starts before every instant, as its
+        /// midnight east of UTC lies before the first representable UTC instant.
         /// </summary>
-        private static string StartOfNextDay(DateOnly day)
+        private static string InstantDayStart(DateOnly day, TimeZoneInfo zone)
         {
-            return day == DateOnly.MaxValue ? kAfterLastDay : StartOfDay(day.AddDays(1));
+            if (day == DateOnly.MinValue)
+            {
+                return kBeforeFirstDay;
+            }
+            DateTimeOffset midnight = FwoTime.ToInstant(day.ToDateTime(TimeOnly.MinValue), zone);
+            return FwoTime.Iso(midnight.UtcDateTime);
+        }
+
+        /// <summary>
+        /// Start of a day and of the following day in the representation of the column.
+        /// </summary>
+        /// <param name="StartOf">Start of a day.</param>
+        private sealed record DayBounds(Func<DateOnly, string> StartOf)
+        {
+            public string StartOfDay(DateOnly day) => StartOf(day);
+
+            /// <summary>
+            /// The last representable day has no next day, so PostgreSQL's "infinity" timestamp ends it.
+            /// </summary>
+            public string StartOfNextDay(DateOnly day) => day == DateOnly.MaxValue ? kAfterLastDay : StartOf(day.AddDays(1));
+
+            public Dictionary<string, object> Range(DateOnly firstDay, DateOnly lastDay)
+            {
+                return new Dictionary<string, object> { [kGte] = StartOfDay(firstDay), [kLt] = StartOfNextDay(lastDay) };
+            }
         }
     }
 }

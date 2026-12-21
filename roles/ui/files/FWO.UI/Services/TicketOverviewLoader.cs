@@ -11,9 +11,13 @@ namespace FWO.Ui.Services
     /// starts is only known after the page before it was loaded: the loader remembers these positions, and a page further
     /// ahead is reached by loading the pages in between.
     /// </summary>
-    /// <param name="loadPage">Loads one page of tickets, see <see cref="WfHandler.LoadTicketPage"/>.</param>
+    /// <param name="loadPage">
+    /// Loads one page of tickets, see <see cref="WfHandler.LoadTicketPage"/>; the token stops loading when a newer request
+    /// replaced this one.
+    /// </param>
     /// <param name="countTickets">Counts the tickets of a where expression, see <see cref="WfHandler.CountTickets"/>.</param>
-    public sealed class TicketOverviewLoader(Func<WfTicketPageQuery, Task<WfTicketPage>> loadPage, Func<Dictionary<string, object>, Task<int?>> countTickets)
+    public sealed class TicketOverviewLoader(Func<WfTicketPageQuery, CancellationToken, Task<WfTicketPage>> loadPage,
+        Func<Dictionary<string, object>, Task<int?>> countTickets)
     {
         private const int kFirstPage = 1;
 
@@ -52,7 +56,7 @@ namespace FWO.Ui.Services
             if (unfiltered)
             {
                 ticketCount = await CountTickets(query.Where);
-                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, (page - 1) * pageSize, pageSize));
+                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, (page - 1) * pageSize, pageSize), cancellationToken);
             }
             else
             {
@@ -72,7 +76,7 @@ namespace FWO.Ui.Services
             WfTicketPage loadedPage = WfTicketPage.Empty(pageStarts[currentPage]);
             while (currentPage <= page)
             {
-                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, pageStarts[currentPage], pageSize));
+                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, pageStarts[currentPage], pageSize), cancellationToken);
                 if (signature != querySignature || cancellationToken.IsCancellationRequested)
                 {
                     // a newer request replaced this one; its page positions must not be mixed with the current ones

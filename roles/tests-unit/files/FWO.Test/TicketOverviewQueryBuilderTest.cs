@@ -16,6 +16,7 @@ namespace FWO.Test
         private static readonly Dictionary<int, string> kStateNames = new() { [100] = "Draft", [500] = "In Progress", [600] = "Done", [610] = "Rejected" };
         private static readonly Dictionary<int, string> kPriorityNames = new() { [1] = "Highest", [2] = "High", [3] = "Normal" };
         private static readonly List<FancyColumnFilter> kNoFilters = [];
+        private static readonly TimeZoneInfo kBerlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
         private static FancyItemsRequest Request(string search = "", string? sortKey = null, bool ascending = true, FancyColumnFilter? filter = null, int pageSize = 10)
         {
@@ -25,7 +26,18 @@ namespace FWO.Test
 
         private static TicketOverviewQuery Build(FancyItemsRequest request, bool includeClosed = false)
         {
-            return TicketOverviewQueryBuilder.Build(request, new TicketOverviewSettings(includeClosed, kClosedFromState, kStateNames, kPriorityNames));
+            return TicketOverviewQueryBuilder.Build(request, new TicketOverviewSettings(includeClosed, kClosedFromState, kStateNames, kPriorityNames, kBerlin));
+        }
+
+        /// <summary>
+        /// The requester condition (see <see cref="TicketRequesterFilter"/>) as JSON: the user name compared by the like
+        /// pattern, or a requester of the additional info matching the regular expression of the operator and value.
+        /// </summary>
+        private static string RequesterJson(string userNamePattern, FancyColumnFilterOperator positiveOperator, string value)
+        {
+            string additionalInfoPattern = TicketRequesterFilter.AdditionalInfoPattern(positiveOperator, value);
+            return """{"_or":[{"uiuser":{"uiuser_username":{"_ilike":""" + ToJson(userNamePattern)
+                + """}}},{"additional_info":{"_is_null":false,"_iregex":""" + ToJson(additionalInfoPattern) + "}}]}";
         }
 
         private static string ToJson(object value)
@@ -78,7 +90,8 @@ namespace FWO.Test
 
             Assert.That(conditions, Is.EqualTo(new[]
             {
-                Normalize("""{"_or":[{"title":{"_ilike":"%50\\%\\_x%"}},{"uiuser":{"uiuser_username":{"_ilike":"%50\\%\\_x%"}}},{"pre_workflow_ticket_reference":{"_ilike":"%50\\%\\_x%"}}]}""")
+                Normalize("""{"_or":[{"title":{"_ilike":"%50\\%\\_x%"}},""" + RequesterJson(@"%50\%\_x%", FancyColumnFilterOperator.Contains, "50%_x")
+                    + """,{"pre_workflow_ticket_reference":{"_ilike":"%50\\%\\_x%"}}]}""")
             }));
         }
 
@@ -89,7 +102,8 @@ namespace FWO.Test
 
             Assert.That(conditions, Is.EqualTo(new[]
             {
-                Normalize("""{"_or":[{"title":{"_ilike":"%42%"}},{"uiuser":{"uiuser_username":{"_ilike":"%42%"}}},{"pre_workflow_ticket_reference":{"_ilike":"%42%"}},{"id":{"_eq":42}}]}""")
+                Normalize("""{"_or":[{"title":{"_ilike":"%42%"}},""" + RequesterJson("%42%", FancyColumnFilterOperator.Contains, "42")
+                    + """,{"pre_workflow_ticket_reference":{"_ilike":"%42%"}},{"id":{"_eq":42}}]}""")
             }));
         }
 
@@ -128,14 +142,43 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Build_ReferenceAndRequesterFilters_CompareTheReferenceAndTheUserName()
+        public void Build_ReferenceAndRequesterFilters_CompareTheReferenceAndTheRequester()
         {
             Assert.Multiple(() =>
             {
                 Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPreWorkflowReference, FancyColumnFilterOperator.StartsWith, "INC", null)),
                     Is.EqualTo(Normalize("""{"pre_workflow_ticket_reference":{"_ilike":"INC%"}}""")));
                 Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kRequester, FancyColumnFilterOperator.Equals, "Alice", null)),
-                    Is.EqualTo(Normalize("""{"uiuser":{"uiuser_username":{"_ilike":"Alice"}}}""")));
+                    Is.EqualTo(Normalize(RequesterJson("Alice", FancyColumnFilterOperator.Equals, "Alice"))));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kRequester, FancyColumnFilterOperator.NotContains, "Alice", null)),
+                    Is.EqualTo(Normalize("{\"_not\":" + RequesterJson("%Alice%", FancyColumnFilterOperator.Contains, "Alice") + "}")));
+            });
+        }
+
+        /// <summary>
+        /// Reference, priority, deadline and completion time may be null; a negated filter must not drop these tickets, as
+        /// "_not" of a comparison with null is not true in SQL. "Is empty" already matches them.
+        /// </summary>
+        [Test]
+        public void Build_NegatedFiltersOnNullableFields_AlsoMatchTicketsWithoutValue()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPreWorkflowReference, FancyColumnFilterOperator.NotContains, "INC", null)),
+                    Is.EqualTo(Normalize("""{"_or":[{"pre_workflow_ticket_reference":{"_is_null":true}},{"_not":{"pre_workflow_ticket_reference":{"_ilike":"%INC%"}}}]}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPreWorkflowReference, FancyColumnFilterOperator.NotEquals, "INC1", null)),
+                    Is.EqualTo(Normalize("""{"_or":[{"pre_workflow_ticket_reference":{"_is_null":true}},{"_not":{"pre_workflow_ticket_reference":{"_ilike":"INC1"}}}]}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPreWorkflowReference, FancyColumnFilterOperator.IsEmpty, "", null)),
+                    Is.EqualTo(Normalize("""{"_not":{"pre_workflow_ticket_reference":{"_is_null":false,"_neq":""}}}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPriority, FancyColumnFilterOperator.NotEquals, "high", null)),
+                    Is.EqualTo(Normalize("""{"_or":[{"ticket_priority":{"_is_null":true}},{"_not":{"ticket_priority":{"_in":[2]}}}]}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kDeadline, FancyColumnFilterOperator.NotEquals, "2026-12-21", null)),
+                    Is.EqualTo(Normalize("""{"_or":[{"ticket_deadline":{"_is_null":true}},{"_not":{"ticket_deadline":{"_gte":"2026-12-21","_lt":"2026-12-22"}}}]}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kClosed, FancyColumnFilterOperator.NotEquals, "2026-12-21", null)),
+                    Is.EqualTo(Normalize("""{"_or":[{"date_completed":{"_is_null":true}},{"_not":{"date_completed":{"_gte":"2026-12-20T23:00:00.0000000Z","_lt":"2026-12-21T23:00:00.0000000Z"}}}]}""")));
+                // title and creation time are never null, so their negation stays a plain "_not"
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kTitle, FancyColumnFilterOperator.NotContains, "fw", null)),
+                    Is.EqualTo(Normalize("""{"_not":{"title":{"_ilike":"%fw%"}}}""")));
             });
         }
 
@@ -155,19 +198,37 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// Creation and completion time are instants: a day reaches from midnight to midnight in the display zone
+        /// (Europe/Berlin, UTC+1 in winter), sent as UTC instants.
+        /// </summary>
         [TestCase(TicketOverviewQueryBuilder.kCreated, "date_created")]
         [TestCase(TicketOverviewQueryBuilder.kClosed, "date_completed")]
-        [TestCase(TicketOverviewQueryBuilder.kDeadline, "ticket_deadline")]
-        public void Build_DateFilters_CompareTheDays(string key, string field)
+        public void Build_InstantFilters_CompareTheDaysOfTheDisplayZone(string key, string field)
         {
             Assert.Multiple(() =>
             {
                 Assert.That(FilterCondition(new FancyColumnFilter(key, FancyColumnFilterOperator.Equals, "2026-12-21", null)),
-                    Is.EqualTo(Normalize("{\"" + field + "\":{\"_gte\":\"2026-12-21\",\"_lt\":\"2026-12-22\"}}")));
+                    Is.EqualTo(Normalize("{\"" + field + "\":{\"_gte\":\"2026-12-20T23:00:00.0000000Z\",\"_lt\":\"2026-12-21T23:00:00.0000000Z\"}}")));
                 Assert.That(FilterCondition(new FancyColumnFilter(key, FancyColumnFilterOperator.Between, "2026-12-31", "2026-12-01")),
-                    Is.EqualTo(Normalize("{\"" + field + "\":{\"_gte\":\"2026-12-01\",\"_lt\":\"2027-01-01\"}}")));
+                    Is.EqualTo(Normalize("{\"" + field + "\":{\"_gte\":\"2026-11-30T23:00:00.0000000Z\",\"_lt\":\"2026-12-31T23:00:00.0000000Z\"}}")));
                 Assert.That(FilterCondition(new FancyColumnFilter(key, FancyColumnFilterOperator.IsEmpty, "", null)),
                     Is.EqualTo(Normalize("{\"_not\":{\"" + field + "\":{\"_is_null\":false}}}")));
+            });
+        }
+
+        /// <summary>The deadline is a calendar date without zone, so its days are compared as dates.</summary>
+        [Test]
+        public void Build_DeadlineFilter_ComparesCalendarDays()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kDeadline, FancyColumnFilterOperator.Equals, "2026-12-21", null)),
+                    Is.EqualTo(Normalize("""{"ticket_deadline":{"_gte":"2026-12-21","_lt":"2026-12-22"}}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kDeadline, FancyColumnFilterOperator.Between, "2026-12-31", "2026-12-01")),
+                    Is.EqualTo(Normalize("""{"ticket_deadline":{"_gte":"2026-12-01","_lt":"2027-01-01"}}""")));
+                Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kDeadline, FancyColumnFilterOperator.IsEmpty, "", null)),
+                    Is.EqualTo(Normalize("""{"_not":{"ticket_deadline":{"_is_null":false}}}""")));
             });
         }
 
@@ -196,6 +257,9 @@ namespace FWO.Test
         }
 
         [TestCase(10, 10)]
+        [TestCase(TicketOverviewQueryBuilder.kMaxPageSize, TicketOverviewQueryBuilder.kMaxPageSize)]
+        [TestCase(TicketOverviewQueryBuilder.kMaxPageSize + 1, TicketOverviewQueryBuilder.kMaxPageSize)]
+        [TestCase(int.MaxValue, TicketOverviewQueryBuilder.kMaxPageSize)]
         [TestCase(0, TicketOverviewQueryBuilder.kDefaultPageSize)]
         [TestCase(-5, TicketOverviewQueryBuilder.kDefaultPageSize)]
         public void PageSize_NeverAllowsLoadingAllTickets(int requestedPageSize, int expected)

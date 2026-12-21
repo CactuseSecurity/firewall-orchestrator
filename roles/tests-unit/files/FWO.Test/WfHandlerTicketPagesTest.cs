@@ -82,6 +82,21 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task LoadTicketPage_Cancelled_LoadsNoTickets()
+        {
+            WfDbAccessTicketPagesTest.TicketPageApiConnection apiConnection = new(WfDbAccessTicketPagesTest.CreateTickets(6));
+            WfHandler handler = CreateHandler(apiConnection, CreateUserConfig(Roles.Admin), [], restrict: true);
+
+            WfTicketPage page = await handler.LoadTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 4), new CancellationToken(true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Tickets, Is.Empty);
+                Assert.That(apiConnection.PageQueries, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task LoadTicketPage_WithoutAuthenticatedUser_ReportsTheFailure()
         {
             List<string> messages = [];

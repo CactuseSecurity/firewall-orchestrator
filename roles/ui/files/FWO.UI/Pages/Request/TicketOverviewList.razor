@@ -49,7 +49,7 @@
     public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
 
     private const int kColumnMinWidth = 80;
-    private static readonly IReadOnlyList<int> kPageSizeOptions = [10, TicketOverviewQueryBuilder.kDefaultPageSize, 50, 100];
+    private static readonly IReadOnlyList<int> kPageSizeOptions = [10, TicketOverviewQueryBuilder.kDefaultPageSize, 50, TicketOverviewQueryBuilder.kMaxPageSize];
     private static readonly IReadOnlyList<WfTicket> kNoTickets = [];
     private static readonly IReadOnlyList<FancyColumnFilterOperator> kExactFilterOperators = [FancyColumnFilterOperator.Equals, FancyColumnFilterOperator.NotEquals];
 
@@ -68,7 +68,8 @@
     protected override void OnInitialized()
     {
         tableTexts = FancyTableTextFactory.Create(userConfig);
-        loader = new TicketOverviewLoader(pageQuery => WfHandler.LoadTicketPage(pageQuery), where => WfHandler.CountTickets(where));
+        loader = new TicketOverviewLoader((pageQuery, cancellationToken) => WfHandler.LoadTicketPage(pageQuery, cancellationToken),
+            where => WfHandler.CountTickets(where));
         columns = BuildColumns();
     }
 
@@ -102,7 +103,8 @@
     {
         try
         {
-            TicketOverviewSettings settings = new(ShowClosedTickets, WfHandler.MasterStateMatrix.MinTicketCompleted, StateNames(), PriorityNames());
+            TicketOverviewSettings settings = new(ShowClosedTickets, WfHandler.MasterStateMatrix.MinTicketCompleted, StateNames(), PriorityNames(),
+                userConfig.DisplayZone());
             return await loader.Load(request, settings, WfHandler.TicketPagesAreUnfiltered, cancellationToken);
         }
         catch (Exception exception)

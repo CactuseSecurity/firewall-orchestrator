@@ -17,13 +17,15 @@ namespace FWO.Ui.Services
     /// <param name="ClosedFromState">Lowest state of a closed ticket: the end state of the last active workflow phase.</param>
     /// <param name="StateNames">Names of all states, used to resolve the state column filter.</param>
     /// <param name="PriorityNames">Names of the priorities by their number, used to resolve the priority column filter.</param>
+    /// <param name="DisplayZone">Zone the creation and completion times are shown in, so that their day filters match the shown days.</param>
     public sealed record TicketOverviewSettings(bool IncludeClosed, int ClosedFromState, IReadOnlyDictionary<int, string> StateNames,
-        IReadOnlyDictionary<int, string> PriorityNames);
+        IReadOnlyDictionary<int, string> PriorityNames, TimeZoneInfo DisplayZone);
 
     /// <summary>
     /// Translates the state of the ticket overview list (search, column filters, sort) into the where and order_by expressions
-    /// of the paged ticket query. All filters compare fields of the ticket itself or the user name of its requester, so
-    /// they stay fast on many tickets. Tickets in an end state are left out unless closed tickets are shown.
+    /// of the paged ticket query. All filters compare fields of the ticket itself or the user name of its requester (see
+    /// <see cref="TicketRequesterFilter"/>), so they stay fast on many tickets. Tickets in an end state are left out unless
+    /// closed tickets are shown.
     /// </summary>
     public static class TicketOverviewQueryBuilder
     {
@@ -48,6 +50,8 @@ namespace FWO.Ui.Services
 
         /// <summary>Page size of the overview, also used when a request has no positive page size.</summary>
         public const int kDefaultPageSize = 25;
+        /// <summary>Largest page size of the overview, also used when a request asks for a larger one.</summary>
+        public const int kMaxPageSize = 100;
 
         private const string kIdField = "id";
         private const string kStateIdField = "state_id";
@@ -58,6 +62,18 @@ namespace FWO.Ui.Services
 
         private static readonly Dictionary<string, object> kNoMatchCondition = new() { [kIdField] = new Dictionary<string, object> { ["_is_null"] = true } };
         private static readonly Dictionary<string, object> kDefaultOrder = new() { [kIdField] = kDescending };
+
+        /// <summary>
+        /// Ticket fields that may be null, by column key: "does not equal" and "does not contain" also match tickets without
+        /// value, e.g. "closed does not equal a day" the open tickets.
+        /// </summary>
+        private static readonly Dictionary<string, string> kNullableFields = new()
+        {
+            [kPreWorkflowReference] = kPreWorkflowReference,
+            [kPriority] = kPriorityField,
+            [kDeadline] = kDeadlineField,
+            [kClosed] = kClosedField
+        };
 
         /// <summary>
         /// Ticket fields the overview can be sorted by, by column key. The requester is not offered: sorting through a
@@ -76,12 +92,12 @@ namespace FWO.Ui.Services
         };
 
         /// <summary>
-        /// Returns the page size of a request: the default if it has no positive page size, as the overview must never
-        /// load all tickets at once.
+        /// Returns the page size of a request: the default if it has no positive page size and at most
+        /// <see cref="kMaxPageSize"/>, as the overview must never load all tickets at once, whatever page size it is sent.
         /// </summary>
         public static int PageSize(FancyItemsRequest request)
         {
-            return request.PageSize > 0 ? request.PageSize : kDefaultPageSize;
+            return request.PageSize > 0 ? Math.Min(request.PageSize, kMaxPageSize) : kDefaultPageSize;
         }
 
         /// <summary>
@@ -113,8 +129,8 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// The search matches the title, the requester's user name and the reference to a ticket from before the workflow
-        /// by "contains", and the id if the search text is a number.
+        /// The search matches the title, the requester (see <see cref="TicketRequesterFilter"/>) and the reference to a ticket
+        /// from before the workflow by "contains", and the id if the search text is a number.
         /// </summary>
         private static Dictionary<string, object>? SearchCondition(string? searchText)
         {
@@ -127,7 +143,7 @@ namespace FWO.Ui.Services
             List<object> alternatives =
             [
                 Field(kTitle, contains),
-                RequesterCondition(contains),
+                TicketRequesterFilter.Condition(FancyColumnFilterOperator.Contains, value),
                 Field(kPreWorkflowReference, contains)
             ];
             if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
@@ -158,15 +174,17 @@ namespace FWO.Ui.Services
             {
                 kId => IdCondition(positiveOperator, value),
                 kTitle or kPreWorkflowReference => Field(filter.Key, TextComparison(positiveOperator, value)),
-                kRequester => RequesterCondition(TextComparison(positiveOperator, value)),
+                kRequester => TicketRequesterFilter.Condition(positiveOperator, value),
                 kState => Field(kStateIdField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.StateNames))),
                 kPriority => Field(kPriorityField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.PriorityNames))),
-                kCreated => DateCondition(kCreatedField, positiveOperator, value, filter.ValueTo),
-                kDeadline => DateCondition(kDeadlineField, positiveOperator, value, filter.ValueTo),
-                kClosed => DateCondition(kClosedField, positiveOperator, value, filter.ValueTo),
+                kCreated => DateCondition(kCreatedField, positiveOperator, value, filter.ValueTo, settings.DisplayZone),
+                kDeadline => DateCondition(kDeadlineField, positiveOperator, value, filter.ValueTo, null),
+                kClosed => DateCondition(kClosedField, positiveOperator, value, filter.ValueTo, settings.DisplayZone),
                 _ => null
             };
-            return ApplyNegation(filter.Operator, positiveCondition);
+            return kNullableFields.TryGetValue(filter.Key, out string? nullableField)
+                ? ApplyNegationKeepingNulls(filter.Operator, positiveCondition, nullableField)
+                : ApplyNegation(filter.Operator, positiveCondition);
         }
 
         /// <summary>
@@ -187,22 +205,24 @@ namespace FWO.Ui.Services
         /// <summary>
         /// Compares the day of a date; "is empty" and "is not empty" check whether the ticket has the date.
         /// </summary>
-        private static Dictionary<string, object>? DateCondition(string field, FancyColumnFilterOperator positiveOperator, string value, string? valueTo)
+        /// <param name="field">The date field.</param>
+        /// <param name="positiveOperator">The operator; negated operators are applied by the caller.</param>
+        /// <param name="value">The day.</param>
+        /// <param name="valueTo">The last day of a "between" filter.</param>
+        /// <param name="instantZone">
+        /// For an instant (timestamptz) the zone its days are shown in; null for a calendar date (date), which has no zone.
+        /// </param>
+        private static Dictionary<string, object>? DateCondition(string field, FancyColumnFilterOperator positiveOperator, string value, string? valueTo,
+            TimeZoneInfo? instantZone)
         {
             if (positiveOperator == FancyColumnFilterOperator.IsNotEmpty)
             {
                 return Field(field, NotNull());
             }
-            Dictionary<string, object>? comparison = DayComparison(positiveOperator, value, valueTo);
+            Dictionary<string, object>? comparison = instantZone == null
+                ? DayComparison(positiveOperator, value, valueTo)
+                : InstantDayComparison(positiveOperator, value, valueTo, instantZone);
             return comparison == null ? null : Field(field, comparison);
-        }
-
-        /// <summary>
-        /// Compares the user name of the ticket's requester.
-        /// </summary>
-        private static Dictionary<string, object> RequesterCondition(Dictionary<string, object> comparison)
-        {
-            return Nested("uiuser", Field("uiuser_username", comparison));
         }
     }
 }

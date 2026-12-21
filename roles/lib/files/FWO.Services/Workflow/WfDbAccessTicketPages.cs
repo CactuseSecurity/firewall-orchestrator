@@ -6,7 +6,11 @@ namespace FWO.Services.Workflow
 {
     public partial class WfDbAccess
     {
-        /// <summary>Smallest number of tickets loaded at once while some of them may be filtered out.</summary>
+        /// <summary>
+        /// Smallest number of tickets loaded at once while some of them may be filtered out. After each batch that adds no
+        /// ticket to the page, the batch size doubles up to <see cref="kMaxTicketBatchSize"/>, so that a user who may see
+        /// only few tickets reaches them with few queries.
+        /// </summary>
         private const int kMinTicketBatchSize = 50;
         /// <summary>Largest number of tickets loaded at once.</summary>
         private const int kMaxTicketBatchSize = 500;
@@ -28,9 +32,12 @@ namespace FWO.Services.Workflow
         /// <param name="ownerTicketIds">
         /// The tickets registered for <paramref name="ownerIds"/>, if the caller has just loaded them; null to load them here.
         /// </param>
+        /// <param name="cancellationToken">
+        /// Stops loading further batches, e.g. when a newer request replaced this one; the page then ends where loading stopped.
+        /// </param>
         /// <returns>The page; an empty page without further tickets if loading failed.</returns>
         public async Task<WfTicketPage> FetchTicketPage(WfTicketPageQuery pageQuery, List<int>? ownerIds = null,
-            Func<WfTicket, bool>? ticketFilter = null, List<long>? ownerTicketIds = null)
+            Func<WfTicket, bool>? ticketFilter = null, List<long>? ownerTicketIds = null, CancellationToken cancellationToken = default)
         {
             int startOffset = Math.Max(pageQuery.StartOffset, 0);
             try
@@ -49,7 +56,7 @@ namespace FWO.Services.Workflow
 
                 TicketPageCollector collector = new(Math.Max(pageQuery.PageSize, 1));
                 TicketBatchFilter batchFilter = new(filtersByOwner, ownerIds, ticketFilter, ownerTicketIds);
-                WfTicketPage page = await CollectTicketPage(pageQuery, startOffset, collector, batchFilter);
+                WfTicketPage page = await CollectTicketPage(pageQuery, startOffset, collector, batchFilter, cancellationToken);
                 FinalizeTickets(page.Tickets, false);
                 return page;
             }
@@ -73,11 +80,11 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Loads batches of tickets from the start position on until the page is full, the tickets end or the batch limit is
-        /// reached with at least one ticket on the page.
+        /// Loads batches of tickets from the start position on until the page is full, the tickets end, the batch limit is
+        /// reached with at least one ticket on the page or loading is cancelled.
         /// </summary>
         private async Task<WfTicketPage> CollectTicketPage(WfTicketPageQuery pageQuery, int startOffset, TicketPageCollector collector,
-            TicketBatchFilter batchFilter)
+            TicketBatchFilter batchFilter, CancellationToken cancellationToken)
         {
             int batchSize = batchFilter.MayRemoveTickets
                 ? Math.Clamp(collector.PageSize * 2, kMinTicketBatchSize, kMaxTicketBatchSize)
@@ -87,9 +94,14 @@ namespace FWO.Services.Workflow
             int batchCount = 0;
             while (batchCount < kMaxTicketBatchesPerPage || collector.Count == 0)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return collector.InterruptedPage(offset);
+                }
                 List<WfTicket> batch = await ApiConnection.SendQueryAsync<List<WfTicket>>(ticketQuery,
                     new { where = pageQuery.Where, orderBy = pageQuery.OrderBy, limit = batchSize, offset });
                 List<WfTicket> visibleTickets = await FilterTicketBatch(batch, batchFilter);
+                int ticketsBefore = collector.Count;
                 if (collector.Add(batch, visibleTickets, offset))
                 {
                     return collector.FullPage();
@@ -98,6 +110,10 @@ namespace FWO.Services.Workflow
                 if (batch.Count < batchSize)
                 {
                     return collector.LastPage(offset);
+                }
+                if (batchFilter.MayRemoveTickets && collector.Count == ticketsBefore)
+                {
+                    batchSize = Math.Min(batchSize * 2, kMaxTicketBatchSize);
                 }
                 batchCount++;
             }

@@ -9,6 +9,7 @@ namespace FWO.Test
     internal class HasuraFilterExpressionsTest
     {
         private static readonly Dictionary<int, string> kNames = new() { [3] = "Done", [1] = "Draft", [2] = "" };
+        private static readonly TimeZoneInfo kBerlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
         [TestCase(FancyColumnFilterOperator.NotEquals, FancyColumnFilterOperator.Equals)]
         [TestCase(FancyColumnFilterOperator.NotContains, FancyColumnFilterOperator.Contains)]
@@ -71,6 +72,50 @@ namespace FWO.Test
         public void DayComparison_InvalidDays_AreIgnored(string value, string? valueTo)
         {
             Assert.That(HasuraFilterExpressions.DayComparison(FancyColumnFilterOperator.Between, value, valueTo), Is.Null);
+        }
+
+        [TestCase(FancyColumnFilterOperator.Equals, """{"_gte":"2026-12-20T23:00:00.0000000Z","_lt":"2026-12-21T23:00:00.0000000Z"}""")]
+        [TestCase(FancyColumnFilterOperator.GreaterThan, """{"_gte":"2026-12-21T23:00:00.0000000Z"}""")]
+        [TestCase(FancyColumnFilterOperator.LessThanOrEqual, """{"_lt":"2026-12-21T23:00:00.0000000Z"}""")]
+        [TestCase(FancyColumnFilterOperator.Contains, "null")]
+        public void InstantDayComparison_ComparesTheDaysOfTheZoneAsUtcInstants(FancyColumnFilterOperator filterOperator, string expected)
+        {
+            Assert.That(JsonSerializer.Serialize(HasuraFilterExpressions.InstantDayComparison(filterOperator, "2026-12-21", null, kBerlin)),
+                Is.EqualTo(expected));
+        }
+
+        /// <summary>On the day daylight saving time starts, the day of the zone has 23 hours.</summary>
+        [Test]
+        public void InstantDayComparison_DaylightSavingStart_EndsAtTheNextLocalMidnight()
+        {
+            Assert.That(JsonSerializer.Serialize(HasuraFilterExpressions.InstantDayComparison(FancyColumnFilterOperator.Equals, "2026-03-29", null, kBerlin)),
+                Is.EqualTo("""{"_gte":"2026-03-28T23:00:00.0000000Z","_lt":"2026-03-29T22:00:00.0000000Z"}"""));
+        }
+
+        [Test]
+        public void InstantDayComparison_FirstAndLastDay_UseInfiniteBounds()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(JsonSerializer.Serialize(HasuraFilterExpressions.InstantDayComparison(FancyColumnFilterOperator.Between, "0001-01-01", "9999-12-31", kBerlin)),
+                    Is.EqualTo("""{"_gte":"-infinity","_lt":"infinity"}"""));
+                Assert.That(HasuraFilterExpressions.InstantDayComparison(FancyColumnFilterOperator.Equals, "21.12.2026", null, kBerlin), Is.Null);
+            });
+        }
+
+        [TestCase(FancyColumnFilterOperator.NotEquals, """{"_or":[{"ref":{"_is_null":true}},{"_not":{"ref":{"_ilike":"x"}}}]}""")]
+        [TestCase(FancyColumnFilterOperator.NotContains, """{"_or":[{"ref":{"_is_null":true}},{"_not":{"ref":{"_ilike":"x"}}}]}""")]
+        [TestCase(FancyColumnFilterOperator.IsEmpty, """{"_not":{"ref":{"_ilike":"x"}}}""")]
+        [TestCase(FancyColumnFilterOperator.Equals, """{"ref":{"_ilike":"x"}}""")]
+        public void ApplyNegationKeepingNulls_NegatedComparisonsAlsoMatchNull(FancyColumnFilterOperator filterOperator, string expected)
+        {
+            Dictionary<string, object> condition = HasuraFilterExpressions.Field("ref", HasuraFilterExpressions.Comparison("_ilike", "x"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(JsonSerializer.Serialize(HasuraFilterExpressions.ApplyNegationKeepingNulls(filterOperator, condition, "ref")), Is.EqualTo(expected));
+                Assert.That(HasuraFilterExpressions.ApplyNegationKeepingNulls(filterOperator, null, "ref"), Is.Null);
+            });
         }
 
         [Test]

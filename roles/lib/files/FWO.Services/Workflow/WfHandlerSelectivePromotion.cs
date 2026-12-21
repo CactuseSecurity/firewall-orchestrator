@@ -478,16 +478,8 @@ namespace FWO.Services.Workflow
                     Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} would change a request task of its bundle or an approval the acting user cannot see; it is not promoted.");
                     continue;
                 }
-                bool hasImplTasks = reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0;
-                int taskTargetStateId = targetStateOf(reqTask);
-                if (!hasImplTasks && FollowsItsBundle(reqTask, storedTicket, targetStateOf, FrozenSet<long>.Empty))
-                {
-                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has no implementation tasks of its own; it follows those of its bundle.");
-                    continue;
-                }
-                int reqTaskPromotedCount = hasImplTasks
-                    ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, taskTargetStateId, exclusiveVisibilityGroupIds)
-                    : await PromoteManualReqTask(reqTask, taskTargetStateId, exclusiveVisibilityGroupIds, approvalComment);
+                int reqTaskPromotedCount = await PromoteManualTasksOf(reqTask, storedTicket, automatic.ImplTaskIds, targetStateOf,
+                    exclusiveVisibilityGroupIds, approvalComment);
                 if (reqTaskPromotedCount > 0)
                 {
                     plannedTasks.Add(reqTask);
@@ -497,6 +489,34 @@ namespace FWO.Services.Workflow
             // the request tasks promoted, or whose implementation tasks were promoted, are planned by the user, like with "all"
             await RecordPlanner(plannedTasks);
             return new(promotedCount, heldBackBeyondCaller);
+        }
+
+        /// <summary>
+        /// Promotes the tasks of a request task a person implements, see <see cref="PromoteManuallyImplementedTasks"/>: its
+        /// implementation tasks not provisioned automatically, or the request task itself if it has none, unless it follows
+        /// the implementation tasks of its bundle.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task in the scope of the promotion.</param>
+        /// <param name="storedTicket">Stored ticket; null if not read.</param>
+        /// <param name="automaticImplTaskIds">Implementation tasks provisioned automatically, which are not promoted.</param>
+        /// <param name="targetStateOf">State a request task is promoted into.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        /// <param name="approvalComment">Comment written to approvals decided by the promotion.</param>
+        /// <returns>The number of promoted tasks.</returns>
+        private async Task<int> PromoteManualTasksOf(WfReqTask reqTask, WfTicket? storedTicket, FrozenSet<long> automaticImplTaskIds,
+            Func<WfReqTask, int> targetStateOf, HashSet<int> exclusiveVisibilityGroupIds, string? approvalComment)
+        {
+            int targetStateId = targetStateOf(reqTask);
+            if (reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0)
+            {
+                return await PromoteManualImplTasks(reqTask, automaticImplTaskIds, targetStateId, exclusiveVisibilityGroupIds);
+            }
+            if (FollowsItsBundle(reqTask, storedTicket, targetStateOf, FrozenSet<long>.Empty))
+            {
+                Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has no implementation tasks of its own; it follows those of its bundle.");
+                return 0;
+            }
+            return await PromoteManualReqTask(reqTask, targetStateId, exclusiveVisibilityGroupIds, approvalComment);
         }
 
         /// <summary>Result of <see cref="PromoteManuallyImplementedTasks"/>.</summary>

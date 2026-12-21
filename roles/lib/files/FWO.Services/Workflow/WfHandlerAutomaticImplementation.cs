@@ -157,17 +157,9 @@ namespace FWO.Services.Workflow
             {
                 return 0;
             }
-            WfTicket? storedTicket;
-            try
-            {
-                // loaded after a state change, so that the history entry shows the stored state
-                storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
-            }
-            catch (Exception exception)
-            {
-                Log.WriteError(kAutomaticImplementationLogTitle, $"The automatic implementation of the tasks of ticket {ticketId} could not be marked.", exception);
-                return 0;
-            }
+            // loaded after a state change, so that the history entry shows the stored state; null if it cannot be read, then
+            // no mark is written, see WriteMark
+            WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ticketId);
             int written = 0;
             foreach ((WfImplTask implTask, bool automatic) in changes)
             {
@@ -263,27 +255,17 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Sets the stored group back on a loaded implementation task whose assignment was refused, so that the page does not
-        /// show a group that was not stored. A task that cannot be read keeps the group it has; this is only logged.
+        /// show a group that was not stored. A task that cannot be read keeps the group it has; the read reports its failure itself.
         /// </summary>
         /// <param name="implTask">The loaded implementation task the assign dialog changed.</param>
         private async Task RestoreStoredAssignedGroup(WfImplTask implTask)
         {
-            if (dbAcc == null)
-            {
-                return;
-            }
             long ticketId = implTask.TicketId > 0 ? implTask.TicketId : ActTicket.Id;
-            try
+            // the read reports its own failure and yields no ticket then
+            WfImplTask? storedTask = dbAcc != null ? StoredImplTask(await dbAcc.LoadPreviousTicket(ticketId), implTask.Id) : null;
+            if (storedTask != null)
             {
-                WfImplTask? storedTask = StoredImplTask(await dbAcc.LoadPreviousTicket(ticketId), implTask.Id);
-                if (storedTask != null)
-                {
-                    implTask.AssignedGroup = storedTask.AssignedGroup;
-                }
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning(kAutomaticImplementationLogTitle, $"The stored group of implementation task {implTask.Id} could not be read: {exception.Message}");
+                implTask.AssignedGroup = storedTask.AssignedGroup;
             }
         }
 
@@ -303,16 +285,8 @@ namespace FWO.Services.Workflow
             {
                 return false;
             }
-            WfTicket? storedTicket;
-            try
-            {
-                storedTicket = await dbAcc.LoadPreviousTicket(ActTicket.Id);
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning(kAutomaticImplementationLogTitle, $"Whether tasks of ticket {ActTicket.Id} are written automatically could not be read: {exception.Message}");
-                return false;
-            }
+            // null if it cannot be read, then the loaded tasks decide
+            WfTicket? storedTicket = await dbAcc.LoadPreviousTicket(ActTicket.Id);
             WfReqTask? reqTaskBeingWritten = reqTasks.FirstOrDefault(reqTask => StoredImplTasksOf(reqTask, storedTicket)
                 .Any(implTask => implTask.StateId < targetStateId && IsLeftToTheProvisioning(implTask)));
             if (reqTaskBeingWritten == null)

@@ -94,8 +94,40 @@ namespace FWO.Test
         public async Task Approval_ImplTaskTheUserCannotSee_IsWrittenOnlyWithoutAPerson([Values] ApprovalDecision decision, [Values] Caller caller)
         {
             Fixture fixture = new(caller, WorkflowPhases.approval, bundled: false);
-            WfReqTask reqTask = fixture.Ticket.Tasks.Single(task => task.Id == 1);
 
+            await Decide(fixture, decision);
+
+            bool expectWrite = caller is Caller.Job or Caller.StateEvent;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(fixture.DbApi.WrittenApprovals, expectWrite ? Does.Contain(kApprovalId) : Is.Empty);
+                Assert.That(fixture.DbApi.WrittenImplTasks.ContainsKey(kHiddenImplTaskId), Is.EqualTo(expectWrite));
+                Assert.That(fixture.Messages, expectWrite ? Is.Empty : Is.EqualTo(new[] { WfHandler.kPromotionBeyondCallerTextKey }));
+            }
+        }
+
+        /// <summary>
+        /// A person decides approval 7 of request task 1, whose implementation tasks the person can see: the approval is
+        /// decided and they follow their request task, in the UI and by a button alike.
+        /// </summary>
+        [Test]
+        public async Task Approval_ImplTasksTheUserCanSee_AreWritten([Values] ApprovalDecision decision, [Values(Caller.Ui, Caller.Button)] Caller caller)
+        {
+            Fixture fixture = new(caller, WorkflowPhases.approval, bundled: false, withHiddenImplTask: false);
+
+            await Decide(fixture, decision);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(fixture.DbApi.WrittenApprovals, Does.Contain(kApprovalId));
+                Assert.That(fixture.DbApi.WrittenImplTasks.Keys, Is.EquivalentTo(new long[] { 10, kHiddenImplTaskId }));
+                Assert.That(fixture.Messages, Is.Empty);
+            }
+        }
+
+        private static async Task Decide(Fixture fixture, ApprovalDecision decision)
+        {
+            WfReqTask reqTask = fixture.Ticket.Tasks.Single(task => task.Id == 1);
             await fixture.Run(async () =>
             {
                 WfApproval approval = reqTask.Approvals.Single();
@@ -108,14 +140,6 @@ namespace FWO.Test
                 await fixture.Handler.ApproveTask(new WfApproval { Id = kApprovalId, StateId = kApprovalTargetState });
                 return true;
             });
-
-            bool expectWrite = caller is Caller.Job or Caller.StateEvent;
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(fixture.DbApi.WrittenApprovals, expectWrite ? Does.Contain(kApprovalId) : Is.Empty);
-                Assert.That(fixture.DbApi.WrittenImplTasks.ContainsKey(kHiddenImplTaskId), Is.EqualTo(expectWrite));
-                Assert.That(fixture.Messages, expectWrite ? Is.Empty : Is.EqualTo(new[] { WfHandler.kPromotionBeyondCallerTextKey }));
-            }
         }
 
         /// <summary>
@@ -171,7 +195,7 @@ namespace FWO.Test
 
             private readonly Caller caller;
 
-            public Fixture(Caller caller, WorkflowPhases phase, bool bundled)
+            public Fixture(Caller caller, WorkflowPhases phase, bool bundled, bool withHiddenImplTask = true)
             {
                 this.caller = caller;
                 Handler = CreateHandler(CreateApi(), Messages, new(Phase: phase, VisibilityBased: true,
@@ -197,13 +221,16 @@ namespace FWO.Test
                     hiddenImplTaskId = kMemberHiddenImplTaskId;
                 }
                 WfImplTask hiddenImplTask = reqTasks.SelectMany(task => task.ImplementationTasks).Single(implTask => implTask.Id == hiddenImplTaskId);
-                hiddenImplTask.StateId = kHiddenState;
+                if (withHiddenImplTask)
+                {
+                    hiddenImplTask.StateId = kHiddenState;
+                }
                 if (phase == WorkflowPhases.approval)
                 {
                     reqTask1.Approvals.Add(new WfApproval { Id = kApprovalId, TaskId = 1, StateId = kPendingApprovalState });
                 }
                 List<WfReqTask> storedTasks = [.. reqTasks.Select(StoredCopyOf)];
-                if (caller == Caller.Ui)
+                if (caller == Caller.Ui && withHiddenImplTask)
                 {
                     // the UI leaves out what the person cannot see
                     reqTasks.Single(task => task.Id == hiddenImplTask.ReqTaskId).ImplementationTasks.Remove(hiddenImplTask);

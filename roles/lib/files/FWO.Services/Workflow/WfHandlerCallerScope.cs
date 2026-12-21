@@ -244,10 +244,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         private bool DecidesHiddenApproval(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds)
         {
-            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
-            {
-                return false;
-            }
+            StateMatrix reqTaskMatrix = ReqTaskMatrixOf(reqTask);
             HashSet<long> loadedIds = [.. reqTask.Approvals.Select(approval => approval.Id)];
             return PendingApprovalsToDecide(reqTask, storedTicket, targetStateId)
                 .Any(approval => !loadedIds.Contains(approval.Id) || !CanViewApproval(approval, reqTaskMatrix, exclusiveVisibilityGroupIds));
@@ -260,10 +257,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         private List<WfApproval> PendingApprovalsToDecide(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId)
         {
-            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
-            {
-                return [];
-            }
+            StateMatrix reqTaskMatrix = ReqTaskMatrixOf(reqTask);
             HashSet<long> loadedIds = [.. reqTask.Approvals.Select(approval => approval.Id)];
             IEnumerable<WfApproval> storedApprovals = StoredVersion(storedTicket, reqTask)?.Approvals.Where(approval => !loadedIds.Contains(approval.Id)) ?? [];
             return GetApprovalsToUpdate([.. reqTask.Approvals, .. storedApprovals], reqTaskMatrix, Math.Max(reqTask.StateId, targetStateId));
@@ -340,11 +334,8 @@ namespace FWO.Services.Workflow
                 return false;
             }
             List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
-            List<WfReqTask> bundledTasks = GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling);
-            if (!bundledTasks.Exists(task => task.Id == reqTask.Id))
-            {
-                bundledTasks.Add(reqTask);
-            }
+            List<WfReqTask> bundledTasks = [reqTask, .. GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling)
+                .Where(task => task.Id != reqTask.Id)];
             return bundledTasks.Any(bundledTask => WritesHiddenImplTask(bundledTask, storedTicket, exclusiveVisibilityGroupIds,
                 implTask => implTask.StateId < Math.Max(bundledTask.StateId, targetStateId)));
         }
@@ -434,36 +425,25 @@ namespace FWO.Services.Workflow
         /// </summary>
         private int ReqTaskStateAfterImplTaskPromotion(WfReqTask reqTask, long implTaskId, int targetStateId, WfTicket? storedTicket)
         {
-            List<WfImplTask> implTasks = AllImplTasksOf(reqTask, storedTicket);
-            List<int> implTaskStates = [.. implTasks.Select(implTask => implTask.Id == implTaskId ? targetStateId : implTask.StateId)];
-            if (!implTasks.Any(implTask => implTask.Id == implTaskId))
-            {
-                implTaskStates.Add(targetStateId);
-            }
+            List<int> implTaskStates = [.. AllImplTasksOf(reqTask, storedTicket).Where(implTask => implTask.Id != implTaskId)
+                .Select(implTask => implTask.StateId), targetStateId];
             int derivedStateId = ActStateMatrix.getDerivedStateFromSubStates(implTaskStates);
             return FinishesBeforeItsWrittenTask(reqTask, derivedStateId, storedTicket) ? reqTask.StateId : derivedStateId;
         }
 
         /// <summary>
         /// Reads the stored active ticket for the check of the caller's scope; null if there is no database access or it
-        /// cannot be read, then the loaded tasks decide.
+        /// cannot be read (the read reports its failure itself), then the loaded tasks decide.
         /// </summary>
         private async Task<WfTicket?> LoadStoredTicketForCallerScope()
         {
-            if (dbAcc == null)
-            {
-                return null;
-            }
-            try
-            {
-                return await dbAcc.LoadPreviousTicket(ActTicket.Id);
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning(kCallerScopeLogTitle, $"The tasks of ticket {ActTicket.Id} are checked as loaded, as the stored ones could not " +
-                    $"be read: {exception.Message}");
-                return null;
-            }
+            return dbAcc != null ? await dbAcc.LoadPreviousTicket(ActTicket.Id) : null;
+        }
+
+        /// <summary>The state matrix of the task type of the request task; the active one for an unknown task type.</summary>
+        private StateMatrix ReqTaskMatrixOf(WfReqTask reqTask)
+        {
+            return stateMatrixDict.Matrices.GetValueOrDefault(reqTask.TaskType) ?? ActStateMatrix;
         }
     }
 }

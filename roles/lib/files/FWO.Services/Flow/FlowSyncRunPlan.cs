@@ -1,7 +1,7 @@
 using FWO.Data;
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// What a flow sync run works on.
@@ -32,9 +32,6 @@ namespace FWO.Services
         /// <summary>Managements to synchronize, in the order of synchronization.</summary>
         public List<int> ManagementIdsToSync { get; private init; } = [];
 
-        /// <summary>True if flow object names are taken from the configured management ranking.</summary>
-        public bool UseManagementNamesForFlow { get; private init; }
-
         /// <summary>True if the run has nothing to do.</summary>
         public bool IsEmpty => ManagementIdsToSync.Count == 0;
 
@@ -45,9 +42,8 @@ namespace FWO.Services
         /// <param name="pendingImports">Imports whose flow sync is pending.</param>
         /// <param name="requestedManagementIds">Managements with a due re-sync request.</param>
         /// <param name="superMgmMappings">Sub-managements per super-management.</param>
-        /// <param name="managementRankingConfig">Configured management ranking for flow object names.</param>
         public static FlowSyncRunPlan Build(FlowSyncRunMode mode, IEnumerable<ImportControl> pendingImports, IEnumerable<int> requestedManagementIds,
-            IEnumerable<SuperMgmToMgmsMapping> superMgmMappings, string managementRankingConfig)
+            IEnumerable<SuperMgmToMgmsMapping> superMgmMappings)
         {
             List<int> requestedIds = [.. requestedManagementIds.Distinct()];
             List<(int MgmId, long MaxImportId)> pendingImportsByManagement = [.. pendingImports
@@ -62,36 +58,26 @@ namespace FWO.Services
                 .Concat(directManagementIds.SelectMany(mgmId => superMgmToSubMgmIds.GetValueOrDefault(mgmId, [])))
                 .Distinct()];
 
-            List<int> configuredRanking = FlowNamingHelper.ParseManagementRanking(managementRankingConfig);
-            bool useManagementNamesForFlow = configuredRanking.Count > 0;
-            managementIdsToSync = OrderManagements(managementIdsToSync, configuredRanking, superMgmToSubMgmIds);
+            managementIdsToSync = OrderManagements(managementIdsToSync, superMgmToSubMgmIds);
 
             return new FlowSyncRunPlan
             {
                 PendingImportsByManagement = pendingImportsByManagement,
                 RequestedManagementIds = requestedIds,
                 SuperMgmToSubMgmIds = superMgmToSubMgmIds,
-                ManagementIdsToSync = managementIdsToSync,
-                UseManagementNamesForFlow = useManagementNamesForFlow
+                ManagementIdsToSync = managementIdsToSync
             };
         }
 
         /// <summary>
-        /// Orders the managements by the configured naming ranking, if any, and synchronizes sub-managements last.
+        /// Synchronizes sub-managements after all other managements, so that the flow objects of the global objects of
+        /// their super-management exist. The naming ranking does not influence the order: flow objects are named after
+        /// all managements of the run are synchronized (<see cref="FlowNaming"/>).
         /// </summary>
-        private static List<int> OrderManagements(List<int> managementIds, List<int> configuredRanking, Dictionary<int, List<int>> superMgmToSubMgmIds)
+        private static List<int> OrderManagements(List<int> managementIds, Dictionary<int, List<int>> superMgmToSubMgmIds)
         {
             HashSet<int> allSubManagementIds = [.. superMgmToSubMgmIds.Values.SelectMany(subMgmIds => subMgmIds)];
-            List<int> ordered = managementIds;
-            if (configuredRanking.Count > 0)
-            {
-                List<int> preferredRanking = FlowNamingHelper.NormalizeManagementRanking(configuredRanking, managementIds);
-                Dictionary<int, int> rankingPositions = preferredRanking
-                    .Select((managementId, index) => new { managementId, index })
-                    .ToDictionary(item => item.managementId, item => item.index);
-                ordered = [.. ordered.OrderBy(mgmId => rankingPositions.GetValueOrDefault(mgmId, int.MaxValue))];
-            }
-            return [.. ordered.OrderBy(allSubManagementIds.Contains)];
+            return [.. managementIds.OrderBy(allSubManagementIds.Contains)];
         }
     }
 }

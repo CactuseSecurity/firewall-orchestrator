@@ -80,7 +80,7 @@ namespace FWO.Middleware.Server
         {
             /// <summary>Rule changes report.</summary>
             RuleChanges,
-            /// <summary>NAT changes report, as the imports only contain NAT rule changes and no NAT rule change notification is configured.</summary>
+            /// <summary>NAT changes report, as the imports only contain NAT rule changes and no NAT rule change notification resolved a recipient.</summary>
             NatChanges,
             /// <summary>No rule change notification, as the imports only contain NAT rule changes, which the NAT rule change notifications report.</summary>
             None
@@ -167,8 +167,9 @@ namespace FWO.Middleware.Server
         /// Sends the rule change notifications and the NAT rule change notifications for the imports found and marks the imports as notified.
         /// NAT rule change notifications are only sent if the NAT changes report contains changes of NAT rules or of the objects
         /// used in them (or could not be generated). If the imports only contain NAT rule changes, these are reported by the
-        /// NAT rule change notifications only; without NAT rule change notifications, the rule change notifications carry
-        /// the NAT changes report instead of the empty rule changes report.
+        /// NAT rule change notifications only; if no NAT rule change notification is configured or none of them resolved a
+        /// recipient, the rule change notifications carry the NAT changes report instead of the empty rule changes report.
+        /// The NAT rule change notifications are therefore sent first.
         /// </summary>
         /// <param name="ruleChangeNotificationService">Notification service holding the rule change notifications.</param>
         /// <param name="natChangeNotificationService">Notification service holding the NAT rule change notifications.</param>
@@ -194,14 +195,19 @@ namespace FWO.Middleware.Server
             }
             // last checkpoint: once the first notification is sent, all of them are sent and the imports marked as notified
             cancellationToken.ThrowIfCancellationRequested();
-            if (notifyRuleChanges)
-            {
-                await SendRuleChangeNotifications(ruleChangeNotificationService, natChangeNotificationsConfigured);
-            }
+            bool natChangeNotificationsResolvedRecipients = false;
             if (natChangeNotificationsConfigured && HasNatChangesToNotify(natChangeReport))
             {
                 string natBody = natChangeReport != null ? CreateNatChangesBody(natChangeReport) : CreateBody();
-                await SendNotifications(natChangeNotificationService, natBody, natChangeReport);
+                natChangeNotificationsResolvedRecipients = await SendNotifications(natChangeNotificationService, natBody, natChangeReport);
+                if (!natChangeNotificationsResolvedRecipients)
+                {
+                    Log.WriteWarning(LogMessageTitle, "No NAT rule change notification resolved a recipient. NAT rule changes only are reported by the rule change notifications.");
+                }
+            }
+            if (notifyRuleChanges)
+            {
+                await SendRuleChangeNotifications(ruleChangeNotificationService, natChangeNotificationsResolvedRecipients);
             }
             await SetImportsNotified();
         }
@@ -233,10 +239,10 @@ namespace FWO.Middleware.Server
         /// Sends the rule change notifications with the content chosen by <see cref="ChooseRuleChangeNotificationContent"/>.
         /// </summary>
         /// <param name="ruleChangeNotificationService">Notification service holding the rule change notifications.</param>
-        /// <param name="natChangeNotificationsConfigured">True if NAT rule change notifications are configured.</param>
-        private async Task SendRuleChangeNotifications(NotificationService ruleChangeNotificationService, bool natChangeNotificationsConfigured)
+        /// <param name="natChangeNotificationsResolvedRecipients">True if at least one NAT rule change notification resolved a recipient.</param>
+        private async Task SendRuleChangeNotifications(NotificationService ruleChangeNotificationService, bool natChangeNotificationsResolvedRecipients)
         {
-            switch (ChooseRuleChangeNotificationContent(changeReport, natChangeReport, natChangeNotificationsConfigured))
+            switch (ChooseRuleChangeNotificationContent(changeReport, natChangeReport, natChangeNotificationsResolvedRecipients))
             {
                 case RuleChangeNotificationContent.NatChanges when natChangeReport != null:
                     await SendNotifications(ruleChangeNotificationService, CreateNatChangesBody(natChangeReport), natChangeReport);
@@ -252,21 +258,23 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Chooses the content of the rule change notifications. Imports with NAT rule changes only are reported by the
-        /// NAT rule change notifications, so that they are not notified twice. Without NAT rule change notifications,
-        /// the empty rule changes report is replaced by the NAT changes report.
+        /// NAT rule change notifications, so that they are not notified twice. If no NAT rule change notification is configured
+        /// or none of them resolved a recipient, the empty rule changes report is replaced by the NAT changes report, so that
+        /// the changes are not lost.
         /// </summary>
         /// <param name="changeReport">Generated rule changes report or null if it was not needed or its generation failed.</param>
         /// <param name="natReport">Generated NAT changes report or null if it was not needed or its generation failed.</param>
-        /// <param name="natChangeNotificationsConfigured">True if NAT rule change notifications are configured.</param>
+        /// <param name="natChangeNotificationsResolvedRecipients">True if at least one NAT rule change notification resolved a recipient
+        /// (also if it only logs the notification).</param>
         /// <returns>Content of the rule change notifications.</returns>
         private static RuleChangeNotificationContent ChooseRuleChangeNotificationContent(ReportBase? changeReport, ReportBase? natReport,
-            bool natChangeNotificationsConfigured)
+            bool natChangeNotificationsResolvedRecipients)
         {
             if (!ImportsContainOnlyNatChanges(changeReport, natReport))
             {
                 return RuleChangeNotificationContent.RuleChanges;
             }
-            return natChangeNotificationsConfigured ? RuleChangeNotificationContent.None : RuleChangeNotificationContent.NatChanges;
+            return natChangeNotificationsResolvedRecipients ? RuleChangeNotificationContent.None : RuleChangeNotificationContent.NatChanges;
         }
 
         /// <summary>
@@ -301,17 +309,27 @@ namespace FWO.Middleware.Server
             return (management.ObjectChanges?.Length ?? 0) + (management.ServiceChanges?.Length ?? 0) + (management.UserChanges?.Length ?? 0);
         }
 
-        private static async Task SendNotifications(NotificationService notificationService, string body, ReportBase? report)
+        /// <summary>
+        /// Sends all notifications of the notification service and updates their last sent date.
+        /// </summary>
+        /// <param name="notificationService">Notification service holding the notifications to send.</param>
+        /// <param name="body">Body of the notifications.</param>
+        /// <param name="report">Report to send with the notifications, if any.</param>
+        /// <returns>True if at least one notification resolved a recipient, also if it was then only logged or its delivery failed.</returns>
+        private static async Task<bool> SendNotifications(NotificationService notificationService, string body, ReportBase? report)
         {
             if (notificationService.Notifications.Count == 0)
             {
-                return;
+                return false;
             }
+            bool recipientsResolved = false;
             foreach (FwoNotification notification in notificationService.Notifications)
             {
-                await notificationService.SendNotification(notification, null, body, report);
+                NotificationDeliveryResult result = await notificationService.SendNotificationWithResult(notification, null, body, report);
+                recipientsResolved |= result != NotificationDeliveryResult.NoRecipients;
             }
             await notificationService.UpdateNotificationsLastSent();
+            return recipientsResolved;
         }
 
         /// <summary>

@@ -444,7 +444,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Imports with NAT rule changes only must not be reported by both the rule change and the NAT rule change notifications.
+        /// Imports with NAT rule changes only must not be reported by both the rule change and the NAT rule change notifications,
+        /// but by the rule change notifications if no NAT rule change notification resolved a recipient.
         /// </summary>
         [TestCase(false, false, true, "RuleChanges")]
         [TestCase(false, false, false, "RuleChanges")]
@@ -453,25 +454,25 @@ namespace FWO.Test
         [TestCase(true, true, false, "NatChanges")]
         [TestCase(true, true, true, "None")]
         public void ChooseRuleChangeNotificationContent_ReportsNatOnlyChangesOnce(bool ruleChangesReportEmpty, bool natReportHasChanges,
-            bool natChangeNotificationsConfigured, string expectedContent)
+            bool natChangeNotificationsResolvedRecipients, string expectedContent)
         {
             ReportChanges changeReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = ruleChangesReportEmpty ? [] : [new RuleChange()] });
             ReportChanges natReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = natReportHasChanges ? [new RuleChange()] : [] });
 
-            object content = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", changeReport, natReport, natChangeNotificationsConfigured);
+            object content = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", changeReport, natReport, natChangeNotificationsResolvedRecipients);
 
             Assert.That(content.ToString(), Is.EqualTo(expectedContent));
         }
 
         [TestCase(true)]
         [TestCase(false)]
-        public void ChooseRuleChangeNotificationContent_MissingReport_KeepsRuleChanges(bool natChangeNotificationsConfigured)
+        public void ChooseRuleChangeNotificationContent_MissingReport_KeepsRuleChanges(bool natChangeNotificationsResolvedRecipients)
         {
             ReportChanges emptyReport = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [] });
             ReportChanges natChanges = CreateNatChangesReport(new ManagementReport { Id = 1, RuleChanges = [new RuleChange()] });
 
-            object missingChangeReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", null, natChanges, natChangeNotificationsConfigured);
-            object missingNatReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", emptyReport, null, natChangeNotificationsConfigured);
+            object missingChangeReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", null, natChanges, natChangeNotificationsResolvedRecipients);
+            object missingNatReport = InvokePrivateStatic<object>("ChooseRuleChangeNotificationContent", emptyReport, null, natChangeNotificationsResolvedRecipients);
 
             Assert.Multiple(() =>
             {
@@ -517,9 +518,35 @@ namespace FWO.Test
 
         /// <summary>
         /// Imports with NAT rule changes only are reported by the NAT rule change notifications only, not by both.
+        /// This also applies to NAT rule change notifications that are only logged.
         /// </summary>
         [Test]
         public async Task Run_NatOnlyChangesWithNatNotifications_SendsOnlyNatChangeNotifications()
+        {
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
+                [CreateLogOnlyNotificationWithRecipient(kNatNotificationId)],
+                ruleChanges: 0, natRuleChanges: 1);
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.NatChangesReportQueries, Is.EqualTo(1));
+                Assert.That(apiConnection.LoggedNotificationIds, Is.EqualTo(new List<int> { kNatNotificationId }), "the NAT rule change notification resolved its recipient");
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId }), "NAT-only changes are notified once");
+                Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// If no NAT rule change notification resolves a recipient, imports with NAT rule changes only are reported by the
+        /// rule change notifications, as otherwise nobody would hear of them.
+        /// </summary>
+        [Test]
+        public async Task Run_NatOnlyChangesWithNatNotificationsWithoutRecipients_RuleChangeNotificationsAreSent()
         {
             ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
                 [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
@@ -533,9 +560,29 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
                 Assert.That(apiConnection.NatChangesReportQueries, Is.EqualTo(1));
-                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId }), "NAT-only changes are notified once");
+                Assert.That(apiConnection.LoggedNotificationIds, Is.Empty);
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId, kRuleNotificationId }),
+                    "the rule change notifications take over the NAT-only changes");
                 Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
             });
+        }
+
+        /// <summary>
+        /// One NAT rule change notification with a recipient is enough for the NAT-only changes to reach someone.
+        /// </summary>
+        [Test]
+        public async Task Run_NatOnlyChangesWithOneNatNotificationResolvingRecipients_SendsOnlyNatChangeNotifications()
+        {
+            const int natNotificationWithoutRecipientsId = 3;
+            ImportChangeNotifierTestApiConn apiConnection = CreateApiConnectionWithReports(
+                [CreateNotification(kRuleNotificationId, NotificationLayout.HtmlInBody)],
+                [CreateNotification(natNotificationWithoutRecipientsId, NotificationLayout.HtmlInBody), CreateLogOnlyNotificationWithRecipient(kNatNotificationId)],
+                ruleChanges: 0, natRuleChanges: 1);
+            ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
+
+            await notifier.Run();
+
+            Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EquivalentTo([natNotificationWithoutRecipientsId, kNatNotificationId]));
         }
 
         /// <summary>
@@ -559,7 +606,7 @@ namespace FWO.Test
             });
         }
 
-        [TestCase(true, true, 1, 1, new[] { kRuleNotificationId, kNatNotificationId }, TestName = "Run_RuleAndNatChanges_SendsBothNotifications")]
+        [TestCase(true, true, 1, 1, new[] { kNatNotificationId, kRuleNotificationId }, TestName = "Run_RuleAndNatChanges_SendsBothNotifications")]
         [TestCase(true, true, 1, 0, new[] { kRuleNotificationId }, TestName = "Run_NoNatChanges_SendsOnlyRuleChangeNotifications")]
         [TestCase(false, true, 1, 1, new[] { kNatNotificationId }, TestName = "Run_OnlyNatNotificationsConfigured_SendsNatChangeNotifications")]
         [TestCase(true, false, 1, 1, new[] { kRuleNotificationId }, TestName = "Run_OnlyRuleNotificationsConfigured_SendsRuleChangeNotifications")]
@@ -601,7 +648,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.DevicesQueryCalls, Is.EqualTo(2), "generation of both reports is attempted");
-                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId, kRuleNotificationId }));
                 Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
             });
         }
@@ -630,7 +677,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConnection.ChangesReportQueries, Is.EqualTo(1));
-                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kRuleNotificationId, kNatNotificationId }));
+                Assert.That(apiConnection.NotificationIdsMarkedSent, Is.EqualTo(new List<int> { kNatNotificationId, kRuleNotificationId }));
                 Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(1));
             });
         }
@@ -694,6 +741,18 @@ namespace FWO.Test
         private static FwoNotification CreateNotification(int id, NotificationLayout layout)
         {
             return new FwoNotification { Id = id, Layout = layout, EmailSubject = $"notification {id}" };
+        }
+
+        /// <summary>
+        /// Creates a notification that resolves a recipient and is only logged, so that no email is sent in the test.
+        /// </summary>
+        private static FwoNotification CreateLogOnlyNotificationWithRecipient(int id)
+        {
+            FwoNotification notification = CreateNotification(id, NotificationLayout.SimpleText);
+            notification.RecipientTo = EmailRecipientOption.OtherAddresses;
+            notification.EmailAddressTo = "nat-team@example.com";
+            notification.Logging = NotificationLoggingMode.LogOnly;
+            return notification;
         }
 
         [Test]
@@ -843,6 +902,7 @@ namespace FWO.Test
             public int ChangesReportQueries { get; private set; }
             public int NatChangesReportQueries { get; private set; }
             public List<int> NotificationIdsMarkedSent { get; } = [];
+            public List<int> LoggedNotificationIds { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
@@ -884,6 +944,18 @@ namespace FWO.Test
                 {
                     ++LdapQueryCalls;
                     return Task.FromResult((QueryResponseType)(object)new List<Ldap>());
+                }
+
+                if (query == NotificationQueries.insertNotificationLog)
+                {
+                    List<NotificationLogInsertEntry> entries = (List<NotificationLogInsertEntry>)variables!.GetType().GetProperty("entries")!.GetValue(variables)!;
+                    LoggedNotificationIds.AddRange(entries.Select(entry => entry.NotificationId));
+                    return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper { ReturnIds = [new ReturnId { Id = LoggedNotificationIds.Count }] });
+                }
+
+                if (query == NotificationQueries.updateNotificationLog)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 1 });
                 }
 
                 if (query == NotificationQueries.updateNotificationsLastSent)

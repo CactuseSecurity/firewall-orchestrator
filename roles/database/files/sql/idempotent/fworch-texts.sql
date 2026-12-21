@@ -8687,6 +8687,8 @@ INSERT INTO txt VALUES ('H5484a', 'German',  'Benachrichtigungen &uuml;ber NAT-R
     Enthalten die Importe nur NAT-Regel&auml;nderungen, werden sie nur &uuml;ber diese Benachrichtigungen gemeldet und nicht zus&auml;tzlich &uuml;ber die &Auml;nderungsbenachrichtigungen.
     Das gilt auch, wenn die aktiven Benachrichtigungen hier die Protokollierung &quot;Nur protokollieren&quot; haben: Die NAT-Regel&auml;nderungen werden dann nur protokolliert und es wird keine Email versendet.
     Inaktive Benachrichtigungen werden dabei nicht ber&uuml;cksichtigt.
+    L&ouml;st keine der aktiven Benachrichtigungen hier einen Empf&auml;nger auf (z.B. weil die konfigurierten Verantwortlichen keine Email-Adresse haben),
+    melden stattdessen die &Auml;nderungsbenachrichtigungen die NAT-Regel&auml;nderungen, mit der Anzahl der NAT-Regel&auml;nderungen je Management und je nach Typ mit dem Changes: NAT Report.
     Ist hier keine aktive Benachrichtigung angelegt und hat mindestens eine &Auml;nderungsbenachrichtigung einen Report (Html in Email oder als Anhang),
     enthalten die &Auml;nderungsbenachrichtigungen in diesem Fall den Changes: NAT Report und die Anzahl der NAT-Regel&auml;nderungen je Management.
     Sind alle &Auml;nderungsbenachrichtigungen vom Typ &quot;Einfacher Text (kein Report)&quot;, enthalten sie wie sonst die Anzahl der &Auml;nderungen je Management.
@@ -8699,6 +8701,8 @@ INSERT INTO txt VALUES ('H5484a', 'English', 'NAT rule change notifications: If 
     If the imports only contain NAT rule changes, these are only reported by these notifications and not additionally by the change notifications.
     This also applies if the active notifications here have the logging option &quot;Log only&quot;: the NAT rule changes are then only logged and no email is sent.
     Inactive notifications are not taken into account.
+    If none of the active notifications here resolves a recipient (e.g. because the configured responsibles have no email address),
+    the change notifications report the NAT rule changes instead, with the number of NAT rule changes per management and, depending on their type, the Changes: NAT report.
     If no active notification is defined here and at least one change notification has a report (Html in email body or as attachment),
     the change notifications carry the Changes: NAT report and the number of NAT rule changes per management in this case.
     If all change notifications are of type &quot;Simple Text (no Report)&quot;, they contain the number of changes per management as usual.

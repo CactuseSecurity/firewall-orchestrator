@@ -347,5 +347,23 @@ namespace FWO.Services.Workflow
                 && stateMatrixDict.Matrices.TryGetValue(implTask.TaskType, out StateMatrix? implTaskMatrix)
                 && implTask.StateId < implTaskMatrix.ImplementationLowestEndState;
         }
+
+        /// <summary>
+        /// Whether the state derived from the implementation tasks would finish the request task while the provisioning is
+        /// still writing one of them below that state: a matrix may derive a finished state from implementation tasks in work
+        /// (see <see cref="StateMatrix.DerivedStates"/>), e.g. when a person has finished the other tasks. The stored tasks
+        /// decide, as the provisioning may have marked a task since it was loaded.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="derivedStateId">State derived from its implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
+        private bool FinishesBeforeItsWrittenTask(WfReqTask reqTask, int derivedStateId, WfTicket? storedTicket)
+        {
+            StateMatrix reqTaskMatrix = stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? configuredMatrix)
+                ? configuredMatrix
+                : ActStateMatrix;
+            return derivedStateId >= reqTaskMatrix.ImplementationLowestEndState && derivedStateId > reqTask.StateId
+                && StoredImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < derivedStateId && IsBeingImplementedAutomatically(implTask));
+        }
     }
 }

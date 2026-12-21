@@ -11,8 +11,12 @@ namespace FWO.Services.Workflow
     /// nor through one of its implementation tasks, if that would decide an approval the person cannot see, or move a request
     /// task of its bundle the person cannot see that has implementation tasks of its own. A request task of the bundle
     /// without implementation tasks of its own only follows the bundle (see <see cref="CreateMergedBundleRequestTask"/>), so
-    /// it follows in its state also where the person cannot see it, see <see cref="HiddenFollowersOf"/>. Jobs and the actions
-    /// of state events move all tasks.
+    /// it follows in its state also where the person cannot see it, see <see cref="HiddenFollowersOf"/>. Implementation tasks
+    /// following their request task are not written either where the person cannot see them: a promotion in the planning or
+    /// the decision of an approval that would write one is refused (see <see cref="UpgradesHiddenImplTasks"/>,
+    /// <see cref="RefusesApprovalBeyondCaller"/>), and any other such write keeps them as they are (see
+    /// <see cref="ImplTasksWritableForCaller"/>). This holds in the UI and for configured buttons executed for the person in
+    /// the middleware alike. Jobs and the actions of state events move all tasks.
     /// </summary>
     public partial class WfHandler
     {
@@ -280,12 +284,13 @@ namespace FWO.Services.Workflow
             }
             WfTicket? storedTicket = await LoadStoredTicketForCallerScope();
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(GetBundledRequestTasks(reqTask));
-            if (!ChangesBeyondCaller(reqTask, storedTicket, _ => targetStateId, exclusiveVisibilityGroupIds))
+            if (!ChangesBeyondCaller(reqTask, storedTicket, _ => targetStateId, exclusiveVisibilityGroupIds)
+                && !UpgradesHiddenImplTasks(reqTask, storedTicket, targetStateId, exclusiveVisibilityGroupIds))
             {
                 return false;
             }
             Log.WriteInfo(kCallerScopeLogTitle, $"Request task {reqTask.Id} is not promoted to state {targetStateId}: it would change a request " +
-                "task of its bundle or an approval the acting user cannot see.");
+                "task of its bundle, an implementation task or an approval the acting user cannot see.");
             ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id, kPromotionBeyondCallerTextKey);
             return true;
         }
@@ -316,6 +321,111 @@ namespace FWO.Services.Workflow
                 $"{ActReqTask.Id} would change a request task of its bundle or an approval the acting user cannot see.");
             ReportNothingToPromote(WfObjectScopes.ImplementationTask, implTask.Id, kPromotionBeyondCallerTextKey);
             return true;
+        }
+
+        /// <summary>
+        /// Whether a promotion of the request task in the planning would write an implementation task the person cannot see:
+        /// there the implementation tasks of the request task and of the request tasks of its bundle follow their request
+        /// task up to its state (see <see cref="UpgradeImplTaskStatesToReqTask"/>), also of a request task of the bundle
+        /// already further along.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task to promote.</param>
+        /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
+        /// <param name="targetStateId">Target state of the request task, which its bundle follows.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        private bool UpgradesHiddenImplTasks(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (Phase != WorkflowPhases.planning)
+            {
+                return false;
+            }
+            List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
+            List<WfReqTask> bundledTasks = GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling);
+            if (!bundledTasks.Exists(task => task.Id == reqTask.Id))
+            {
+                bundledTasks.Add(reqTask);
+            }
+            return bundledTasks.Any(bundledTask => WritesHiddenImplTask(bundledTask, storedTicket, exclusiveVisibilityGroupIds,
+                implTask => implTask.StateId < Math.Max(bundledTask.StateId, targetStateId)));
+        }
+
+        /// <summary>
+        /// Whether a person deciding the active approval of the active request task would write an implementation task the
+        /// person cannot see: the request task follows its approvals and all its implementation tasks are set to its state,
+        /// see <see cref="UpdateActReqTaskStateFromApprovals"/>. The person is told.
+        /// </summary>
+        /// <param name="approval">The active approval.</param>
+        /// <param name="targetStateId">State the approval is set to.</param>
+        /// <returns>True if the decision is refused.</returns>
+        private async Task<bool> RefusesApprovalBeyondCaller(WfApproval approval, int targetStateId)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return false;
+            }
+            WfTicket? storedTicket = await LoadStoredTicketForCallerScope();
+            List<int> approvalStates = [.. ActReqTask.Approvals.Select(candidate => candidate.Id == approval.Id ? targetStateId : candidate.StateId)];
+            int derivedStateId = approvalStates.Count > 0 ? ActStateMatrix.getDerivedStateFromSubStates(approvalStates) : ActReqTask.StateId;
+            int reqTaskStateId = Math.Max(derivedStateId, ActReqTask.StateId);
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck([ActReqTask]);
+            if (!WritesHiddenImplTask(ActReqTask, storedTicket, exclusiveVisibilityGroupIds, implTask => implTask.StateId != reqTaskStateId))
+            {
+                return false;
+            }
+            Log.WriteInfo(kCallerScopeLogTitle, $"Approval {approval.Id} is not set to state {targetStateId}: request task {ActReqTask.Id} would " +
+                "change an implementation task the acting user cannot see.");
+            ReportNothingToPromote(WfObjectScopes.Approval, approval.Id, kPromotionBeyondCallerTextKey);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether one of the implementation tasks of the request task that would be written is one the person cannot see:
+        /// stored ones the loaded ticket leaves out count as not visible.
+        /// </summary>
+        /// <param name="reqTask">The request task, as loaded or as stored.</param>
+        /// <param name="storedTicket">Stored ticket; null if not read.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        /// <param name="written">Whether an implementation task would be written.</param>
+        private bool WritesHiddenImplTask(WfReqTask reqTask, WfTicket? storedTicket, HashSet<int> exclusiveVisibilityGroupIds, Func<WfImplTask, bool> written)
+        {
+            WfReqTask? loadedReqTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id);
+            return AllImplTasksOf(loadedReqTask ?? reqTask, storedTicket)
+                .Any(implTask => written(implTask) && IsHiddenImplTask(implTask, loadedReqTask, exclusiveVisibilityGroupIds));
+        }
+
+        /// <summary>Whether the person cannot see the implementation task: it is not loaded, or not visible.</summary>
+        /// <param name="implTask">Implementation task, as loaded or as stored.</param>
+        /// <param name="loadedReqTask">Its request task as loaded; null if the loaded ticket leaves it out.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        private bool IsHiddenImplTask(WfImplTask implTask, WfReqTask? loadedReqTask, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            WfImplTask? loadedImplTask = loadedReqTask?.ImplementationTasks.FirstOrDefault(loadedTask => loadedTask.Id == implTask.Id);
+            return loadedImplTask == null || !IsImplTaskVisibleForPromotion(loadedImplTask, exclusiveVisibilityGroupIds);
+        }
+
+        /// <summary>
+        /// The given implementation tasks of a request task a promotion may write in their state as they follow it: for a
+        /// promotion by a person (see <see cref="PromotesOnlyVisibleTasks"/>) only those the person can see. The others keep
+        /// their state, as in the UI, which does not load them; the predictable cases are refused beforehand, see
+        /// <see cref="RefusesPromotionBeyondCaller"/> and <see cref="RefusesApprovalBeyondCaller"/>. Jobs and the actions of
+        /// state events write all of them.
+        /// </summary>
+        /// <param name="reqTask">The request task.</param>
+        /// <param name="implTasks">Its implementation tasks to write.</param>
+        private async Task<List<WfImplTask>> ImplTasksWritableForCaller(WfReqTask reqTask, List<WfImplTask> implTasks)
+        {
+            if (!PromotesOnlyVisibleTasks || implTasks.Count == 0)
+            {
+                return implTasks;
+            }
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck([reqTask]);
+            List<WfImplTask> writableTasks = [.. implTasks.Where(implTask => IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds))];
+            if (writableTasks.Count < implTasks.Count)
+            {
+                Log.WriteWarning(kCallerScopeLogTitle, $"Implementation tasks {string.Join(", ", implTasks.Except(writableTasks).Select(implTask => implTask.Id))} " +
+                    $"of request task {reqTask.Id} keep their state: the acting user cannot see them.");
+            }
+            return writableTasks;
         }
 
         /// <summary>

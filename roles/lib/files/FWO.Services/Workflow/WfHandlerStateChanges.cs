@@ -405,8 +405,7 @@ namespace FWO.Services.Workflow
                 case WfObjectScopes.ImplementationTask:
                     return await PromoteImplementationTask(statefulObject);
                 case WfObjectScopes.Approval:
-                    await PromoteApproval((WfApproval)statefulObject);
-                    break;
+                    return await PromoteApproval((WfApproval)statefulObject);
             }
             return true;
         }
@@ -473,6 +472,9 @@ namespace FWO.Services.Workflow
                 return false;
             }
             HiddenFollowers hiddenFollowers = await LoadHiddenFollowers(ActReqTask);
+            // planned by the user like in the promotion dialog: the request task and the request tasks of its bundle it moves
+            List<WfReqTask> promotedTasks = [ActReqTask, .. GetBundledRequestTasks(ActReqTask)
+                .Where(task => task.Id != ActReqTask.Id && task.StateId < statefulObject.StateId && !hiddenFollowers.Contains(task.Id))];
             ActReqTask.StateId = statefulObject.StateId;
             ActReqTask.CurrentHandler = statefulObject.CurrentHandler;
             await UpdateActReqTaskState();
@@ -484,6 +486,7 @@ namespace FWO.Services.Workflow
             await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, ActReqTask.StateId);
             await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
+            await RecordPlanner(promotedTasks);
             return true;
         }
 
@@ -537,6 +540,8 @@ namespace FWO.Services.Workflow
             }
             // the stop is recorded when the task is stored in a finished state
             await UpdateActImplTaskState(placeholderData: placeholderData);
+            // promoting an implementation task in the planning plans its request task, like in the promotion of the ticket
+            await RecordPlanner(ActReqTask);
             ResetImplTaskList();
             await UpdateReqTaskStatesFromActImplTask(placeholderData: placeholderData);
             // Implementation tasks may exist before the approval phase is completed, so their promotion can bypass it.
@@ -545,19 +550,6 @@ namespace FWO.Services.Workflow
             {
                 await UpdateActTicketStateFromReqTasks(placeholderData: placeholderData);
             }
-        }
-
-        private async Task PromoteApproval(WfApproval approval)
-        {
-            if (!SetReqTaskEnv(approval.TaskId))
-            {
-                return;
-            }
-
-            await SetApprovalEnv(approval, false);
-            StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
-            approval.StateId = approvalTaskMatrix.GetApprovalStateForRequestTask(approval.StateId);
-            await ApproveTask(approval);
         }
 
         private string CurrentUserDn()
@@ -883,24 +875,6 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Whether the state derived from the implementation tasks would finish the request task while the provisioning is
-        /// still writing one of them below that state: a matrix may derive a finished state from implementation tasks in work
-        /// (see <see cref="StateMatrix.DerivedStates"/>), e.g. when a person has finished the other tasks. The stored tasks
-        /// decide, as the provisioning may have marked a task since it was loaded.
-        /// </summary>
-        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
-        /// <param name="derivedStateId">State derived from its implementation tasks.</param>
-        /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
-        private bool FinishesBeforeItsWrittenTask(WfReqTask reqTask, int derivedStateId, WfTicket? storedTicket)
-        {
-            StateMatrix reqTaskMatrix = stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? configuredMatrix)
-                ? configuredMatrix
-                : ActStateMatrix;
-            return derivedStateId >= reqTaskMatrix.ImplementationLowestEndState && derivedStateId > reqTask.StateId
-                && StoredImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < derivedStateId && IsBeingImplementedAutomatically(implTask));
-        }
-
-        /// <summary>
         /// The states a request task is derived from: those of its loaded implementation tasks, and of its stored ones
         /// the loaded ticket leaves out, e.g. hidden from the user by visibility. Without them the last visible task
         /// finished would finish the request task while the others are still open.
@@ -937,6 +911,13 @@ namespace FWO.Services.Workflow
                 .Where(task => task.Id != ActReqTask.Id && task.StateId < ActReqTask.StateId)];
             foreach (WfReqTask bundledTask in bundledTasks)
             {
+                if (FinishesBeforeItsWrittenTask(bundledTask, ActReqTask.StateId, storedTicket))
+                {
+                    // like the request task itself, a request task of the bundle does not pass a task the provisioning writes
+                    Log.WriteDebug("UpdateReqTaskStatesFromActImplTask", $"Request task {bundledTask.Id} of the bundle keeps state {bundledTask.StateId} " +
+                        $"instead of {ActReqTask.StateId}: the provisioning is still writing one of its implementation tasks.");
+                    continue;
+                }
                 bundledTask.StateId = ActReqTask.StateId;
                 if (bundledTask.Stop == null && ActReqTask.Stop != null)
                 {

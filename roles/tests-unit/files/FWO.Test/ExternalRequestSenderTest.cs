@@ -338,13 +338,13 @@ namespace FWO.Test
         /// <summary>The steps of a request need the ticket system read by the run; without it they stop at once.</summary>
         [TestCase("SendRequest")]
         [TestCase("PollState")]
-        public void Step_WithoutTicketSystem_Fails(string methodName)
+        public async Task Step_WithoutTicketSystem_Fails(string methodName)
         {
             using ExternalRequestSender sender = new(new SenderApiConn(), globalConfig);
             MethodInfo method = typeof(ExternalRequestSender).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new InvalidOperationException($"{methodName} not found.");
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)method.Invoke(sender, [NewRequest()])!);
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)method.Invoke(sender, [NewRequest()])!);
 
             Assert.That(exception?.Message, Is.EqualTo("No external ticket system loaded."));
         }

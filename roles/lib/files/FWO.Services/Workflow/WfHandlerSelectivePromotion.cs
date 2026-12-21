@@ -464,6 +464,7 @@ namespace FWO.Services.Workflow
             Func<WfReqTask, int> targetStateOf = reqTask => targetIsTicketState ? ReqTaskTargetOf(reqTask, targetStateId) : targetStateId;
             int promotedCount = 0;
             bool heldBackBeyondCaller = false;
+            List<WfReqTask> plannedTasks = [];
             foreach (WfReqTask reqTask in scopeTasks.OrderBy(task => task.TaskNumber))
             {
                 if (automatic.ReqTaskIds.Contains(reqTask.Id))
@@ -484,10 +485,17 @@ namespace FWO.Services.Workflow
                     Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has no implementation tasks of its own; it follows those of its bundle.");
                     continue;
                 }
-                promotedCount += hasImplTasks
+                int reqTaskPromotedCount = hasImplTasks
                     ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, taskTargetStateId, exclusiveVisibilityGroupIds)
                     : await PromoteManualReqTask(reqTask, taskTargetStateId, exclusiveVisibilityGroupIds, approvalComment);
+                if (reqTaskPromotedCount > 0)
+                {
+                    plannedTasks.Add(reqTask);
+                }
+                promotedCount += reqTaskPromotedCount;
             }
+            // the request tasks promoted, or whose implementation tasks were promoted, are planned by the user, like with "all"
+            await RecordPlanner(plannedTasks);
             return new(promotedCount, heldBackBeyondCaller);
         }
 

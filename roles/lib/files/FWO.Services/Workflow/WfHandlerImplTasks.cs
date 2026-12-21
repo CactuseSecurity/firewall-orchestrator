@@ -406,13 +406,16 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Raises the implementation tasks of a request task that lag behind to the request task state; implementation
-        /// tasks already further along keep their state.
+        /// tasks already further along keep their state, and so do those a person cannot see, see
+        /// <see cref="ImplTasksWritableForCaller"/>.
         /// </summary>
         private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
         {
             if (dbAcc != null)
             {
-                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
+                // a person writes only those they can see
+                List<WfImplTask> tasksToUpgrade = await ImplTasksWritableForCaller(reqTask,
+                    [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)]);
                 // only read the stored ticket when there is something to write, and then only once
                 WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
                 foreach (WfImplTask impltask in tasksToUpgrade)

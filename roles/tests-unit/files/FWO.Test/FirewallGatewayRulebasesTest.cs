@@ -61,6 +61,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public void FromLinks_DomainImportedWithoutItsMdsSkipsTheGlobalLayer()
+        {
+            // a domain imported on its own links the global layer as local ordered layer of its package
+            const int kGlobalLayerId = 20;
+            List<RulebaseLink> links =
+            [
+                Link(kLinkTypePolicy, kPackageId, "Domain Package"),
+                Link(kLinkTypeOrdered, kGlobalLayerId, "Global Network", kPackageId),
+                Link(kLinkTypeDomain, kLayerId, "Domain Layer", kGlobalLayerId),
+                Link(kLinkTypeOrdered, kSecondLayerId, "Second Layer", kLayerId)
+            ];
+            FirewallGatewayRulebases rulebases = FirewallGatewayRulebases.FromLinks(links);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rulebases.PolicyName, Is.EqualTo("Domain Package"));
+                Assert.That(rulebases.FirstLayerName, Is.EqualTo("Domain Layer"));
+            }
+        }
+
+        [Test]
         public void FromLinks_WithoutLinksKnowsNothing()
         {
             List<RulebaseLink> onlyGlobal = [Link(kLinkTypePolicy, 1, "Global Package", isGlobal: true)];

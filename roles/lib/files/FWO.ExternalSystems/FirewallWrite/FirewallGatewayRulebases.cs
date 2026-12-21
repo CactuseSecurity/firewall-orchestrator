@@ -4,8 +4,10 @@ namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
     /// Policy package and first access layer of a gateway, taken from its imported rulebase links: the policy link points to
-    /// the package (Check Point), the first ordered link from the package - or, below a global policy, the domain link - to
-    /// the first local access layer. Null where the import has no such link.
+    /// the package (Check Point), the domain link below a global policy - or else the first ordered link from the package -
+    /// to the first local access layer. A domain imported without its MDS links the global layers of its policy as local
+    /// ordered layers of the package, so there the ordered link leads to a global layer, which the domain cannot write to.
+    /// Null where the import has no such link.
     /// </summary>
     public sealed record FirewallGatewayRulebases(string? PolicyName, string? FirstLayerName)
     {
@@ -24,9 +26,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             RulebaseLink? policyLink = localLinks.FirstOrDefault(link => link.LinkType == kLinkTypePolicy
                 && link.FromRulebaseId == null && link.FromRuleId == null);
             long? policyRulebaseId = policyLink?.ToRulebase?.Id;
-            RulebaseLink? layerLink = localLinks.FirstOrDefault(link => link.LinkType == kLinkTypeOrdered
+            RulebaseLink? layerLink = localLinks.FirstOrDefault(link => link.LinkType == kLinkTypeDomain);
+            layerLink ??= localLinks.FirstOrDefault(link => link.LinkType == kLinkTypeOrdered
                 && policyRulebaseId != null && link.FromRulebaseId == policyRulebaseId);
-            layerLink ??= localLinks.FirstOrDefault(link => link.LinkType == kLinkTypeDomain);
             return new FirewallGatewayRulebases(NameOf(policyLink), NameOf(layerLink));
         }
 

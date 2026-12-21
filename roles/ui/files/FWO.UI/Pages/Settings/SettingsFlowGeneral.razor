@@ -30,28 +30,16 @@
                     <tr>
                         <th class="text-nowrap">@(userConfig.GetText("sort_order"))</th>
                         <th>@(userConfig.GetText("management"))</th>
-                        <th class="text-nowrap">@(userConfig.GetText("actions"))</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @for (int index = 0; index < namingManagementRanking.Count; index++)
-                    {
-                        Management management = namingManagementRanking[index];
-                        <tr @key="management.Id">
-                            <td>@(index + 1)</td>
-                            <td>@management.Name</td>
-                            <td>
-                                <div class="btn-group">
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(index == 0)" @onclick:stopPropagation="true" @onclick="() => MoveNamingManagement(management, -1)" title="@(userConfig.GetText("move_up"))">
-                                        <span class="@Icons.CollapseUp"></span>
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-secondary" disabled="@(index == namingManagementRanking.Count - 1)" @onclick:stopPropagation="true" @onclick="() => MoveNamingManagement(management, 1)" title="@(userConfig.GetText("move_down"))">
-                                        <span class="@Icons.CollapseDown"></span>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    }
+                    <ReorderableRows TItem="Management" Items="namingManagementRanking" TableRows="true" Disabled="workInProgress || !WriteAllowed"
+                                     OnReordered="() => StateHasChanged()">
+                        <RowTemplate Context="row">
+                            <td>@(row.Index + 1)</td>
+                            <td>@row.Item.Name</td>
+                        </RowTemplate>
+                    </ReorderableRows>
                 </tbody>
             </table>
         }
@@ -70,9 +58,10 @@
                 </button>
                 <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRenamePreview">@(DisplayService.DisplayButton(userConfig, "rename_flow_objects", Icons.Edit))</button>
             </div>
-            <div class="text-muted small">
-                @($"{userConfig.GetText("current")}: {SelectedNamingManagement?.Name ?? "-"}")
-            </div>
+            @if (NamingManagementRankingChanged)
+            {
+                <span class="badge rounded-pill bg-warning">@(userConfig.GetText("unsaved_changes"))</span>
+            }
         </div>
     </div>
 </div>
@@ -238,7 +227,11 @@
 
     private static readonly List<FlowZoneNameMatchType> ZoneNameMatchTypes = [.. Enum.GetValues<FlowZoneNameMatchType>()];
 
-    private Management? SelectedNamingManagement => namingManagementRanking.FirstOrDefault();
+    /// <summary>Management order as last loaded from or saved to the configuration.</summary>
+    private List<int> savedNamingManagementRanking = [];
+
+    /// <summary>True if the order shown differs from the stored one, so it is lost unless saved.</summary>
+    private bool NamingManagementRankingChanged => !GetNamingManagementRankingIds().SequenceEqual(savedNamingManagementRanking);
 
     protected override async Task OnInitializedAsync()
     {
@@ -321,6 +314,7 @@
         string newRanking = FlowNamingHelper.SerializeManagementRanking(GetNamingManagementRankingIds());
         configData.FlowNamingSourceManagementRanking = newRanking;
         await globalConfig.WriteToDatabase(configData, apiConnection);
+        savedNamingManagementRanking = GetNamingManagementRankingIds();
         return previousRanking != newRanking;
     }
 
@@ -340,6 +334,7 @@
             .Select(managementId => managementById.GetValueOrDefault(managementId))
             .Where(management => management != null)
             .Select(management => management!)];
+        savedNamingManagementRanking = GetNamingManagementRankingIds();
     }
 
     private string FormatCount(string textKey, int count)
@@ -350,18 +345,6 @@
     private List<int> GetNamingManagementRankingIds()
     {
         return [.. namingManagementRanking.Select(management => management.Id)];
-    }
-
-    private void MoveNamingManagement(Management management, int offset)
-    {
-        int index = namingManagementRanking.FindIndex(item => item.Id == management.Id);
-        int targetIndex = index + offset;
-        if (index < 0 || targetIndex < 0 || targetIndex >= namingManagementRanking.Count)
-        {
-            return;
-        }
-
-        (namingManagementRanking[index], namingManagementRanking[targetIndex]) = (namingManagementRanking[targetIndex], namingManagementRanking[index]);
     }
 
     private async Task OpenRenamePreview()

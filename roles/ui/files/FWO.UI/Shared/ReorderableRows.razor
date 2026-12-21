@@ -1,0 +1,115 @@
+@using FWO.Ui.Data
+@typeparam TItem
+
+@inject UserConfig userConfig
+
+@* Renders only the rows, so the caller keeps its own table or grid around them. Rows are moved with drag and drop.
+   Each row cancels dragenter and dragover: only then does the browser accept the drop on it and fire the drop event. *@
+@for (int index = 0; index < Items.Count; index++)
+{
+    int rowIndex = index;
+    TItem item = Items[rowIndex];
+    if (TableRows)
+    {
+        <tr @key="item" class="@RowClasses(rowIndex)" draggable="@DraggableValue" title="@RowTitle"
+            @ondragstart="() => DragStart(rowIndex)" @ondragenter="() => DragEnter(rowIndex)" @ondragenter:preventDefault="true"
+            @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="Drop" @ondragend="DragEnd">
+            @RowTemplate(new ReorderableRow<TItem>(item, rowIndex))
+        </tr>
+    }
+    else
+    {
+        <div @key="item" class="@RowClasses(rowIndex)" draggable="@DraggableValue" title="@RowTitle"
+             @ondragstart="() => DragStart(rowIndex)" @ondragenter="() => DragEnter(rowIndex)" @ondragenter:preventDefault="true"
+             @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="Drop" @ondragend="DragEnd">
+            @RowTemplate(new ReorderableRow<TItem>(item, rowIndex))
+        </div>
+    }
+}
+
+@code
+{
+    /// <summary>The rows in their current order. A drop changes this list in place.</summary>
+    [Parameter, EditorRequired]
+    public List<TItem> Items { get; set; } = [];
+
+    /// <summary>Content of one row; for table rows the cells (<c>td</c>).</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment<ReorderableRow<TItem>> RowTemplate { get; set; } = _ => _ => { };
+
+    /// <summary>Renders the rows as table rows (<c>tr</c>) instead of <c>div</c> elements.</summary>
+    [Parameter]
+    public bool TableRows { get; set; }
+
+    /// <summary>Additional classes of every row, e.g. the grid classes of a <c>div</c> row.</summary>
+    [Parameter]
+    public string RowClass { get; set; } = "";
+
+    /// <summary>Rows cannot be dragged, e.g. while saving.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Called after a drop changed the order of <see cref="Items"/>.</summary>
+    [Parameter]
+    public EventCallback<RowReorderMove> OnReordered { get; set; }
+
+    private readonly RowReorderDrag<TItem> drag = new();
+
+    private string DraggableValue => Disabled ? "false" : "true";
+
+    private string? RowTitle => Disabled ? null : userConfig.GetText("drag_to_reorder");
+
+    /// <summary>
+    /// Builds the classes of a row: the caller's classes, the drag cursor, and the marks of the dragged row and the
+    /// drop position.
+    /// </summary>
+    private string RowClasses(int index)
+    {
+        List<string> classes = [RowClass];
+        if (!Disabled)
+        {
+            classes.Add("reorderable-row");
+        }
+        if (drag.IsDragged(index))
+        {
+            classes.Add("reorderable-row-dragged");
+        }
+        RowDropMarker marker = drag.MarkerAt(index);
+        if (marker == RowDropMarker.Above)
+        {
+            classes.Add("reorderable-row-drop-above");
+        }
+        else if (marker == RowDropMarker.Below)
+        {
+            classes.Add("reorderable-row-drop-below");
+        }
+        return string.Join(" ", classes.Where(cssClass => !string.IsNullOrEmpty(cssClass)));
+    }
+
+    private void DragStart(int index)
+    {
+        if (!Disabled)
+        {
+            drag.Start(index, Items.Count);
+        }
+    }
+
+    private void DragEnter(int index)
+    {
+        drag.Enter(index, Items.Count);
+    }
+
+    private async Task Drop()
+    {
+        RowReorderMove? move = drag.Drop(Items);
+        if (move != null && OnReordered.HasDelegate)
+        {
+            await OnReordered.InvokeAsync(move);
+        }
+    }
+
+    private void DragEnd()
+    {
+        drag.Cancel();
+    }
+}

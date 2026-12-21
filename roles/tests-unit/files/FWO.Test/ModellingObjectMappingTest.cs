@@ -215,4 +215,21 @@ internal class ModellingObjectMappingTest
     {
         Assert.That(GraphQlFilterBuilder.BuildCaseInsensitiveEqualsPattern(" a\\b%c_d*e? "), Is.EqualTo("a\\\\b\\%c\\_d*e?"));
     }
+
+    [Test]
+    public void ServiceGroupResponseCarriesTheIdString()
+    {
+        ModellingServiceGroup withId = new() { Id = 4, Name = "Web", IdString = "SG5001234-001", Services = [] };
+        ModellingServiceGroup withoutId = new() { Id = 5, Name = "Old" };
+
+        ModellingServiceGroupResponse response = ModellingObjectResponseMapper.ToServiceGroupResponse(withId);
+        string json = JsonSerializer.Serialize(ModellingObjectResponseMapper.ToServiceGroupResponse(withoutId));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(response.IdString, Is.EqualTo("SG5001234-001"));
+            Assert.That(response.Name, Is.EqualTo("Web"));
+            Assert.That(json, Does.Contain("\"idString\":\"\""));
+        });
+    }
 }

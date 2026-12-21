@@ -6999,6 +6999,12 @@
               },
               "object_relationships": [
                 {
+                  "name": "time_object",
+                  "using": {
+                    "foreign_key_constraint_on": "time_object_id"
+                  }
+                },
+                {
                   "name": "connection",
                   "using": {
                     "foreign_key_constraint_on": "used_interface_id"
@@ -7181,6 +7187,7 @@
                       "extra_params",
                       "id",
                       "interface_permission",
+                      "time_object_id",
                       "is_interface",
                       "is_published",
                       "is_requested",
@@ -7213,6 +7220,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7252,6 +7260,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7280,6 +7289,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7309,6 +7319,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7362,6 +7373,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -8486,7 +8498,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ]
                   },
                   "comment": ""
@@ -8503,7 +8516,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8519,7 +8533,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8535,7 +8550,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8551,7 +8567,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8580,7 +8597,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {
                       "app_id": {
@@ -8777,6 +8795,318 @@
                   "role": "modeller",
                   "permission": {
                     "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "time_object",
+                "schema": "modelling"
+              },
+              "object_relationships": [
+                {
+                  "name": "owner",
+                  "using": {
+                    "foreign_key_constraint_on": "app_id"
+                  }
+                }
+              ],
+              "array_relationships": [
+                {
+                  "name": "connections",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "time_object_id",
+                      "table": {
+                        "name": "connection",
+                        "schema": "modelling"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "selections",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "time_object_id",
+                      "table": {
+                        "name": "selected_time_objects",
+                        "schema": "modelling"
+                      }
+                    }
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "check": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "columns": [
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "_not": {
+                            "connections": {
+                              "_and": [
+                                {
+                                  "removed": {
+                                    "_eq": false
+                                  }
+                                },
+                                {
+                                  "app_id": {
+                                    "_nin": "x-hasura-editable-owners"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "app_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            },
+                            {
+                              "connections": {
+                                "app_id": {
+                                  "_in": "x-hasura-editable-owners"
+                                }
+                              }
+                            },
+                            {
+                              "selections": {
+                                "app_id": {
+                                  "_in": "x-hasura-editable-owners"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "removed": {
+                            "_eq": false
+                          }
+                        },
+                        {
+                          "_not": {
+                            "connections": {
+                              "removed": {
+                                "_eq": false
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "selected_time_objects",
+                "schema": "modelling"
+              },
+              "object_relationships": [
+                {
+                  "name": "owner",
+                  "using": {
+                    "foreign_key_constraint_on": "app_id"
+                  }
+                },
+                {
+                  "name": "time_object",
+                  "using": {
+                    "foreign_key_constraint_on": "time_object_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "check": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "filter": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    }
                   },
                   "comment": ""
                 }

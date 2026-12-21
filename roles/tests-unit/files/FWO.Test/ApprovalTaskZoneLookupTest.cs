@@ -356,12 +356,12 @@ internal class ApprovalTaskZoneLookupTest
     }
 
     [Test]
-    public void EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
+    public async Task EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
     {
         FakeMiddlewareClient client = new((_, _) => throw new HttpRequestException("unreachable"));
         ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 12);
 
-        Assert.DoesNotThrowAsync(async () => await service.InitializeAsync(new SimulatedApiConnection()));
+        await Assert.DoesNotThrowAsync(async () => await service.InitializeAsync(new SimulatedApiConnection()));
         Assert.That(service.zoneLookup.Count, Is.Zero);
     }
 

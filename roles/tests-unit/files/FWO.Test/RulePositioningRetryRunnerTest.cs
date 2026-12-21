@@ -183,14 +183,14 @@ public class RulePositioningRetryRunnerTest
     }
 
     [Test]
-    public void Run_StopsBetweenTicketsWhenCancelled()
+    public async Task Run_StopsBetweenTicketsWhenCancelled()
     {
         RetryApiConnection api = new();
         api.Awaiting.Add(Awaiting(41, kFirstTicketId));
         using CancellationTokenSource stop = new();
         stop.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await Runner(api, new RecordingRulePositioningWorkflowCaller(), new WorkflowTicketLocks()).Run(stop.Token));
     }
 

@@ -159,12 +159,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SendQueryAsync_Throws_WhenGraphQlErrorsPresent()
+        public async Task SendQueryAsync_Throws_WhenGraphQlErrorsPresent()
         {
             const string json = "{\"errors\":[{\"message\":\"boom\"}]}";
             using GraphQlApiConnection connection = CreateConnectionWithHandler(new StubHttpMessageHandler(_ => JsonResponse(json)));
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await connection.SendQueryAsync<string>("query { test }"));
 
             Assert.That(exception!.Message, Does.Contain("boom"));

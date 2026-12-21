@@ -173,7 +173,7 @@ internal class DesignatedZoneMatrixServiceTest
     }
 
     [Test]
-    public void ResolveZonesForObjectsAsync_ReportsUnassignableIpv6Range()
+    public async Task ResolveZonesForObjectsAsync_ReportsUnassignableIpv6Range()
     {
         ConfigItem[] configItems = [new ConfigItem { Key = "designatedZoneMatrix", Value = "12", User = 0 }];
         List<ComplianceCriterion> matrices = [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }];
@@ -198,7 +198,7 @@ internal class DesignatedZoneMatrixServiceTest
             }]
         };
 
-        UnassignableIpRangesException? exception = Assert.ThrowsAsync<UnassignableIpRangesException>(
+        UnassignableIpRangesException? exception = await Assert.ThrowsAsync<UnassignableIpRangesException>(
             async () => await service.ResolveZonesForObjectsAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("2001:db8::1-2001:db8::1"));
@@ -211,7 +211,7 @@ internal class DesignatedZoneMatrixServiceTest
     [TestCase("2001:db8::10", null, "2001:db8::10-2001:db8::10")]
     [TestCase(null, "2001:db8::/126", "2001:db8::-2001:db8::3")]
     [TestCase(null, "2001:db8::5/126", "2001:db8::4-2001:db8::7")]
-    public void ResolveZonesForObjectsAsync_NormalizesLeafAddress(string? ipHost, string? ipNetwork, string expectedRange)
+    public async Task ResolveZonesForObjectsAsync_NormalizesLeafAddress(string? ipHost, string? ipNetwork, string expectedRange)
     {
         DesignatedZoneMatrixService service = CreateServiceWithSingleIpv4Zone();
         ResolveZonesForObjectsRequest request = new()
@@ -225,7 +225,7 @@ internal class DesignatedZoneMatrixServiceTest
             }]
         };
 
-        UnassignableIpRangesException? exception = Assert.ThrowsAsync<UnassignableIpRangesException>(
+        UnassignableIpRangesException? exception = await Assert.ThrowsAsync<UnassignableIpRangesException>(
             async () => await service.ResolveZonesForObjectsAsync(request));
 
         Assert.That(exception!.Message, Does.Contain(expectedRange));
@@ -235,7 +235,7 @@ internal class DesignatedZoneMatrixServiceTest
     /// Verifies an invalid address that bypassed the validator surfaces as a programming error naming the leaf.
     /// </summary>
     [Test]
-    public void ResolveZonesForObjectsAsync_InvalidLeafAddress_ThrowsInvalidOperation()
+    public async Task ResolveZonesForObjectsAsync_InvalidLeafAddress_ThrowsInvalidOperation()
     {
         DesignatedZoneMatrixService service = CreateServiceWithSingleIpv4Zone();
         ResolveZonesForObjectsRequest request = new()
@@ -248,7 +248,7 @@ internal class DesignatedZoneMatrixServiceTest
             }]
         };
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.ResolveZonesForObjectsAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'Broken Leaf' passed validation but could not be converted"));
@@ -363,25 +363,25 @@ internal class DesignatedZoneMatrixServiceTest
     }
 
     [Test]
-    public void GetDesignatedZoneMatrixZonesAsync_UsesGenericSafeQueryFailurePath()
+    public async Task GetDesignatedZoneMatrixZonesAsync_UsesGenericSafeQueryFailurePath()
     {
         DesignatedZoneMatrixReadFailureCategory failure = DesignatedZoneMatrixReadFailureCategory.QueryFailed;
         DesignatedZoneMatrixService service = new(
             new StubZoneMatrixReader(DesignatedZoneMatrixReadResult.Failure(failure)),
             new SimulatedGlobalConfig());
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.GetDesignatedZoneMatrixZonesAsync(GlobalConst.kDefaultMaxRestResponseObjectLimit, null));
 
         Assert.That(exception!.Message, Is.EqualTo(failure.GetDiagnostic()));
     }
 
     [Test]
-    public void ResolveZonesForObjectsAsync_ThrowsForUnsupportedObjectNodeType()
+    public async Task ResolveZonesForObjectsAsync_ThrowsForUnsupportedObjectNodeType()
     {
         DesignatedZoneMatrixService service = CreateService(new DesignatedZoneMatrixServiceApiConn([], [], []), new SimulatedGlobalConfig { DesignatedZoneMatrixId = 12 });
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.ResolveZonesForObjectsAsync(new ResolveZonesForObjectsRequest
             {
                 Objects =

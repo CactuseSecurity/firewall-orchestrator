@@ -527,7 +527,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_CanceledAfterFirstManagement_CompletesOnlyItsImport()
+        public async Task Run_CanceledAfterFirstManagement_CompletesOnlyItsImport()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             FlowSyncTestApiConn apiConn = new()
@@ -537,7 +537,7 @@ namespace FWO.Test
             };
             FlowSync flowSync = new(apiConn, new GlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await flowSync.Run(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await flowSync.Run(cancellationTokenSource.Token));
 
             List<int> expectedManagementDataRequests = [7];
             List<(long ControlId, int MgmId)> expectedCompletedImportControlUpdates = [(9, 7)];

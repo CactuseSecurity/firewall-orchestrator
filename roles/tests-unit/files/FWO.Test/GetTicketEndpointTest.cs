@@ -236,11 +236,11 @@ internal class GetTicketEndpointTest
     }
 
     [Test]
-    public void GetTicketAsyncFailsWhenExternalStatesCannotBeLoaded()
+    public async Task GetTicketAsyncFailsWhenExternalStatesCannotBeLoaded()
     {
         WorkflowTicketService service = new(new GetTicketApiConn { Ticket = BuildTicket(), ExtStateErrors = kExtStateErrors }, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketAsync(kTicketId, null, WorkflowTicketCallers.AdminCaller()));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketAsync(kTicketId, null, WorkflowTicketCallers.AdminCaller()));
     }
 
     [Test]

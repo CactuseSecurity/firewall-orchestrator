@@ -216,7 +216,7 @@ internal sealed class TaskListHelperTest
     }
 
     [Test]
-    public void PerformOnRequestTasks_ReloadsTicketAlsoIfTheActionFails()
+    public async Task PerformOnRequestTasks_ReloadsTicketAlsoIfTheActionFails()
     {
         WfTicket reloadedTicket = new() { Id = 1, Title = "reloaded" };
         TicketReloadApiConn apiConnection = new() { Ticket = reloadedTicket };
@@ -226,7 +226,7 @@ internal sealed class TaskListHelperTest
         // unparsable parameters make the action fail
         WfStateAction failingAction = new() { ActionType = StateActionTypes.AutoPromote.ToString(), ExternalParams = "{" };
 
-        Assert.ThrowsAsync<System.Text.Json.JsonException>(() => WorkflowTaskActions.PerformOnRequestTasks(handler, failingAction, [requestTask]));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => WorkflowTaskActions.PerformOnRequestTasks(handler, failingAction, [requestTask]));
 
         Assert.That(handler.ActTicket.Title, Is.EqualTo("reloaded"));
     }

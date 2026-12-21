@@ -28,35 +28,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ConstructAsync_WhenLanguageQueryFailsAndExitIsDisabled_Rethrows()
+        public async Task ConstructAsync_WhenLanguageQueryFailsAndExitIsDisabled_Rethrows()
         {
             SetApiServerUri("http://unit-test");
             using FailingConfigApiConnection apiConnection = new();
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false));
             Assert.That(apiConnection.Queries, Does.Contain(ConfigQueries.getLanguages));
         }
 
         [Test]
-        public void ConstructAsync_WhenLanguageDictionaryQueryFailsAndExitIsDisabled_Rethrows()
+        public async Task ConstructAsync_WhenLanguageDictionaryQueryFailsAndExitIsDisabled_Rethrows()
         {
             SetApiServerUri("http://unit-test");
             using FailingConfigApiConnection apiConnection = new() { ReturnLanguage = true };
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false));
             Assert.That(apiConnection.Queries, Is.EqualTo(new[] { ConfigQueries.getLanguages, ConfigQueries.getTextsPerLanguage }));
         }
 
         [Test]
-        public void ConstructAsync_WithJwt_RethrowsWhenLanguageQueryFails()
+        public async Task ConstructAsync_WithJwt_RethrowsWhenLanguageQueryFails()
         {
             using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(_ =>
                 (HttpStatusCode.InternalServerError, "{}"));
             SetApiServerUri(server.BaseUrl);
 
-            Assert.ThrowsAsync<GraphQLHttpRequestException>(async () =>
+            await Assert.ThrowsAsync<GraphQLHttpRequestException>(async () =>
                 await GlobalConfig.ConstructAsync("test-jwt", exitOnFailure: false));
         }
 

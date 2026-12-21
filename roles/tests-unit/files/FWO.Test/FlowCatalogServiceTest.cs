@@ -462,14 +462,14 @@ internal class FlowCatalogServiceTest
     }
 
     [Test]
-    public void ResolveFlowGroupMembersAsync_PreCancelledToken_DoesNotQuery()
+    public async Task ResolveFlowGroupMembersAsync_PreCancelledToken_DoesNotQuery()
     {
         FlowCatalogServiceApiConn apiConnection = new();
         using FlowCatalogService service = new(apiConnection, new GlobalConfig());
         CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () => await service.ResolveFlowGroupMembersAsync(
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await service.ResolveFlowGroupMembersAsync(
             new() { NetworkGroupIds = [20] }, cancellation.Token));
         Assert.That(apiConnection.SentQueries, Is.Empty);
     }
@@ -496,7 +496,7 @@ internal class FlowCatalogServiceTest
         await queryStarted.Task;
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await resolution);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await resolution);
         releaseQuery.TrySetResult(true);
     }
 

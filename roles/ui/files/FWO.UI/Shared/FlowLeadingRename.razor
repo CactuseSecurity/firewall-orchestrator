@@ -11,6 +11,8 @@
     /// <summary>
     /// Updates the name of a flow object after its leading object changed ("Make leading", duplicate resolver): a name
     /// taken from a mapped object follows right away, a name chosen by hand only after the user confirmed it.
+    /// Pages place it below their dialogs: of several open popups the last one in the page lies on top, and the question
+    /// comes up while the "Mappings" dialog is open.
     /// </summary>
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;

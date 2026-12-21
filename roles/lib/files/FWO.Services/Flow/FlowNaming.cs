@@ -81,8 +81,8 @@ namespace FWO.Services.Flow
 
         /// <summary>
         /// Writes the name changes in batches. A change is only written if the flow object still has the old name, so a
-        /// name changed by someone else since the plan was computed stays. Renames of named flow objects get one audit
-        /// log line per call (<see cref="DescribeAudit"/>), also if a later batch fails; filling in missing names is not
+        /// name changed by someone else since the plan was computed stays. Renames of named flow objects are written to
+        /// the audit log (<see cref="DescribeAudit"/>), also if a later batch fails; filling in missing names is not
         /// audited.
         /// </summary>
         /// <returns>Number of flow objects whose name was written.</returns>
@@ -109,39 +109,49 @@ namespace FWO.Services.Flow
 
         private static void WriteAudit(List<FlowRenameChange> writtenChanges, FlowRenameAudit audit, bool completed)
         {
-            string? auditText = DescribeAudit(writtenChanges, audit);
-            if (auditText != null)
+            List<string> auditLines = DescribeAudit(writtenChanges, audit);
+            if (auditLines.Count > 0 && !completed)
             {
-                string failureText = completed ? "" : ", stopped by an error before all names were written,";
-                Log.WriteAudit(kLogTitle, $"{auditText}{failureText}", audit.UserName, audit.UserDn, WithSeparatorLine: false);
+                auditLines[0] += ", stopped by an error before all names were written,";
+            }
+            foreach (string auditLine in auditLines)
+            {
+                Log.WriteAudit(kLogTitle, auditLine, audit.UserName, audit.UserDn, WithSeparatorLine: false);
             }
         }
 
         /// <summary>
-        /// Builds the audit text for written name changes: the old and new name if a single named flow object was
-        /// renamed, otherwise one summary with the counts per kind, so a bulk rename does not write thousands of lines.
+        /// Builds the audit lines for written name changes. A single rename of a named flow object gets one line with the
+        /// old and new name. Several get a summary with the counts per kind, followed by one line for each name chosen by
+        /// hand, because such a name cannot be restored from the mapped objects. Names taken from a mapped object are only
+        /// counted, so a bulk rename does not write thousands of lines.
         /// </summary>
-        /// <returns>The audit text, or null if no named flow object was renamed.</returns>
-        internal static string? DescribeAudit(IReadOnlyList<FlowRenameChange> writtenChanges, FlowRenameAudit audit)
+        /// <returns>The audit lines, empty if no named flow object was renamed.</returns>
+        internal static List<string> DescribeAudit(IReadOnlyList<FlowRenameChange> writtenChanges, FlowRenameAudit audit)
         {
             List<FlowRenameChange> renames = [.. writtenChanges.Where(change => change.Reason != FlowRenameReason.MissingName)];
-            if (renames.Count == 0)
+            if (renames.Count <= 1)
             {
-                return null;
-            }
-            if (renames.Count == 1)
-            {
-                FlowRenameChange rename = renames[0];
-                return $"Flow {GetDefinition(rename.Kind).Label} {rename.Id} renamed from \"{rename.OldName}\" to \"{rename.NewName}\" " +
-                    $"(name {DescribeReason(rename.Reason)}, {audit.Trigger})";
+                return [.. renames.Select(rename => DescribeRename(rename, audit))];
             }
 
+            List<FlowRenameChange> replacedCustomNames = [.. renames.Where(change => change.Reason == FlowRenameReason.ChosenByHand)];
+            return [DescribeSummary(renames, writtenChanges.Count - renames.Count, replacedCustomNames.Count, audit),
+                .. replacedCustomNames.Select(rename => DescribeRename(rename, audit))];
+        }
+
+        private static string DescribeRename(FlowRenameChange rename, FlowRenameAudit audit)
+        {
+            return $"Flow {GetDefinition(rename.Kind).Label} {rename.Id} renamed from \"{rename.OldName}\" to \"{rename.NewName}\" " +
+                $"(name {DescribeReason(rename.Reason)}, {audit.Trigger})";
+        }
+
+        private static string DescribeSummary(List<FlowRenameChange> renames, int filledCount, int chosenByHandCount, FlowRenameAudit audit)
+        {
             List<string> countsPerKind = [.. kKinds
                 .Select(kind => (kind.Label, Count: renames.Count(change => change.Kind == kind.Kind)))
                 .Where(item => item.Count > 0)
                 .Select(item => $"{item.Count} {item.Label}s")];
-            int chosenByHandCount = renames.Count(change => change.Reason == FlowRenameReason.ChosenByHand);
-            int filledCount = writtenChanges.Count - renames.Count;
             string filledText = filledCount > 0 ? $"; {filledCount} missing names filled in" : "";
             return $"{renames.Count} flow objects renamed ({string.Join(", ", countsPerKind)}; " +
                 $"{chosenByHandCount} of them had a name chosen by hand{filledText}, {audit.Trigger})";

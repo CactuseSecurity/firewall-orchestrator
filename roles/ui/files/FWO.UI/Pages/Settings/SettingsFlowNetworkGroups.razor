@@ -13,7 +13,6 @@
 @inject UserConfig userConfig
 
 <InProgress Display="workInProgress" />
-<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.NetworkGroup" OnRenamed="ApplyFlowObjectRename" />
 
 <div class="input-group">
     <h3>@(userConfig.GetText("flow_network_groups"))</h3>
@@ -188,6 +187,8 @@ else
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowDuplicateResolver>
+
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.NetworkGroup" OnRenamed="ApplyFlowObjectRename" />
 
 @code
 {

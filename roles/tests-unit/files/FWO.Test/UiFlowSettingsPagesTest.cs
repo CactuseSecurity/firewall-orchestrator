@@ -126,6 +126,82 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(FindButtons(component, kMakeLeadingButtonKeys), Has.Count.EqualTo(2)));
         }
 
+        [Test]
+        public async Task FlowNetworkObjectsPage_RenameQuestionLiesAboveTheMappingsDialog()
+        {
+            await using BunitContext context = CreateNetworkDuplicateResolverContext(out FlowNetworkObjectsDuplicateResolverApiConn apiConnection);
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowNwObjectNamingCandidates] = CreateCandidateNamedByHand(100);
+
+            AssertRenameQuestionLiesAboveMappings(RenderPage<SettingsFlowNetworkObjects>(context), "100");
+        }
+
+        [Test]
+        public async Task FlowNetworkGroupsPage_RenameQuestionLiesAboveTheMappingsDialog()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowNwGroupNamingCandidates] = CreateCandidateNamedByHand(300);
+
+            AssertRenameQuestionLiesAboveMappings(RenderPage<SettingsFlowNetworkGroups>(context), "300");
+        }
+
+        [Test]
+        public async Task FlowServiceObjectsPage_RenameQuestionLiesAboveTheMappingsDialog()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowSvcObjectNamingCandidates] = CreateCandidateNamedByHand(100);
+
+            AssertRenameQuestionLiesAboveMappings(RenderPage<SettingsFlowServiceObjects>(context), "100");
+        }
+
+        [Test]
+        public async Task FlowServiceGroupsPage_RenameQuestionLiesAboveTheMappingsDialog()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowSvcGroupNamingCandidates] = CreateCandidateNamedByHand(200);
+
+            AssertRenameQuestionLiesAboveMappings(RenderPage<SettingsFlowServiceGroups>(context), "200");
+        }
+
+        [Test]
+        public async Task FlowTimeObjectsPage_RenameQuestionLiesAboveTheMappingsDialog()
+        {
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowTimeObjectNamingCandidates] = CreateCandidateNamedByHand(400);
+
+            AssertRenameQuestionLiesAboveMappings(RenderPage<SettingsFlowTimeObjects>(context), "400");
+        }
+
+        private static List<FlowNamingCandidate> CreateCandidateNamedByHand(long flowObjectId)
+        {
+            return
+            [
+                new FlowNamingCandidate
+                {
+                    Id = flowObjectId,
+                    Name = "chosen-by-hand",
+                    Mappings = [new() { ManagementId = 10, Name = "leading-name", FlowActive = true }]
+                }
+            ];
+        }
+
+        /// <summary>
+        /// Opens the mappings of the flow object and changes its leading object, so the page asks whether the name chosen
+        /// by hand is replaced. All popups have the same z-index: the last one in the page lies on top.
+        /// </summary>
+        private static void AssertRenameQuestionLiesAboveMappings<TComponent>(IRenderedComponent<TComponent> component, string flowObjectId)
+            where TComponent : Microsoft.AspNetCore.Components.IComponent
+        {
+            SimulatedUserConfig userConfig = new();
+            OpenCatalogMappings(component, flowObjectId);
+            FindButtons(component, kMakeLeadingButtonKeys)[^1].Click();
+
+            component.WaitForAssertion(() =>
+            {
+                List<string> openPopups = [.. component.FindAll(".modal-backdrop .popup-title h5").Select(title => title.TextContent)];
+                Assert.That(openPopups, Is.EqualTo(new List<string> { userConfig.GetText("mappings"), userConfig.GetText("rename_flow_object") }));
+            });
+        }
+
         private static List<IElement> FindZoneGroupRowControls(IRenderedComponent<SettingsFlowGeneral> component)
         {
             IElement patternRow = component.FindAll("table")
@@ -392,7 +468,7 @@ namespace FWO.Test
 
     internal sealed class FlowSettingsPagesTestApiConn : SimulatedApiConnection
     {
-        private static readonly FlowSvcObject kFlowSvcObject = new()
+        private readonly FlowSvcObject flowSvcObject = new()
         {
             Id = 100,
             Name = "Flow Service Object",
@@ -403,7 +479,7 @@ namespace FWO.Test
             ShowInRequestModule = true
         };
 
-        private static readonly FlowSvcGroup kFlowSvcGroup = new()
+        private readonly FlowSvcGroup flowSvcGroup = new()
         {
             Id = 200,
             Name = "Flow Service Group",
@@ -424,7 +500,7 @@ namespace FWO.Test
             ]
         };
 
-        private static readonly FlowNwGroup kFlowNwGroup = new()
+        private readonly FlowNwGroup flowNwGroup = new()
         {
             Id = 300,
             Name = "Flow Network Group",
@@ -453,7 +529,7 @@ namespace FWO.Test
             ]
         };
 
-        private static readonly FlowTimeObject kFlowTimeObject = new()
+        private readonly FlowTimeObject flowTimeObject = new()
         {
             Id = 400,
             Name = "Flow Time Object",
@@ -463,7 +539,7 @@ namespace FWO.Test
             ShowInRequestModule = true
         };
 
-        private static readonly Management kManagement = new()
+        private readonly Management management = new()
         {
             Id = 10,
             Name = "Management"
@@ -491,7 +567,7 @@ namespace FWO.Test
             new() { Id = 17, Name = "UDP" }
         ];
 
-        private static readonly Management kServiceManagement = new()
+        private readonly Management serviceManagement = new()
         {
             Id = 10,
             Name = "Management",
@@ -522,7 +598,7 @@ namespace FWO.Test
             ]
         };
 
-        private static readonly Management kNetworkManagement = new()
+        private readonly Management networkManagement = new()
         {
             Id = 10,
             Name = "Management",
@@ -549,7 +625,7 @@ namespace FWO.Test
             ]
         };
 
-        private static readonly Management kTimeManagement = new()
+        private readonly Management timeManagement = new()
         {
             Id = 10,
             Name = "Management",
@@ -589,7 +665,7 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
-            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [kServiceManagement, kNetworkManagement, kTimeManagement]) is List<Management> currentMappings)
+            if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [serviceManagement, networkManagement, timeManagement]) is List<Management> currentMappings)
             {
                 return Task.FromResult((QueryResponseType)(object)currentMappings);
             }
@@ -735,15 +811,15 @@ namespace FWO.Test
 
             object result = query switch
             {
-                string q when q == FlowQueries.getFlowServiceObjects => new List<FlowSvcObject> { kFlowSvcObject },
-                string q when q == FlowQueries.getFlowServiceGroups => new List<FlowSvcGroup> { kFlowSvcGroup },
-                string q when q == FlowQueries.getFlowAddressGroups => new List<FlowNwGroup> { kFlowNwGroup },
-                string q when q == FlowQueries.getFlowTimeObjects => new List<FlowTimeObject> { kFlowTimeObject },
+                string q when q == FlowQueries.getFlowServiceObjects => new List<FlowSvcObject> { flowSvcObject },
+                string q when q == FlowQueries.getFlowServiceGroups => new List<FlowSvcGroup> { flowSvcGroup },
+                string q when q == FlowQueries.getFlowAddressGroups => new List<FlowNwGroup> { flowNwGroup },
+                string q when q == FlowQueries.getFlowTimeObjects => new List<FlowTimeObject> { flowTimeObject },
                 string q when q == StmQueries.getIpProtocols => new List<IpProtocol>(kIpProtocols),
-                string q when q == FlowQueries.getFlowSelectableManagements => new List<Management> { kManagement },
-                string q when q == FlowQueries.getFlowCustomServiceCandidates || q == FlowQueries.getFlowCustomServiceNamingCandidates => new List<Management> { kServiceManagement },
-                string q when q == FlowQueries.getFlowCustomObjectCandidates || q == FlowQueries.getFlowCustomObjectNamingCandidates => new List<Management> { kNetworkManagement },
-                string q when q == FlowQueries.getFlowCustomTimeObjectCandidates || q == FlowQueries.getFlowCustomTimeObjectNamingCandidates => new List<Management> { kTimeManagement },
+                string q when q == FlowQueries.getFlowSelectableManagements => new List<Management> { management },
+                string q when q == FlowQueries.getFlowCustomServiceCandidates || q == FlowQueries.getFlowCustomServiceNamingCandidates => new List<Management> { serviceManagement },
+                string q when q == FlowQueries.getFlowCustomObjectCandidates || q == FlowQueries.getFlowCustomObjectNamingCandidates => new List<Management> { networkManagement },
+                string q when q == FlowQueries.getFlowCustomTimeObjectCandidates || q == FlowQueries.getFlowCustomTimeObjectNamingCandidates => new List<Management> { timeManagement },
                 _ => throw new InvalidOperationException($"Unexpected query: {query}")
             };
 

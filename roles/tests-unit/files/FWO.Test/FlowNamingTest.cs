@@ -245,8 +245,8 @@ namespace FWO.Test
         {
             List<FlowRenameChange> written = [new(FlowNamingKind.NetworkObject, 1, null, "from-3", FlowRenameReason.MissingName, 3)];
 
-            Assert.That(FlowNaming.DescribeAudit(written, kAudit), Is.Null);
-            Assert.That(FlowNaming.DescribeAudit([], kAudit), Is.Null);
+            Assert.That(FlowNaming.DescribeAudit(written, kAudit), Is.Empty);
+            Assert.That(FlowNaming.DescribeAudit([], kAudit), Is.Empty);
         }
 
         [Test]
@@ -258,26 +258,59 @@ namespace FWO.Test
                 new(FlowNamingKind.ServiceGroup, 42, "my-name", "web", FlowRenameReason.ChosenByHand, 3)
             ];
 
-            string? text = FlowNaming.DescribeAudit(written, kAudit);
+            List<string> lines = FlowNaming.DescribeAudit(written, kAudit);
 
-            Assert.That(text, Is.EqualTo("Flow service group 42 renamed from \"my-name\" to \"web\" (name chosen by hand, test)"));
+            Assert.That(lines, Is.EqualTo(new List<string> { "Flow service group 42 renamed from \"my-name\" to \"web\" (name chosen by hand, test)" }));
         }
 
         [Test]
-        public void DescribeAudit_BulkRenameWritesOneSummary()
+        public void DescribeAudit_BulkRenameWritesASummaryAndEveryReplacedCustomName()
         {
             List<FlowRenameChange> written =
             [
                 new(FlowNamingKind.NetworkObject, 1, null, "a", FlowRenameReason.MissingName, 3),
                 new(FlowNamingKind.NetworkObject, 2, "old-2", "b", FlowRenameReason.FromMappedObject, 3),
                 new(FlowNamingKind.NetworkObject, 3, "old-3", "c", FlowRenameReason.ChosenByHand, 3),
-                new(FlowNamingKind.TimeObject, 4, "old-4", "d", FlowRenameReason.FromMappedObject, 3)
+                new(FlowNamingKind.TimeObject, 4, "old-4", "d", FlowRenameReason.FromMappedObject, 3),
+                new(FlowNamingKind.TimeObject, 5, "old-5", "e", FlowRenameReason.ChosenByHand, 3)
             ];
 
-            string? text = FlowNaming.DescribeAudit(written, kAudit);
+            List<string> lines = FlowNaming.DescribeAudit(written, kAudit);
 
-            Assert.That(text, Is.EqualTo("3 flow objects renamed (2 network objects, 1 time objects; " +
-                "1 of them had a name chosen by hand; 1 missing names filled in, test)"));
+            Assert.That(lines, Is.EqualTo(new List<string>
+            {
+                "4 flow objects renamed (2 network objects, 2 time objects; 2 of them had a name chosen by hand; 1 missing names filled in, test)",
+                "Flow network object 3 renamed from \"old-3\" to \"c\" (name chosen by hand, test)",
+                "Flow time object 5 renamed from \"old-5\" to \"e\" (name chosen by hand, test)"
+            }));
+        }
+
+        [Test]
+        public void DescribeAudit_BulkRenameOfNamesFromMappedObjectsWritesOnlyTheSummary()
+        {
+            List<string> lines = FlowNaming.DescribeAudit(CreateChanges(FlowNamingKind.NetworkObject, 3), kAudit);
+
+            Assert.That(lines, Is.EqualTo(new List<string> { "3 flow objects renamed (3 network objects; 0 of them had a name chosen by hand, test)" }));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ApplyChanges_AuditsOnlyTheCustomNamesThatWereWritten()
+        {
+            FlowNamingTestApiConn apiConn = new();
+            apiConn.ChangedMeanwhile.Add(3);
+            List<FlowRenameChange> changes =
+            [
+                .. CreateChanges(FlowNamingKind.NetworkObject, 1),
+                new(FlowNamingKind.NetworkObject, 2, "custom-2", "b", FlowRenameReason.ChosenByHand, 3),
+                new(FlowNamingKind.NetworkObject, 3, "custom-3", "c", FlowRenameReason.ChosenByHand, 3)
+            ];
+
+            string log = await ConsoleOutput.CaptureAsync(_ => new FlowNaming(apiConn).ApplyChangesAsync(changes, kAudit));
+
+            Assert.That(log, Does.Contain("2 flow objects renamed (2 network objects; 1 of them had a name chosen by hand, test) by User: tester"));
+            Assert.That(log, Does.Contain("Flow network object 2 renamed from \"custom-2\" to \"b\" (name chosen by hand, test) by User: tester"));
+            Assert.That(log, Does.Not.Contain("custom-3"));
         }
 
         [Test]

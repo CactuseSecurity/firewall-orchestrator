@@ -14,7 +14,6 @@
 @inject UserConfig userConfig
 
 <InProgress Display="workInProgress" />
-<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.ServiceObject" OnRenamed="ApplyFlowObjectRename" />
 
 <div class="input-group">
     <h3>@(userConfig.GetText("flow_service_objects"))</h3>
@@ -287,6 +286,8 @@ else
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowDuplicateResolver>
+
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.ServiceObject" OnRenamed="ApplyFlowObjectRename" />
 
 @code
 {

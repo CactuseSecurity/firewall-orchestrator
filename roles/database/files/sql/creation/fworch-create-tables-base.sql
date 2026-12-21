@@ -30,8 +30,8 @@ Create table "device" -- contains an entry for each firewall gateway
 	"dev_typ_id" Integer NOT NULL,
 	"dev_active" Boolean NOT NULL Default true,
 	"dev_comment" Text,
-	"dev_create" Timestamp NOT NULL Default now(),
-	"dev_update" Timestamp NOT NULL Default now(),
+	"dev_create" timestamptz NOT NULL Default now(),
+	"dev_update" timestamptz NOT NULL Default now(),
 	"do_not_import" Boolean NOT NULL Default FALSE,
 	"clearing_import_ran" Boolean NOT NULL Default FALSE,
 	"force_initial_import" Boolean NOT NULL Default FALSE,
@@ -47,14 +47,14 @@ Create table "management" -- contains an entry for each firewall management syst
 	"mgm_comment" Text,
  	"cloud_tenant_id" VARCHAR,
 	"cloud_subscription_id" VARCHAR,	
-	"mgm_create" Timestamp NOT NULL Default now(),
-	"mgm_update" Timestamp NOT NULL Default now(),
+	"mgm_create" timestamptz NOT NULL Default now(),
+	"mgm_update" timestamptz NOT NULL Default now(),
 	"import_credential_id" Integer NOT NULL,
 	"export_credential_id" Integer,
 	"ssh_hostname" Varchar NOT NULL,
 	"ssh_port" Integer NOT NULL Default 22,
 	"last_import_md5_complete_config" Varchar Default 0,
-	"last_import_attempt" Timestamp,
+	"last_import_attempt" timestamptz,
 	"last_import_attempt_successful" Boolean NOT NULL Default false,
 	"do_not_import" Boolean NOT NULL Default FALSE,
 	"clearing_import_ran" Boolean NOT NULL Default false,
@@ -82,6 +82,23 @@ create table credential
     secret text NOT NULL,
 	public_key Text,
 	additional_credential_id integer
+);
+
+
+CREATE TABLE IF NOT EXISTS ai_external_mcp_server
+(
+    id UUID PRIMARY KEY,
+    revision UUID NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    endpoint VARCHAR(2048) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    auth_mode VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (auth_mode IN ('none', 'oauth_discovery', 'oauth_manual')),
+    credential_id INTEGER REFERENCES credential (id) ON DELETE SET NULL,
+    oauth_issuer VARCHAR(2048),
+    token_endpoint VARCHAR(2048),
+    oauth_scope VARCHAR(512),
+    oauth_resource VARCHAR(2048),
+    oauth_use_basic BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 
@@ -158,7 +175,7 @@ Create table "tenant"
 	"tenant_report" Boolean Default true,
 	"tenant_can_view_all_devices" Boolean NOT NULL Default false,
 	"tenant_is_superadmin" Boolean NOT NULL default false,	
-	"tenant_create" Timestamp NOT NULL Default now(),
+	"tenant_create" timestamptz NOT NULL Default now(),
  primary key ("tenant_id")
 );
 
@@ -186,7 +203,7 @@ Create table "tenant_network"
 	"tenant_net_comment" Text,
 	"tenant_net_ip" Cidr NOT NULL,
 	"tenant_net_ip_end" Cidr NOT NULL,
-	"tenant_net_create" Timestamp NOT NULL Default now(),
+	"tenant_net_create" timestamptz NOT NULL Default now(),
  primary key ("tenant_net_id")
 );
 
@@ -195,8 +212,8 @@ Create table "tenant_network"
 Create table "import_control"
 (
 	"control_id" BIGSERIAL,
-	"start_time" Timestamp NOT NULL Default now(),
-	"stop_time" Timestamp,
+	"start_time" timestamptz NOT NULL Default now(),
+	"stop_time" timestamptz,
 	"import_type_id" INTEGER NOT NULL,
 	"is_initial_import" Boolean NOT NULL Default FALSE,
 	"mgm_id" Integer,
@@ -292,7 +309,7 @@ Create table "log_data_issue"
 	"issue_dev_id" INTEGER,
 	"severity" INTEGER NOT NULL DEFAULT 1,
 	"source" VARCHAR NOT NULL DEFAULT 'import',
-	"issue_timestamp" TIMESTAMP DEFAULT NOW(),
+	"issue_timestamp" timestamptz DEFAULT NOW(),
 	"user_id" INTEGER DEFAULT 0,
  primary key ("data_issue_id")
 );
@@ -307,10 +324,10 @@ Create table "alert"
 	"description" VARCHAR,
 	"alert_mgm_id" INTEGER,
 	"alert_dev_id" INTEGER,
-	"alert_timestamp" TIMESTAMP DEFAULT NOW(),
+	"alert_timestamp" timestamptz DEFAULT NOW(),
 	"user_id" INTEGER DEFAULT 0,
 	"ack_by" INTEGER,
-	"ack_timestamp" TIMESTAMP,
+	"ack_timestamp" timestamptz,
 	"json_data" json,
 	"alert_code" INTEGER,
  primary key ("alert_id")
@@ -337,7 +354,7 @@ create table notification
 	initial_offset_after_deadline int,
 	repeat_offset_after_deadline int,
 	repetitions_after_deadline int,
-	last_sent Timestamp,
+	last_sent timestamptz,
 	email_body Varchar,
 	schedule_id Integer,
 	bundle_type Varchar,
@@ -476,8 +493,7 @@ CREATE TABLE change_history
     -- that case changer names the automation, see FWO.Basics.Roles.MiddlewareServer.
     changer VARCHAR,
     changer_id INTEGER,
-    -- Kept timezone-naive for compatibility with migrated modelling history.
-    change_time TIMESTAMP DEFAULT NOW(),
+    change_time timestamptz DEFAULT NOW(),
     -- Provenance within the module, e.g. manual, adjustAppServerNames or an import source
     -- name configured by the customer. Never used to tell modules apart, see module.
     change_source VARCHAR NOT NULL DEFAULT 'manual',

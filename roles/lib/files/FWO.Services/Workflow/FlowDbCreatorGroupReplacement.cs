@@ -264,12 +264,33 @@ namespace FWO.Services.Workflow
                 if (!FlowObjectEligibility.IsLive(target)
                     || !SameGroupName(target!, payload.GroupName))
                 {
-                    Log.WriteWarning(LogMessageTitle, $"Refused group change for request tasks {string.Join(",", payload.OriginRequestTaskIds)} because Flow group {id} is no longer eligible or its name changed.");
+                    string reason = DescribeRefusedReplacementTarget(target, payload.GroupName);
+                    Log.WriteWarning(LogMessageTitle, $"Refused group change for request tasks {string.Join(",", payload.OriginRequestTaskIds)} because Flow group {id} can no longer be changed: {reason}.");
                     refusals.Add(new FlowCreationRefusal { ReasonTextKey = kIneligibleFlowObjectTextKey, RefusedValue = $"#{id}" });
                     return false;
                 }
             }
             return true;
+        }
+
+        /// <summary>
+        /// Explains why the target of a group change failed the recheck: it is gone, it is no longer live, or it was
+        /// renamed since the request was built.
+        /// </summary>
+        /// <param name="target">The current Flow group, null if it no longer exists.</param>
+        /// <param name="requestedName">The group name the request task was built with.</param>
+        /// <returns>The reasons for the log.</returns>
+        internal static string DescribeRefusedReplacementTarget(FlowGroup? target, string requestedName)
+        {
+            if (target == null)
+            {
+                return "it no longer exists";
+            }
+            if (!FlowObjectEligibility.IsLive(target))
+            {
+                return FlowObjectEligibility.DescribeWhyNotLive(target);
+            }
+            return $"its name changed from '{requestedName}' to '{target.Name}'";
         }
 
         /// <summary>

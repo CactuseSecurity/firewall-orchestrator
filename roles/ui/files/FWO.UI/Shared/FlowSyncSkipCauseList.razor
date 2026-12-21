@@ -451,9 +451,9 @@ else
         return managementNames.GetValueOrDefault(managementId) ?? $"#{managementId}";
     }
 
-    private static string FormatTime(DateTime timeUtc, string format)
+    private string FormatTime(DateTime timeUtc, string format)
     {
-        return timeUtc.ToLocalTime().ToString(format);
+        return format == kDateTimeFormat ? userConfig.FormatTime(timeUtc) : FwoTime.Local(timeUtc, userConfig.DisplayZone()).ToString(format);
     }
 
     private async Task RequestUpdateNow()

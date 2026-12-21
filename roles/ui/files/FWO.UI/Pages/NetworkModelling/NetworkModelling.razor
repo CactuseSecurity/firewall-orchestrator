@@ -665,10 +665,10 @@ else
             {
                 return;
             }
-            LastRequestDate = intTicket.CreationDate.Date.ToString("dd.MM.yyyy");
+            LastRequestDate = userConfig.FormatDate(userConfig.DisplayDate(intTicket.CreationDate));
             if(extStateHandler.IsDone(intTicket.StateId))
             {
-                ChangeStatus = $"{userConfig.GetText("last_successful")}: {intTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {intTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {intTicket.Requester?.Name}";
+                ChangeStatus = $"{userConfig.GetText("last_successful")}: {userConfig.FormatTime(intTicket.CreationDate)}, {userConfig.GetText("implemented")}: {userConfig.FormatTime(intTicket.CompletionDate)}, {intTicket.Requester?.Name}";
                 return;
             }
             string? lastResponse = await GetLastResponse(intTicket);
@@ -836,9 +836,9 @@ else
     {
         if(userConfig.ModRecertActive)
         {
-            RecertStatus = $"{userConfig.GetText("last_recertified")}: {selectedApp.LastRecertified?.ToString("dd.MM.yyyy") ?? "-"}, " +
+            RecertStatus = $"{userConfig.GetText("last_recertified")}: {(selectedApp.LastRecertified is DateTime lastRecertified ? userConfig.FormatDate(userConfig.DisplayDate(lastRecertified)) : "-")}, " +
                 $"{userConfig.GetText("last_recertifier")}: {new DistName(selectedApp.LastRecertifierDn).UserName}, " +
-                $"{userConfig.GetText("next_recertification")}: {selectedApp.NextRecertDate?.ToString("dd.MM.yyyy") ?? "-"}";
+                $"{userConfig.GetText("next_recertification")}: {(selectedApp.NextRecertDate.HasValue ? userConfig.FormatDate(FWO.Basics.FwoTime.CalendarDate(selectedApp.NextRecertDate)) : "-")}";
         }
     }
 }

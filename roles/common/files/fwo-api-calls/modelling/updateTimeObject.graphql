@@ -1,0 +1,16 @@
+mutation updateTimeObject(
+  $id: Int!
+  $name: String!
+  $startDate: date
+  $endDate: date!
+  ) {
+  update_modelling_time_object_by_pk(
+    pk_columns: { id: $id }
+    _set: {
+      name: $name
+      start_date: $startDate
+      end_date: $endDate
+  }) {
+    updatedId: id
+  }
+}

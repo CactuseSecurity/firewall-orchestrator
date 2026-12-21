@@ -1,3 +1,4 @@
+using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -5,8 +6,13 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.Middleware.Client;
 using FWO.Ui.Pages.Monitoring;
+using FWO.Ui.Services;
+using FWO.Ui.Shared;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Collections;
 using System.Reflection;
@@ -57,6 +63,13 @@ namespace FWO.Test
                 throw new MissingMemberException(typeof(MonitorModellingRequests).FullName, propertyName);
             }
             return (T)property.GetValue(component)!;
+        }
+
+        private static void SetPrivateProperty<T>(MonitorModellingRequests component, string propertyName, T value)
+        {
+            PropertyInfo property = typeof(MonitorModellingRequests).GetProperty(propertyName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingMemberException(typeof(MonitorModellingRequests).FullName, propertyName);
+            property.SetValue(component, value);
         }
 
         private static void SetInjectedApiConnection(MonitorModellingRequests component, ApiConnection apiConnection)
@@ -139,6 +152,46 @@ namespace FWO.Test
                 throw new MissingMemberException(variables.GetType().FullName, name);
             }
             return (T)property.GetValue(variables)!;
+        }
+
+        [Test]
+        public async Task RenderedPage_ShowsRowsAndStateDialogs()
+        {
+            FwoOwner owner = new() { Id = 11, Name = "Owner 11" };
+            WfTicket ticket = new() { Id = 42, StateId = 1, Title = "Ticket" };
+            MonitorModellingRequestsApiConn api = new()
+            {
+                Owners = [owner],
+                LatestTickets = [new OwnerTicket { Owner = owner, Ticket = ticket }]
+            };
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<ApiConnection>(api);
+            context.Services.AddScoped<DomEventService>();
+            MonitorModellingRequestsUserConfig config = new() { ModIntegrationMode = ModIntegrationMode.WorkflowNotifications };
+            config.User.Roles.Add(Roles.Admin);
+            context.Services.AddSingleton<UserConfig>(config);
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<MonitorModellingRequests>());
+            IRenderedComponent<MonitorModellingRequests> page = root.FindComponent<MonitorModellingRequests>();
+
+            Assert.That(page.Markup, Does.Contain("Owner 11"));
+            Assert.That(page.FindAll(".btn-group button"), Is.Not.Empty);
+            page.Find("button.btn-warning").Click();
+            Assert.That(GetPrivateProperty<bool>(page.Instance, "ChangeImplementationStatusMode"), Is.True);
+            Assert.That(page.Markup, Does.Contain("modIntegrationStates"));
+            page.Find(".custom-modal-footer button.btn-secondary").Click();
+            Assert.That(GetPrivateProperty<bool>(page.Instance, "ChangeImplementationStatusMode"), Is.False);
+            page.Find("button.btn-danger").Click();
+            Assert.That(GetPrivateProperty<bool>(page.Instance, "ChangeTicketStateMode"), Is.True);
+            page.Find(".custom-modal-footer button.btn-secondary").Click();
+            Assert.That(GetPrivateProperty<bool>(page.Instance, "ChangeTicketStateMode"), Is.False);
+            await page.InvokeAsync(() => page.FindComponent<PageSizeComponent>().Instance.PageSizeCallback.InvokeAsync(35));
+            Assert.That(GetPrivateProperty<int>(page.Instance, "PageSize"), Is.EqualTo(35));
         }
 
         [Test]
@@ -311,6 +364,57 @@ namespace FWO.Test
                 Assert.That(GetRowProperty<long>(rows[1]!, "TicketId"), Is.EqualTo(200));
                 Assert.That(GetRowProperty<string>(rows[1]!, "Status"), Is.EqualTo("U9026"));
                 Assert.That(GetRowProperty<string>(rows[1]!, "StateName"), Is.EqualTo("Open"));
+            });
+        }
+
+        [Test]
+        public async Task Table_ShowsCreationAndCompletionInTheZoneAndFormatOfTheUser()
+        {
+            MonitorModellingRequestsApiConn apiConn = new()
+            {
+                Owners = [new FwoOwner { Id = 2, Name = "Zulu" }],
+                LatestTickets =
+                [
+                    new OwnerTicket
+                    {
+                        Owner = new FwoOwner { Id = 2, Name = "Zulu" },
+                        Ticket = new WfTicket
+                        {
+                            Id = 200,
+                            StateId = 5,
+                            CreationDate = new DateTime(2026, 12, 14, 16, 17, 4, DateTimeKind.Utc),
+                            CompletionDate = new DateTime(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc)
+                        }
+                    }
+                ]
+            };
+            apiConn.States.Add(new WfState { Id = 5, Name = "Open" });
+            MonitorModellingRequestsUserConfig userConfig = new()
+            {
+                ModIntegrationMode = ModIntegrationMode.WorkflowNotifications,
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "America/New_York",
+                DateTimeFormat = "mdy"
+            };
+            userConfig.User.Roles = [Roles.Admin];
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddAuthorizationCore();
+            context.Services.AddLocalization();
+            context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+            context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
+            context.Services.AddSingleton<ApiConnection>(apiConn);
+            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton<UserConfig>(userConfig);
+
+            IRenderedComponent<CascadingAuthenticationState> page = context.Render<CascadingAuthenticationState>(parameters =>
+                parameters.AddChildContent<MonitorModellingRequests>());
+
+            page.WaitForState(() => page.Markup.Contains("Zulu"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Markup, Does.Contain("12/14/2026 11:17:04 AM -05:00"));
+                Assert.That(page.Markup, Does.Contain("12/15/2026 04:00:00 AM -05:00"));
             });
         }
 
@@ -896,10 +1000,112 @@ namespace FWO.Test
                 Assert.That(GetVariable<long>(updateVars, "id"), Is.EqualTo(77));
                 Assert.That(GetVariable<int>(updateVars, "state"), Is.EqualTo(8));
                 Assert.That(GetVariable<DateTime?>(updateVars, "closed"), Is.EqualTo(new DateTime(2026, 5, 17)));
-                Assert.That(GetVariable<DateTime?>(updateVars, "deadline"), Is.EqualTo(new DateTime(2026, 6, 1)));
+                Assert.That(GetVariable<DateOnly?>(updateVars, "deadline"), Is.EqualTo(DateOnly.FromDateTime(new DateTime(2026, 6, 1))));
                 Assert.That(GetVariable<int?>(updateVars, "priority"), Is.EqualTo(3));
                 Assert.That(GetPrivateProperty<bool>(component, "ChangeTicketStateMode"), Is.False);
             });
+        }
+
+        [Test]
+        public async Task SetRequestImplementationStatus_UpdatesTicketObjectsAndReloadsRows()
+        {
+            MonitorModellingRequests component = new();
+            FwoOwner owner = new() { Id = 7, Name = "App" };
+            MonitorModellingRequestsApiConn api = new()
+            {
+                Ticket = new WfTicket { Id = 77 },
+                Owners = [owner]
+            };
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+            SetAuthenticationState(component, Roles.Admin);
+            SetPrivateField(component, "ChangeStatusRow", CreateRequestStatusRow(owner, 77, "Requested"));
+            SetPrivateField(component, "SelectedImplementationStatus", "Implemented");
+            SetPrivateProperty(component, "ChangeImplementationStatusMode", true);
+
+            await (Task)GetPrivateMethod("SetRequestImplementationStatus").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.Queries, Does.Contain(RequestQueries.getTicketById));
+                Assert.That(api.Queries, Does.Contain(ModellingQueries.getWorkflowConnectionsByTicketId));
+                Assert.That(GetPrivateProperty<bool>(component, "ChangeImplementationStatusMode"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task ResetOwnerRequestStatus_DeletesTicketsAndReplacesRow()
+        {
+            MonitorModellingRequests component = new();
+            FwoOwner owner = new() { Id = 7, Name = "App" };
+            object row = CreateRequestStatusRow(owner, 77, "Requested");
+            MonitorModellingRequestsApiConn api = new() { Owners = [owner] };
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+            SetAuthenticationState(component, Roles.Admin);
+            SetPrivateField(component, "ResetRow", row);
+            SetPrivateField(component, "Rows", CreateRequestStatusList(row));
+            SetPrivateProperty(component, "ResetMode", true);
+
+            await (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.Queries, Does.Contain(MonitorQueries.deleteOwnerTickets));
+                Assert.That(GetPrivateProperty<bool>(component, "ResetMode"), Is.False);
+                Assert.That(GetRowProperty<long>(GetPrivateField<IList>(component, "Rows")[0]!, "TicketId"), Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task InitializationFailure_LeavesLoadingState()
+        {
+            MonitorModellingRequests component = new();
+            MonitorModellingRequestsApiConn api = new() { FailQuery = RequestQueries.getStates };
+            MonitorModellingRequestsUserConfig config = new();
+            config.User.Roles.Add(Roles.Admin);
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, config);
+            SetAuthenticationState(component, Roles.Admin);
+
+            await (Task)GetPrivateMethod("OnInitializedAsync").Invoke(component, null)!;
+
+            Assert.That(GetPrivateField<bool>(component, "InitComplete"), Is.False);
+        }
+
+        [Test]
+        public async Task UnauthorizedInitialization_SkipsDataQueries()
+        {
+            MonitorModellingRequests component = new();
+            MonitorModellingRequestsApiConn api = new();
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+
+            await (Task)GetPrivateMethod("OnInitializedAsync").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<bool>(component, "InitComplete"), Is.True);
+                Assert.That(api.Queries, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task InactiveIntegration_ShowsInactiveMessage()
+        {
+            await using BunitContext context = new();
+            context.JSInterop.Mode = JSRuntimeMode.Loose;
+            context.Services.AddLocalization();
+            context.Services.AddScoped<DomEventService>();
+            context.Services.AddSingleton<ApiConnection>(new MonitorModellingRequestsApiConn());
+            context.Services.AddSingleton<UserConfig>(new MonitorModellingRequestsUserConfig
+            {
+                ModIntegrationMode = ModIntegrationMode.FullyIntegrated
+            });
+
+            IRenderedComponent<MonitorModellingRequests> page = context.Render<MonitorModellingRequests>();
+
+            Assert.That(page.Markup, Does.Contain("inactive"));
         }
     }
 
@@ -936,6 +1142,7 @@ namespace FWO.Test
         public List<object> Variables { get; } = [];
         public List<FwoOwner> Owners { get; set; } = [];
         public List<OwnerTicket> LatestTickets { get; set; } = [];
+        public List<WfState> States { get; } = [];
         public List<ModellingConnection> Connections { get; } = [];
         public List<ModellingConnection> WorkflowConnections { get; } = [];
         public Dictionary<int, ModellingConnection> WorkflowConnectionsById { get; } = [];
@@ -945,6 +1152,7 @@ namespace FWO.Test
         public List<ModellingServiceGroup> ServiceGroups { get; } = [];
         public Dictionary<int, ModellingServiceGroup> ServiceGroupsById { get; } = [];
         public WfTicket Ticket { get; set; } = new();
+        public string? FailQuery { get; set; }
 
         private static T GetVariable<T>(object variables, string name)
         {
@@ -959,6 +1167,10 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            if (query == FailQuery)
+            {
+                throw new InvalidOperationException("query failed");
+            }
             if (variables != null)
             {
                 Variables.Add(variables);
@@ -968,9 +1180,25 @@ namespace FWO.Test
             {
                 return Task.FromResult((QueryResponseType)(object)Owners);
             }
+            if (typeof(QueryResponseType) == typeof(List<WfState>) && query == RequestQueries.getStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<WfState> { new() { Id = 1, Name = "Requested" } });
+            }
+            if (typeof(QueryResponseType) == typeof(List<WfExtState>) && query == RequestQueries.getExtStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<WfExtState>());
+            }
             if (typeof(QueryResponseType) == typeof(List<OwnerTicket>) && query == MonitorQueries.getLatestOwnerTickets)
             {
                 return Task.FromResult((QueryResponseType)(object)LatestTickets);
+            }
+            if (typeof(QueryResponseType) == typeof(List<WfState>) && query == RequestQueries.getStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)States);
+            }
+            if (typeof(QueryResponseType) == typeof(List<WfExtState>) && query == RequestQueries.getExtStates)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<WfExtState>());
             }
             if (typeof(QueryResponseType) == typeof(List<ModellingConnection>) && query == ModellingQueries.getConnections)
             {

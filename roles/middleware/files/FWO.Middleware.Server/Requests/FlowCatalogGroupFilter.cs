@@ -9,19 +9,20 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class FlowCatalogGroupFilter
 {
     /// <summary>
-    /// Gets or sets whether only objects visible in the current request are returned.
+    /// Optional. <c>true</c> returns only objects shown in the request module, <c>false</c> only objects hidden there.
+    /// Omitted or <c>null</c> applies no restriction.
     /// </summary>
     [JsonPropertyName("visibleInRequest")]
     public bool? VisibleInRequest { get; set; }
 
     /// <summary>
-    /// Gets or sets whether group members include their technical object details.
+    /// Whether group members include their technical object details.
     /// </summary>
     [JsonPropertyName("includeTechnicalDetails")]
     public bool? IncludeTechnicalDetails { get; set; }
 
     /// <summary>
-    /// Gets additional JSON properties for strict request validation.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

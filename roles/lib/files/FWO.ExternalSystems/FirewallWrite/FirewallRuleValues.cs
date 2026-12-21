@@ -203,6 +203,17 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         private static List<string> ServiceNames(List<WfImplElement> elements, FirewallVendorProfile profile) =>
-            [.. elements.Select(element => profile.NormalizeName(FirewallElementValues.ServiceName(element))).Distinct()];
+            [.. elements.Select(element => profile.NormalizeName(ServiceReferenceName(element))).Distinct()];
+
+        /// <summary>
+        /// The name a rule references a service element by: an element without name, ports and protocol but with a group
+        /// name refers to the whole service group, as modelling requests do; any other element to its service.
+        /// </summary>
+        private static string ServiceReferenceName(WfImplElement element)
+        {
+            bool isGroupReference = string.IsNullOrWhiteSpace(element.Name) && !string.IsNullOrWhiteSpace(element.GroupName)
+                && element.Port == null && element.ProtoId == null;
+            return isGroupReference ? element.GroupName!.Trim() : FirewallElementValues.ServiceName(element);
+        }
     }
 }

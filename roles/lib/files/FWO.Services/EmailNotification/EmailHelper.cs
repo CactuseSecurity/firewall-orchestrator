@@ -148,9 +148,11 @@ namespace FWO.Services
                 ? null
                 : await GetWorkflowActionRecipients(notification.RecipientBcc, notification.EmailAddressBcc, statefulObject, owner, ScopedUserBcc, ScopedUserEmailBcc, userGrpDn);
             WfStatefulObject placeholderContext = placeholderObject ?? statefulObject;
-            string subject = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(notification.EmailSubject, placeholderContext, owner, placeholderData);
+            TimeZoneInfo installationZone = userConfig.InstallationZone();
+            string subject = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(notification.EmailSubject, placeholderContext, owner, placeholderData,
+                zone: installationZone, triggeringObject: statefulObject);
             string body = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(BuildWorkflowActionBody(notification, workflowContent, placeholderData), placeholderContext, owner,
-                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody);
+                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody, zone: installationZone, triggeringObject: statefulObject);
             FormFile? attachment = await NotificationEmailLayoutHelper.BuildAttachment(notification.Layout, workflowContent, subject);
             int logId = await LogNotificationIfConfigured(notification, tos, ccs, bccs, subject);
             if (!NotificationLoggingMode.ShouldSend(notification.Logging))
@@ -237,10 +239,15 @@ namespace FWO.Services
             string? assignedGroupDn = null)
         {
             WfStatefulObject recipientContext = AssignedGroupRecipientContext(recipientOption, statefulObject, assignedGroupDn);
-            List<string> recipients = await GetRecipients(recipientOption, recipientContext, owner, scopedUser, SplitAddresses(addressList), scopedUserEmail);
+            // a selection of responsible types, as the notification editor stored it for owner options before workflow actions offered them
+            List<string> recipients = recipientOption == EmailRecipientOption.ConfiguredResponsibles
+                ? await GetRecipients(addressList, owner, null)
+                : await GetRecipients(recipientOption, recipientContext, owner, scopedUser, SplitAddresses(addressList), scopedUserEmail);
             if (recipients.Count == 0 && recipientOption != EmailRecipientOption.None)
             {
-                Log.WriteWarning("Workflow Email", $"No recipients resolved for option '{recipientOption}'. Scoped DN: '{scopedUser ?? ""}', stateful object: '{statefulObject.GetType().Name}'.");
+                string ownerText = owner == null ? "none" : $"'{owner.Name}' (id {owner.Id}, {owner.OwnerResponsibles?.Count ?? 0} responsible(s))";
+                Log.WriteWarning("Workflow Email", $"No recipients resolved for option '{recipientOption}'. Scoped DN: '{scopedUser ?? ""}', " +
+                    $"stateful object: '{statefulObject.GetType().Name}', owner: {ownerText}.");
             }
             return recipients;
         }
@@ -812,7 +819,7 @@ namespace FWO.Services
             try
             {
                 Regex regex = new(@"\s", RegexOptions.None, TimeSpan.FromMilliseconds(500));
-                return $"{regex.Replace(input, "")}_{DateTime.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH-mm-ssK")}.{fileFormat}";
+                return $"{regex.Replace(input, "")}_{DateTime.UtcNow.ToString("yyyy-MM-ddTHH-mm-ssK")}.{fileFormat}";
             }
             catch (RegexMatchTimeoutException)
             {

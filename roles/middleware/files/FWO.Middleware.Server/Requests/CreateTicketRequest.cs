@@ -27,49 +27,51 @@ public sealed class CreateTicketRequest
     private CreateTicketOptions options = new();
 
     /// <summary>
-    /// Gets the reference of the ticket in the workflow which preceded this workflow.
+    /// Reference of the ticket in the workflow which preceded this workflow.
     /// </summary>
     [JsonPropertyName("preWorkflowTicketReference")]
     public string? PreWorkflowTicketReference { get; set; }
 
     /// <summary>
-    /// Gets the RequestorName value.
+    /// Required. Name of the person who requests the ticket, stored in the additional info of the ticket.
     /// </summary>
     [JsonPropertyName("requestorName")]
     public string RequestorName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets the RequestorId value.
+    /// Required. Identifier of the person who requests the ticket in the calling system, stored in the additional info
+    /// of the ticket.
     /// </summary>
     [JsonPropertyName("requestorId")]
     public string RequestorId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets the RuleContactName value.
+    /// Required. Name of the contact person for the requested rules, stored in the additional info of the ticket.
     /// </summary>
     [JsonPropertyName("ruleContactName")]
     public string RuleContactName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets the RuleContactId value.
+    /// Required. Identifier of the contact person for the requested rules in the calling system, stored in the
+    /// additional info of the ticket.
     /// </summary>
     [JsonPropertyName("ruleContactId")]
     public string RuleContactId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets the Title value.
+    /// Required. Title of the workflow ticket.
     /// </summary>
     [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets the optional notes stored as the ticket reason.
+    /// Optional notes stored as the ticket reason.
     /// </summary>
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
 
     /// <summary>
-    /// Gets the optional create-ticket behavior settings. Defaults to an empty object.
+    /// Optional create-ticket behavior settings. Defaults to an empty object.
     /// </summary>
     [JsonPropertyName("options")]
     public CreateTicketOptions Options
@@ -79,38 +81,43 @@ public sealed class CreateTicketRequest
     }
 
     /// <summary>
-    /// Gets the Rules value. At least one rule is required, unless the request modifies at least one existing
-    /// address or service group (predicate <c>modify</c>).
+    /// Rules to request. At least one rule is required, unless the request modifies at least one existing address or
+    /// service group (predicate <c>modify</c>).
     /// </summary>
     [JsonPropertyName("rules")]
     public List<CreateTicketRuleRequest> Rules { get; set; } = [];
 
     /// <summary>
-    /// Gets the AddressObjects value.
+    /// Address objects declared by this request. Rules and address groups of this request reference them by their
+    /// negative ids.
     /// </summary>
     [JsonPropertyName("addressObjects")]
     public List<CreateAddressObjectRequest> AddressObjects { get; set; } = [];
 
     /// <summary>
-    /// Gets the AddressGroups value.
+    /// Address groups to create or to modify, as set by their <c>predicate</c>. Rules of this request reference new
+    /// groups by their negative ids.
     /// </summary>
     [JsonPropertyName("addressGroups")]
     public List<CreateAddressGroupRequest> AddressGroups { get; set; } = [];
 
     /// <summary>
-    /// Gets the ServiceObjects value.
+    /// Service objects declared by this request. Rules and service groups of this request reference them by their
+    /// negative ids.
     /// </summary>
     [JsonPropertyName("serviceObjects")]
     public List<CreateServiceObjectRequest> ServiceObjects { get; set; } = [];
 
     /// <summary>
-    /// Gets the ServiceGroups value.
+    /// Service groups to create or to modify, as set by their <c>predicate</c>. Rules of this request reference new
+    /// groups by their negative ids.
     /// </summary>
     [JsonPropertyName("serviceGroups")]
     public List<CreateServiceGroupRequest> ServiceGroups { get; set; } = [];
 
     /// <summary>
-    /// Gets the TimeObjects value.
+    /// Time objects declared by this request. Rules of this request reference them by their negative ids in
+    /// <c>timeObjectId</c>.
     /// </summary>
     [JsonPropertyName("timeObjects")]
     public List<CreateTimeObjectRequest> TimeObjects { get; set; } = [];
@@ -132,8 +139,8 @@ public sealed class CreateTicketRequest
     public sealed class CreateTicketOptions
     {
         /// <summary>
-        /// Gets or sets whether request tasks are sorted before the ticket is saved.
-        /// Omitted or null means false, preserving the request's declared build order.
+        /// Whether request tasks are sorted before the ticket is saved. Omitted or null means false, preserving the
+        /// request's declared build order.
         /// </summary>
         [JsonPropertyName("sortTasks")]
         public bool? SortTasks { get; set; }
@@ -150,20 +157,21 @@ public sealed class CreateTicketRequest
         private string logging = kDefaultLogging;
 
         /// <summary>
-        /// Gets the requested rule predicate. Defaults to <c>create</c>.
+        /// Requested predicate. Defaults to <c>create</c>, currently the only implemented predicate.
         /// </summary>
         [JsonPropertyName("predicate")]
         public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
 
         /// <summary>
-        /// Gets the Action value.
+        /// Required. Rule action by name, for example <c>accept</c> or <c>drop</c>. The name must match an existing
+        /// rule action (case-insensitive).
         /// </summary>
         [JsonPropertyName("action")]
         public string Action { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the rule logging (tracking) by name, for example <c>log</c> or <c>none</c>. The name must match an
-        /// existing tracking type (case-insensitive). Omitted or null means <c>log</c>.
+        /// Rule logging (tracking) by name, for example <c>log</c> or <c>none</c>. The name must match an existing
+        /// tracking type (case-insensitive). Omitted or null means <c>log</c>.
         /// </summary>
         [JsonPropertyName("logging")]
         public string Logging
@@ -173,80 +181,82 @@ public sealed class CreateTicketRequest
         }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Optional name of the requested rule.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the optional task description stored as request-task free text.
+        /// Optional task description stored as request-task free text.
         /// </summary>
         [JsonPropertyName("description")]
         public string? Description { get; set; }
 
         /// <summary>
-        /// Gets the optional request-task reason.
+        /// Optional request-task reason.
         /// </summary>
         [JsonPropertyName("reason")]
         public string? Reason { get; set; }
 
         /// <summary>
-        /// Gets the SourceObjects value. Negative ids reference address objects declared in this request;
+        /// Source address objects of the rule. Negative ids reference address objects declared in this request;
         /// positive ids reference existing Flow address objects.
         /// </summary>
         [JsonPropertyName("sourceObjects")]
         public List<long> SourceObjects { get; set; } = [];
 
         /// <summary>
-        /// Gets the SourceGroups value. Negative ids reference address groups declared in this request;
-        /// positive ids reference existing Flow address groups.
+        /// Source address groups of the rule. Negative ids reference address groups declared in this request; positive
+        /// ids reference existing Flow address groups.
         /// </summary>
         [JsonPropertyName("sourceGroups")]
         public List<long> SourceGroups { get; set; } = [];
 
         /// <summary>
-        /// Gets the DestinationObjects value. Negative ids reference address objects declared in this request;
+        /// Destination address objects of the rule. Negative ids reference address objects declared in this request;
         /// positive ids reference existing Flow address objects.
         /// </summary>
         [JsonPropertyName("destinationObjects")]
         public List<long> DestinationObjects { get; set; } = [];
 
         /// <summary>
-        /// Gets the DestinationGroups value. Negative ids reference address groups declared in this request;
+        /// Destination address groups of the rule. Negative ids reference address groups declared in this request;
         /// positive ids reference existing Flow address groups.
         /// </summary>
         [JsonPropertyName("destinationGroups")]
         public List<long> DestinationGroups { get; set; } = [];
 
         /// <summary>
-        /// Gets the ServiceObjects value. Negative ids reference service objects declared in this request;
-        /// positive ids reference existing Flow service objects.
+        /// Service objects of the rule. Negative ids reference service objects declared in this request; positive ids
+        /// reference existing Flow service objects.
         /// </summary>
         [JsonPropertyName("serviceObjects")]
         public List<long> ServiceObjects { get; set; } = [];
 
         /// <summary>
-        /// Gets the ServiceGroups value. Negative ids reference service groups declared in this request;
-        /// positive ids reference existing Flow service groups.
+        /// Service groups of the rule. Negative ids reference service groups declared in this request; positive ids
+        /// reference existing Flow service groups.
         /// </summary>
         [JsonPropertyName("serviceGroups")]
         public List<long> ServiceGroups { get; set; } = [];
 
         /// <summary>
-        /// Gets the TimeObjectId value. Negative ids reference a time object declared in this request;
-        /// positive ids reference an existing Flow time object.
+        /// Optional time object that limits the validity of the rule. Negative ids reference a time object declared in
+        /// this request; positive ids reference an existing Flow time object. <c>0</c> (default) means no time object.
         /// </summary>
         [JsonPropertyName("timeObjectId")]
         public long TimeObjectId { get; set; }
 
         /// <summary>
-        /// Gets the OwnerId value.
+        /// Optional database id of the owner (application) the rule is requested for. <c>0</c> (default) requests the
+        /// rule without an owner.
         /// </summary>
         [JsonPropertyName("ownerId")]
         public int OwnerId { get; set; }
 
         /// <summary>
-        /// Gets the ViolationJustification value.
+        /// Optional justification for compliance violations of the rule. It is stored in front of <c>reason</c> as the
+        /// reason of the request task.
         /// </summary>
         [JsonPropertyName("violationJustification")]
         public string ViolationJustification { get; set; } = string.Empty;
@@ -258,37 +268,38 @@ public sealed class CreateTicketRequest
     public sealed class CreateAddressObjectRequest : IAddressInput
     {
         /// <summary>
-        /// Gets the requested leaf-object predicate. Defaults to <c>create</c>.
+        /// Requested predicate. Defaults to <c>create</c>, currently the only implemented predicate.
         /// </summary>
         [JsonPropertyName("predicate")]
         public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
 
         /// <summary>
-        /// Gets the Id value.
+        /// Required negative id of the new address object. Rules and address groups of this request reference the
+        /// object by this id.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Name of the new address object.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets one maskless IPv4 or IPv6 address.
+        /// One maskless IPv4 or IPv6 address.
         /// </summary>
         [JsonPropertyName("ipHost")]
         public string IpHost { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets one IPv4 or IPv6 CIDR network. Host bits are normalized.
+        /// One IPv4 or IPv6 CIDR network. Host bits are normalized.
         /// </summary>
         [JsonPropertyName("ipNetwork")]
         public string IpNetwork { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets an inclusive range containing exactly two maskless addresses.
+        /// An inclusive range containing exactly two maskless addresses.
         /// </summary>
         [JsonPropertyName("ipRange")]
         public List<string>? IpRange { get; set; }
@@ -306,46 +317,44 @@ public sealed class CreateTicketRequest
     public abstract class CreateGroupRequest
     {
         /// <summary>
-        /// Gets the requested group predicate. Defaults to <c>create</c>. <c>create</c> declares a new group;
-        /// <c>modify</c> changes the members of an existing Flow group. <c>delete</c> is not implemented yet.
+        /// Requested group predicate. Defaults to <c>create</c>. <c>create</c> declares a new group; <c>modify</c>
+        /// changes the members of an existing Flow group. <c>delete</c> is not implemented yet.
         /// </summary>
         [JsonPropertyName("predicate")]
         public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
 
         /// <summary>
-        /// Gets the Id value. With <c>create</c> a negative id that rules and other entries of this request use to
+        /// Id of the group. With <c>create</c> a negative id that rules and other entries of this request use to
         /// reference the new group; with <c>modify</c> the positive id of the existing Flow group.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value. With <c>modify</c> the name is optional; when supplied it must match the name of the
+        /// Name of the group. With <c>modify</c> the name is optional; when supplied it must match the name of the
         /// existing group (case-insensitive), because renaming a group is not supported.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the MemberIds value: the members of a new group (<c>create</c> only). Negative ids reference objects
-        /// declared in this request; positive ids reference existing Flow objects. With <c>modify</c> it must be
-        /// empty; use <see cref="AddMemberIds"/> and <see cref="RemoveMemberIds"/> instead.
+        /// Members of a new group (<c>create</c> only). Negative ids reference objects declared in this request;
+        /// positive ids reference existing Flow objects. With <c>modify</c> it must be empty; use
+        /// <see cref="AddMemberIds"/> and <see cref="RemoveMemberIds"/> instead.
         /// </summary>
         [JsonPropertyName("memberIds")]
         public List<long> MemberIds { get; set; } = [];
 
         /// <summary>
-        /// Gets the AddMemberIds value: the members to add to the existing group (<c>modify</c> only). Negative ids
-        /// reference objects declared in this request; positive ids reference existing Flow objects. Ids that are
-        /// already members are ignored.
+        /// Members to add to the existing group (<c>modify</c> only). Negative ids reference objects declared in this
+        /// request; positive ids reference existing Flow objects. Ids that are already members are ignored.
         /// </summary>
         [JsonPropertyName("addMemberIds")]
         public List<long> AddMemberIds { get; set; } = [];
 
         /// <summary>
-        /// Gets the RemoveMemberIds value: the Flow object ids of the members to remove from the existing group
-        /// (<c>modify</c> only). Ids that are not members are ignored. An id must not be in both lists, and the group
-        /// must keep at least one member.
+        /// Flow object ids of the members to remove from the existing group (<c>modify</c> only). Ids that are not
+        /// members are ignored. An id must not be in both lists, and the group must keep at least one member.
         /// </summary>
         [JsonPropertyName("removeMemberIds")]
         public List<long> RemoveMemberIds { get; set; } = [];
@@ -364,39 +373,41 @@ public sealed class CreateTicketRequest
     public sealed class CreateServiceObjectRequest
     {
         /// <summary>
-        /// Gets the requested leaf-object predicate. Defaults to <c>create</c>.
+        /// Requested predicate. Defaults to <c>create</c>, currently the only implemented predicate.
         /// </summary>
         [JsonPropertyName("predicate")]
         public string Predicate { get; set; } = CreateTicketPredicates.kCreate;
 
         /// <summary>
-        /// Gets the Id value.
+        /// Required negative id of the new service object. Rules and service groups of this request reference the
+        /// object by this id.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Name of the new service object.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the Protocol value.
+        /// Required. Protocol name, for example <c>tcp</c>, or protocol id. It must match a configured protocol
+        /// (case-insensitive).
         /// </summary>
         [JsonPropertyName("protocol")]
         public string Protocol { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the PortStart value. Null for a protocol-only service (e.g. ICMP or the
-        /// canonical any-IP-protocol service).
+        /// First port of the service range. Null for a protocol-only service (e.g. ICMP or the canonical
+        /// any-IP-protocol service).
         /// </summary>
         [JsonPropertyName("portStart")]
         public int? PortStart { get; set; }
 
         /// <summary>
-        /// Gets the PortEnd value. Null for a protocol-only service (e.g. ICMP or the
-        /// canonical any-IP-protocol service).
+        /// Last port of the service range. Null for a protocol-only service (e.g. ICMP or the canonical any-IP-protocol
+        /// service).
         /// </summary>
         [JsonPropertyName("portEnd")]
         public int? PortEnd { get; set; }
@@ -415,25 +426,28 @@ public sealed class CreateTicketRequest
     public sealed class CreateTimeObjectRequest
     {
         /// <summary>
-        /// Gets the Id value.
+        /// Required negative id of the new time object. Rules of this request reference the object by this id in
+        /// <c>timeObjectId</c>.
         /// </summary>
         [JsonPropertyName("id")]
         public long Id { get; set; }
 
         /// <summary>
-        /// Gets the Name value.
+        /// Name of the new time object.
         /// </summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the start time. A date-only value starts at midnight. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// Start time of the new time object. A date-only value starts at midnight. Values without a timezone offset are
+        /// interpreted in the installation time zone.
         /// </summary>
         [JsonPropertyName("startTime")]
         public string StartTime { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets the end time. A date-only value is interpreted as the end of that calendar day. Values without a timezone offset are interpreted in the middleware host's local time zone.
+        /// End time of the new time object. A date-only value is interpreted as the end of that calendar day. Values
+        /// without a timezone offset are interpreted in the installation time zone.
         /// </summary>
         [JsonPropertyName("endTime")]
         public string EndTime { get; set; } = string.Empty;

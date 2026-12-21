@@ -85,7 +85,7 @@ namespace FWO.Middleware.Server.Services
 
         private ScheduleFingerprint GetScheduleFingerprint()
         {
-            return new ScheduleFingerprint(globalConfig.DailyCheckStartAt, kDailyInterval);
+            return new ScheduleFingerprint(globalConfig.DailyCheckStartAt, kDailyInterval, globalConfig.InstallationTimeZone);
         }
 
         private async Task ScheduleJob()
@@ -110,12 +110,17 @@ namespace FWO.Middleware.Server.Services
                 .Build();
 
             DateTimeOffset now = timeProvider.GetUtcNow();
-            TimeZoneInfo zone = timeProvider.LocalTimeZone;
+            TimeZoneInfo zone = globalConfig.InstallationZone(timeProvider.LocalTimeZone);
             ITrigger trigger = WallClockSchedule.CreateTrigger(triggerKey, jobKey, globalConfig.DailyCheckStartAt, kDailyInterval, now, zone);
 
             await scheduler.ScheduleJob(job, trigger);
+            ITrigger? firstRun = WallClockSchedule.FirstRunInGap(trigger, globalConfig.DailyCheckStartAt, kDailyInterval, now, zone);
+            if (firstRun != null)
+            {
+                await scheduler.ScheduleJob(firstRun);
+            }
 
-            Log.WriteInfo(SchedulerName, $"Job scheduled. Start: {WallClockSchedule.FormatNextFireTime(trigger, now, zone)}, Interval: 1d");
+            Log.WriteInfo(SchedulerName, $"Job scheduled. Start: {WallClockSchedule.FormatNextFireTime(firstRun ?? trigger, now, zone)}, Interval: 1d");
         }
 
         /// <summary>
@@ -140,6 +145,6 @@ namespace FWO.Middleware.Server.Services
             GC.SuppressFinalize(this);
         }
 
-        private readonly record struct ScheduleFingerprint(DateTime StartAt, TimeSpan Interval);
+        private readonly record struct ScheduleFingerprint(DateTime StartAt, TimeSpan Interval, string Zone);
     }
 }

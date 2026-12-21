@@ -6,6 +6,21 @@ public static class DeviceTypeIds
     /// <summary>Check Point R8x gateway or management.</summary>
     public const int kCheckPointR8x = 9;
 
+    /// <summary>Cisco Firepower Management Center (super management of Firepower domains).</summary>
+    public const int kFirepowerManagementCenter = 14;
+
+    /// <summary>Domain of a Cisco Firepower Management Center.</summary>
+    public const int kFirepowerDomain = 15;
+
+    /// <summary>Gateway (FTD) of a Cisco Firepower Management Center.</summary>
+    public const int kFirepowerGateway = 16;
+
+    /// <summary>Palo Alto Panorama (super management of device groups).</summary>
+    public const int kPaloAltoPanorama = 22;
+
+    /// <summary>Palo Alto management: a device group of a Panorama, or a stand-alone firewall management.</summary>
+    public const int kPaloAltoManagement = 23;
+
     /// <summary>Akamai Guardicore Segmentation management (REST).</summary>
     public const int kGuardicoreManagement = 33;
 

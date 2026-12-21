@@ -20,21 +20,21 @@ namespace FWO.Ui.Display
 
         public string DisplayChangeTime(RuleChange ruleChange)
         {
-            return ruleChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(ruleChange.ChangeImport.Time);
         }
 
         public string DisplayChangeTime(ObjectChange objectChange)
         {
-            return objectChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(objectChange.ChangeImport.Time);
         }
 
         public string DisplayChangeTime(ServiceChange serviceChange)
         {
-            return serviceChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(serviceChange.ChangeImport.Time);
         }
         public string DisplayChangeTime(UserChange userChange)
         {
-            return userChange.ChangeImport.Time.ToString();
+            return userConfig.FormatTime(userChange.ChangeImport.Time);
         }
 
         public string DisplayChangeAction(RuleChange ruleChange)
@@ -85,9 +85,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayName(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayName(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayName(ruleChange.OldRule), DisplayName(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayName(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayName(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayName(ruleChange.OldRuleOrEmpty()), DisplayName(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -96,9 +96,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayName(objectChange.OldObject));
-                case 'I': return OutputHtmlAdded(DisplayName(objectChange.NewObject));
-                case 'C': return DisplayDiff(DisplayName(objectChange.OldObject), DisplayName(objectChange.NewObject));
+                case 'D': return OutputHtmlDeleted(DisplayName(objectChange.OldObjectOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayName(objectChange.NewObjectOrEmpty()));
+                case 'C': return DisplayDiff(DisplayName(objectChange.OldObjectOrEmpty()), DisplayName(objectChange.NewObjectOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -107,9 +107,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayName(serviceChange.OldService));
-                case 'I': return OutputHtmlAdded(DisplayName(serviceChange.NewService));
-                case 'C': return DisplayDiff(DisplayName(serviceChange.OldService), DisplayName(serviceChange.NewService));
+                case 'D': return OutputHtmlDeleted(DisplayName(serviceChange.OldServiceOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayName(serviceChange.NewServiceOrEmpty()));
+                case 'C': return DisplayDiff(DisplayName(serviceChange.OldServiceOrEmpty()), DisplayName(serviceChange.NewServiceOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -118,9 +118,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayName(userChange.NewUser));
-                case 'I': return OutputHtmlAdded(DisplayName(userChange.NewUser));
-                case 'C': return DisplayDiff(DisplayName(userChange.OldUser), DisplayName(userChange.NewUser));
+                case 'D': return OutputHtmlDeleted(DisplayName(userChange.OldUserOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayName(userChange.NewUserOrEmpty()));
+                case 'C': return DisplayDiff(DisplayName(userChange.OldUserOrEmpty()), DisplayName(userChange.NewUserOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(userChange.ChangeAction); return "";
             }
         }
@@ -156,9 +156,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(displayLabels(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(displayLabels(ruleChange.NewRule));
-                case 'C': return DisplayDiff(displayLabels(ruleChange.OldRule), displayLabels(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(displayLabels(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(displayLabels(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(displayLabels(ruleChange.OldRuleOrEmpty()), displayLabels(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -167,9 +167,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplaySourceZones(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplaySourceZones(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplaySourceZones(ruleChange.OldRule), DisplaySourceZones(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplaySourceZones(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplaySourceZones(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplaySourceZones(ruleChange.OldRuleOrEmpty()), DisplaySourceZones(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -178,12 +178,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplaySource(ruleChange.OldRule, location, reportType, 0, GlobalConst.kStyleDeleted));
-                case 'I': return OutputHtmlAdded(DisplaySource(ruleChange.NewRule, location, reportType, 0, GlobalConst.kStyleAdded));
+                case 'D': return OutputHtmlDeleted(DisplaySource(ruleChange.OldRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleDeleted));
+                case 'I': return OutputHtmlAdded(DisplaySource(ruleChange.NewRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleAdded));
                 case 'C':
-                    return DisplayArrayDiff(DisplaySource(ruleChange.OldRule, location, reportType),
-                                                  DisplaySource(ruleChange.NewRule, location, reportType),
-                                                  ruleChange.OldRule.SourceNegated, ruleChange.NewRule.SourceNegated);
+                    return DisplayArrayDiff(DisplaySource(ruleChange.OldRuleOrEmpty(), location, reportType),
+                                                  DisplaySource(ruleChange.NewRuleOrEmpty(), location, reportType),
+                                                  ruleChange.OldRuleOrEmpty().SourceNegated, ruleChange.NewRuleOrEmpty().SourceNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -192,9 +192,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayDestinationZones(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayDestinationZones(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayDestinationZones(ruleChange.OldRule), DisplayDestinationZones(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayDestinationZones(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayDestinationZones(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayDestinationZones(ruleChange.OldRuleOrEmpty()), DisplayDestinationZones(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -203,12 +203,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayDestination(ruleChange.OldRule, location, reportType, 0, GlobalConst.kStyleDeleted));
-                case 'I': return OutputHtmlAdded(DisplayDestination(ruleChange.NewRule, location, reportType, 0, GlobalConst.kStyleAdded));
+                case 'D': return OutputHtmlDeleted(DisplayDestination(ruleChange.OldRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleDeleted));
+                case 'I': return OutputHtmlAdded(DisplayDestination(ruleChange.NewRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleAdded));
                 case 'C':
-                    return DisplayArrayDiff(DisplayDestination(ruleChange.OldRule, location, reportType),
-                                                  DisplayDestination(ruleChange.NewRule, location, reportType),
-                                                  ruleChange.OldRule.DestinationNegated, ruleChange.NewRule.DestinationNegated);
+                    return DisplayArrayDiff(DisplayDestination(ruleChange.OldRuleOrEmpty(), location, reportType),
+                                                  DisplayDestination(ruleChange.NewRuleOrEmpty(), location, reportType),
+                                                  ruleChange.OldRuleOrEmpty().DestinationNegated, ruleChange.NewRuleOrEmpty().DestinationNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -217,12 +217,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayServices(ruleChange.OldRule, location, reportType, 0, GlobalConst.kStyleDeleted));
-                case 'I': return OutputHtmlAdded(DisplayServices(ruleChange.NewRule, location, reportType, 0, GlobalConst.kStyleAdded));
+                case 'D': return OutputHtmlDeleted(DisplayServices(ruleChange.OldRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleDeleted));
+                case 'I': return OutputHtmlAdded(DisplayServices(ruleChange.NewRuleOrEmpty(), location, reportType, 0, GlobalConst.kStyleAdded));
                 case 'C':
-                    return DisplayArrayDiff(DisplayServices(ruleChange.OldRule, location, reportType),
-                                                  DisplayServices(ruleChange.NewRule, location, reportType),
-                                                  ruleChange.OldRule.ServiceNegated, ruleChange.NewRule.ServiceNegated);
+                    return DisplayArrayDiff(DisplayServices(ruleChange.OldRuleOrEmpty(), location, reportType),
+                                                  DisplayServices(ruleChange.NewRuleOrEmpty(), location, reportType),
+                                                  ruleChange.OldRuleOrEmpty().ServiceNegated, ruleChange.NewRuleOrEmpty().ServiceNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -238,12 +238,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayTranslatedSource(ruleChange.OldRule, location, 0, GlobalConst.kStyleDeleted, reportType));
-                case 'I': return OutputHtmlAdded(DisplayTranslatedSource(ruleChange.NewRule, location, 0, GlobalConst.kStyleAdded, reportType));
+                case 'D': return OutputHtmlDeleted(DisplayTranslatedSource(ruleChange.OldRuleOrEmpty(), location, 0, GlobalConst.kStyleDeleted, reportType));
+                case 'I': return OutputHtmlAdded(DisplayTranslatedSource(ruleChange.NewRuleOrEmpty(), location, 0, GlobalConst.kStyleAdded, reportType));
                 case 'C':
-                    return DisplayArrayDiff(DisplayTranslatedSource(ruleChange.OldRule, location, 0, "", reportType),
-                                                  DisplayTranslatedSource(ruleChange.NewRule, location, 0, "", reportType),
-                                                  ruleChange.OldRule.NatData.TranslatedSourceNegated, ruleChange.NewRule.NatData.TranslatedSourceNegated);
+                    return DisplayArrayDiff(DisplayTranslatedSource(ruleChange.OldRuleOrEmpty(), location, 0, "", reportType),
+                                                  DisplayTranslatedSource(ruleChange.NewRuleOrEmpty(), location, 0, "", reportType),
+                                                  ruleChange.OldRuleOrEmpty().NatData.TranslatedSourceNegated, ruleChange.NewRuleOrEmpty().NatData.TranslatedSourceNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -259,12 +259,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayTranslatedDestination(ruleChange.OldRule, location, 0, GlobalConst.kStyleDeleted, reportType));
-                case 'I': return OutputHtmlAdded(DisplayTranslatedDestination(ruleChange.NewRule, location, 0, GlobalConst.kStyleAdded, reportType));
+                case 'D': return OutputHtmlDeleted(DisplayTranslatedDestination(ruleChange.OldRuleOrEmpty(), location, 0, GlobalConst.kStyleDeleted, reportType));
+                case 'I': return OutputHtmlAdded(DisplayTranslatedDestination(ruleChange.NewRuleOrEmpty(), location, 0, GlobalConst.kStyleAdded, reportType));
                 case 'C':
-                    return DisplayArrayDiff(DisplayTranslatedDestination(ruleChange.OldRule, location, 0, "", reportType),
-                                                  DisplayTranslatedDestination(ruleChange.NewRule, location, 0, "", reportType),
-                                                  ruleChange.OldRule.NatData.TranslatedDestinationNegated, ruleChange.NewRule.NatData.TranslatedDestinationNegated);
+                    return DisplayArrayDiff(DisplayTranslatedDestination(ruleChange.OldRuleOrEmpty(), location, 0, "", reportType),
+                                                  DisplayTranslatedDestination(ruleChange.NewRuleOrEmpty(), location, 0, "", reportType),
+                                                  ruleChange.OldRuleOrEmpty().NatData.TranslatedDestinationNegated, ruleChange.NewRuleOrEmpty().NatData.TranslatedDestinationNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -280,12 +280,12 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayTranslatedService(ruleChange.OldRule, location, 0, GlobalConst.kStyleDeleted, reportType));
-                case 'I': return OutputHtmlAdded(DisplayTranslatedService(ruleChange.NewRule, location, 0, GlobalConst.kStyleAdded, reportType));
+                case 'D': return OutputHtmlDeleted(DisplayTranslatedService(ruleChange.OldRuleOrEmpty(), location, 0, GlobalConst.kStyleDeleted, reportType));
+                case 'I': return OutputHtmlAdded(DisplayTranslatedService(ruleChange.NewRuleOrEmpty(), location, 0, GlobalConst.kStyleAdded, reportType));
                 case 'C':
-                    return DisplayArrayDiff(DisplayTranslatedService(ruleChange.OldRule, location, 0, "", reportType),
-                                                  DisplayTranslatedService(ruleChange.NewRule, location, 0, "", reportType),
-                                                  ruleChange.OldRule.NatData.TranslatedServiceNegated, ruleChange.NewRule.NatData.TranslatedServiceNegated);
+                    return DisplayArrayDiff(DisplayTranslatedService(ruleChange.OldRuleOrEmpty(), location, 0, "", reportType),
+                                                  DisplayTranslatedService(ruleChange.NewRuleOrEmpty(), location, 0, "", reportType),
+                                                  ruleChange.OldRuleOrEmpty().NatData.TranslatedServiceNegated, ruleChange.NewRuleOrEmpty().NatData.TranslatedServiceNegated);
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -294,9 +294,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayAction(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayAction(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayAction(ruleChange.OldRule), DisplayAction(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayAction(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayAction(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayAction(ruleChange.OldRuleOrEmpty()), DisplayAction(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -305,9 +305,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayTrack(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayTrack(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayTrack(ruleChange.OldRule), DisplayTrack(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayTrack(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayTrack(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayTrack(ruleChange.OldRuleOrEmpty()), DisplayTrack(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -316,9 +316,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayEnabled(ruleChange.OldRule, location));
-                case 'I': return OutputHtmlAdded(DisplayEnabled(ruleChange.NewRule, location));
-                case 'C': return DisplayDiff(DisplayEnabled(ruleChange.OldRule, location), DisplayEnabled(ruleChange.NewRule, location));
+                case 'D': return OutputHtmlDeleted(DisplayEnabled(ruleChange.OldRuleOrEmpty(), location));
+                case 'I': return OutputHtmlAdded(DisplayEnabled(ruleChange.NewRuleOrEmpty(), location));
+                case 'C': return DisplayDiff(DisplayEnabled(ruleChange.OldRuleOrEmpty(), location), DisplayEnabled(ruleChange.NewRuleOrEmpty(), location));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -327,9 +327,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayUid(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayUid(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayUid(ruleChange.OldRule), DisplayUid(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayUid(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayUid(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayUid(ruleChange.OldRuleOrEmpty()), DisplayUid(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -338,9 +338,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Uid));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObject.Uid));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Uid), HtmlOutputEncoder.EncodeText(objectChange.NewObject.Uid));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Uid));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Uid));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Uid), HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Uid));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -349,9 +349,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Uid));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewService.Uid));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Uid), HtmlOutputEncoder.EncodeText(serviceChange.NewService.Uid));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Uid));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Uid));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Uid), HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Uid));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -360,9 +360,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayEnforcingGateways(ruleChange.OldRule, location, reportType));
-                case 'I': return OutputHtmlAdded(DisplayEnforcingGateways(ruleChange.NewRule, location, reportType));
-                case 'C': return DisplayDiff(DisplayEnforcingGateways(ruleChange.OldRule, location, reportType), DisplayEnforcingGateways(ruleChange.NewRule, location, reportType));
+                case 'D': return OutputHtmlDeleted(DisplayEnforcingGateways(ruleChange.OldRuleOrEmpty(), location, reportType));
+                case 'I': return OutputHtmlAdded(DisplayEnforcingGateways(ruleChange.NewRuleOrEmpty(), location, reportType));
+                case 'C': return DisplayDiff(DisplayEnforcingGateways(ruleChange.OldRuleOrEmpty(), location, reportType), DisplayEnforcingGateways(ruleChange.NewRuleOrEmpty(), location, reportType));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -371,9 +371,9 @@ namespace FWO.Ui.Display
         {
             switch (ruleChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayComment(ruleChange.OldRule));
-                case 'I': return OutputHtmlAdded(DisplayComment(ruleChange.NewRule));
-                case 'C': return DisplayDiff(DisplayComment(ruleChange.OldRule), DisplayComment(ruleChange.NewRule));
+                case 'D': return OutputHtmlDeleted(DisplayComment(ruleChange.OldRuleOrEmpty()));
+                case 'I': return OutputHtmlAdded(DisplayComment(ruleChange.NewRuleOrEmpty()));
+                case 'C': return DisplayDiff(DisplayComment(ruleChange.OldRuleOrEmpty()), DisplayComment(ruleChange.NewRuleOrEmpty()));
                 default: ThrowErrorUnknowChangeAction(ruleChange.ChangeAction); return "";
             }
         }
@@ -382,9 +382,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Comment));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObject.Comment));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Comment), HtmlOutputEncoder.EncodeText(objectChange.NewObject.Comment));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Comment));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Comment));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Comment), HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Comment));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -393,9 +393,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Comment));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewService.Comment));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Comment), HtmlOutputEncoder.EncodeText(serviceChange.NewService.Comment));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Comment));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Comment));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Comment), HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Comment));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -404,9 +404,9 @@ namespace FWO.Ui.Display
         {
             switch (userChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(userChange.OldUser.Comment));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(userChange.NewUser.Comment));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(userChange.OldUser.Comment), HtmlOutputEncoder.EncodeText(userChange.NewUser.Comment));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(userChange.OldUserOrEmpty().Comment));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(userChange.NewUserOrEmpty().Comment));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(userChange.OldUserOrEmpty().Comment), HtmlOutputEncoder.EncodeText(userChange.NewUserOrEmpty().Comment));
                 default: ThrowErrorUnknowChangeAction(userChange.ChangeAction); return "";
             }
         }
@@ -459,9 +459,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true));
-                case 'I': return OutputHtmlAdded(NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true));
-                case 'C': return DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObject.IP, objectChange.OldObject.IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObject.IP, objectChange.NewObject.IpEnd, true));
+                case 'D': return OutputHtmlDeleted(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true));
+                case 'I': return OutputHtmlAdded(NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true));
+                case 'C': return DisplayDiff(NwObjDisplay.DisplayIp(objectChange.OldObjectOrEmpty().IP, objectChange.OldObjectOrEmpty().IpEnd, true), NwObjDisplay.DisplayIp(objectChange.NewObjectOrEmpty().IP, objectChange.NewObjectOrEmpty().IpEnd, true));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -470,9 +470,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Type.Name));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObject.Type.Name));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObject.Type.Name), HtmlOutputEncoder.EncodeText(objectChange.NewObject.Type.Name));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Type.Name));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Type.Name));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(objectChange.OldObjectOrEmpty().Type.Name), HtmlOutputEncoder.EncodeText(objectChange.NewObjectOrEmpty().Type.Name));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -481,9 +481,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Type.Name));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewService.Type.Name));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Type.Name), HtmlOutputEncoder.EncodeText(serviceChange.NewService.Type.Name));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Type.Name));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Type.Name));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Type.Name), HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Type.Name));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -492,9 +492,9 @@ namespace FWO.Ui.Display
         {
             switch (objectChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayBase.MemberNamesWithoutHtml(objectChange.OldObject.MemberNames));
-                case 'I': return OutputHtmlAdded(DisplayBase.MemberNamesWithoutHtml(objectChange.NewObject.MemberNames));
-                case 'C': return DisplayDiff(DisplayBase.MemberNamesWithoutHtml(objectChange.OldObject.MemberNames), DisplayBase.MemberNamesWithoutHtml(objectChange.NewObject.MemberNames));
+                case 'D': return OutputHtmlDeleted(DisplayBase.MemberNamesWithoutHtml(objectChange.OldObjectOrEmpty().MemberNames));
+                case 'I': return OutputHtmlAdded(DisplayBase.MemberNamesWithoutHtml(objectChange.NewObjectOrEmpty().MemberNames));
+                case 'C': return DisplayDiff(DisplayBase.MemberNamesWithoutHtml(objectChange.OldObjectOrEmpty().MemberNames), DisplayBase.MemberNamesWithoutHtml(objectChange.NewObjectOrEmpty().MemberNames));
                 default: ThrowErrorUnknowChangeAction(objectChange.ChangeAction); return "";
             }
         }
@@ -503,9 +503,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayBase.MemberNamesWithoutHtml(serviceChange.OldService.MemberNames));
-                case 'I': return OutputHtmlAdded(DisplayBase.MemberNamesWithoutHtml(serviceChange.NewService.MemberNames));
-                case 'C': return DisplayDiff(DisplayBase.MemberNamesWithoutHtml(serviceChange.OldService.MemberNames), DisplayBase.MemberNamesWithoutHtml(serviceChange.NewService.MemberNames));
+                case 'D': return OutputHtmlDeleted(DisplayBase.MemberNamesWithoutHtml(serviceChange.OldServiceOrEmpty().MemberNames));
+                case 'I': return OutputHtmlAdded(DisplayBase.MemberNamesWithoutHtml(serviceChange.NewServiceOrEmpty().MemberNames));
+                case 'C': return DisplayDiff(DisplayBase.MemberNamesWithoutHtml(serviceChange.OldServiceOrEmpty().MemberNames), DisplayBase.MemberNamesWithoutHtml(serviceChange.NewServiceOrEmpty().MemberNames));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -514,9 +514,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Protocol?.Name ?? ""));
-                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewService.Protocol?.Name ?? ""));
-                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldService.Protocol?.Name ?? ""), HtmlOutputEncoder.EncodeText(serviceChange.NewService.Protocol?.Name ?? ""));
+                case 'D': return OutputHtmlDeleted(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? ""));
+                case 'I': return OutputHtmlAdded(HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Protocol?.Name ?? ""));
+                case 'C': return DisplayDiff(HtmlOutputEncoder.EncodeText(serviceChange.OldServiceOrEmpty().Protocol?.Name ?? ""), HtmlOutputEncoder.EncodeText(serviceChange.NewServiceOrEmpty().Protocol?.Name ?? ""));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }
@@ -525,9 +525,9 @@ namespace FWO.Ui.Display
         {
             switch (serviceChange.ChangeAction)
             {
-                case 'D': return OutputHtmlDeleted(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true));
-                case 'I': return OutputHtmlAdded(DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true));
-                case 'C': return DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldService.DestinationPort, serviceChange.OldService.DestinationPortEnd, true), (DisplayBase.DisplayPort(serviceChange.NewService.DestinationPort, serviceChange.NewService.DestinationPortEnd, true)));
+                case 'D': return OutputHtmlDeleted(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true));
+                case 'I': return OutputHtmlAdded(DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true));
+                case 'C': return DisplayDiff(DisplayBase.DisplayPort(serviceChange.OldServiceOrEmpty().DestinationPort, serviceChange.OldServiceOrEmpty().DestinationPortEnd, true), (DisplayBase.DisplayPort(serviceChange.NewServiceOrEmpty().DestinationPort, serviceChange.NewServiceOrEmpty().DestinationPortEnd, true)));
                 default: ThrowErrorUnknowChangeAction(serviceChange.ChangeAction); return "";
             }
         }

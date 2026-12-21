@@ -1,0 +1,149 @@
+@using FWO.Services.Modelling
+
+@inject UserConfig userConfig
+
+@if (ModellingTimeObjectHandler.Offered(userConfig) && ConnHandler != null && Handler != null && !ConnHandler.ActConn.IsInterface)
+{
+    <br><br>
+    <h5 data-toggle="tooltip" title="@(userConfig.PureLine("H9091"))">@(userConfig.GetText("time_objects"))</h5>
+    <div class="form-group row">
+        <div class="@(OverviewMode ? "col-sm-12" : "col-sm-10")">
+            <DraggableList ElementType="ModellingTimeObject" AllElements="Handler.TimeObjects" @bind-SelectedElements="selectedTimeObjects" Multiselect="false"
+                HandleDragStart="HandleDragStart" Display="@DisplayTimeObject" MaxHeight="25" OnDragEndCallback="StateHasChanged" />
+        </div>
+        @if (!OverviewMode)
+        {
+            <div class="col-sm-2">
+                @if (selectedTimeObjects.Count == 1 && !ConnHandler.ReadOnly)
+                {
+                    <button type="button" class="btn btn-sm btn-primary w-100" @onclick="() => AssignToConnection(selectedTimeObjects[0])">
+                        @(DisplayService.DisplayButton(userConfig, "to_connection", Icons.Use))</button>
+                }
+            </div>
+        }
+    </div>
+    <div class="btn-group mt-1">
+        <button type="button" class="btn btn-sm btn-success" @onclick="Create">
+            @(DisplayService.DisplayButton(userConfig, "add_time_object", Icons.Add))</button>
+        @if (selectedTimeObjects.Count == 1)
+        {
+            ModellingTimeObject selected = selectedTimeObjects[0];
+            <button type="button" class="btn btn-sm btn-warning" @onclick="() => Edit(selected)">
+                @(DisplayService.DisplayButton(userConfig, "edit_time_object", Icons.Edit))</button>
+            @if (Handler.IsOwn(selected))
+            {
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => RequestDelete(selected)">
+                    @(DisplayService.DisplayButton(userConfig, "delete_time_object", Icons.Delete))</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => RequestRemove(selected)">
+                    @(DisplayService.DisplayButton(userConfig, "remove_time_object_from_list", Icons.Delete))</button>
+            }
+        }
+    </div>
+}
+
+@code
+{
+    [Parameter]
+    public ModellingConnectionHandler? ConnHandler { get; set; }
+
+    [Parameter]
+    public EventCallback<ModellingConnectionHandler> ConnHandlerChanged { get; set; }
+
+    /// <summary>
+    /// The time objects of the app and the state of their dialogs. The dialogs are shown by the parent outside of the
+    /// library sidebar, so that they do not take over its colours.
+    /// </summary>
+    [Parameter]
+    public ModellingTimeObjectHandler? Handler { get; set; }
+
+    /// <summary>Called when a dialog of the handler is to be opened, so that the parent shows it.</summary>
+    [Parameter]
+    public EventCallback HandlerChanged { get; set; }
+
+    /// <summary>
+    /// Carries a time object dragged from the library to the time object field of the connection; shared with the
+    /// connection editor and filled in place, as for the other library objects.
+    /// </summary>
+    [Parameter]
+    public ModellingDnDContainer Container { get; set; } = new();
+
+    /// <summary>In the overview no connection is edited, so time objects cannot be given to one.</summary>
+    [Parameter]
+    public bool OverviewMode { get; set; }
+
+    private List<ModellingTimeObject> selectedTimeObjects = [];
+
+    /// <summary>A time object that left the library, e.g. deleted or removed from it, is no longer selected.</summary>
+    protected override void OnParametersSet()
+    {
+        if (Handler != null)
+        {
+            selectedTimeObjects.RemoveAll(selected => !Handler.TimeObjects.Contains(selected));
+        }
+    }
+
+    private string DisplayTimeObject(ModellingTimeObject timeObject)
+    {
+        string? start = timeObject.StartDate == null ? null : userConfig.FormatDate(timeObject.StartDate.Value);
+        return HtmlOutputEncoder.EncodeText($"{timeObject.Name} ({DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatDate(timeObject.EndDate))})");
+    }
+
+    /// <summary>Puts the dragged time object into the container; the field of the connection takes it on drop.</summary>
+    private bool HandleDragStart(DragEventArgs e, ModellingTimeObject timeObject)
+    {
+        if (OverviewMode)
+        {
+            return false;
+        }
+        Container.Clear();
+        Container.TimeObjectElement = timeObject;
+        return true;
+    }
+
+    /// <summary>Gives the connection the time object; it is written when the connection is saved.</summary>
+    private async Task AssignToConnection(ModellingTimeObject timeObject)
+    {
+        if (ConnHandler != null)
+        {
+            ConnHandler.ActConn.TimeObjectId = timeObject.Id;
+            ConnHandler.ActConn.TimeObject = new(timeObject);
+            await ConnHandlerChanged.InvokeAsync(ConnHandler);
+        }
+    }
+
+    private async Task Create()
+    {
+        Handler?.Create();
+        await HandlerChanged.InvokeAsync();
+    }
+
+    private async Task Edit(ModellingTimeObject timeObject)
+    {
+        if (Handler != null)
+        {
+            await Handler.Edit(timeObject);
+            await HandlerChanged.InvokeAsync();
+        }
+    }
+
+    private async Task RequestDelete(ModellingTimeObject timeObject)
+    {
+        if (Handler != null)
+        {
+            await Handler.RequestDelete(timeObject);
+            await HandlerChanged.InvokeAsync();
+        }
+    }
+
+    private async Task RequestRemove(ModellingTimeObject timeObject)
+    {
+        if (Handler != null)
+        {
+            await Handler.RequestRemove(timeObject);
+            await HandlerChanged.InvokeAsync();
+        }
+    }
+}

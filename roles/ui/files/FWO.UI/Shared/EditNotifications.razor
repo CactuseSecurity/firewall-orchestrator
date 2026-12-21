@@ -38,7 +38,7 @@
         </Column>
         <Column TableItem="FwoNotification" Title="@(userConfig.GetText("last_sent"))" Field="@(x => x.LastSent)" Sortable="true" Filterable="false" >
             <Template>
-                @(context.LastSent)
+                @(userConfig.FormatTime(context.LastSent))
                 @if(context.LastSent != null)
                 {
                     <div class="btn-group m-1">
@@ -533,9 +533,13 @@
         return CreateOtherAddressSelection(legacyAddresses);
     }
 
+    /// <summary>
+    /// Converts a legacy owner recipient option of a modelling notification into a configured responsible selection.
+    /// Workflow action notifications keep their owner options: their editor offers them directly.
+    /// </summary>
     private (EmailRecipientOption recipientOption, string recipientValue) MigrateLegacyRecipientSelection(EmailRecipientOption recipientOption, string recipientValue)
     {
-        if (!HasConfiguredResponsibleTypes() || recipientOption == EmailRecipientOption.ConfiguredResponsibles)
+        if (Client.IsWorkflowRecipientClient() || !HasConfiguredResponsibleTypes() || recipientOption == EmailRecipientOption.ConfiguredResponsibles)
         {
             return (recipientOption, recipientValue);
         }

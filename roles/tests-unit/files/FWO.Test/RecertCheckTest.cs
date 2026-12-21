@@ -5,13 +5,16 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
+using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Services;
 using FWO.Report;
+using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
+using System.Security.Cryptography;
 
 namespace FWO.Test
 {
@@ -24,6 +27,7 @@ namespace FWO.Test
         [
             OwnerQueries.getOwners
         ];
+        internal static readonly string[] kExpectedRecertRuleUids = ["A"];
 
         [Test]
         public async Task CheckRecertifications_ReturnsZeroWhenInternalGroupsAreMissing()
@@ -374,12 +378,12 @@ namespace FWO.Test
             string upcoming = InvokePrivate<string>(recertCheck, "PrepareOwnerBody", new FwoOwner
             {
                 Name = "Owner A",
-                NextRecertDate = DateTime.Today.AddDays(1)
+                NextRecertDay = globalConfig.Today().AddDays(1)
             }, false);
             string overdue = InvokePrivate<string>(recertCheck, "PrepareOwnerBody", new FwoOwner
             {
                 Name = "Owner B",
-                NextRecertDate = DateTime.Today.AddDays(-1)
+                NextRecertDay = globalConfig.Today().AddDays(-1)
             }, false);
 
             Assert.Multiple(() =>
@@ -448,6 +452,164 @@ namespace FWO.Test
                 Assert.That(apiConnection.Queries, Does.Contain(ConfigQueries.getCustomTextsPerLanguage));
                 Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.getDevicesByManagement));
             });
+        }
+
+        [Test]
+        public async Task CheckRecertifications_RuleByRuleProcessesUpcomingAndOverdueRules()
+        {
+            RecertCheckApiConnection apiConnection = new()
+            {
+                Owners = [new FwoOwner { Id = 7, Name = "Owner A" }],
+                Notifications = [new FwoNotification
+                {
+                    Id = 17,
+                    Active = true,
+                    NotificationClient = NotificationClient.RuleRecertification,
+                    Deadline = NotificationDeadline.None,
+                    Logging = NotificationLoggingMode.LogOnly,
+                    RecipientTo = EmailRecipientOption.OtherAddresses,
+                    EmailAddressTo = "owner@example.test",
+                    EmailSubject = "recertification",
+                    EmailBody = "body"
+                }]
+            };
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.RecertificationMode = RecertificationMode.RuleByRule;
+            RuleByRuleRecertCheck recertCheck = new(apiConnection, globalConfig,
+                [CreateRule("Upcoming Rule", "UP", DateTime.Now.AddDays(2)),
+                 CreateRule("Overdue Rule", "OVER", DateTime.Now.AddDays(-2))]);
+
+            int sent = await recertCheck.CheckRecertifications();
+
+            Assert.That(sent, Is.Zero);
+            Assert.That(apiConnection.Queries, Does.Contain(NotificationQueries.insertNotificationLog));
+            Assert.That(apiConnection.LastUpdatedNotificationIdCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CheckRecertifications_RuleByRuleSkipsOwnersWithoutOpenRules()
+        {
+            RecertCheckApiConnection apiConnection = new() { Owners = [new FwoOwner { Id = 7, Name = "Owner A" }] };
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.RecertificationMode = RecertificationMode.RuleByRule;
+            RuleByRuleRecertCheck recertCheck = new(apiConnection, globalConfig, []);
+
+            int sent = await recertCheck.CheckRecertifications();
+
+            Assert.That(sent, Is.Zero);
+            Assert.That(apiConnection.Queries, Does.Not.Contain(NotificationQueries.insertNotificationLog));
+        }
+
+        [Test]
+        public async Task GenerateRulesRecertificationReport_HandlesEmptyDeviceSelection()
+        {
+            RecertCheckApiConnection apiConnection = new();
+            RecertCheck recertCheck = CreateRecertCheck(apiConnection, CreateGlobalConfig());
+
+            List<Rule> rules = await InvokePrivateAsync<List<Rule>>(recertCheck, "GenerateRulesRecertificationReport",
+                apiConnection, new FwoOwner { Id = 7, Name = "Owner A" });
+
+            Assert.That(rules, Is.Empty);
+            Assert.That(apiConnection.Queries, Does.Contain(DeviceQueries.getDevicesByManagement));
+        }
+
+        [Test]
+        public async Task GenerateRulesRecertificationReport_CollectsRulesFromManagementRulebases()
+        {
+            RecertCheckApiConnection apiConnection = new();
+            ReportData reportData = new()
+            {
+                ManagementData =
+                [
+                    new ManagementReport
+                    {
+                        Rulebases = [new RulebaseReport { Rules = [CreateRule("Rule A", "A", DateTime.Today.AddDays(1))] }]
+                    }
+                ]
+            };
+            ReportDataRecertCheck recertCheck = new(apiConnection, CreateGlobalConfig(), reportData);
+
+            List<Rule> rules = await recertCheck.GenerateRulesForTest(apiConnection, new FwoOwner { Id = 7, Name = "Owner A" });
+
+            Assert.That(rules.Select(rule => rule.Uid), Is.EqualTo(kExpectedRecertRuleUids));
+        }
+
+        [Test]
+        public void IsRecertCheckTime_HandlesMonthlyInterval()
+        {
+            RecertCheck recertCheck = CreateRecertCheck(new RecertCheckApiConnection(), CreateGlobalConfig());
+            SetPrivateField(recertCheck, "globCheckParams", new RecertCheckParams
+            {
+                RecertCheckInterval = SchedulerInterval.Months,
+                RecertCheckOffset = 1
+            });
+
+            bool due = InvokePrivate<bool>(recertCheck, "IsRecertCheckTime", new FwoOwner
+            {
+                RecertActive = true,
+                LastRecertCheck = DateTime.Today.AddMonths(-2)
+            });
+
+            Assert.That(due, Is.True);
+        }
+
+        private sealed class ReportDataRecertCheck(RecertCheckApiConnection apiConnection, GlobalConfig globalConfig, ReportData reportData)
+            : RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider())
+        {
+            public Task<List<Rule>> GenerateRulesForTest(ApiConnection reporterConnection, FwoOwner owner) =>
+                GenerateRulesRecertificationReport(reporterConnection, owner);
+
+            protected override Task<ReportBase?> GenerateRuleReport(ReportTemplate template, ApiConnection reporterConnection, UserConfig userConfig) =>
+                Task.FromResult<ReportBase?>(new ReportRecertEvent(new(""), new SimulatedUserConfig(), ReportType.Recertification)
+                {
+                    ReportData = reportData
+                });
+        }
+
+        private sealed class RuleByRuleRecertCheck(RecertCheckApiConnection apiConnection, GlobalConfig globalConfig, List<Rule> rules)
+            : RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider())
+        {
+            protected override ApiConnection CreateReporterConnection() => new RecertCheckApiConnection();
+
+            protected override Task<List<Rule>> GenerateRulesRecertificationReport(ApiConnection reporterConnection, FwoOwner owner) =>
+                Task.FromResult(rules);
+        }
+
+        [Test]
+        [NonParallelizable]
+        public void CreateReporterConnection_UsesConfiguredApiAndReporterToken()
+        {
+            Type configFileType = typeof(ConfigFile);
+            PropertyInfo dataProperty = configFileType.GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo keyField = configFileType.GetField("jwtPrivateKey", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object? originalData = dataProperty.GetValue(null);
+            object? originalKey = keyField.GetValue(null);
+            using RSA rsa = RSA.Create();
+            try
+            {
+                Type configDataType = configFileType.GetNestedType("ConfigFileData", BindingFlags.NonPublic)!;
+                object configData = Activator.CreateInstance(configDataType)!;
+                configDataType.GetProperty("ApiServerUriSetting")!.SetValue(configData, "http://127.0.0.1:12345/graphql");
+                dataProperty.SetValue(null, configData);
+                keyField.SetValue(null, new RsaSecurityKey(rsa));
+
+                ReporterConnectionRecertCheck recertCheck = new(new RecertCheckApiConnection(), CreateGlobalConfig());
+                using ApiConnection connection = recertCheck.CreateDefaultReporterConnection();
+
+                Assert.That(connection, Is.InstanceOf<GraphQlApiConnection>());
+                Assert.That(((GraphQlApiConnection)connection).ApiServerUri, Is.EqualTo("http://127.0.0.1:12345/graphql"));
+            }
+            finally
+            {
+                dataProperty.SetValue(null, originalData);
+                keyField.SetValue(null, originalKey);
+            }
+        }
+
+        private sealed class ReporterConnectionRecertCheck(ApiConnection apiConnection, GlobalConfig globalConfig)
+            : RecertCheck(apiConnection, globalConfig, new TokenLifetimeProvider())
+        {
+            public ApiConnection CreateDefaultReporterConnection() => CreateReporterConnection();
         }
 
         [Test]

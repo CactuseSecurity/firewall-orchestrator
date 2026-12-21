@@ -671,7 +671,7 @@ namespace FWO.Report
             StringBuilder report = new();
             int chapterNumber = 0;
             ConstructHtmlReport(ref report, ReportData.ManagementData, chapterNumber);
-            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report);
+            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report);
         }
 
         public void ConstructHtmlReport(ref StringBuilder report, List<ManagementReport> managementData, int chapterNumber, int levelshift = 0)
@@ -841,16 +841,16 @@ namespace FWO.Report
             }
             if (ReportType == ReportType.Recertification)
             {
-                report.AppendLine($"<td>{RuleDisplayHtml.DisplayNextRecert(rule.Metadata)}</td>");
+                report.AppendLine($"<td>{RuleDisplayHtml.DisplayNextRecert(rule.Metadata, userConfig)}</td>");
                 report.AppendLine($"<td>{RuleDisplayHtml.DisplayOwner(rule.Metadata)}</td>");
                 report.AppendLine($"<td>{RuleDisplayHtml.DisplayRecertIpMatches(rule.Metadata)}</td>");
                 report.AppendLine($"<td>{ruleDisplayHtml.DisplayLastHit(rule.Metadata, gateway)}</td>");
-                report.AppendLine($"<td>{RuleDisplayBase.DisplayLastModified(rule)}</td>");
+                report.AppendLine($"<td>{ruleDisplayHtml.DisplayLastModified(rule)}</td>");
             }
             if (ReportType == ReportType.UnusedRules)
             {
                 report.AppendLine($"<td>{ruleDisplayHtml.DisplayLastHit(rule.Metadata, gateway)}</td>");
-                report.AppendLine($"<td>{RuleDisplayBase.DisplayLastModified(rule)}</td>");
+                report.AppendLine($"<td>{ruleDisplayHtml.DisplayLastModified(rule)}</td>");
             }
             report.AppendLine($"<td>{RuleDisplayHtml.DisplayName(rule)}</td>{ruleDisplayHtml.DisplayRuleLabelsCell(rule)}");
             report.AppendLine($"<td>{RuleDisplayBase.DisplaySourceZones(rule)}</td>");
@@ -865,7 +865,7 @@ namespace FWO.Report
             report.AppendLine($"<td>{RuleDisplayHtml.DisplayComment(rule)}</td>");
             if (ReportType != ReportType.Recertification && ReportType != ReportType.UnusedRules)
             {
-                report.AppendLine($"<td>{RuleDisplayBase.DisplayLastModified(rule)}</td>");
+                report.AppendLine($"<td>{ruleDisplayHtml.DisplayLastModified(rule)}</td>");
             }
             report.AppendLine("</tr>");
             if (ReportType == ReportType.UnusedRules)

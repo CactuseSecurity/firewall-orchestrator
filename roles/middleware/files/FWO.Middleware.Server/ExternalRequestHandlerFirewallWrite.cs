@@ -52,6 +52,23 @@ namespace FWO.Middleware.Server
             return (implTask, IsImplTaskFinished(implTask));
         }
 
+        /// <summary>
+        /// Records the start of the firewall write of the implementation task loaded by <see cref="LoadImplTaskOfRequest"/>,
+        /// and of its request task, unless already recorded, e.g. by an earlier attempt. The start is stored at once, so it
+        /// is shown while the task is written.
+        /// </summary>
+        /// <param name="implTask">The implementation task about to be written.</param>
+        public async Task RecordWriteStart(WfImplTask implTask)
+        {
+            (WfReqTask? reqTask, WfImplTask? loadedImplTask) = FindImplTask(firewallWriteTicket, implTask.Id);
+            if (reqTask == null || loadedImplTask == null)
+            {
+                Log.WriteWarning(kFirewallWriteLogTitle, $"Implementation task {implTask.Id} is not loaded, its start is not recorded.");
+                return;
+            }
+            await wfHandler.RecordProcessingStart(reqTask, loadedImplTask);
+        }
+
         /// <summary>Whether an implementation task reached the end state of the implementation phase of its task type.</summary>
         private bool IsImplTaskFinished(WfImplTask implTask) =>
             implTask.StateId >= wfHandler.StateMatrix(implTask.TaskType).ImplementationLowestEndState;
@@ -184,7 +201,7 @@ namespace FWO.Middleware.Server
                 Log.WriteError(kFirewallWriteLogTitle, $"Implementation task {implTask.Id}: no internal state for {extRequestState} or no state matrix for {implTask.TaskType}.");
                 return;
             }
-            wfHandler.ActImplTask.Stop ??= DateTime.Now;
+            wfHandler.ActImplTask.Stop ??= DateTime.UtcNow;
             await wfHandler.PromoteImplTask(new WfStatefulObject { StateId = internalStateId.Value });
             if (rejectReason != null)
             {

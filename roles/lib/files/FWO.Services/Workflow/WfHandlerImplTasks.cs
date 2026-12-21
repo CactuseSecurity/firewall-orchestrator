@@ -119,10 +119,7 @@ namespace FWO.Services.Workflow
                 ActImplTask.StateId = actPossibleStates[0];
             }
             await UpdateActImplTaskState();
-            if (!IsPlanningPhaseActive(ActStateMatrix) && ActReqTask.Start == null)
-            {
-                ActReqTask.Start = ActImplTask.Start;
-            }
+            // the request task takes the earliest start of its implementation tasks over, if it has none yet
             await UpdateReqTaskStatesFromActImplTask();
             await UpdateActTicketStateFromReqTasks();
             SetImplTaskOpt(action);
@@ -241,7 +238,7 @@ namespace FWO.Services.Workflow
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.ImplementationTask.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };
@@ -386,8 +383,7 @@ namespace FWO.Services.Workflow
                 foreach (WfImplTask impltask in tasksToUpgrade)
                 {
                     impltask.StateId = reqTask.StateId;
-                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
+                    await PersistImplTaskState(impltask, stateMatrixDict.Matrices[reqTask.TaskType], true, storedTicket);
                 }
             }
         }

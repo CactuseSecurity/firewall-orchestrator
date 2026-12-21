@@ -247,6 +247,7 @@ namespace FWO.Services.Modelling
         {
             await InitManagements();
             await LoadAreas();
+            await LoadModelledTimeObjectNames();
             varianceResult = new() { Managements = RelevantManagements };
             List<ModellingConnection> connectionsToCompare = [.. connections.Where(c => !c.IsInterface && !c.IsDocumentationOnly()).OrderBy(c => c.Id)];
             if (ruleRecognitionOption.NwSeparateGroupAnalysis && analyseAppRoles)
@@ -286,6 +287,7 @@ namespace FWO.Services.Modelling
             await GetNwObjectsProductionState(cancellationToken);
             await GetDeletedConnections();
             await LoadDummyAppRoleIdForRequest();
+            await LoadModelledTimeObjectNames();
 
             TaskList = [];
             AddAccessTaskList = [];
@@ -294,28 +296,12 @@ namespace FWO.Services.Modelling
             DeleteObjectTasksList = [];
             foreach (Management mgt in RelevantManagements)
             {
+                await LoadProdServices(mgt, connections);
                 await AnalyseAppZoneForRequest(mgt);
                 await AnalyseAppLabelForRequest(mgt, connections);
                 foreach (var conn in connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()).OrderBy(c => c.Id))
                 {
-                    ReqElements = [];
-                    if (WritesLabels(mgt))
-                    {
-                        AnalyseLabelWriterAreasForRequest(conn, mgt);
-                    }
-                    else
-                    {
-                        AnalyseNetworkAreasForRequest(conn);
-                    }
-                    AnalyseAppRolesForRequest(conn, mgt);
-                    AnalyseAppServersForRequest(conn);
-                    AnalyseConnectionLabelsForRequest(conn, mgt);
-                    AnalyseServiceGroupsForRequest(conn, mgt);
-                    AnalyseServicesForRequest(conn);
-                    if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
-                    {
-                        AnalyseConnectionForRequest(mgt, conn);
-                    }
+                    await AnalyseModelledConnectionForRequest(conn, mgt);
                 }
                 AnalyseDeletedConnsForRequest(mgt, [.. connections.Where(c => c.IsDocumentationOnly())]);
                 AnalyseNetworkAreaLabelsForRequest(mgt, connections.Where(c => !c.IsRequested && !c.IsDocumentationOnly()));
@@ -333,6 +319,37 @@ namespace FWO.Services.Modelling
                 task.StateId = extStateHandler.GetInternalStateId(ExtStates.ExtReqInitialized) ?? 0;
             }
             return TaskList;
+        }
+
+        /// <summary>
+        /// Builds the request elements of one connection on the management and the tasks for its objects and rule; a
+        /// connection whose time object cannot be requested there is left out completely.
+        /// </summary>
+        private async Task AnalyseModelledConnectionForRequest(ModellingConnection conn, Management mgt)
+        {
+            ReqElements = [];
+            if (!IsRequestableWithTimeObject(conn, mgt))
+            {
+                return;
+            }
+            if (WritesLabels(mgt))
+            {
+                AnalyseLabelWriterAreasForRequest(conn, mgt);
+            }
+            else
+            {
+                AnalyseNetworkAreasForRequest(conn);
+            }
+            AnalyseAppRolesForRequest(conn, mgt);
+            AnalyseAppServersForRequest(conn);
+            AnalyseConnectionLabelsForRequest(conn, mgt);
+            AnalyseServiceGroupsForRequest(conn, mgt);
+            AnalyseServicesForRequest(conn, mgt);
+            await AnalyseTimeObjectForRequest(conn, mgt);
+            if (!conn.IsInterface && ReqElements.Count > 0 && !HasLabelOnlySideForObjectWriter(mgt, conn) && !HasLabelsNotFittingModeForLabelWriter(mgt, conn)) // NOSONAR: populated via side effects in Analyse*ForRequest methods
+            {
+                AnalyseConnectionForRequest(mgt, conn);
+            }
         }
 
         /// <summary>
@@ -358,7 +375,7 @@ namespace FWO.Services.Modelling
                         .FirstOrDefault(ticket => extStateHandler.IsDone(ticket.StateId));
                     if (newestDoneTicket != null)
                     {
-                        return $"{userConfig.GetText("last_successful")}: {newestDoneTicket.CreationDate.ToString("yyyy-MM-dd HH:mm:ss")}, {userConfig.GetText("implemented")}: {newestDoneTicket.CompletionDate?.ToString("yyyy-MM-dd HH:mm:ss")}, {newestDoneTicket.Requester?.Name}";
+                        return $"{userConfig.GetText("last_successful")}: {userConfig.FormatTime(newestDoneTicket.CreationDate)}, {userConfig.GetText("implemented")}: {userConfig.FormatTime(newestDoneTicket.CompletionDate)}, {newestDoneTicket.Requester?.Name}";
                     }
                 }
                 return userConfig.GetText("never_succ_req");

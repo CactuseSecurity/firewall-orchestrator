@@ -134,6 +134,7 @@
                         }
                     </div>
                 }
+                <ConnTimeObject ConnHandler="ConnHandler" ConnHandlerChanged="ConnHandlerChanged" Container="Container"/>
                 <br>
                 <div class="form-group row">
                     <div class="col-sm-4">
@@ -954,6 +955,6 @@
     private string CreationInfo()
     {
         return $"{(ConnHandler!.ActConn.IsRequested ? userConfig.GetText("requested_by") : userConfig.GetText("created_by"))}: {ConnHandler!.ActConn.Creator}, " +
-            $"{userConfig.GetText("creation_date")}: {ConnHandler!.ActConn.CreationDate}";
+            $"{userConfig.GetText("creation_date")}: {userConfig.FormatTime(ConnHandler!.ActConn.CreationDate)}";
     }
 }

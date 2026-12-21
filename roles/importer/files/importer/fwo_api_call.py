@@ -81,7 +81,7 @@ class FwoApiCall:
 
     # this mgm field is used by mw dailycheck scheduler
     def log_import_attempt(self, mgm_id: int, successful: bool):
-        now = dt.datetime.now().isoformat()
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
         query_variables: dict[str, Any] = {
             "mgmId": mgm_id,
             "timeStamp": now,
@@ -203,7 +203,6 @@ class FwoApiCall:
 
         try:
             query_variables: dict[str, Any] = {
-                "stopTime": dt.datetime.now().isoformat(),
                 "importId": import_id,
                 "success": success,
                 "changesFound": import_stats.get_total_change_number() > 0,
@@ -390,7 +389,7 @@ class FwoApiCall:
                 ack_variables: dict[str, Any] = {
                     "userId": 0,
                     "alertId": alert["alert_id"],
-                    "ackTimeStamp": dt.datetime.now().isoformat(),
+                    "ackTimeStamp": dt.datetime.now(dt.timezone.utc).isoformat(),
                 }
                 _ = self.api.call(ack_alert_mutation, query_variables=ack_variables)
 
@@ -434,7 +433,7 @@ class FwoApiCall:
         exception_message: str | None = None
         if exception is not None and hasattr(exception, "message"):
             exception_message = getattr(exception, "message", None)
-        else:
+        elif exception is not None:
             exception_message = str(exception)
 
         import_result = (
@@ -456,7 +455,6 @@ class FwoApiCall:
             + str(int(time.time()) - import_state.start_time)
             + "s"
         )
-        import_result += ", ERRORS: " + exception_message if exception_message is not None else ""
 
         if import_state.stats.get_change_details() != {} and exception is None:
             import_result += ", change details: " + str(import_state.stats.get_change_details())
@@ -474,7 +472,9 @@ class FwoApiCall:
                 mgm_details=import_state.mgm_details,
             )
 
-        FWOLogger.info(import_result.encode().decode("unicode_escape"))
+        # the error message is logged unchanged, in the form in which it was redacted
+        error_text = f", ERRORS: {exception_message}" if exception_message is not None else ""
+        FWOLogger.info(import_result.encode().decode("unicode_escape") + error_text)
 
     def get_last_complete_import(self, query_vars: dict[str, Any]) -> tuple[int, str]:
         mgm_query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "import/getLastCompleteImport.graphql"])

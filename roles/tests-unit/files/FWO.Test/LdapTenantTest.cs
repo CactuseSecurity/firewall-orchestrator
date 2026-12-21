@@ -61,5 +61,24 @@ namespace FWO.Test
 
             Assert.That(result, Is.False);
         }
+
+        [Test]
+        public async Task DeleteTenant_ReturnsFalseWhenWriteOperationThrows()
+        {
+            RecordingLdapClient client = new()
+            {
+                ThrowOnDelete = true
+            };
+            TestableLdap ldap = new(client)
+            {
+                WriteUser = "cn=write,dc=example,dc=com",
+                WriteUserPwd = "writepwd",
+                UserSearchPath = kUserSearchPath
+            };
+
+            bool result = await ldap.DeleteTenant("tenant-a");
+
+            Assert.That(result, Is.False);
+        }
     }
 }

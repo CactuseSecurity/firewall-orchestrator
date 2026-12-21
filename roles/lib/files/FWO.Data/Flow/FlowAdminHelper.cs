@@ -345,22 +345,25 @@ namespace FWO.Data.Flow
         /// <summary>
         /// Formats the technical details of a flow time object for overview and duplicate resolution views.
         /// </summary>
-        public static string FormatFlowTimeObjectTechnicalDetails(FlowTimeObject candidate)
+        /// <param name="candidate">The flow time object.</param>
+        /// <param name="formatTime">Formats a bound in the zone and format of the reader.</param>
+        public static string FormatFlowTimeObjectTechnicalDetails(FlowTimeObject candidate, Func<DateTime, string> formatTime)
         {
-            return FormatTimeRangeTechnicalDetails(candidate.StartTime, candidate.EndTime);
+            return FormatTimeRangeTechnicalDetails(candidate.StartTime, candidate.EndTime, formatTime);
         }
 
-        private static string FormatTimeRangeTechnicalDetails(DateTime? startTime, DateTime? endTime)
+        private static string FormatTimeRangeTechnicalDetails(DateTime? startTime, DateTime? endTime, Func<DateTime, string> formatTime)
         {
+            ArgumentNullException.ThrowIfNull(formatTime);
             List<string> parts = [];
             if (startTime.HasValue)
             {
-                parts.Add(startTime.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+                parts.Add(formatTime(startTime.Value));
             }
 
             if (endTime.HasValue)
             {
-                parts.Add(endTime.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+                parts.Add(formatTime(endTime.Value));
             }
 
             return string.Join(" - ", parts);
@@ -383,11 +386,12 @@ namespace FWO.Data.Flow
         }
 
         /// <summary>
-        /// Formats a compact duplicate overview for a list of time objects.
+        /// Formats a compact duplicate overview for a list of time objects, with their bounds formatted by formatTime.
         /// </summary>
-        public static string FormatDuplicateObjectSummary(IEnumerable<TimeObject>? objects, int maxItems, string emptyLabel, string moreTemplate)
+        public static string FormatDuplicateObjectSummary(IEnumerable<TimeObject>? objects, int maxItems, string emptyLabel, string moreTemplate,
+            Func<DateTime, string> formatTime)
         {
-            return FormatDuplicateObjectSummary(objects, maxItems, emptyLabel, moreTemplate, FormatTimeObjectTechnicalDetails);
+            return FormatDuplicateObjectSummary(objects, maxItems, emptyLabel, moreTemplate, candidate => FormatTimeObjectTechnicalDetails(candidate, formatTime));
         }
 
         private static string FormatDuplicateObjectSummary<T>(IEnumerable<T>? objects, int maxItems, string emptyLabel, string moreTemplate, Func<T, string> technicalDetailsFormatter)
@@ -439,9 +443,11 @@ namespace FWO.Data.Flow
         /// <summary>
         /// Formats the technical details of a time object for duplicate resolution views.
         /// </summary>
-        public static string FormatTimeObjectTechnicalDetails(TimeObject candidate)
+        /// <param name="candidate">The time object.</param>
+        /// <param name="formatTime">Formats a bound in the zone and format of the reader.</param>
+        public static string FormatTimeObjectTechnicalDetails(TimeObject candidate, Func<DateTime, string> formatTime)
         {
-            string details = FormatTimeRangeTechnicalDetails(candidate.StartTime, candidate.EndTime);
+            string details = FormatTimeRangeTechnicalDetails(candidate.StartTime, candidate.EndTime, formatTime);
             string technicalId = string.IsNullOrWhiteSpace(candidate.Uid)
                 ? $"#{candidate.Id}"
                 : candidate.Uid;

@@ -975,7 +975,8 @@ namespace FWO.Test
         [Test]
         public void TestDecommissionNotificationDueCalculation()
         {
-            FwoOwner owner = new() { DecommDate = DateTime.Now.AddDays(-8) };
+            DateTime now = DateTime.UtcNow;
+            FwoOwner owner = new() { DecommissionDay = DateOnly.FromDateTime(now).AddDays(-8) };
             FwoNotification notification = new()
             {
                 Deadline = NotificationDeadline.DecommissionDate,
@@ -984,9 +985,9 @@ namespace FWO.Test
                 RepetitionsAfterDeadline = 2
             };
 
-            ClassicAssert.IsTrue(NotificationService.IsNotificationDue(owner, null, notification));
-            notification.LastSent = DateTime.Now.AddDays(-1);
-            ClassicAssert.IsFalse(NotificationService.IsNotificationDue(owner, null, notification));
+            Assert.That(NotificationService.IsNotificationDue(owner, null, notification), Is.True);
+            notification.LastSent = now.AddDays(-1);
+            Assert.That(NotificationService.IsNotificationDue(owner, null, notification), Is.False);
         }
 
         [Test]

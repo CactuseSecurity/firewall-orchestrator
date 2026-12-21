@@ -572,11 +572,12 @@
 
     private string FormatTimeObjectValue(DateTime? value, bool isEndDate)
     {
-        return TimeObjectDisplayHelper.FormatValue(
+        return TimeObjectDisplayHelper.FormatInstant(
             value,
             FlowIntegrationConfig.Parse(userConfig.ReqFlowIntegration).TimeObjectPrecision,
             isEndDate,
-            "dd.MM.yyyy");
+            userConfig.DatePattern(),
+            userConfig.DisplayZone());
     }
 
     private string ChangeLabel(string changeKey, string previous, string requested)
@@ -635,10 +636,12 @@
         }
 
         WfReqElement? timeElement = requested ?? original;
+        // the same name as Flow creation persists, on the installation clock
         return TimeObjectNamingHelper.BuildDateBasedName(
             timeElement?.StartTime,
             timeElement?.EndTime,
-            FlowIntegrationConfig.Parse(userConfig.ReqFlowIntegration).TimeObjectPrecision);
+            FlowIntegrationConfig.Parse(userConfig.ReqFlowIntegration).TimeObjectPrecision,
+            userConfig.InstallationZone());
     }
 
     private bool HasObjectName => !string.IsNullOrWhiteSpace(ObjectName());

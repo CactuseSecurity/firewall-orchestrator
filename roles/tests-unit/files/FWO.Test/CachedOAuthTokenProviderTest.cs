@@ -199,6 +199,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Dispose_SharedTokenClient_KeepsItForTheOtherProviders()
+        {
+            OAuthTestEndpoint endpoint = new();
+            OAuthTestClock clock = new(kNow);
+            using OAuthTokenClient sharedClient = new(endpoint, clock);
+            CachedOAuthTokenProvider disposed = new(sharedClient, kCredentials, clock, ownsTokenClient: false);
+            using CachedOAuthTokenProvider other = new(sharedClient, kCredentials, clock, ownsTokenClient: false);
+            endpoint.AnswerToken(kFirstToken, kOneHourSeconds);
+
+            disposed.Dispose();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(endpoint.IsDisposed, Is.False);
+                Assert.That(await other.GetAccessTokenAsync(CancellationToken.None), Is.EqualTo(kFirstToken));
+            }
+        }
+
+        [Test]
         public void Constructor_RequiresClientAndCredentials()
         {
             using OAuthTokenClient tokenClient = new(new OAuthTestEndpoint());

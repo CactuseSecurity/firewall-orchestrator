@@ -13,7 +13,7 @@ namespace FWO.Data.Workflow
         public string Scope { get; set; } = "";
 
         [JsonProperty("creation_date"), JsonPropertyName("creation_date")]
-        public DateTime CreationDate { get; set; } = DateTime.Now;
+        public DateTime CreationDate { get; set; } = DateTime.UtcNow;
 
         // the API returns null for a user outside the tenant of the caller (SEC-19)
         private UiUser creator = new UiUser();

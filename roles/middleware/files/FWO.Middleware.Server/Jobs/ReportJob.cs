@@ -24,6 +24,7 @@ namespace FWO.Middleware.Server.Jobs
         private static readonly TimeSpan CheckScheduleInterval = TimeSpan.FromMinutes(1);
 
         private readonly ApiConnection apiConnectionScheduler;
+        private readonly GlobalConfig? scheduleConfig;
         private readonly JwtWriter jwtWriter;
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
         private readonly TimeProvider timeProvider;
@@ -36,9 +37,11 @@ namespace FWO.Middleware.Server.Jobs
         /// <param name="jwtWriter">JWT writer to authorize users.</param>
         /// <param name="tokenLifetimeProvider">Provider for token lifetime defaults.</param>
         /// <param name="timeProvider">Clock used to detect due schedules and stamp generated reports.</param>
-        public ReportJob(ApiConnection apiConnectionScheduler, JwtWriter jwtWriter, TokenLifetimeProvider? tokenLifetimeProvider = null, TimeProvider? timeProvider = null)
+        /// <param name="scheduleConfig">Installation clock for recurring reports.</param>
+        public ReportJob(ApiConnection apiConnectionScheduler, JwtWriter jwtWriter, TokenLifetimeProvider? tokenLifetimeProvider = null, TimeProvider? timeProvider = null, GlobalConfig? scheduleConfig = null)
         {
             this.apiConnectionScheduler = apiConnectionScheduler;
+            this.scheduleConfig = scheduleConfig;
             this.jwtWriter = jwtWriter;
             this.tokenLifetimeProvider = tokenLifetimeProvider ?? new TokenLifetimeProvider();
             this.timeProvider = timeProvider ?? TimeProvider.System;
@@ -92,7 +95,7 @@ namespace FWO.Middleware.Server.Jobs
                             $"repeat offset {reportSchedule.RepeatOffset} is not positive for interval {reportSchedule.RepeatInterval}.");
                         return;
                     }
-                    TimeZoneInfo zone = timeProvider.LocalTimeZone;
+                    TimeZoneInfo zone = scheduleConfig?.InstallationZone(timeProvider.LocalTimeZone) ?? timeProvider.LocalTimeZone;
                     reportSchedule.StartTime = SkipElapsedDayIntervals(reportSchedule, nowRounded, zone);
                     // Add schedule interval as long as schedule time is smaller than current time
                     while (GetDueInstant(reportSchedule.StartTime, zone) < nowRounded)
@@ -180,8 +183,8 @@ namespace FWO.Middleware.Server.Jobs
 
                 ReportFile reportFile = new()
                 {
-                    Name = $"{reportSchedule.Name}_{dateTimeNowRounded.ToShortDateString()}",
-                    GenerationDateStart = timeProvider.GetUtcNow().LocalDateTime,
+                    Name = $"{reportSchedule.Name}_{dateTimeNowRounded:yyyy-MM-dd}",
+                    GenerationDateStart = timeProvider.GetUtcNow().UtcDateTime,
                     TemplateId = reportSchedule.Template.Id,
                     OwningUserId = reportSchedule.ScheduleOwningUser.DbId,
                     Type = reportSchedule.Template.ReportParams.ReportType,
@@ -242,36 +245,80 @@ namespace FWO.Middleware.Server.Jobs
         /// <returns>Both null if the report must not be generated for this user.</returns>
         protected virtual async Task<(ApiConnection?, UserConfig?)> InitUserEnvironment(ReportSchedule reportSchedule)
         {
+            ApiConnection? apiConnectionUserContext = null;
+            UserConfig? userConfig = null;
+            try
+            {
+                (apiConnectionUserContext, userConfig) = await CreateAuthorizedUserContext(reportSchedule);
+
+                ReportType reportType = (ReportType)reportSchedule.Template.ReportParams.ReportType;
+                if (reportType.IsModellingReport() || reportType.IsWorkflowReport())
+                {
+                    userConfig.User.Roles = reportSchedule.ScheduleOwningUser.Roles;
+                    userConfig.User.Groups = reportSchedule.ScheduleOwningUser.Groups;
+                    await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnectionScheduler, userConfig.User);
+                    Log.WriteDebug(LogMessageTitle, $"Scheduled report context: reportType={reportType}, reqOwnerBased={userConfig.ReqOwnerBased}, userId={userConfig.User.DbId}, roles=[{string.Join(", ", userConfig.User.Roles)}], groupCount={userConfig.User.Groups.Count}, ownershipCount={userConfig.User.Ownerships.Count}, ownerIds=[{string.Join(", ", userConfig.User.Ownerships)}]");
+                }
+
+                if (reportType.IsModellingReport())
+                {
+                    bool canAccessAllOwners = reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Admin)
+                        || reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Auditor);
+                    if (!canAccessAllOwners
+                        && !userConfig.User.Ownerships.Contains(reportSchedule.Template.ReportParams.ModellingFilter.SelectedOwner.Id)
+                        && !userConfig.User.Ownerships.Contains(0))
+                    {
+                        Log.WriteInfo(LogMessageTitle, "Report not generated as owner is not valid anymore.");
+                        UserConfig rejectedUserConfig = userConfig;
+                        userConfig = null;
+                        rejectedUserConfig.Dispose();
+                        ApiConnection rejectedApiConnection = apiConnectionUserContext;
+                        apiConnectionUserContext = null;
+                        rejectedApiConnection.Dispose();
+                        return (null, null);
+                    }
+                }
+
+                return (apiConnectionUserContext, userConfig);
+            }
+            catch
+            {
+                userConfig?.Dispose();
+                apiConnectionUserContext?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Authorizes the schedule owner and creates their API and configuration context.</summary>
+        protected virtual async Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule)
+        {
+            string jwt = await AuthorizeScheduleOwner(reportSchedule);
+            ApiConnection? apiConnectionUserContext = null;
+            GlobalConfig? globalConfig = null;
+            try
+            {
+                apiConnectionUserContext = new GraphQlApiConnection(apiServerUri, jwt);
+                globalConfig = await GlobalConfig.ConstructAsync(apiConnectionUserContext, exitOnFailure: false);
+                UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, reportSchedule.ScheduleOwningUser.DbId, owningGlobalConfig: true);
+                globalConfig = null; // ownership was transferred to userConfig
+                return (apiConnectionUserContext, userConfig);
+            }
+            catch
+            {
+                globalConfig?.Dispose();
+                apiConnectionUserContext?.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Authorizes the user who owns a scheduled report.
+        /// </summary>
+        protected virtual async Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule)
+        {
             List<Ldap> connectedLdaps = await apiConnectionScheduler.SendQueryAsync<List<Ldap>>(AuthQueries.getLdapConnections);
             AuthManager authManager = new(jwtWriter, connectedLdaps, apiConnectionScheduler, tokenLifetimeProvider);
-            string jwt = await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
-            ApiConnection apiConnectionUserContext = new GraphQlApiConnection(apiServerUri, jwt);
-            GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt);
-            UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, reportSchedule.ScheduleOwningUser.DbId);
-
-            ReportType reportType = (ReportType)reportSchedule.Template.ReportParams.ReportType;
-            if (reportType.IsModellingReport() || reportType.IsWorkflowReport())
-            {
-                userConfig.User.Roles = reportSchedule.ScheduleOwningUser.Roles;
-                userConfig.User.Groups = reportSchedule.ScheduleOwningUser.Groups;
-                await UiUserHandler.GetOwnershipsFromOwnerLdap(apiConnectionScheduler, userConfig.User);
-                Log.WriteDebug(LogMessageTitle, $"Scheduled report context: reportType={reportType}, reqOwnerBased={userConfig.ReqOwnerBased}, userId={userConfig.User.DbId}, roles=[{string.Join(", ", userConfig.User.Roles)}], groupCount={userConfig.User.Groups.Count}, ownershipCount={userConfig.User.Ownerships.Count}, ownerIds=[{string.Join(", ", userConfig.User.Ownerships)}]");
-            }
-
-            if (reportType.IsModellingReport())
-            {
-                bool canAccessAllOwners = reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Admin)
-                    || reportSchedule.ScheduleOwningUser.Roles.Contains(Roles.Auditor);
-                if (!canAccessAllOwners
-                    && !userConfig.User.Ownerships.Contains(reportSchedule.Template.ReportParams.ModellingFilter.SelectedOwner.Id)
-                    && !userConfig.User.Ownerships.Contains(0))
-                {
-                    Log.WriteInfo(LogMessageTitle, "Report not generated as owner is not valid anymore.");
-                    return (null, null);
-                }
-            }
-
-            return (apiConnectionUserContext, userConfig);
+            return await authManager.AuthorizeUserAsync(reportSchedule.ScheduleOwningUser, validatePassword: false);
         }
 
         private static async Task AdaptDeviceFilter(ReportParams reportParams, ApiConnection apiConnectionUser)
@@ -337,7 +384,7 @@ namespace FWO.Middleware.Server.Jobs
                 }
             }
 
-            reportFile.GenerationDateEnd = timeProvider.GetUtcNow().LocalDateTime;
+            reportFile.GenerationDateEnd = timeProvider.GetUtcNow().UtcDateTime;
         }
 
         private static async Task SaveReportToArchive(ReportFile reportFile, string desc, ApiConnection apiConnectionUser)

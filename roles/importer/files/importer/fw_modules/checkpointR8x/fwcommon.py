@@ -416,26 +416,12 @@ def process_devices(
 ) -> None:
     fetched_nat_policy_uids: set[str] = set()
     for device in manager_details.devices:
-        if device["importDisabled"] and not import_state.force_import:
-            continue
-
-        device_config: dict[str, Any] = cp_policy_layers.initialize_device_config(device)
-        if not device_config:
-            continue
-
-        policy = cp_policy_layers.get_policy_for_device(device, gateways_and_servers, policy_structure)
-        if not policy:
-            FWOLogger.warning("Could not find policy structure for device, skipping: " + str(device["uid"]))
-            native_config_domain["gateways"].append(device_config)
-            continue
-
-        ordered_layer_uids: list[str] = cp_policy_layers.get_ordered_layer_uids(
-            policy, device_config, manager_details.get_domain_string()
+        prepared = prepare_device(
+            device, manager_details, policy_structure, gateways_and_servers, native_config_domain, import_state
         )
-        if len(ordered_layer_uids) <= 1:
-            FWOLogger.warning(f"No ordered layers found for device: {device_config['name']}")
-            native_config_domain["gateways"].append(device_config)
+        if prepared is None:
             continue
+        device_config, policy, ordered_layer_uids = prepared
 
         global_ordered_layer_count = 0
         if import_state.mgm_details.is_super_manager:
@@ -488,6 +474,41 @@ def process_devices(
             fetched_nat_policy_uids.add(policy["uid"])
 
         native_config_domain["gateways"].append(device_config)
+
+
+def prepare_device(
+    device: dict[str, Any],
+    manager_details: ManagementController,
+    policy_structure: list[dict[str, Any]],
+    gateways_and_servers: list[dict[str, Any]],
+    native_config_domain: dict[str, Any],
+    import_state: ImportState,
+) -> tuple[dict[str, Any], dict[str, Any], list[str]] | None:
+    """
+    Return config, policy and ordered layer uids (starting with the policy) of a device whose rules are to be fetched.
+
+    None if the device is skipped: a disabled device (unless the import is forced), or a gateway without policy or
+    without ordered layers, which is still added to the gateways of the domain, without rulebase links.
+    """
+    if device["importDisabled"] and not import_state.force_import:
+        return None
+
+    device_config: dict[str, Any] = cp_policy_layers.initialize_device_config(device)
+    policy = cp_policy_layers.get_policy_for_device(device, gateways_and_servers, policy_structure)
+    if not policy:
+        FWOLogger.warning("Could not find policy structure for device, skipping: " + str(device["uid"]))
+        native_config_domain["gateways"].append(device_config)
+        return None
+
+    ordered_layer_uids: list[str] = cp_policy_layers.get_ordered_layer_uids(
+        policy, device_config, manager_details.get_domain_string()
+    )
+    if len(ordered_layer_uids) <= 1:
+        FWOLogger.warning(f"No ordered layers found for device: {device_config['name']}")
+        native_config_domain["gateways"].append(device_config)
+        return None
+
+    return device_config, policy, ordered_layer_uids
 
 
 def handle_nat_rules(

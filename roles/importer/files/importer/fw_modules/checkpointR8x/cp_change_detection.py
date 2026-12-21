@@ -32,7 +32,7 @@ import re
 import time
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fwo_const
@@ -45,6 +45,9 @@ from fwo_log import FWOLogger
 if TYPE_CHECKING:
     from fwo_api_call import FwoApiCall
     from model_controllers.management_controller import ManagementController
+
+# a JSON object of a Check Point answer
+JsonObject: TypeAlias = dict[str, Any]
 
 # results of a change check in one domain
 CHANGES_FOUND = 1
@@ -275,7 +278,7 @@ def get_changes_from_last_published_session(base_url: str, sid: str, from_time: 
     """
     response = cp_getter.cp_api_call(base_url, "show-last-published-session", {}, sid)
     raw_publish_time: Any = response.get("publish-time")
-    publish_time = cast("dict[str, Any]", raw_publish_time) if isinstance(raw_publish_time, dict) else {}
+    publish_time = cast("JsonObject", raw_publish_time) if isinstance(raw_publish_time, dict) else {}
     posix_milliseconds = publish_time.get("posix")
     if isinstance(posix_milliseconds, int):
         published_at = datetime.fromtimestamp(posix_milliseconds / MILLISECONDS_PER_SECOND, tz=timezone.utc)
@@ -354,10 +357,11 @@ def check_task_details_for_changes(task: dict[str, Any]) -> int:
         FWOLogger.warning("show-changes - succeeded task without task details -> changes could not be determined")
         return CHANGES_UNDETERMINED
     for detail in task_details:
-        if not isinstance(detail, dict) or "changes" not in cast("dict[str, Any]", detail):
+        detail_object: JsonObject = cast("JsonObject", detail) if isinstance(detail, dict) else {}
+        if "changes" not in detail_object:
             FWOLogger.warning("show-changes - task detail without changes -> changes could not be determined")
             return CHANGES_UNDETERMINED
-        if cast("dict[str, Any]", detail)["changes"]:
+        if detail_object["changes"]:
             FWOLogger.debug("status: succeeded -> changes found")
             return CHANGES_FOUND
     FWOLogger.debug("status: succeeded -> but no changes found")

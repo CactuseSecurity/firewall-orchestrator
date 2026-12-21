@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -614,3 +614,51 @@ class TestDomainImportedOnItsOwn:
 
         assert cp_policy_layers.get_global_layer_uids(policy, {"uid": "gw-uid"}) == []
         assert cp_policy_layers.get_global_layer_uids(self.POLICY, {"uid": "gw-uid"}) == ["global-layer"]
+
+
+class TestPrepareDevice:
+    DEVICE: ClassVar[dict[str, Any]] = {"name": "gw", "uid": "gw-uid", "importDisabled": False}
+    GATEWAYS: ClassVar[list[dict[str, Any]]] = [{"uid": "gw-uid", "policy": {"access-policy-name": "Standard"}}]
+    POLICY: ClassVar[dict[str, Any]] = {
+        "name": "Standard",
+        "uid": "policy-uid",
+        "targets": [{"name": "gw", "uid": "gw-uid"}],
+        "access-layers": [{"name": "Network", "uid": "layer-uid", "domain": ""}],
+    }
+
+    def prepare(
+        self, device: dict[str, Any], policy: dict[str, Any], force_import: bool = False
+    ) -> tuple[tuple[dict[str, Any], dict[str, Any], list[str]] | None, dict[str, Any]]:
+        domain = native_domain()
+        import_state = cast("ImportState", SimpleNamespace(force_import=force_import))
+        prepared = fwcommon.prepare_device(device, manager_mock(), [policy], self.GATEWAYS, domain, import_state)
+        return prepared, domain
+
+    def test_gateway_with_policy_and_layers_is_prepared(self) -> None:
+        prepared, domain = self.prepare(self.DEVICE, self.POLICY)
+
+        assert prepared == (
+            {"name": "gw", "uid": "gw-uid", "rulebase_links": []},
+            self.POLICY,
+            ["policy-uid", "layer-uid"],
+        )
+        assert domain["gateways"] == []
+
+    @pytest.mark.parametrize(("force_import", "is_prepared"), [(False, False), (True, True)])
+    def test_disabled_device_is_only_prepared_when_forced(self, force_import: bool, is_prepared: bool) -> None:
+        prepared, domain = self.prepare({**self.DEVICE, "importDisabled": True}, self.POLICY, force_import)
+
+        assert (prepared is not None) == is_prepared
+        assert domain["gateways"] == []
+
+    def test_gateway_without_policy_is_listed_without_rules(self) -> None:
+        prepared, domain = self.prepare(self.DEVICE, {**self.POLICY, "name": "Other"})
+
+        assert prepared is None
+        assert domain["gateways"] == [{"name": "gw", "uid": "gw-uid", "rulebase_links": []}]
+
+    def test_gateway_without_ordered_layers_is_listed_without_rules(self) -> None:
+        prepared, domain = self.prepare(self.DEVICE, {**self.POLICY, "targets": [{"name": "other", "uid": "other-gw"}]})
+
+        assert prepared is None
+        assert domain["gateways"] == [{"name": "gw", "uid": "gw-uid", "rulebase_links": []}]

@@ -234,6 +234,29 @@ class TestImportManagementSet:
         consistency_checker.assert_called_once_with()
         config_writer.assert_called_once_with()
 
+    @pytest.mark.parametrize("is_super_manager", [True, False])
+    def test_import_config_separates_the_uid_mappings_of_the_managers(
+        self, importer: FwConfigImport, service_provider: ServiceProvider, is_super_manager: bool
+    ):
+        manager = make_manager(is_super_manager=is_super_manager)
+        importer.import_state.state.management_map = {manager.manager_uid: 42}
+        mapper = service_provider.get_uid2id_mapper(importer.import_state.state.import_id)
+        calls: list[str] = []
+
+        def import_single_config(_: FwConfigManager) -> None:
+            calls.append("import")
+
+        with (
+            patch.object(mapper, "clear_local_mappings", side_effect=lambda: calls.append("clear")),
+            patch.object(mapper, "make_local_mappings_global", side_effect=lambda: calls.append("global")),
+            patch.object(FwConfigImport, "import_single_config", side_effect=import_single_config),
+            patch.object(FwConfigImport, "consistency_check_config_against_db"),
+            patch.object(FwConfigImport, "write_latest_config"),
+        ):
+            importer.import_config(service_provider, manager, FwConfigNormalized())
+
+        assert calls == (["clear", "import", "global"] if is_super_manager else ["clear", "import"])
+
     def test_import_config_with_unknown_manager_raises(
         self, importer: FwConfigImport, service_provider: ServiceProvider
     ):
@@ -803,6 +826,53 @@ class TestFixRuleToGwRefs:
 
         insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
         assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 100}]
+
+    def test_sub_manager_refs_resolve_changed_shared_rules_in_the_super_manager(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        importer.import_state.state.mgm_details.is_super_manager = True
+        importer.import_state.state.mgm_details.mgm_id = 1
+        api_call_mock(importer).call.side_effect = [
+            # the super manager's import replaced the shared rule: its new version is the active one
+            {"data": {"firewall_rule": [{"rule_uid": "shared", "rule_id": 21, "rule_create": 7, "mgm_id": 1}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3, 1]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 21, "dev_id": 99, "created": 7}]
+
+    def test_refs_of_removed_rules_are_skipped(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.side_effect = [
+            {"data": {"firewall_rule": [{"rule_uid": "kept", "rule_id": 11, "rule_create": 5, "mgm_id": 3}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("kept", "gw-1"), ("removed-shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 5}]
+
+    def test_only_removed_rules_insert_nothing(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.return_value = {"data": {"firewall_rule": []}}
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("removed-shared", "gw-1")})
+
+        assert api_call_mock(importer).call.call_count == 1
+
+    def test_a_rule_of_the_management_itself_takes_precedence(self):
+        rules = [
+            {"rule_uid": "r", "rule_id": 30, "rule_create": 3, "mgm_id": 3},
+            {"rule_uid": "r", "rule_id": 10, "rule_create": 1, "mgm_id": 1},
+        ]
+
+        assert FwConfigImport.map_active_rules_by_uid(rules, 3) == {"r": (30, 3)}
 
     def test_insert_missing_refs_with_empty_set_does_nothing(self, importer: FwConfigImport):
         importer._insert_missing_rule_to_gw_refs_in_db(set())

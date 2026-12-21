@@ -38,7 +38,7 @@
                     <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Auditor}")" Context="ctx">
                         <Authorized Context="authState">
                             <button type="button" class="btn btn-sm btn-danger" @onclick="() => RequestDelete(context)">@(userConfig.GetText("delete"))</button>
-                            @if (context.DeviceType.CanBeSupermanager() || context.DeviceType.CanBeAutodiscovered(context))
+                            @if (context.DeviceType.SupportsAutodiscovery(context))
                             {
                                 <button type="button" class="btn btn-sm btn-secondary" disabled="@(!userConfig.CanUseAnyRole(Roles.Admin))" @onclick="() => AutoDiscover(context)">@(userConfig.GetText("autodiscover"))</button>
                             }

@@ -1,6 +1,6 @@
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// An object that keeps a rule out of the flow data, with the reason.

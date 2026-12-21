@@ -442,7 +442,7 @@ class FwoApiCall:
         exception_message: str | None = None
         if exception is not None and hasattr(exception, "message"):
             exception_message = getattr(exception, "message", None)
-        else:
+        elif exception is not None:
             exception_message = str(exception)
 
         import_result = (
@@ -464,7 +464,6 @@ class FwoApiCall:
             + str(int(time.time()) - import_state.start_time)
             + "s"
         )
-        import_result += ", ERRORS: " + exception_message if exception_message is not None else ""
 
         if import_state.stats.get_change_details() != {} and exception is None:
             import_result += ", change details: " + str(import_state.stats.get_change_details())
@@ -482,7 +481,9 @@ class FwoApiCall:
                 mgm_details=import_state.mgm_details,
             )
 
-        FWOLogger.info(escape_control_characters(import_result))
+        # the error message is logged as it was redacted: only control characters are escaped, to keep one line
+        error_text = f", ERRORS: {exception_message}" if exception_message is not None else ""
+        FWOLogger.info(escape_control_characters(import_result + error_text))
 
     def get_last_complete_import(self, query_vars: dict[str, Any]) -> tuple[int, str]:
         mgm_query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "import/getLastCompleteImport.graphql"])

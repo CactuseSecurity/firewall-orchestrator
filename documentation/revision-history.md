@@ -8,6 +8,11 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+- network matrix: the auto-calculated undefined-internal zone works independently of the internet zone; both zones are calculated from the defined zones and the selected internal address ranges (Settings > Internet)
+  - a matrix import may define the undefined-internal zone (`AUTO_CALCULATED_ZONE_UNDEFINED_INTERNAL`) with communications but without subnets, and other zones may reference it in `communication_to`, while it is enabled
+  - recalculation updates both auto-calculated zones in place, so they keep their id and their communications when zones are edited in the UI; the warning that these communications are removed is gone
+  - an import that omits an auto-calculated zone or leaves its `communication_to` empty removes its outgoing communications
+  - installations with the internet zone disabled and the undefined-internal zone enabled (default) get an undefined-internal zone at the next recalculation
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

@@ -1,0 +1,208 @@
+using System.Globalization;
+using static FWO.Ui.Services.HasuraFilterExpressions;
+
+namespace FWO.Ui.Services
+{
+    /// <summary>
+    /// Where and order_by expressions of a ticket overview page.
+    /// </summary>
+    /// <param name="Where">Hasura where expression on request_ticket.</param>
+    /// <param name="OrderBy">Hasura order_by expressions on request_ticket.</param>
+    public sealed record TicketOverviewQuery(Dictionary<string, object> Where, List<Dictionary<string, object>> OrderBy);
+
+    /// <summary>
+    /// Settings of the ticket overview that are not part of the table state.
+    /// </summary>
+    /// <param name="IncludeClosed">True to show also the tickets in an end state.</param>
+    /// <param name="ClosedFromState">Lowest state of a closed ticket: the end state of the last active workflow phase.</param>
+    /// <param name="StateNames">Names of all states, used to resolve the state column filter.</param>
+    /// <param name="PriorityNames">Names of the priorities by their number, used to resolve the priority column filter.</param>
+    public sealed record TicketOverviewSettings(bool IncludeClosed, int ClosedFromState, IReadOnlyDictionary<int, string> StateNames,
+        IReadOnlyDictionary<int, string> PriorityNames);
+
+    /// <summary>
+    /// Translates the state of the ticket overview list (search, column filters, sort) into the where and order_by expressions
+    /// of the paged ticket query. All filters compare fields of the ticket itself or the user name of its requester, so
+    /// they stay fast on many tickets. Tickets in an end state are left out unless closed tickets are shown.
+    /// </summary>
+    public static class TicketOverviewQueryBuilder
+    {
+        /// <summary>Column key of the ticket id.</summary>
+        public const string kId = "id";
+        /// <summary>Column key of the ticket title.</summary>
+        public const string kTitle = "title";
+        /// <summary>Column key of the ticket state.</summary>
+        public const string kState = "state";
+        /// <summary>Column key of the requester.</summary>
+        public const string kRequester = "requester";
+        /// <summary>Column key of the creation date.</summary>
+        public const string kCreated = "created";
+        /// <summary>Column key of the priority.</summary>
+        public const string kPriority = "priority";
+        /// <summary>Column key of the deadline.</summary>
+        public const string kDeadline = "deadline";
+        /// <summary>Column key of the reference to a ticket from before the workflow.</summary>
+        public const string kPreWorkflowReference = "pre_workflow_ticket_reference";
+        /// <summary>Column key of the completion date.</summary>
+        public const string kClosed = "closed";
+
+        /// <summary>Page size of the overview, also used when a request has no positive page size.</summary>
+        public const int kDefaultPageSize = 25;
+
+        private const string kIdField = "id";
+        private const string kStateIdField = "state_id";
+        private const string kCreatedField = "date_created";
+        private const string kClosedField = "date_completed";
+        private const string kPriorityField = "ticket_priority";
+        private const string kDeadlineField = "ticket_deadline";
+
+        private static readonly Dictionary<string, object> kNoMatchCondition = new() { [kIdField] = new Dictionary<string, object> { ["_is_null"] = true } };
+        private static readonly Dictionary<string, object> kDefaultOrder = new() { [kIdField] = kDescending };
+
+        /// <summary>
+        /// Ticket fields the overview can be sorted by, by column key. The requester is not offered: sorting through a
+        /// relationship makes Hasura build all tickets before applying the limit.
+        /// </summary>
+        private static readonly Dictionary<string, string> kSortFields = new()
+        {
+            [kId] = kIdField,
+            [kTitle] = kTitle,
+            [kState] = kStateIdField,
+            [kCreated] = kCreatedField,
+            [kPriority] = kPriorityField,
+            [kDeadline] = kDeadlineField,
+            [kPreWorkflowReference] = kPreWorkflowReference,
+            [kClosed] = kClosedField
+        };
+
+        /// <summary>
+        /// Returns the page size of a request: the default if it has no positive page size, as the overview must never
+        /// load all tickets at once.
+        /// </summary>
+        public static int PageSize(FancyItemsRequest request)
+        {
+            return request.PageSize > 0 ? request.PageSize : kDefaultPageSize;
+        }
+
+        /// <summary>
+        /// Builds the where and order_by expressions of the overview.
+        /// </summary>
+        /// <param name="request">State of the table: search text, column filters and sort. The page is ignored.</param>
+        /// <param name="settings">Whether closed tickets are shown, and the names to resolve filters on states and priorities.</param>
+        public static TicketOverviewQuery Build(FancyItemsRequest request, TicketOverviewSettings settings)
+        {
+            List<object> conditions = [];
+            if (!settings.IncludeClosed)
+            {
+                conditions.Add(Field(kStateIdField, Comparison(kLt, settings.ClosedFromState)));
+            }
+            Dictionary<string, object>? searchCondition = SearchCondition(request.SearchText);
+            if (searchCondition != null)
+            {
+                conditions.Add(searchCondition);
+            }
+            foreach (FancyColumnFilter filter in request.ColumnFilters)
+            {
+                Dictionary<string, object>? filterCondition = FilterCondition(filter, settings);
+                if (filterCondition != null)
+                {
+                    conditions.Add(filterCondition);
+                }
+            }
+            return new TicketOverviewQuery(new Dictionary<string, object> { [kAnd] = conditions }, OrderBy(request));
+        }
+
+        /// <summary>
+        /// The search matches the title, the requester's user name and the reference to a ticket from before the workflow
+        /// by "contains", and the id if the search text is a number.
+        /// </summary>
+        private static Dictionary<string, object>? SearchCondition(string? searchText)
+        {
+            string value = searchText?.Trim() ?? "";
+            if (value.Length == 0)
+            {
+                return null;
+            }
+            Dictionary<string, object> contains = TextComparison(FancyColumnFilterOperator.Contains, value);
+            List<object> alternatives =
+            [
+                Field(kTitle, contains),
+                RequesterCondition(contains),
+                Field(kPreWorkflowReference, contains)
+            ];
+            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
+            {
+                alternatives.Add(Field(kIdField, Comparison(kEq, id)));
+            }
+            return new Dictionary<string, object> { [kOr] = alternatives };
+        }
+
+        /// <summary>
+        /// Sorts by a ticket field, then newest first; without a sortable column newest first.
+        /// </summary>
+        private static List<Dictionary<string, object>> OrderBy(FancyItemsRequest request)
+        {
+            if (request.SortColumnKey == null || !kSortFields.TryGetValue(request.SortColumnKey, out string? field))
+            {
+                return [kDefaultOrder];
+            }
+            Dictionary<string, object> order = new() { [field] = request.SortAscending ? kAscending : kDescending };
+            return field == kIdField ? [order] : [order, kDefaultOrder];
+        }
+
+        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, TicketOverviewSettings settings)
+        {
+            FancyColumnFilterOperator positiveOperator = PositiveOperator(filter.Operator);
+            string value = filter.Value?.Trim() ?? "";
+            Dictionary<string, object>? positiveCondition = filter.Key switch
+            {
+                kId => IdCondition(positiveOperator, value),
+                kTitle or kPreWorkflowReference => Field(filter.Key, TextComparison(positiveOperator, value)),
+                kRequester => RequesterCondition(TextComparison(positiveOperator, value)),
+                kState => Field(kStateIdField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.StateNames))),
+                kPriority => Field(kPriorityField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.PriorityNames))),
+                kCreated => DateCondition(kCreatedField, positiveOperator, value, filter.ValueTo),
+                kDeadline => DateCondition(kDeadlineField, positiveOperator, value, filter.ValueTo),
+                kClosed => DateCondition(kClosedField, positiveOperator, value, filter.ValueTo),
+                _ => null
+            };
+            return ApplyNegation(filter.Operator, positiveCondition);
+        }
+
+        /// <summary>
+        /// The id column offers "equals" and "does not equal" only; other operators are ignored like by the table itself,
+        /// non-numeric input matches no ticket.
+        /// </summary>
+        private static Dictionary<string, object>? IdCondition(FancyColumnFilterOperator positiveOperator, string value)
+        {
+            if (positiveOperator != FancyColumnFilterOperator.Equals)
+            {
+                return null;
+            }
+            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id)
+                ? Field(kIdField, Comparison(kEq, id))
+                : kNoMatchCondition;
+        }
+
+        /// <summary>
+        /// Compares the day of a date; "is empty" and "is not empty" check whether the ticket has the date.
+        /// </summary>
+        private static Dictionary<string, object>? DateCondition(string field, FancyColumnFilterOperator positiveOperator, string value, string? valueTo)
+        {
+            if (positiveOperator == FancyColumnFilterOperator.IsNotEmpty)
+            {
+                return Field(field, NotNull());
+            }
+            Dictionary<string, object>? comparison = DayComparison(positiveOperator, value, valueTo);
+            return comparison == null ? null : Field(field, comparison);
+        }
+
+        /// <summary>
+        /// Compares the user name of the ticket's requester.
+        /// </summary>
+        private static Dictionary<string, object> RequesterCondition(Dictionary<string, object> comparison)
+        {
+            return Nested("uiuser", Field("uiuser_username", comparison));
+        }
+    }
+}

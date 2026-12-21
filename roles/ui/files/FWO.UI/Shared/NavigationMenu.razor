@@ -42,13 +42,17 @@
 					}
 					@if (availableModules.Contains(Module.Workflow))
 					{
-						<ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")">
-							<li class="nav-item px-2">
-								<SectionNavLink class="nav-link" href="@firstWorkflowPage" ActivePath="/request">
-									<span class="@Icons.Workflow"></span> @(userConfig.GetText("workflow"))
-								</SectionNavLink>
-							</li>
-						</ExecutionModeAuthorizeView>
+						@* without a workflow page the link would lead to the start page, so it is only shown with one *@
+						@if (!string.IsNullOrEmpty(firstWorkflowPage))
+						{
+							<ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")">
+								<li class="nav-item px-2">
+									<SectionNavLink class="nav-link" href="@firstWorkflowPage" ActivePath="/request">
+										<span class="@Icons.Workflow"></span> @(userConfig.GetText("workflow"))
+									</SectionNavLink>
+								</li>
+							</ExecutionModeAuthorizeView>
+						}
 					}
 					@if (availableModules.Contains(Module.Recertification) && userConfig.RecertificationMode == RecertificationMode.RuleByRule)
 					{
@@ -152,6 +156,7 @@
 
     string firstWorkflowPage = "";
     private readonly StateMatrix stateMatrix = new();
+    private bool stateMatrixLoaded = false;
     private static readonly string kReportSectionPath = GetSectionPath(PageName.ReportGeneration);
     private static readonly string kCertificationSectionPath = GetSectionPath(PageName.Certification);
     private static readonly string kModellingSectionPath = GetSectionPath(PageName.Modelling);
@@ -171,30 +176,12 @@
             availableModules = string.IsNullOrEmpty(userConfig.AvailableModules) ? [.. Enum.GetValues(typeof(Module)).Cast<Module>()]
                 : JsonSerializer.Deserialize<List<Module>>(userConfig.AvailableModules) ?? throw new JsonException("Config data could not be parsed.");
 
-            if (RequiresWorkflowStateInitialization())
-            {
-                if (authenticationStateTask == null)
-                {
-                    await stateMatrix.Init(WorkflowPhases.request, apiConnection);
-                }
-                else
-                {
-                    await apiConnection.RunWithWorkflowRole(authenticationStateTask.Result.User,
-                        async () => await stateMatrix.Init(WorkflowPhases.request, apiConnection));
-                }
-
-                if (disposed)
-                {
-                    return;
-                }
-
-                ConfigureFirstWorkflowPage();
-            }
-
+            await LoadWorkflowStateMatrixIfRequired();
             if (disposed)
             {
                 return;
             }
+            ConfigureFirstWorkflowPage();
         }
         catch (ObjectDisposedException)
         {
@@ -217,7 +204,7 @@
             return;
         }
 
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
             if (disposed)
             {
@@ -226,16 +213,60 @@
 
             displayedExecutionMode = executionMode;
             firstWorkflowPage = "";
-            if (stateMatrix.PhaseActive.Count > 0)
+            try
             {
-                ConfigureFirstWorkflowPage();
+                // a user with admin and other roles may start in a mode without workflow roles, so the state matrix
+                // is only loaded when a mode with workflow roles is selected
+                await LoadWorkflowStateMatrixIfRequired();
             }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                if (!disposed)
+                {
+                    DisplayMessageInUi(exception, GetTextOrDefault("init_environment"), "", true);
+                }
+            }
+            if (disposed)
+            {
+                return;
+            }
+            ConfigureFirstWorkflowPage();
             StateHasChanged();
         });
     }
 
+    /// <summary>
+    /// Loads the state matrix of the request phase once, if the displayed execution mode has a workflow role.
+    /// </summary>
+    private async Task LoadWorkflowStateMatrixIfRequired()
+    {
+        if (stateMatrixLoaded || !RequiresWorkflowStateInitialization())
+        {
+            return;
+        }
+        if (authenticationStateTask == null)
+        {
+            await stateMatrix.Init(WorkflowPhases.request, apiConnection);
+        }
+        else
+        {
+            await apiConnection.RunWithWorkflowRole(authenticationStateTask.Result.User,
+                async () => await stateMatrix.Init(WorkflowPhases.request, apiConnection));
+        }
+        stateMatrixLoaded = true;
+    }
+
+    /// <summary>
+    /// Selects the page the workflow link leads to: the ticket overview for admins and auditors, which needs no state
+    /// matrix, otherwise the first active phase the user has a role for; none if there is no such phase.
+    /// </summary>
     private void ConfigureFirstWorkflowPage()
     {
+        firstWorkflowPage = "";
         if (CanUseAnyRole(Roles.Admin, Roles.Auditor))
         {
             firstWorkflowPage = "/request/ticketsoverview";

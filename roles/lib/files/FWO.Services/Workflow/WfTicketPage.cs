@@ -1,0 +1,29 @@
+using FWO.Data.Workflow;
+
+namespace FWO.Services.Workflow
+{
+    /// <summary>
+    /// Selects one page of a ticket list: the Hasura where and order_by expressions of the tickets, the position in the
+    /// ordered tickets the page starts at, and the number of tickets on a page.
+    /// </summary>
+    /// <param name="Where">Hasura where expression on request_ticket.</param>
+    /// <param name="OrderBy">Hasura order_by expressions on request_ticket.</param>
+    /// <param name="StartOffset">Position of the first ticket to check, counted in all tickets matching the where expression.</param>
+    /// <param name="PageSize">Maximum number of tickets on the page.</param>
+    public sealed record WfTicketPageQuery(Dictionary<string, object> Where, List<Dictionary<string, object>> OrderBy, int StartOffset, int PageSize);
+
+    /// <summary>
+    /// One page of a ticket list, holding only tickets the user may see.
+    /// </summary>
+    /// <param name="Tickets">The tickets of the page, in the order of the query.</param>
+    /// <param name="HasMore">True if tickets after this page may be visible to the user.</param>
+    /// <param name="NextOffset">Position the next page starts at, counted in all tickets matching the where expression.</param>
+    public sealed record WfTicketPage(List<WfTicket> Tickets, bool HasMore, int NextOffset)
+    {
+        /// <summary>
+        /// Creates an empty page without further tickets.
+        /// </summary>
+        /// <param name="offset">Position the page was requested for.</param>
+        public static WfTicketPage Empty(int offset) => new([], false, offset);
+    }
+}

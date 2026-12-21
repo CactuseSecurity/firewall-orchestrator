@@ -175,6 +175,92 @@ namespace FWO.Test
             menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/tickets")));
         }
 
+        [Test]
+        public async Task NavigationMenu_AdminAndModeller_LinksToTheTicketOverviewAfterSwitchingToAdmin()
+        {
+            await using BunitContext context = CreateContext([Roles.Admin, Roles.Modeller], true, true,
+                out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            userConfig.SetExecutionMode(GlobalConst.kUserRolesSelection);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+            menu.WaitForElement("a[href='/networkmodelling']");
+
+            Assert.Multiple(() =>
+            {
+                // the modeller role has no workflow role, so no state matrix is loaded and no workflow link is shown
+                Assert.That(apiConnection.QueryRoles, Is.Empty);
+                Assert.That(GetFirstWorkflowPage(menu), Is.Empty);
+                Assert.That(menu.FindAll("a[href='/request/ticketsoverview']"), Is.Empty);
+                Assert.That(menu.FindAll("a").Select(link => link.GetAttribute("href")), Has.None.Null.And.None.Empty);
+            });
+
+            userConfig.SetExecutionMode(Roles.Admin);
+            apiConnection.RaiseExecutionModeChanged(Roles.Admin);
+            menu.WaitForAssertion(() =>
+            {
+                Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview"));
+                Assert.That(menu.FindAll("a[href='/request/ticketsoverview']"), Has.Count.EqualTo(1));
+            });
+            int stateMatrixQueries = apiConnection.QueryRoles.Count;
+
+            userConfig.SetExecutionMode(GlobalConst.kUserRolesSelection);
+            apiConnection.RaiseExecutionModeChanged(GlobalConst.kUserRolesSelection);
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.Empty));
+            userConfig.SetExecutionMode(Roles.Admin);
+            apiConnection.RaiseExecutionModeChanged(Roles.Admin);
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview")));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stateMatrixQueries, Is.GreaterThan(0));
+                // the state matrix is loaded only once
+                Assert.That(apiConnection.QueryRoles, Has.Count.EqualTo(stateMatrixQueries));
+            });
+        }
+
+        [Test]
+        public async Task NavigationMenu_WithoutActiveWorkflowPhase_ShowsNoWorkflowLink()
+        {
+            await using BunitContext context = CreateContext([Roles.Approver], approvalActive: false, planningActive: false,
+                out NavigationMenuTestApiConnection apiConnection, out _);
+            IRenderedComponent<NavigationMenu> menu = RenderMenu(context);
+            menu.WaitForAssertion(() => Assert.That(apiConnection.QueryRoles, Has.Count.EqualTo(2)));
+            menu.WaitForElement("nav#navbar");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetFirstWorkflowPage(menu), Is.Empty);
+                Assert.That(menu.FindAll("a").Select(link => link.GetAttribute("href")), Has.None.Null.And.None.Empty);
+            });
+        }
+
+        [Test]
+        public async Task NavigationMenu_StateMatrixFailureOnExecutionModeChange_IsReported()
+        {
+            await using BunitContext context = CreateContext([Roles.Admin, Roles.Modeller], true, true,
+                out NavigationMenuTestApiConnection apiConnection, out SimulatedUserConfig userConfig);
+            userConfig.SetExecutionMode(GlobalConst.kUserRolesSelection);
+            List<string> messages = [];
+            Action<Exception?, string, string, bool> display = (_, title, _, isError) =>
+            {
+                if (isError)
+                    messages.Add(title);
+            };
+            IRenderedComponent<NavigationMenu> menu = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
+                    .Add(p => p.Value, display)
+                    .AddChildContent<NavigationMenu>()))
+                .FindComponent<NavigationMenu>();
+            menu.WaitForElement("nav#navbar");
+
+            apiConnection.FailQueries = true;
+            userConfig.SetExecutionMode(Roles.Admin);
+            apiConnection.RaiseExecutionModeChanged(Roles.Admin);
+
+            // the overview of admins needs no state matrix, so the link is still offered
+            menu.WaitForAssertion(() => Assert.That(GetFirstWorkflowPage(menu), Is.EqualTo("/request/ticketsoverview")));
+            Assert.That(messages, Has.Count.EqualTo(1));
+        }
+
         [TestCase(Roles.Approver, "/request/approvals")]
         [TestCase(Roles.Planner, "/request/plannings")]
         [TestCase(Roles.Implementer, "/request/implementations")]
@@ -411,8 +497,14 @@ namespace FWO.Test
                 ActiveRole = previousRoles.TryPop(out string? previousRole) ? previousRole : "";
             }
 
+            public bool FailQueries { get; set; }
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
+                if (FailQueries)
+                {
+                    throw new InvalidOperationException("api not available");
+                }
                 if (query == ConfigQueries.getConfigItemByKey && typeof(QueryResponseType) == typeof(List<ConfigItem>))
                 {
                     QueryRoles.Add(ActiveRole);

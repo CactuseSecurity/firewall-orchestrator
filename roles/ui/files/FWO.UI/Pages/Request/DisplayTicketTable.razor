@@ -188,59 +188,7 @@ else
 
     private string DisplayHandlers(WfTicket ticket)
     {
-        IEnumerable<UiUser?> handlers = TicketFieldVisibility.HandlerDisplayMode == TicketHandlerDisplayMode.CurrentPhase
-            ? GetCurrentPhaseHandlers(ticket)
-            : GetAllActiveTaskHandlers(ticket);
-
-        return string.Join(", ", handlers
-            .Where(handler => handler != null)
-            .GroupBy(HandlerKey)
-            .Select(group => group.First()!.Name)
-            .Where(name => !string.IsNullOrWhiteSpace(name)));
-    }
-
-    private IEnumerable<UiUser?> GetCurrentPhaseHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(IsInCurrentPhase))
-        {
-            if (Phase < WorkflowPhases.implementation)
-            {
-                yield return task.CurrentHandler;
-            }
-            else
-            {
-                foreach (WfImplTask implTask in task.ImplementationTasks.Where(IsInCurrentPhase))
-                {
-                    yield return implTask.CurrentHandler;
-                }
-            }
-        }
-    }
-
-    private IEnumerable<UiUser?> GetAllActiveTaskHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(task => task.StateId < WfHandler.MasterStateMatrix.MinTicketCompleted))
-        {
-            yield return task.CurrentHandler;
-            foreach (WfImplTask implTask in task.ImplementationTasks)
-            {
-                yield return implTask.CurrentHandler;
-            }
-        }
-    }
-
-    private bool IsInCurrentPhase(WfStatefulObject statefulObject)
-    {
-        StateMatrix matrix = WfHandler.StateMatrix(
-            statefulObject is WfReqTask task ? task.TaskType : ((WfImplTask)statefulObject).TaskType);
-        return statefulObject.StateId >= matrix.LowestInputState && statefulObject.StateId < matrix.LowestEndState;
-    }
-
-    private static string HandlerKey(UiUser? handler)
-    {
-        return handler?.DbId > 0
-            ? $"id:{handler.DbId}"
-            : $"dn:{handler?.Dn ?? handler?.Name ?? ""}";
+        return TicketHandlerDisplay.Names(ticket, Phase, TicketFieldVisibility.HandlerDisplayMode, WfHandler);
     }
 
     /// <summary>

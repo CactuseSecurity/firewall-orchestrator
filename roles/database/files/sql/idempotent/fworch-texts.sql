@@ -714,6 +714,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Netzwerkmodellierung: Verbindungen lassen sich mit Zeitobjekten befristen (g&uuml;ltig von/bis, tagesgenau, Name aus dem Enddatum). Die Varianzanalyse beantragt Zeitobjekt und Regelzeit auf Check-Point-Managements, und die Firewall-Schreibfunktion schreibt Zeitobjekte und die Zeit von Regeln auf Check Point. Services k&ouml;nnen als eigene Objekt-Antr&auml;ge mit aus Protokoll und Port gebildeten Namen (z.B. tcp_8080, icmp_all) beantragt werden (Einstellung, bei Neuinstallationen eingeschaltet). Service-Gruppen erhalten wie App-Rollen eine Kennung, unter der sie auf Check Point geschrieben werden.</li>
     <li>Installer: Middleware, UI und KI-Dienste laufen auf der .NET-Laufzeit des Servers. Installation und Upgrade setzen nun eine Mindestversion (derzeit 10.0.16) mit ihren Sicherheitskorrekturen durch: Eine &auml;ltere Laufzeit wird &uuml;ber apt/dnf aktualisiert, sonst bricht die Installation mit einer Anleitung ab; Dienste, die noch auf einer &auml;lteren Laufzeit laufen, werden neu gestartet.</li>
     <li>Netzwerk-Matrix: Die automatisch berechnete Undefiniert-Intern-Zone funktioniert unabh&auml;ngig von der Internetzone und kann beim Matrix-Import mit Kommunikationen, aber ohne Subnetze angegeben werden. Kommunikationen der automatisch berechneten Zonen bleiben bei &Auml;nderungen an Zonen erhalten.</li>
+    <li>Workflow-Ticket&uuml;bersicht: Die &Uuml;bersicht aller Tickets ist eine Listenansicht mit einem Ticket pro Zeile und l&auml;dt die Tickets seitenweise, die neuesten zuerst, auch bei vielen tausend Tickets schnell. Suche, Spaltenfilter und Sortierung wirken auf alle Tickets; geschlossene Tickets werden nur auf Wunsch geladen.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -740,6 +741,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Network modelling: connections can be limited in time by time objects (valid from/until, to the day, named by the end date). The variance analysis requests time object and rule time on Check Point managements, and the firewall write writes time objects and the time of rules to Check Point. Services can be requested as object tasks of their own with names built from protocol and port (e.g. tcp_8080, icmp_all) (setting, switched on for new installations). Like app roles, service groups get an id, the name they are written to Check Point with.</li>
     <li>Installer: middleware, UI and AI services run on the .NET runtime of the server. Installation and upgrade now enforce a minimum version (currently 10.0.16) with its security fixes: an older runtime is upgraded through apt/dnf, otherwise the installation stops with instructions; services still running on an older runtime are restarted.</li>
     <li>Network matrix: the auto-calculated undefined-internal zone works independently of the Internet zone and can be given communications, but no subnets, in a matrix import. Communications of the auto-calculated zones are kept when zones change.</li>
+    <li>Workflow ticket overview: the overview of all tickets is a list view with one ticket per row and loads the tickets page by page, newest first, so it stays fast with many thousand tickets. Search, column filters and sorting apply to all tickets; closed tickets are only loaded on request.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -3521,6 +3523,8 @@ INSERT INTO txt VALUES ('requested_owner_state','German',   'Status des angeford
 INSERT INTO txt VALUES ('requested_owner_state','English',  'Requested Owner State');
 INSERT INTO txt VALUES ('show_removed_requested_interfaces','German', 'Gel&ouml;schte angeforderte Schnittstellen');
 INSERT INTO txt VALUES ('show_removed_requested_interfaces','English', 'Removed requested interfaces');
+INSERT INTO txt VALUES ('show_closed_tickets','German', 'Geschlossene Tickets anzeigen');
+INSERT INTO txt VALUES ('show_closed_tickets','English', 'Show closed tickets');
 INSERT INTO txt VALUES ('show_import_deactivated_requested_interfaces','German', 'Schnittstellenanfragen import-deaktivierter Eigent&uuml;mer');
 INSERT INTO txt VALUES ('show_import_deactivated_requested_interfaces','English', 'Interface requests of import-deactivated owners');
 INSERT INTO txt VALUES ('show_lifecycle_deactivated_requested_interfaces','German', 'Schnittstellenanfragen von Eigent&uuml;mern mit inaktivem Lifecycle-Status');
@@ -10741,11 +10745,15 @@ INSERT INTO txt VALUES ('H8302', 'English', 'The auditor sees all processing sta
 ');
 INSERT INTO txt VALUES ('H8311', 'German',  'Ticket-Liste (Rolle: requester, admin, auditor):
     Dem Antragsteller steht eine &Uuml;bersicht &uuml;ber alle von ihm selbst angelegten Tickets aller Bearbeitungsstufen zur Verf&uuml;gung, dazu die Tickets der Anwendungen, f&uuml;r die er verantwortlich ist (als beantragte oder bei Schnittstellenantr&auml;gen als beantragende Anwendung). Admin und Auditor k&ouml;nnen hier alle Tickets sehen.
-    &Auml;nderungen an den Tickets sind in dieser Ansicht nicht m&ouml;glich.
+    Die Liste zeigt ein Ticket pro Zeile, die neuesten zuerst, und l&auml;dt die Tickets seitenweise; die Seitengr&ouml;&szlig;e ist w&auml;hlbar. Geschlossene Tickets (im Endstatus der letzten aktiven Phase, z.B. erledigt, abgelehnt oder verworfen) werden erst mit "Geschlossene Tickets anzeigen" geladen.
+    Die Suche findet Tickets &uuml;ber Titel, Antragsteller, Referenz und Id. Spaltenfilter und Sortierung wirken auf alle Tickets, nicht nur auf die geladene Seite. Admin und Auditor sehen die Gesamtzahl der Tickets; f&uuml;r andere Nutzer werden die Seiten nach dem Filtern auf ihre Tickets gef&uuml;llt, dort sind nur vorige und n&auml;chste Seite w&auml;hlbar.
+    &Uuml;ber "Details" wird ein Ticket angezeigt. &Auml;nderungen an den Tickets sind in dieser Ansicht nicht m&ouml;glich.
 ');
 INSERT INTO txt VALUES ('H8311', 'English', 'Ticket List (Role: requester, admin, auditor):
     The requester gets an overview of all tickets in all processing states created by himself, plus the tickets of the applications he is responsible for (as requested application or, for interface requests, as requesting application). Admin and auditor have view on all tickets.
-    Changes on the tickets are not possible in this view.
+    The list shows one ticket per row, newest first, and loads the tickets page by page; the page size can be selected. Closed tickets (in the end state of the last active phase, e.g. done, rejected or discarded) are only loaded with "Show closed tickets".
+    The search finds tickets by title, requester, reference and id. Column filters and sorting apply to all tickets, not only to the loaded page. Admin and auditor see the total number of tickets; for other users the pages are filled after filtering for their tickets, so only the previous and the next page can be selected.
+    "Details" displays a ticket. Changes on the tickets are not possible in this view.
 ');
 INSERT INTO txt VALUES ('H8312', 'German',  'Antrag stellen (Rolle: requester), voreingestellt:
     Antr&auml;ge k&ouml;nnen nur von Nutzern mit entsprechenden Rechten gestellt werden, definiert durch die Rolle.

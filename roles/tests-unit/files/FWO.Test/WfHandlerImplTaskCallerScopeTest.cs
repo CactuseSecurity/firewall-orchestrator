@@ -265,21 +265,23 @@ namespace FWO.Test
                 }
             }
 
-            private static WfReqTask StoredCopyOf(WfReqTask reqTask)
+        }
+
+        /// <summary>A copy of the request task with copies of its implementation tasks and approvals, as stored.</summary>
+        internal static WfReqTask StoredCopyOf(WfReqTask reqTask)
+        {
+            return new(reqTask)
             {
-                return new(reqTask)
-                {
-                    ImplementationTasks = [.. reqTask.ImplementationTasks.Select(implTask => new WfImplTask(implTask))],
-                    Approvals = [.. reqTask.Approvals.Select(approval => new WfApproval(approval))]
-                };
-            }
+                ImplementationTasks = [.. reqTask.ImplementationTasks.Select(implTask => new WfImplTask(implTask))],
+                Approvals = [.. reqTask.Approvals.Select(approval => new WfApproval(approval))]
+            };
         }
 
         /// <summary>
         /// Serves copies of the stored request tasks and records the states written for request tasks, implementation tasks
         /// and approvals.
         /// </summary>
-        private sealed class WriteRecordingApiConn(WfTicket liveTicket, List<WfReqTask> storedTasks) : SimulatedApiConnection
+        internal sealed class WriteRecordingApiConn(WfTicket liveTicket, List<WfReqTask> storedTasks) : SimulatedApiConnection
         {
             private int storedTicketState = liveTicket.StateId;
 

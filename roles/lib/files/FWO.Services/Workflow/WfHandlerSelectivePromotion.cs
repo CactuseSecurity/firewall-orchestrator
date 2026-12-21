@@ -226,8 +226,9 @@ namespace FWO.Services.Workflow
             List<WfReqTask> visibleTasks = await GetVisibleRequestTasks(ActTicket.Tasks);
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(visibleTasks);
             // what would change a request task or an approval the user cannot see is held back, also through its implementation tasks
-            List<WfReqTask> movableTasks = [.. visibleTasks.Where(reqTask => !ChangesBeyondCaller(reqTask, request.StoredTicket,
-                task => ReqTaskTargetOf(task, request.TargetStateId), exclusiveVisibilityGroupIds))];
+            HashSet<long> promotableInPartTaskIds = GetTaskIdsPromotedInPart(request.StoredTicket, visibleTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
+            List<WfReqTask> movableTasks = [.. visibleTasks.Where(reqTask => !TicketPromotionChangesBeyondCaller(reqTask,
+                promotableInPartTaskIds.Contains(reqTask.Id), request, exclusiveVisibilityGroupIds))];
             if (movableTasks.Count == 0 && ActTicket.Tasks.Count > 0)
             {
                 ReportNothingPromotedInActTicket(request, visibleTasks.Count > 0 ? kPromotionBeyondCallerTextKey : kNoTasksToPromoteTextKey);
@@ -256,6 +257,33 @@ namespace FWO.Services.Workflow
             // the request tasks are already stored in their new state, even if the ticket state was not
             await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
             return promoted;
+        }
+
+        /// <summary>
+        /// Whether promoting the request task with the active ticket would change something the person cannot see, see
+        /// <see cref="ChangesBeyondCaller"/>, in the state it ends up in: a request task promoted as a whole takes the state
+        /// the target state of the ticket maps to for it; one promoted in part (see <see cref="GetTaskIdsPromotedInPart"/>)
+        /// follows the implementation tasks promoted in the planning (see <see cref="PromoteLoadedImplTasks"/> and
+        /// <see cref="ImplTasksPromotionChangesBeyondCaller"/>), and outside the planning nothing of it changes.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task the acting user can see.</param>
+        /// <param name="promotedInPart">Whether the request task is promoted in part.</param>
+        /// <param name="request">The promotion.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        private bool TicketPromotionChangesBeyondCaller(WfReqTask reqTask, bool promotedInPart, TicketPromotionRequest request,
+            HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!promotedInPart)
+            {
+                return ChangesBeyondCaller(reqTask, request.StoredTicket, task => ReqTaskTargetOf(task, request.TargetStateId), exclusiveVisibilityGroupIds);
+            }
+            if (Phase != WorkflowPhases.planning)
+            {
+                return false;
+            }
+            int implTaskTargetStateId = ReqTaskTargetOf(reqTask, request.TargetStateId);
+            return ImplTasksPromotionChangesBeyondCaller(reqTask, ManualImplTaskIdsToPromote(reqTask, FrozenSet<long>.Empty, implTaskTargetStateId,
+                exclusiveVisibilityGroupIds), implTaskTargetStateId, request.StoredTicket, exclusiveVisibilityGroupIds);
         }
 
         /// <summary>
@@ -472,7 +500,7 @@ namespace FWO.Services.Workflow
                     Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} is handed to an external ticket system; it is not promoted.");
                     continue;
                 }
-                if (ChangesBeyondCaller(reqTask, storedTicket, targetStateOf, exclusiveVisibilityGroupIds))
+                if (ManualPromotionChangesBeyondCaller(reqTask, storedTicket, automatic.ImplTaskIds, targetStateOf, exclusiveVisibilityGroupIds))
                 {
                     heldBackBeyondCaller = true;
                     Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} would change a request task of its bundle or an approval the acting user cannot see; it is not promoted.");
@@ -507,7 +535,7 @@ namespace FWO.Services.Workflow
             Func<WfReqTask, int> targetStateOf, HashSet<int> exclusiveVisibilityGroupIds, string? approvalComment)
         {
             int targetStateId = targetStateOf(reqTask);
-            if (reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0)
+            if (HasImplTasks(reqTask, storedTicket))
             {
                 return await PromoteManualImplTasks(reqTask, automaticImplTaskIds, targetStateId, exclusiveVisibilityGroupIds);
             }
@@ -517,6 +545,48 @@ namespace FWO.Services.Workflow
                 return 0;
             }
             return await PromoteManualReqTask(reqTask, targetStateId, exclusiveVisibilityGroupIds, approvalComment);
+        }
+
+        /// <summary>Whether the request task has implementation tasks, loaded or stored ones the loaded ticket leaves out.</summary>
+        private static bool HasImplTasks(WfReqTask reqTask, WfTicket? storedTicket)
+        {
+            return reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0;
+        }
+
+        /// <summary>
+        /// Whether promoting the tasks of the request task a person implements (see <see cref="PromoteManualTasksOf"/>) would
+        /// change something the person cannot see, see <see cref="ChangesBeyondCaller"/>. Where its implementation tasks are
+        /// promoted, the request task and its bundle follow them into the state it derives from them, not into the target
+        /// state, see <see cref="ImplTasksPromotionChangesBeyondCaller"/>; where none is promoted, nothing changes.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task in the scope of the promotion.</param>
+        /// <param name="storedTicket">Stored ticket; null if not read.</param>
+        /// <param name="automaticImplTaskIds">Implementation tasks provisioned automatically, which are not promoted.</param>
+        /// <param name="targetStateOf">State a request task is promoted into.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        private bool ManualPromotionChangesBeyondCaller(WfReqTask reqTask, WfTicket? storedTicket, FrozenSet<long> automaticImplTaskIds,
+            Func<WfReqTask, int> targetStateOf, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!HasImplTasks(reqTask, storedTicket))
+            {
+                return ChangesBeyondCaller(reqTask, storedTicket, targetStateOf, exclusiveVisibilityGroupIds);
+            }
+            int targetStateId = targetStateOf(reqTask);
+            return ImplTasksPromotionChangesBeyondCaller(reqTask, ManualImplTaskIdsToPromote(reqTask, automaticImplTaskIds, targetStateId,
+                exclusiveVisibilityGroupIds), targetStateId, storedTicket, exclusiveVisibilityGroupIds);
+        }
+
+        /// <summary>
+        /// The implementation tasks of the request task a promotion of the tasks a person implements promotes, see
+        /// <see cref="PromoteManualImplTasks"/>: those not provisioned automatically, below the target state, that the acting
+        /// user can see.
+        /// </summary>
+        private List<long> ManualImplTaskIdsToPromote(WfReqTask reqTask, FrozenSet<long> automaticImplTaskIds, int targetStateId,
+            HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            return [.. reqTask.ImplementationTasks.Where(implTask => !automaticImplTaskIds.Contains(implTask.Id)
+                && implTask.StateId < targetStateId && IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds))
+                .Select(implTask => implTask.Id)];
         }
 
         /// <summary>Result of <see cref="PromoteManuallyImplementedTasks"/>.</summary>
@@ -537,8 +607,8 @@ namespace FWO.Services.Workflow
             HashSet<int> exclusiveVisibilityGroupIds)
         {
             // taken before the loop, as each promotion replaces the task in the list of its request task
-            List<WfImplTask> implTasks = [.. reqTask.ImplementationTasks.Where(implTask => !automaticImplTaskIds.Contains(implTask.Id)
-                && implTask.StateId < targetStateId && IsImplTaskVisibleForPromotion(implTask, exclusiveVisibilityGroupIds))];
+            HashSet<long> implTaskIds = [.. ManualImplTaskIdsToPromote(reqTask, automaticImplTaskIds, targetStateId, exclusiveVisibilityGroupIds)];
+            List<WfImplTask> implTasks = [.. reqTask.ImplementationTasks.Where(implTask => implTaskIds.Contains(implTask.Id))];
             int promotedCount = 0;
             foreach (WfImplTask implTask in implTasks)
             {

@@ -333,10 +333,23 @@ namespace FWO.Services.Workflow
         /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
         private bool FinishesBeforeItsWrittenTask(WfReqTask reqTask, int derivedStateId, WfTicket? storedTicket)
         {
+            return FinishesBeforeItsWrittenTask(reqTask, reqTask.StateId, derivedStateId, storedTicket);
+        }
+
+        /// <summary>
+        /// Whether the state derived from the implementation tasks would finish the request task, in the given state, while
+        /// the provisioning is still writing one of them, see <see cref="FinishesBeforeItsWrittenTask(WfReqTask, int, WfTicket?)"/>.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="reqTaskStateId">State the request task is in.</param>
+        /// <param name="derivedStateId">State derived from its implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
+        private bool FinishesBeforeItsWrittenTask(WfReqTask reqTask, int reqTaskStateId, int derivedStateId, WfTicket? storedTicket)
+        {
             StateMatrix reqTaskMatrix = stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? configuredMatrix)
                 ? configuredMatrix
                 : ActStateMatrix;
-            return derivedStateId >= reqTaskMatrix.ImplementationLowestEndState && derivedStateId > reqTask.StateId
+            return derivedStateId >= reqTaskMatrix.ImplementationLowestEndState && derivedStateId > reqTaskStateId
                 && StoredImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < derivedStateId && IsBeingImplementedAutomatically(implTask));
         }
     }

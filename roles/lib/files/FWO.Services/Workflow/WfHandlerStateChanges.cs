@@ -428,11 +428,19 @@ namespace FWO.Services.Workflow
         /// While the ticket is being created only the ticket is promoted: the creation actions of its request tasks run after
         /// those of the ticket and require the request tasks in their created state. The creating caller lets the request tasks
         /// follow afterwards (see <see cref="SaveTicket"/>).
+        /// A person's auto-forward does not change a request task or an approval the person cannot see (see
+        /// <see cref="RefusesTicketPromotionBeyondCaller"/>); the auto-forward of a state event is not refused.
         /// </remarks>
-        /// <returns>False when the ticket state was not persisted.</returns>
+        /// <returns>False when the ticket state was not persisted, or the promotion was refused: then the ticket holds the
+        /// state it was read in.</returns>
         private async Task<bool> PromoteTicketAndFollowingTasks(WfStatefulObject ticket)
         {
             bool ticketBeingCreated = ticket.StateChangedByCreation();
+            if (!ticketBeingCreated && await RefusesTicketPromotionBeyondCaller(ticket.StateId))
+            {
+                RestoreActTicketReadState(ticket.StateChanged() ? ticket.ChangedFrom() : ticket.StateId);
+                return false;
+            }
             if (!await PromoteTicket(ticket))
             {
                 return false;

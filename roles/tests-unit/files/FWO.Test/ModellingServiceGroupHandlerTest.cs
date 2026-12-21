@@ -24,17 +24,28 @@ namespace FWO.Test
             public int AddLinkCalls { get; private set; }
             public int RemoveLinkCalls { get; private set; }
             public int HistoryCalls { get; private set; }
+            public List<ModellingServiceGroup> GroupsWithIdString { get; set; } = [];
+            public List<string> IdStringPatterns { get; } = [];
+            public object? LastServiceGroupVariables { get; private set; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
+                if (typeof(QueryResponseType) == typeof(List<ModellingServiceGroup>) && query == ModellingQueries.getServiceGroupsByIdString)
+                {
+                    IdStringPatterns.Add((string)variables!.GetType().GetProperty("pattern")!.GetValue(variables)!);
+                    return Task.FromResult((QueryResponseType)(object)GroupsWithIdString);
+                }
+
                 if (typeof(QueryResponseType) == typeof(ReturnIdWrapper) && query == ModellingQueries.newServiceGroup)
                 {
+                    LastServiceGroupVariables = variables;
                     NewServiceGroupCalls++;
                     return Task.FromResult((QueryResponseType)(object)NewServiceGroupWrapper);
                 }
 
                 if (typeof(QueryResponseType) == typeof(ReturnId) && query == ModellingQueries.updateServiceGroup)
                 {
+                    LastServiceGroupVariables = variables;
                     UpdateServiceGroupCalls++;
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
@@ -61,10 +72,11 @@ namespace FWO.Test
             }
         }
 
-        private static UserConfig CreateUserConfig()
+        private static UserConfig CreateUserConfig(string namingConvention = "")
         {
             UserConfig userConfig = new();
             userConfig.User.Name = "tester";
+            userConfig.ModNamingConvention = namingConvention;
             userConfig.Translate = new Dictionary<string, string>
             {
                 ["edit_service"] = "edit_service",
@@ -74,7 +86,9 @@ namespace FWO.Test
                 ["add_service_group"] = "add_service_group",
                 ["delete_service"] = "delete_service",
                 ["U0001"] = "U0001",
-                ["E5102"] = "E5102"
+                ["E5102"] = "E5102",
+                ["E9003"] = "E9003",
+                ["fetch_data"] = "fetch_data"
             };
             return userConfig;
         }
@@ -125,6 +139,7 @@ namespace FWO.Test
             ModellingServiceGroup serviceGroup = new()
             {
                 Name = "group",
+                IdString = "SG001",
                 Comment = "comment",
                 Services = [Wrap(service)]
             };
@@ -167,6 +182,7 @@ namespace FWO.Test
             {
                 Id = 77,
                 Name = "group",
+                IdString = "SG077",
                 Comment = "comment",
                 Services = [Wrap(removeService)]
             };
@@ -198,6 +214,94 @@ namespace FWO.Test
                 Assert.That(apiConn.HistoryCalls, Is.EqualTo(3));
                 Assert.That(handler.SvcToAdd, Is.Empty);
                 Assert.That(handler.SvcToDelete, Is.Empty);
+            });
+        }
+
+        private const string kAppPartConvention = "{\"useAppPart\":true,\"freePartLength\":3}";
+
+        private static ModellingServiceGroupHandler Handler(RecordingApiConnection apiConn, ModellingServiceGroup serviceGroup, bool addMode,
+            string namingConvention = kAppPartConvention, List<string>? messages = null)
+        {
+            return new ModellingServiceGroupHandler(apiConn, CreateUserConfig(namingConvention), new FwoOwner { Id = 5, ExtAppId = "APP-1234" },
+                [], serviceGroup, [], [], addMode, (_, _, message, _) => messages?.Add(message), () => Task.CompletedTask);
+        }
+
+        [Test]
+        public async Task InitIdString_ProposesTheNextFreeNumberBehindPatternAndAppPart()
+        {
+            RecordingApiConnection apiConn = new() { GroupsWithIdString = [new ModellingServiceGroup { Id = 1, IdString = "SG01234-001" }] };
+            ModellingServiceGroup serviceGroup = new() { Name = "Web" };
+            ModellingServiceGroupHandler handler = Handler(apiConn, serviceGroup, true);
+
+            await handler.InitIdString();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActServiceGroup.IdString, Is.EqualTo("SG01234-002"));
+                Assert.That(handler.ActServiceGroup.ManagedIdString.CombinedFixPart, Is.EqualTo("SG01234"));
+                Assert.That(handler.ActServiceGroup.ManagedIdString.FreePart, Is.EqualTo("002"));
+                Assert.That(apiConn.IdStringPatterns.Single(), Is.EqualTo("SG01234-%"));
+            });
+        }
+
+        [Test]
+        public async Task InitIdString_GlobalGroupsHaveNoAppPartAndExistingIdsStay()
+        {
+            ModellingServiceGroupHandler global = Handler(new RecordingApiConnection(), new ModellingServiceGroup { Name = "Web", IsGlobal = true }, true);
+            ModellingServiceGroupHandler existing = Handler(new RecordingApiConnection(), new ModellingServiceGroup { Name = "Web", IdString = "SG7" }, false);
+            ModellingServiceGroupHandler noAppPart = Handler(new RecordingApiConnection(), new ModellingServiceGroup { Name = "Web" }, true, "");
+
+            await global.InitIdString();
+            await existing.InitIdString();
+            await noAppPart.InitIdString();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(global.ActServiceGroup.IdString, Is.EqualTo("SG001"));
+                Assert.That(existing.ActServiceGroup.IdString, Is.EqualTo("SG7"));
+                Assert.That(noAppPart.ActServiceGroup.IdString, Is.EqualTo("SG1"));
+            });
+        }
+
+        [Test]
+        public async Task Save_WritesTheIdStringAndRefusesAnIdOfAnotherGroup()
+        {
+            RecordingApiConnection apiConn = new() { GroupsWithIdString = [new ModellingServiceGroup { Id = 9, IdString = "sg_1" }] };
+            List<string> messages = [];
+            ModellingServiceGroupHandler taken = Handler(apiConn, new ModellingServiceGroup { Name = "Web", IdString = "SG_1" }, true, "", messages);
+            RecordingApiConnection freeConn = new();
+            ModellingServiceGroupHandler free = Handler(freeConn, new ModellingServiceGroup { Name = "Web", IdString = "SG_2" }, true, "");
+
+            bool takenSaved = await taken.Save();
+            bool freeSaved = await free.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(takenSaved, Is.False);
+                Assert.That(messages.Single(), Is.EqualTo("SG_1: E9003"));
+                Assert.That(apiConn.IdStringPatterns.Single(), Is.EqualTo("SG\\_1"));
+                Assert.That(freeSaved, Is.True);
+                Assert.That(freeConn.LastServiceGroupVariables!.GetType().GetProperty("idString")!.GetValue(freeConn.LastServiceGroupVariables), Is.EqualTo("SG_2"));
+            });
+        }
+
+        [Test]
+        public async Task Save_RefusesAnIdWithoutFreePartAndKeepsAnUnchangedId()
+        {
+            List<string> messages = [];
+            ModellingServiceGroupHandler withoutFreePart = Handler(new RecordingApiConnection(), new ModellingServiceGroup { Name = "Web", IdString = "SG" }, true, "", messages);
+            RecordingApiConnection unchangedConn = new() { GroupsWithIdString = [new ModellingServiceGroup { Id = 9, IdString = "SG3" }] };
+            ModellingServiceGroupHandler unchanged = Handler(unchangedConn, new ModellingServiceGroup { Id = 3, Name = "Web", IdString = "SG3" }, false, "");
+
+            bool withoutFreePartSaved = await withoutFreePart.Save();
+            bool unchangedSaved = await unchanged.Save();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutFreePartSaved, Is.False);
+                Assert.That(messages.Single(), Is.EqualTo("E5102"));
+                Assert.That(unchangedSaved, Is.True);
+                Assert.That(unchangedConn.IdStringPatterns, Is.Empty);
             });
         }
     }

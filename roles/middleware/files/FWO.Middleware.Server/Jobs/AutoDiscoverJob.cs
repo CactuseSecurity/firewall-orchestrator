@@ -46,7 +46,7 @@ namespace FWO.Middleware.Server.Jobs
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementsDetails);
-                foreach (Management superManagement in managements.Where(x => x.DeviceType.CanBeSupermanager() || x.DeviceType.CanBeAutodiscovered(x)))
+                foreach (Management superManagement in managements.Where(x => x.DeviceType.SupportsAutodiscovery(x)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await ProcessManagement(superManagement, cancellationToken);

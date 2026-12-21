@@ -18,6 +18,20 @@ namespace FWO.Data.Modelling
         [JsonProperty("services"), JsonPropertyName("services")]
         public List<ModellingServiceWrapper> Services { get; set; } = [];
 
+        /// <summary>
+        /// Name of the group on the firewall, built by the naming convention like the id of an app role: pattern, app part
+        /// and free part, e.g. "SG5001234-001"; global groups have no app part. The name is only shown in FWO.
+        /// </summary>
+        [JsonProperty("id_string"), JsonPropertyName("id_string")]
+        public string IdString
+        {
+            get { return ManagedIdString.Whole; }
+            set { ManagedIdString = new(value ?? ""); }
+        }
+
+        /// <summary>The id string split into fixed, app and free part along the naming convention.</summary>
+        public ModellingManagedIdString ManagedIdString { get; set; } = new();
+
 
         public ModellingServiceGroup()
         { }
@@ -28,6 +42,20 @@ namespace FWO.Data.Modelling
             Creator = svcGroup.Creator;
             CreationDate = svcGroup.CreationDate;
             Services = svcGroup.Services;
+            IdString = svcGroup.IdString;
+            ManagedIdString.NamingConvention = svcGroup.ManagedIdString.NamingConvention;
+        }
+
+        /// <summary>The name, followed by the id string if the group has one: "Web (SG5001234-001)".</summary>
+        public override string Display()
+        {
+            return string.IsNullOrWhiteSpace(IdString) ? base.Display() : base.Display() + " (" + IdString + ")";
+        }
+
+        /// <summary>The name the group has on the firewall: its id string, else its name.</summary>
+        public string FirewallName()
+        {
+            return string.IsNullOrWhiteSpace(IdString) ? Name : IdString;
         }
 
         public override string DisplayWithIcon()
@@ -40,14 +68,15 @@ namespace FWO.Data.Modelling
             return $"<span class=\"{Icons.ServiceGroup}\"></span> " + DisplayHtml() + $"<span class=\"ps-1 text-danger {Icons.Warning}\"></span>";
         }
 
-        public NetworkService ToNetworkServiceGroup()
+        /// <summary>The group as service group of the firewall model, named by its name or, to compare it with a firewall, by its firewall name.</summary>
+        public NetworkService ToNetworkServiceGroup(bool useFirewallName = false)
         {
             Group<NetworkService>[] serviceGroups = ModellingServiceGroupWrapper.ResolveAsNetworkServiceGroup(Services ?? []);
             GroupFlat<NetworkService>[] serviceGroupFlats = ModellingServiceGroupWrapper.ResolveAsNetworkServiceGroupFlat(Services ?? []);
             return new()
             {
                 Id = Id,
-                Name = Name ?? "",
+                Name = useFirewallName ? FirewallName() : Name ?? "",
                 Comment = Comment ?? "",
                 Type = new NetworkServiceType() { Name = ServiceType.Group },
                 ServiceGroups = serviceGroups,
@@ -61,6 +90,10 @@ namespace FWO.Data.Modelling
             bool shortened = base.Sanitize();
             Comment = Comment.SanitizeCommentOpt(ref shortened);
             Creator = Creator.SanitizeOpt(ref shortened);
+            if (!string.IsNullOrEmpty(IdString))
+            {
+                ManagedIdString.FreePart = ManagedIdString.FreePart.SanitizeMand(ref shortened);
+            }
             return shortened;
         }
     }

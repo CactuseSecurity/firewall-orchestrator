@@ -5,7 +5,9 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning;
+using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Services;
@@ -1488,8 +1490,6 @@ namespace FWO.Test
             Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
         }
 
-        private static readonly string[] kRecalculationEvents = ["reset 200", "calculate 200"];
-
         [TestCase(22, 11, true)]
         [TestCase(21, 12, true)]
         [TestCase(21, 11, false)]
@@ -1510,11 +1510,16 @@ namespace FWO.Test
             ActionHandler actionHandler = new(apiConn, wfHandler, null, true, null, null, caller);
             await actionHandler.Init([]);
             WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.planning);
-            WfImplTask changedTask = NewAccessRuleImplTask(newGatewayId, newManagementId);
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(newGatewayId, newManagementId));
 
             await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
 
-            Assert.That(caller.Events, recalculated ? Is.EqualTo(kRecalculationEvents) : Is.Empty);
+            // the edited copy of the task still holds the position of the previous gateway, which must not stop the calculation
+            Assert.Multiple(() =>
+            {
+                Assert.That(caller.CalculationCount, Is.EqualTo(recalculated ? 1 : 0));
+                Assert.That(changedTask.RulePosition, recalculated ? Is.Null : Is.Not.Null);
+            });
         }
 
         [Test]
@@ -1555,6 +1560,15 @@ namespace FWO.Test
                     objectRequest), Is.False, "object task");
                 Assert.That(WfDbAccess.NeedsRulePositionRecalculation(null, previousObjectTask, objectRequest), Is.False, "unknown object task");
             });
+        }
+
+        /// <summary>Gives a task the stored position of its gateway before the change, as the edited copy holds it.</summary>
+        private static WfImplTask WithPreviousPosition(WfImplTask implTask)
+        {
+            implTask.RulePosition = new CheckPointRulePosition("previous layer", CheckPointPositionAnchorKind.Bottom, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+            implTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
+            return implTask;
         }
 
         private static WfReqTask NewAccessRuleRequestTask() => new()
@@ -1599,7 +1613,7 @@ namespace FWO.Test
             await actionHandler.Init([]);
             WfDbAccess dbAccess = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, userConfig, apiConn,
                 actionHandler, false, WorkflowPhases.planning);
-            WfImplTask changedTask = NewAccessRuleImplTask(22, 11);
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(22, 11));
             changedTask.StateId = 4;
             changedTask.ResetStateChanged();
             changedTask.StateId = 5;
@@ -1607,11 +1621,14 @@ namespace FWO.Test
             await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
 
             // the unreachable middleware refuses the recalculation and then the delegated state change actions,
-            // which are still attempted
+            // which are still attempted; the position of the previous gateway is gone nevertheless, as the database
+            // discards it with the change itself (probe test-rule-positioning-target-change.sql)
             Assert.Multiple(() =>
             {
                 Assert.That(displayedErrors, Has.Count.EqualTo(2));
                 Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+                Assert.That(changedTask.RulePosition, Is.Null);
+                Assert.That(changedTask.HasRulePositioning(), Is.False);
             });
         }
 

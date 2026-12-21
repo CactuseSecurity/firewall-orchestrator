@@ -300,6 +300,25 @@ public class RulePositionPersistenceTest
     }
 
     [Test]
+    public void PositioningWrites_AreGuardedByTheGatewayOfTheCalculation()
+    {
+        Assert.Multiple(() =>
+        {
+            foreach (string mutation in new[]
+            {
+                RequestQueries.startImplementationTaskRulePositioning,
+                RequestQueries.updateImplementationTaskRulePositioningStatus,
+                RequestQueries.updateImplementationTaskRulePosition
+            })
+            {
+                Assert.That(mutation, Does.Contain("$gateway: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("where: { id: { _eq: $id }, device_id: $gateway }"));
+                Assert.That(mutation, Does.Contain("affected_rows"));
+            }
+        });
+    }
+
+    [Test]
     public void GeneralMutations_DoNotWriteRulePosition()
     {
         Assert.Multiple(() =>

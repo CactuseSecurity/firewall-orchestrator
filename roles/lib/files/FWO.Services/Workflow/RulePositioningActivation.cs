@@ -77,27 +77,18 @@ public sealed class RulePositioningActivation
     }
 
     /// <summary>
-    /// Calculates the position of an implementation task anew after its gateway or management was changed. The stored
-    /// position belongs to the previous gateway, so it is removed first, as are the status and the attempts of its
-    /// calculation: the task is then positioned like a newly created one, and keeps no position if it needs none any
-    /// more.
+    /// Calculates the position of an implementation task anew after its gateway or management was changed. The database
+    /// discarded the position of the previous gateway with the change (idempotent/fworch-rule-positioning.sql), so the
+    /// task is positioned like a newly created one. A position stored for the new gateway in the meantime, e.g. by the
+    /// retry job, is kept.
     /// </summary>
     /// <param name="implementationTask">Implementation task as stored with its new gateway.</param>
     public async Task Recalculate(WfImplTask implementationTask)
     {
-        if (positioningCaller == null)
+        if (implementationTask.RulePosition != null)
         {
-            LogActivationFailure(implementationTask.Id);
+            Log.WriteDebug(kLogTitle, $"Implementation task {implementationTask.Id} already has a rule position for its gateway.");
             return;
-        }
-
-        if (await positioningCaller.ResetAsync(implementationTask.Id))
-        {
-            implementationTask.ClearRulePositioning();
-        }
-        else
-        {
-            Log.WriteWarning(kLogTitle, $"The previous rule position of implementation task {implementationTask.Id} could not be removed.");
         }
         await Activate(implementationTask);
     }

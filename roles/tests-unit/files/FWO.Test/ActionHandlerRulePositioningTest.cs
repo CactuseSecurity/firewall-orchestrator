@@ -17,7 +17,6 @@ public class ActionHandlerRulePositioningTest
 {
     private const int kRequestTaskId = 31;
     private const int kGatewayId = 21;
-    private static readonly string[] kResetThenCalculate = ["reset 41", "calculate 41"];
 
     [Test]
     public async Task DoStateChangeActions_TasksOfOneOperationShareOneTimeLimit()
@@ -93,7 +92,7 @@ public class ActionHandlerRulePositioningTest
     }
 
     [Test]
-    public async Task RecalculateRulePositionAfterTargetChange_InMiddlewareRemovesThePositionAndCalculates()
+    public async Task RecalculateRulePositionAfterTargetChange_InMiddlewareCalculates()
     {
         RecordingRulePositioningWorkflowCaller caller = new();
         WfHandler wfHandler = new() { TicketList = [new WfTicket { Id = 7, Tasks = { RequestTask() } }] };
@@ -103,7 +102,7 @@ public class ActionHandlerRulePositioningTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(caller.Events, Is.EqualTo(kResetThenCalculate));
+            Assert.That(caller.CalculationCount, Is.EqualTo(1));
             Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(kRequestTaskId));
         });
     }
@@ -121,7 +120,6 @@ public class ActionHandlerRulePositioningTest
         ActionHandler handler = new(apiConnection, wfHandler, null, false, null, null, caller);
         WfImplTask implementationTask = ImplementationTask(41);
         implementationTask.StateId = 4;
-        implementationTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
 
         await handler.RecalculateRulePositionAfterTargetChange(implementationTask, 7);
 
@@ -138,9 +136,7 @@ public class ActionHandlerRulePositioningTest
             Assert.That(sent.OldStateId, Is.EqualTo(4));
             Assert.That(sent.NewStateId, Is.EqualTo(4));
             Assert.That(sent.Phase, Is.EqualTo(WorkflowPhases.planning.ToString()));
-            Assert.That(caller.Resets, Is.Empty);
             Assert.That(caller.CalculationCount, Is.Zero);
-            Assert.That(implementationTask.HasRulePositioning(), Is.False, "the position of the previous gateway is not shown any more");
         });
     }
 
@@ -153,17 +149,11 @@ public class ActionHandlerRulePositioningTest
         WfHandler wfHandler = new((_, _, _, _) => { }, new SimulatedUserConfig(), new System.Security.Claims.ClaimsPrincipal(),
             apiConnection, middlewareClient, WorkflowPhases.planning);
         ActionHandler handler = new(apiConnection, wfHandler);
-        WfImplTask implementationTask = ImplementationTask(41);
-        implementationTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
 
         InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await handler.RecalculateRulePositionAfterTargetChange(implementationTask, 7));
+            await handler.RecalculateRulePositionAfterTargetChange(ImplementationTask(41), 7));
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(exception!.Message, Does.StartWith("Middleware rule position recalculation failed."));
-            Assert.That(implementationTask.RulePositioningStatus, Is.EqualTo(RulePositioningTaskStatus.kStored));
-        });
+        Assert.That(exception!.Message, Does.StartWith("Middleware rule position recalculation failed."));
     }
 
     [Test]

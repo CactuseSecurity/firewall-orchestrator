@@ -955,7 +955,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task WorkflowController_RulePositionRecalculationRemovesAndCalculatesWithoutClaimingAStateChange()
+        public async Task WorkflowController_RulePositionRecalculationCalculatesWithoutClaimingAStateChange()
         {
             (WorkflowExecutionApiConn apiConnection, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
                 await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41);
@@ -963,9 +963,40 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result.Success, Is.True);
-                Assert.That(caller.Events, Is.EqualTo(kRecalculationEvents));
+                Assert.That(caller.CalculationCount, Is.EqualTo(1));
+                Assert.That(caller.LastImplementationTask!.Id, Is.EqualTo(41));
                 Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(31));
                 Assert.That(apiConnection.LastStateChangeClaimVariables, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_RulePositionRecalculationIsAllowedForAPlanner()
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41, Roles.Planner, WorkflowPhases.planning);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True);
+                Assert.That(caller.CalculationCount, Is.EqualTo(1));
+            });
+        }
+
+        [TestCase(Roles.Implementer, WorkflowPhases.implementation)]
+        [TestCase(Roles.Reviewer, WorkflowPhases.review)]
+        [TestCase(Roles.Approver, WorkflowPhases.approval)]
+        public async Task WorkflowController_RulePositionRecalculationIsRefusedForCallersWhoCannotChangeTheGateway(string role, WorkflowPhases phase)
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41, role, phase);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain("not authorized to recalculate the rule position of implementation task 41"));
+                Assert.That(caller.ApplicabilityCount, Is.Zero);
+                Assert.That(caller.CalculationCount, Is.Zero);
             });
         }
 
@@ -979,18 +1010,18 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.False);
                 Assert.That(result.ErrorMessage, Does.Contain("only be recalculated for an implementation task"));
-                Assert.That(caller.Resets, Is.Empty);
                 Assert.That(caller.CalculationCount, Is.Zero);
             });
         }
 
-        /// <summary>Sends a rule position recalculation request for an object of a ticket with one access task to the controller.</summary>
-        private static readonly string[] kRecalculationEvents = ["reset 41", "calculate 41"];
-
+        /// <summary>
+        /// Sends a rule position recalculation request for an object of a ticket with one access task to the controller, as a
+        /// caller with one role, by default an admin.
+        /// </summary>
         private static async Task<(WorkflowExecutionApiConn, RecordingRulePositioningWorkflowCaller, WorkflowActionResult)> ExecuteRulePositionRecalculation(
-            WfObjectScopes scope, long objectId)
+            WfObjectScopes scope, long objectId, string role = Roles.Admin, WorkflowPhases phase = WorkflowPhases.planning)
         {
-            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(role));
             WorkflowExecutionApiConn apiConnection = new() { States = [] };
             WfReqTask requestTask = new()
             {
@@ -1018,8 +1049,8 @@ namespace FWO.Test
                 Scope = scope.ToString(),
                 ObjectId = objectId,
                 TicketId = 42,
-                Phase = WorkflowPhases.planning.ToString(),
-                ExecutionMode = Roles.Admin,
+                Phase = phase.ToString(),
+                ExecutionMode = role,
                 OldStateId = 4,
                 NewStateId = 4,
                 RulePositionRecalculationOnly = true
@@ -1039,7 +1070,7 @@ namespace FWO.Test
                     apiConnection,
                     parameters,
                     scope,
-                    WorkflowPhases.planning,
+                    phase,
                     42L,
                     new WorkflowActionResult());
                 return (apiConnection, caller, result);

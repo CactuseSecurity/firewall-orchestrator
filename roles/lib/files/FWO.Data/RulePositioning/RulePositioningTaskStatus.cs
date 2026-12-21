@@ -5,7 +5,11 @@ namespace FWO.Data.RulePositioning
     /// </summary>
     public static class RulePositioningTaskStatus
     {
-        /// <summary>A calculation was started and has not ended yet, or the middleware stopped during it.</summary>
+        /// <summary>
+        /// A calculation was started and has not ended yet, or the middleware stopped during it. Without a positioning time
+        /// the task waits for its first attempt, as its gateway or management was changed (database trigger in
+        /// idempotent/fworch-rule-positioning.sql).
+        /// </summary>
         public const string kPending = "pending";
 
         /// <summary>The calculated position is stored.</summary>

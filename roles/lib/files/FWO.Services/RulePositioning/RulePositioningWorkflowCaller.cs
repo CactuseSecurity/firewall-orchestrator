@@ -52,7 +52,10 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             // the time limit of the operation was used up by earlier tasks: no attempt is counted, but the task is retried
             return await RecordTimeoutAsync(requestTask, implementationTask, tracker);
         }
-        await RecordStartAsync(implementationTask.Id);
+        if (!await RecordStartAsync(implementationTask))
+        {
+            return LoggedOutcome(implementationTask.Id, RulePositioningWorkflowStatus.TargetChanged, tracker);
+        }
         try
         {
             return await CalculateAndStoreAsync(requestTask, implementationTask, tracker, cancellationToken);
@@ -80,7 +83,7 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             if (calculation is RulePositioningSuccess success)
             {
                 return await PersistAsync(
-                    implementationTask.Id,
+                    implementationTask,
                     success.Position,
                     RulePositioningWorkflowStatus.Stored,
                     null,
@@ -102,7 +105,7 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
 
         LogCalculationFailure(requestTask, implementationTask, failure);
         return await PersistAsync(
-            implementationTask.Id,
+            implementationTask,
             null,
             RulePositioningWorkflowStatus.ClearedAfterFailure,
             failure.Category,
@@ -141,20 +144,20 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             configuration);
     }
 
-    /// <summary>Marks the start of an attempt, so a stop of the middleware during it leaves a task to retry.</summary>
-    private async Task RecordStartAsync(long implementationTaskId)
+    /// <summary>
+    /// Marks the start of an attempt, so a stop of the middleware during it leaves a task to retry.
+    /// </summary>
+    /// <returns>False if the gateway of the task was changed since it was loaded, so the attempt is void.</returns>
+    private async Task<bool> RecordStartAsync(WfImplTask implementationTask)
     {
-        try
+        int? affectedRows = await WriteForGatewayAsync(
+            RequestQueries.startImplementationTaskRulePositioning,
+            new { id = implementationTask.Id, gateway = GatewayFilter(implementationTask.DeviceId), time = DateTime.UtcNow });
+        if (affectedRows == null)
         {
-            await apiConnection.SendQueryAsync<ReturnId>(
-                RequestQueries.startImplementationTaskRulePositioning,
-                new { id = implementationTaskId, time = DateTime.UtcNow });
+            Log.WriteWarning(kLogTitle, $"The start of the rule positioning of implementation task {implementationTask.Id} could not be recorded.");
         }
-        catch (Exception exception)
-        {
-            Log.WriteWarning(kLogTitle, $"The start of the rule positioning of implementation task {implementationTaskId} " +
-                $"could not be recorded: {exception.Message}");
-        }
+        return affectedRows != 0;
     }
 
     /// <summary>Records that the calculation did not end in time, so that it is retried, and logs the running step.</summary>
@@ -168,58 +171,66 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
             $"Rule positioning timed out for implementation task {implementationTask.Id}, " +
             $"request task {requestTask.Id}, ticket {requestTask.TicketId}, gateway {implementationTask.DeviceId ?? 0} " +
             $"after {tracker.Elapsed.TotalSeconds:F1} s in step '{tracker.CurrentStep}'; it is retried later.");
-        RulePositioningWorkflowStatus status = await UpdateStatusAsync(
+        int? affectedRows = await UpdateStatusAsync(
             implementationTask.Id,
-            RulePositioningTaskStatus.kTimedOut)
-            ? RulePositioningWorkflowStatus.TimedOut
-            : RulePositioningWorkflowStatus.PersistenceFailed;
-        return LoggedOutcome(implementationTask.Id, status, tracker);
+            implementationTask.DeviceId,
+            RulePositioningTaskStatus.kTimedOut);
+        return LoggedOutcome(implementationTask.Id, StatusOfWrite(affectedRows, RulePositioningWorkflowStatus.TimedOut), tracker);
     }
 
     /// <inheritdoc />
-    public Task<bool> RecordNotRetriedAsync(long implementationTaskId)
+    public async Task<bool> RecordNotRetriedAsync(long implementationTaskId, int? gatewayId)
     {
-        return UpdateStatusAsync(
+        return await UpdateStatusAsync(
             implementationTaskId,
+            gatewayId,
             RulePositioningTaskStatus.kFailed,
-            RulePositioningFailureCategory.UnsupportedTask);
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> ResetAsync(long implementationTaskId)
-    {
-        try
-        {
-            ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(
-                RequestQueries.resetImplementationTaskRulePositioning,
-                new { id = implementationTaskId });
-            return result.UpdatedIdLong == implementationTaskId;
-        }
-        catch (Exception exception)
-        {
-            Log.WriteWarning(kLogTitle, $"The rule position of implementation task {implementationTaskId} could not be removed: {exception.Message}");
-            return false;
-        }
+            RulePositioningFailureCategory.UnsupportedTask) > 0;
     }
 
     /// <summary>Writes a positioning status without changing the stored position.</summary>
-    private async Task<bool> UpdateStatusAsync(
+    /// <returns>Number of tasks written, 0 if the gateway was changed; null if the write failed.</returns>
+    private Task<int?> UpdateStatusAsync(
         long implementationTaskId,
+        int? gatewayId,
         string status,
         RulePositioningFailureCategory? failureCategory = null)
     {
+        return WriteForGatewayAsync(
+            RequestQueries.updateImplementationTaskRulePositioningStatus,
+            new { id = implementationTaskId, gateway = GatewayFilter(gatewayId), status, failure = failureCategory?.ToString(), time = DateTime.UtcNow });
+    }
+
+    /// <summary>
+    /// Writes positioning columns of an implementation task only while it still has the gateway they were determined
+    /// for: a planner may change the gateway while the position is calculated, and the database then discards the
+    /// position and marks the task for a new calculation, which a late write must not overwrite.
+    /// </summary>
+    /// <returns>Number of tasks written, 0 if the gateway was changed; null if the write failed.</returns>
+    private async Task<int?> WriteForGatewayAsync(string mutation, object variables)
+    {
         try
         {
-            ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(
-                RequestQueries.updateImplementationTaskRulePositioningStatus,
-                new { id = implementationTaskId, status, failure = failureCategory?.ToString(), time = DateTime.UtcNow });
-            return result.UpdatedIdLong == implementationTaskId;
+            return (await apiConnection.SendQueryAsync<ReturnId>(mutation, variables)).AffectedRows;
         }
         catch (Exception)
         {
-            return false;
+            return null;
         }
     }
+
+    /// <summary>Condition on the gateway of an implementation task, see the positioning mutations.</summary>
+    private static object GatewayFilter(int? gatewayId) =>
+        gatewayId.HasValue ? new { _eq = gatewayId.Value } : new { _is_null = true };
+
+    /// <summary>Outcome of a positioning write.</summary>
+    private static RulePositioningWorkflowStatus StatusOfWrite(int? affectedRows, RulePositioningWorkflowStatus successfulStatus) =>
+        affectedRows switch
+        {
+            null => RulePositioningWorkflowStatus.PersistenceFailed,
+            0 => RulePositioningWorkflowStatus.TargetChanged,
+            _ => successfulStatus
+        };
 
     /// <summary>Writes one correlated summary using a known cause when available.</summary>
     private static void LogCalculationFailure(
@@ -327,35 +338,24 @@ public sealed class RulePositioningWorkflowCaller : IRulePositioningWorkflowCall
     /// calculated result is not lost.
     /// </summary>
     private async Task<RulePositioningWorkflowOutcome> PersistAsync(
-        long implementationTaskId,
+        WfImplTask implementationTask,
         RulePosition? position,
         RulePositioningWorkflowStatus successfulStatus,
         RulePositioningFailureCategory? failureCategory,
         RulePositioningStepTracker tracker)
     {
-        RulePositioningWorkflowStatus status;
-        try
-        {
-            ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(
-                RequestQueries.updateImplementationTaskRulePosition,
-                new
-                {
-                    id = implementationTaskId,
-                    rulePosition = position,
-                    status = position != null ? RulePositioningTaskStatus.kStored : RulePositioningTaskStatus.kFailed,
-                    failure = failureCategory?.ToString(),
-                    time = DateTime.UtcNow
-                });
-            status = result.UpdatedIdLong == implementationTaskId
-                ? successfulStatus
-                : RulePositioningWorkflowStatus.PersistenceFailed;
-        }
-        catch (Exception)
-        {
-            status = RulePositioningWorkflowStatus.PersistenceFailed;
-        }
-
-        return LoggedOutcome(implementationTaskId, status, tracker, failureCategory);
+        int? affectedRows = await WriteForGatewayAsync(
+            RequestQueries.updateImplementationTaskRulePosition,
+            new
+            {
+                id = implementationTask.Id,
+                gateway = GatewayFilter(implementationTask.DeviceId),
+                rulePosition = position,
+                status = position != null ? RulePositioningTaskStatus.kStored : RulePositioningTaskStatus.kFailed,
+                failure = failureCategory?.ToString(),
+                time = DateTime.UtcNow
+            });
+        return LoggedOutcome(implementationTask.Id, StatusOfWrite(affectedRows, successfulStatus), tracker, failureCategory);
     }
 
     /// <summary>Logs only identifiers, stable typed outcome data and the duration.</summary>

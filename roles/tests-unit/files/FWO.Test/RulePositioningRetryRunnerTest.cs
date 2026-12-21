@@ -17,6 +17,9 @@ public class RulePositioningRetryRunnerTest
     private const long kSecondTicketId = 8;
     private static readonly int[] kBundleGatewayIds = [21, 22];
     private static readonly int[] kFirstGatewayIds = [21];
+    /// <summary>Tasks given up with the gateway they had, which guards the write against a later change of the gateway.</summary>
+    private static readonly (long, int?)[] kGivenUpWithGateway = [(40, 7), (41, 8), (52, 9)];
+    private static readonly int?[] kGatewayOfTheTicket = [23];
     private static readonly DateTimeOffset kNow = new(2026, 12, 16, 9, 0, 0, TimeSpan.Zero);
 
     [Test]
@@ -91,7 +94,7 @@ public class RulePositioningRetryRunnerTest
     public async Task Run_GivesUpTasksWithoutTicketOrMissingFromTheirTicket()
     {
         RetryApiConnection api = new();
-        api.Awaiting.AddRange([new() { Id = 40 }, Awaiting(41, kFirstTicketId), Awaiting(52, kSecondTicketId)]);
+        api.Awaiting.AddRange([new() { Id = 40, DeviceId = 7 }, Awaiting(41, kFirstTicketId, 8), Awaiting(52, kSecondTicketId, 9)]);
         api.Tickets[kSecondTicketId] = Ticket(kSecondTicketId, 32, 51);
         RecordingRulePositioningWorkflowCaller caller = new();
 
@@ -101,7 +104,7 @@ public class RulePositioningRetryRunnerTest
         Assert.Multiple(() =>
         {
             Assert.That(caller.CalculationCount, Is.Zero);
-            Assert.That(caller.NotRetried, Is.EquivalentTo(new long[] { 40, 41, 52 }));
+            Assert.That(caller.NotRetried.Zip(caller.NotRetriedGateways), Is.EquivalentTo(kGivenUpWithGateway));
             Assert.That(api.TicketReads, Is.EqualTo(2));
             Assert.That(output, Does.Contain("Implementation task 40 has no ticket"));
             Assert.That(output, Does.Contain($"Implementation task 52 is not part of ticket {kSecondTicketId}"));
@@ -114,6 +117,8 @@ public class RulePositioningRetryRunnerTest
         RetryApiConnection api = new();
         api.Awaiting.AddRange([Awaiting(41, kFirstTicketId), Awaiting(42, kFirstTicketId)]);
         api.Tickets[kFirstTicketId] = Ticket(kFirstTicketId, 31, 41, 42);
+        // the gateway of the loaded task counts, not the one of the selection
+        api.Tickets[kFirstTicketId].Tasks[0].ImplementationTasks[0].DeviceId = 23;
         int calculations = 0;
         RecordingRulePositioningWorkflowCaller caller = new()
         {
@@ -130,6 +135,7 @@ public class RulePositioningRetryRunnerTest
             Assert.That(attempted, Is.EqualTo(1));
             Assert.That(caller.CalculationCount, Is.EqualTo(2));
             Assert.That(caller.NotRetried, Is.EqualTo(new long[] { 41 }));
+            Assert.That(caller.NotRetriedGateways, Is.EqualTo(kGatewayOfTheTicket));
         });
     }
 
@@ -274,9 +280,9 @@ public class RulePositioningRetryRunnerTest
         return new RulePositioningRetryRunner(api, caller, locks, TimeSpan.FromMinutes(1), new FixedTimeProvider(kNow));
     }
 
-    private static RulePositioningRetryRunner.AwaitingImplTask Awaiting(long implTaskId, long ticketId)
+    private static RulePositioningRetryRunner.AwaitingImplTask Awaiting(long implTaskId, long ticketId, int? gatewayId = null)
     {
-        return new() { Id = implTaskId, ReqTask = new() { TicketId = ticketId } };
+        return new() { Id = implTaskId, DeviceId = gatewayId, ReqTask = new() { TicketId = ticketId } };
     }
 
     private static WfTicket Ticket(long ticketId, long reqTaskId, params long[] implTaskIds)

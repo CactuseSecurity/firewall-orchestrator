@@ -1,12 +1,15 @@
+# $gateway is the gateway the position was calculated for: { _eq: <id> }.
+# affected_rows is 0 when the gateway of the task was changed in the meantime, so the position is not stored.
 mutation updateImplementationTaskRulePosition(
   $id: bigint!
+  $gateway: Int_comparison_exp!
   $rulePosition: jsonb
   $status: String!
   $failure: String
   $time: timestamptz!
 ) {
-  update_request_impltask_by_pk(
-    pk_columns: { id: $id }
+  update_request_impltask(
+    where: { id: { _eq: $id }, device_id: $gateway }
     _set: {
       rule_position: $rulePosition
       rule_positioning_status: $status
@@ -14,6 +17,6 @@ mutation updateImplementationTaskRulePosition(
       rule_positioning_time: $time
     }
   ) {
-    UpdatedIdLong: id
+    affected_rows
   }
 }

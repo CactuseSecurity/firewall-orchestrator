@@ -18,6 +18,7 @@ public class RulePositioningActivationTest
     private const int kFirstGatewayId = 21;
     private const int kSecondGatewayId = 22;
     private const string kBundleId = "bundle-31-32";
+    private static readonly int[] kBundleGatewayIds = [kFirstGatewayId, kSecondGatewayId];
 
     [Test]
     public async Task Activate_UsesTheKnownRequestTask()
@@ -32,7 +33,6 @@ public class RulePositioningActivationTest
         {
             Assert.That(caller.CalculationCount, Is.EqualTo(1));
             Assert.That(caller.LastRequestTask, Is.SameAs(knownRequestTask));
-            Assert.That(caller.Resets, Is.Empty);
         });
     }
 
@@ -108,55 +108,49 @@ public class RulePositioningActivationTest
     }
 
     [Test]
-    public async Task Recalculate_RemovesThePreviousPositionBeforeCalculatingLikeACreation()
+    public async Task Recalculate_PositionsATaskWhosePositionWasDiscardedLikeACreation()
     {
         RecordingRulePositioningWorkflowCaller caller = RecordingRulePositioningWorkflowCaller.WithProductionApplicability();
         RulePositioningActivation activation = new(Handler(considerBundling: true), caller);
-        WfImplTask implementationTask = PositionedImplementationTask(kSecondGatewayId);
+        WfImplTask implementationTask = DiscardedImplementationTask(kSecondGatewayId);
 
         await activation.Recalculate(implementationTask);
 
         Assert.Multiple(() =>
         {
-            Assert.That(caller.Events, Is.EqualTo(new[] { $"reset {kImplementationTaskId}", $"calculate {kImplementationTaskId}" }));
-            Assert.That(caller.LastRequestTask!.GetDeviceList(), Is.EquivalentTo(new[] { kFirstGatewayId, kSecondGatewayId }));
-            Assert.That(implementationTask.RulePosition, Is.Null);
-            Assert.That(implementationTask.RulePositioningStatus, Is.Null);
-            Assert.That(implementationTask.RulePositioningFailure, Is.Null);
-            Assert.That(implementationTask.RulePositioningAttempts, Is.Zero);
-            Assert.That(implementationTask.RulePositioningTime, Is.Null);
+            Assert.That(caller.CalculationCount, Is.EqualTo(1));
+            Assert.That(caller.LastImplementationTask, Is.SameAs(implementationTask));
+            Assert.That(caller.LastRequestTask!.GetDeviceList(), Is.EquivalentTo(kBundleGatewayIds));
         });
     }
 
     [Test]
-    public async Task Recalculate_KeepsNoPositionWhenTheTaskNeedsNoneAnyMore()
+    public async Task Recalculate_KeepsAPositionStoredForTheNewGatewayInTheMeantime()
     {
-        RecordingRulePositioningWorkflowCaller caller = new() { Applicability = (_, _) => false };
+        RecordingRulePositioningWorkflowCaller caller = new();
         RulePositioningActivation activation = new(Handler(), caller);
 
         await activation.Recalculate(PositionedImplementationTask(kFirstGatewayId));
 
         Assert.Multiple(() =>
         {
-            Assert.That(caller.Resets, Is.EqualTo(new[] { kImplementationTaskId }));
+            Assert.That(caller.ApplicabilityCount, Is.Zero);
             Assert.That(caller.CalculationCount, Is.Zero);
         });
     }
 
     [Test]
-    public async Task Recalculate_StillCalculatesWhenThePreviousPositionCannotBeRemoved()
+    public async Task Recalculate_DoesNotCalculateWhenTheTaskNeedsNoPositionAnyMore()
     {
-        RecordingRulePositioningWorkflowCaller caller = new() { ResetRecorded = false };
+        RecordingRulePositioningWorkflowCaller caller = new() { Applicability = (_, _) => false };
         RulePositioningActivation activation = new(Handler(), caller);
-        WfImplTask implementationTask = PositionedImplementationTask(kFirstGatewayId);
 
-        string output = await Helpers.ConsoleOutput.CaptureAsync(async () => await activation.Recalculate(implementationTask));
+        await activation.Recalculate(DiscardedImplementationTask(kFirstGatewayId));
 
         Assert.Multiple(() =>
         {
-            Assert.That(caller.CalculationCount, Is.EqualTo(1));
-            Assert.That(implementationTask.RulePositioningStatus, Is.EqualTo(RulePositioningTaskStatus.kStored));
-            Assert.That(output, Does.Contain($"previous rule position of implementation task {kImplementationTaskId} could not be removed"));
+            Assert.That(caller.ApplicabilityCount, Is.EqualTo(1));
+            Assert.That(caller.CalculationCount, Is.Zero);
         });
     }
 
@@ -166,7 +160,7 @@ public class RulePositioningActivationTest
         RulePositioningActivation activation = new(Handler(), null);
 
         string output = await Helpers.ConsoleOutput.CaptureAsync(async () =>
-            await activation.Recalculate(PositionedImplementationTask(kFirstGatewayId)));
+            await activation.Recalculate(DiscardedImplementationTask(kFirstGatewayId)));
 
         Assert.That(output, Does.Contain($"Activation failed for implementation task {kImplementationTaskId}"));
     }
@@ -229,7 +223,15 @@ public class RulePositioningActivationTest
         };
     }
 
-    /// <summary>Implementation task still holding the position calculated for its previous gateway.</summary>
+    /// <summary>Implementation task as the database leaves it after a change of its gateway: pending, without position.</summary>
+    private static WfImplTask DiscardedImplementationTask(int gatewayId)
+    {
+        WfImplTask implementationTask = ImplementationTask(gatewayId);
+        implementationTask.RulePositioningStatus = RulePositioningTaskStatus.kPending;
+        return implementationTask;
+    }
+
+    /// <summary>Implementation task holding a stored position.</summary>
     private static WfImplTask PositionedImplementationTask(int gatewayId)
     {
         WfImplTask implementationTask = ImplementationTask(gatewayId);

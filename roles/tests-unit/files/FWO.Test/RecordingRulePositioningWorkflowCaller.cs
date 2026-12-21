@@ -20,11 +20,9 @@ internal sealed class RecordingRulePositioningWorkflowCaller : IRulePositioningW
     public CancellationToken LastCancellationToken { get; private set; }
     public List<(WfReqTask RequestTask, WfImplTask ImplementationTask)> Calls { get; } = [];
     public List<long> NotRetried { get; } = [];
+    /// <summary>Gateway passed with each task given up, in the order of <see cref="NotRetried"/>.</summary>
+    public List<int?> NotRetriedGateways { get; } = [];
     public bool NotRetriedRecorded { get; init; } = true;
-    public List<long> Resets { get; } = [];
-    public bool ResetRecorded { get; init; } = true;
-    /// <summary>Order of the reset and calculation calls, e.g. "reset 41", "calculate 41".</summary>
-    public List<string> Events { get; } = [];
 
     /// <summary>Creates a recorder that reuses the production task-shape predicate.</summary>
     public static RecordingRulePositioningWorkflowCaller WithProductionApplicability()
@@ -56,7 +54,6 @@ internal sealed class RecordingRulePositioningWorkflowCaller : IRulePositioningW
         LastImplementationTask = implementationTask;
         LastCancellationToken = cancellationToken;
         Calls.Add((requestTask, implementationTask));
-        Events.Add($"calculate {implementationTask.Id}");
         if (Calculation != null)
         {
             return Calculation(cancellationToken);
@@ -67,17 +64,10 @@ internal sealed class RecordingRulePositioningWorkflowCaller : IRulePositioningW
     }
 
     /// <inheritdoc />
-    public Task<bool> RecordNotRetriedAsync(long implementationTaskId)
+    public Task<bool> RecordNotRetriedAsync(long implementationTaskId, int? gatewayId)
     {
         NotRetried.Add(implementationTaskId);
+        NotRetriedGateways.Add(gatewayId);
         return Task.FromResult(NotRetriedRecorded);
-    }
-
-    /// <inheritdoc />
-    public Task<bool> ResetAsync(long implementationTaskId)
-    {
-        Resets.Add(implementationTaskId);
-        Events.Add($"reset {implementationTaskId}");
-        return Task.FromResult(ResetRecorded);
     }
 }

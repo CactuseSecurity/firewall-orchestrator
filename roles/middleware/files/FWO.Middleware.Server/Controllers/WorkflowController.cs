@@ -248,7 +248,7 @@ namespace FWO.Middleware.Server.Controllers
 
             if (parameters.RulePositionRecalculationOnly)
             {
-                return await RecalculateRulePositionOnly(wfHandler, scope, statefulObject, result);
+                return await RecalculateRulePositionOnly(wfHandler, parameters.ExecutionMode, scope, statefulObject, result);
             }
 
             if (!ValidateExecutionRequest(wfHandler, parameters, scope, phase, statefulObject, result))
@@ -280,14 +280,21 @@ namespace FWO.Middleware.Server.Controllers
         /// <summary>
         /// Calculates anew the rule position of an implementation task whose gateway or management was changed, the same
         /// way as after its creation, from the stored task and its loaded ticket. It executes no action and changes no
-        /// state, so it needs no offered action and no claim of a state change.
+        /// state, so it needs no offered action and no claim of a state change. Only a caller who may change the gateway
+        /// of an implementation task may request it: a planner, as only this workflow role may write the gateway (update
+        /// permission of request.impltask), or an admin.
         /// </summary>
-        private static async Task<WorkflowActionResult> RecalculateRulePositionOnly(WfHandler wfHandler, WfObjectScopes scope,
-            WfStatefulObject statefulObject, WorkflowActionResult result)
+        private async Task<WorkflowActionResult> RecalculateRulePositionOnly(WfHandler wfHandler, string executionMode,
+            WfObjectScopes scope, WfStatefulObject statefulObject, WorkflowActionResult result)
         {
             if (scope != WfObjectScopes.ImplementationTask || statefulObject is not WfImplTask implementationTask)
             {
                 SetWarning(result, $"A rule position can only be recalculated for an implementation task, not for scope '{scope}'.");
+                return result;
+            }
+            if (!CallerCanUseRole(User, executionMode, Roles.Admin) && !CallerCanUseRole(User, executionMode, Roles.Planner))
+            {
+                SetWarning(result, $"User is not authorized to recalculate the rule position of implementation task {implementationTask.Id}.");
                 return result;
             }
 

@@ -63,7 +63,6 @@ namespace FWO.Api.Client.Queries
         public static readonly string updateImplementationTaskRulePosition;
         public static readonly string startImplementationTaskRulePositioning;
         public static readonly string updateImplementationTaskRulePositioningStatus;
-        public static readonly string resetImplementationTaskRulePositioning;
         public static readonly string getImplTasksAwaitingRulePositioning;
         public static readonly string updateImplementationTaskAdditionalInfo;
         public static readonly string updateImplementationTaskState;
@@ -184,7 +183,6 @@ namespace FWO.Api.Client.Queries
                 updateImplementationTaskRulePosition = GetQueryText("request/updateImplementationTaskRulePosition.graphql");
                 startImplementationTaskRulePositioning = GetQueryText("request/startImplementationTaskRulePositioning.graphql");
                 updateImplementationTaskRulePositioningStatus = GetQueryText("request/updateImplementationTaskRulePositioningStatus.graphql");
-                resetImplementationTaskRulePositioning = GetQueryText("request/resetImplementationTaskRulePositioning.graphql");
                 getImplTasksAwaitingRulePositioning = GetQueryText("request/getImplTasksAwaitingRulePositioning.graphql");
                 updateImplementationTaskAdditionalInfo = GetQueryText("request/updateImplementationTaskAdditionalInfo.graphql");
                 updateImplementationTaskState = GetQueryText("request/updateImplementationTaskState.graphql");

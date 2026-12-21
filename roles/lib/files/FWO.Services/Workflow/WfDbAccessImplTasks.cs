@@ -132,6 +132,8 @@ namespace FWO.Services.Workflow
         /// <param name="ticketId">Ticket of the implementation task.</param>
         private async Task RecalculateRulePosition(WfImplTask impltask, long ticketId)
         {
+            // the database discarded the stored position with the change of the gateway, see RulePositioningActivation.Recalculate
+            impltask.ClearRulePositioning();
             try
             {
                 await ActionHandler.RecalculateRulePositionAfterTargetChange(impltask, ticketId);

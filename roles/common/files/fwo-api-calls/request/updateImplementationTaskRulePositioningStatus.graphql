@@ -1,17 +1,20 @@
+# $gateway is the gateway the status was reached for: { _eq: <id> }, or { _is_null: true } without a gateway.
+# affected_rows is 0 when the gateway of the task was changed in the meantime.
 mutation updateImplementationTaskRulePositioningStatus(
   $id: bigint!
+  $gateway: Int_comparison_exp!
   $status: String!
   $failure: String
   $time: timestamptz!
 ) {
-  update_request_impltask_by_pk(
-    pk_columns: { id: $id }
+  update_request_impltask(
+    where: { id: { _eq: $id }, device_id: $gateway }
     _set: {
       rule_positioning_status: $status
       rule_positioning_failure: $failure
       rule_positioning_time: $time
     }
   ) {
-    UpdatedIdLong: id
+    affected_rows
   }
 }

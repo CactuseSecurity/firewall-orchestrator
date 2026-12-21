@@ -2,7 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Requests to synchronize the flow data of managements again although no import is pending (flow.sync_request),

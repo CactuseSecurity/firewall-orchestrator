@@ -111,12 +111,15 @@ class FwConfigImport:
         # TODO: clean separation between values relevant for all managers and those only relevant for specific managers - see #3646
         self.import_state.state.mgm_details.current_mgm_id = mgm_id
         self.import_state.state.mgm_details.current_mgm_is_super_manager = manager.is_super_manager
-        # the uid map is shared by all managements of this import; scope it to the current one
-        service_provider.get_uid2id_mapper(self.import_state.state.import_id).start_management(manager.is_super_manager)
+        # the uid mappings live for the whole import: drop those of the manager imported before this one
+        uid2id_mapper = service_provider.get_uid2id_mapper(self.import_state.state.import_id)
+        uid2id_mapper.clear_local_mappings()
         config_importer = FwConfigImport()  # TODO: strange to create another import object here - see #3154
         config_importer.import_single_config(manager)
         config_importer.consistency_check_config_against_db()
         config_importer.write_latest_config()
+        if manager.is_super_manager:
+            uid2id_mapper.make_local_mappings_global()
 
     def get_paused_sub_manager_uids(self) -> set[str]:
         """
@@ -640,6 +643,23 @@ class FwConfigImport:
             FWOLogger.exception(f"failed to fetch rulebase links for mgm id {mgm_id!s}: {traceback.format_exc()!s}")
             raise FwoImporterError("error while trying to fetch rulebase links") from None
 
+    def get_rule_owner_mgm_ids(self) -> list[int]:
+        """Return the management whose rules are looked up and, for a sub-manager, its super manager."""
+        mgm_details = self.import_state.state.mgm_details
+        mgm_ids = [mgm_details.current_mgm_id]
+        if mgm_details.is_super_manager and mgm_details.current_mgm_id != mgm_details.mgm_id:
+            mgm_ids.append(mgm_details.mgm_id)
+        return mgm_ids
+
+    @staticmethod
+    def map_active_rules_by_uid(rules: list[dict[str, Any]], mgm_id: int) -> dict[str, tuple[int, int]]:
+        """
+        Map rule uids to the id and create import of their active version. A rule of the management itself takes
+        precedence over a rule of its super manager with the same uid.
+        """
+        ordered_rules = sorted(rules, key=lambda rule: rule.get("mgm_id") == mgm_id)
+        return {rule["rule_uid"]: (rule["rule_id"], rule["rule_create"]) for rule in ordered_rules}
+
     def _insert_missing_rule_to_gw_refs_in_db(self, refs_to_add: set[tuple[str, str]]) -> None:
         """Inserts missing rule enforced on gateway references to the database to fix consistency issues."""
         if not refs_to_add:
@@ -650,7 +670,9 @@ class FwConfigImport:
         )
         fetch_rule_ids_variables: dict[str, Any] = {
             "mgmId": mgm_id,
-            "uids": [rule_uid for rule_uid, _gw_uid in refs_to_add],
+            # gateways of a sub-manager also enforce rules of their super manager (e.g. Global or shared rules)
+            "mgmIds": self.get_rule_owner_mgm_ids(),
+            "uids": sorted({rule_uid for rule_uid, _gw_uid in refs_to_add}),
         }
         try:
             fetch_rule_ids_result = self.import_state.api_call.call(
@@ -660,15 +682,19 @@ class FwConfigImport:
                 raise FwoImporterError(
                     f"failed to fetch rule ids for rule UIDs {fetch_rule_ids_variables['uids']!s} for mgm id {mgm_id!s}: {fetch_rule_ids_result['errors']!s}"
                 )
-            rule_uid_to_id_create = {
-                rule["rule_uid"]: (rule["rule_id"], rule["rule_create"])
-                for rule in fetch_rule_ids_result["data"]["firewall_rule"]
-            }
+            rule_uid_to_id_create = self.map_active_rules_by_uid(fetch_rule_ids_result["data"]["firewall_rule"], mgm_id)
         except Exception:
             FWOLogger.exception(
                 f"failed to fetch rule ids for rule UIDs {fetch_rule_ids_variables['uids']!s} for mgm id {mgm_id!s}: {traceback.format_exc()!s}"
             )
             raise FwoImporterError("error while trying to fetch rule ids for rule UIDs") from None
+        refs_with_active_rule = sorted(ref for ref in refs_to_add if ref[0] in rule_uid_to_id_create)
+        for rule_uid in sorted({rule_uid for rule_uid, _gw_uid in refs_to_add} - rule_uid_to_id_create.keys()):
+            # e.g. a shared rule that the import of the super manager has just removed: the diff of this
+            # management removes its references
+            FWOLogger.warning(f"rule {rule_uid} has no active version; its missing gateway references are not added")
+        if not refs_with_active_rule:
+            return
         mutation = FwoApi.get_graphql_code(
             file_list=[fwo_const.GRAPHQL_QUERY_PATH + "rule/insertRuleEnforcedOnGateway.graphql"]
         )
@@ -679,7 +705,7 @@ class FwConfigImport:
                     "dev_id": self.import_state.state.gateway_map[mgm_id][gw_uid],
                     "created": rule_uid_to_id_create[rule_uid][1],
                 }
-                for rule_uid, gw_uid in refs_to_add
+                for rule_uid, gw_uid in refs_with_active_rule
             ],
         }
         try:

@@ -1,6 +1,6 @@
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Log messages for mapped groups that the flow sync mapped again because their members changed, and that now share

@@ -6,7 +6,7 @@ using FWO.Data.Flow;
 using FWO.Config.Api;
 using FWO.Logging;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Synchronizes normalized firewall objects and rules to flow database tables.
@@ -136,7 +136,7 @@ namespace FWO.Services
                 return false;
             }
             var mgmIdsBySuperMgmId = await apiConnection.SendQueryAsync<List<SuperMgmToMgmsMapping>>(DeviceQueries.getMgmIdsBySuperMgmId) ?? [];
-            FlowSyncRunPlan plan = FlowSyncRunPlan.Build(mode, pendingImports, dueRequestedManagementIds, mgmIdsBySuperMgmId, globalConfig.FlowNamingSourceManagementRanking);
+            FlowSyncRunPlan plan = FlowSyncRunPlan.Build(mode, pendingImports, dueRequestedManagementIds, mgmIdsBySuperMgmId);
 
             if (plan.IsEmpty)
             {
@@ -152,7 +152,7 @@ namespace FWO.Services
                 foreach (int mgmId in plan.ManagementIdsToSync)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (await SyncManagementWithStatusAsync(mgmId, plan.UseManagementNamesForFlow, cancellationToken))
+                    if (await SyncManagementWithStatusAsync(mgmId, cancellationToken))
                     {
                         successfullySyncedManagementIds.Add(mgmId);
                     }
@@ -165,6 +165,7 @@ namespace FWO.Services
                 throw;
             }
 
+            await ApplyFlowObjectNamesAsync();
             await CompletePendingImportsAsync(plan.PendingImportsByManagement, plan.SuperMgmToSubMgmIds, successfullySyncedManagementIds);
             await CompleteRequestsAsync(plan.RequestedManagementIds, runStartUtc);
             bool hasSuccessfulSync = successfullySyncedManagementIds.Count > 0;
@@ -174,6 +175,28 @@ namespace FWO.Services
                 $"{string.Join(", ", successfullySyncedManagementIds)}" + (failedManagementIds.Count > 0 ? $", failed for {string.Join(", ", failedManagementIds)}." : "."));
 
             return hasSuccessfulSync;
+        }
+
+        /// <summary>
+        /// Names the flow objects that have no name yet, after all managements of the run are synchronized, so that the
+        /// management ranking decides the name and not the order of synchronization. A failure is logged and does not stop
+        /// completing the imports; the next run names the remaining flow objects.
+        /// </summary>
+        private async Task ApplyFlowObjectNamesAsync()
+        {
+            try
+            {
+                FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(
+                    FlowNamingHelper.ParseManagementRanking(globalConfig.FlowNamingSourceManagementRanking));
+                if (result.UpdatedCount > 0)
+                {
+                    Log.WriteInfo(LogMessageTitle, $"Named {result.UpdatedCount} flow objects.");
+                }
+            }
+            catch (Exception exception)
+            {
+                Log.WriteError(LogMessageTitle, "Naming the flow objects failed. The next flow sync tries again.", exception);
+            }
         }
 
         /// <summary>
@@ -192,14 +215,14 @@ namespace FWO.Services
         /// progress of a requested update. A failure is logged and does not stop the run.
         /// </summary>
         /// <returns>True if the management was synchronized.</returns>
-        private async Task<bool> SyncManagementWithStatusAsync(int mgmId, bool useManagementNamesForFlow, CancellationToken cancellationToken)
+        private async Task<bool> SyncManagementWithStatusAsync(int mgmId, CancellationToken cancellationToken)
         {
             DateTime startedAtUtc = DateTime.UtcNow;
             await flowSyncStatusStore.MarkStartedAsync(mgmId, startedAtUtc);
             bool synced = false;
             try
             {
-                synced = await SyncManagementAsync(mgmId, useManagementNamesForFlow, cancellationToken);
+                synced = await SyncManagementAsync(mgmId, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -236,7 +259,7 @@ namespace FWO.Services
         /// Synchronizes a single management: fetches normalized objects, calculates hashes,
         /// inserts missing flows, and updates mappings.
         /// </summary>
-        private async Task<bool> SyncManagementAsync(int mgmId, bool useManagementNamesForFlow, CancellationToken cancellationToken)
+        private async Task<bool> SyncManagementAsync(int mgmId, CancellationToken cancellationToken)
         {
             var managementData = (await apiConnection.SendQueryAsync<List<FlowSyncManagementData>>(FlowQueries.getFlowSyncManagementData, new { mgmId }))?.FirstOrDefault();
 
@@ -256,18 +279,18 @@ namespace FWO.Services
 
             // Process simple objects first, as they are used in groups and accesses
             cancellationToken.ThrowIfCancellationRequested();
-            await ProcessNetworkObjectsAsync(mgmId, managementData.NetworkObjects.Where(o => o.Type.Name != ObjectType.Group), flowData, useManagementNamesForFlow);
+            await ProcessNetworkObjectsAsync(mgmId, managementData.NetworkObjects.Where(o => o.Type.Name != ObjectType.Group), flowData);
             cancellationToken.ThrowIfCancellationRequested();
-            await ProcessServiceObjectsAsync(mgmId, managementData.ServiceObjects.Where(s => s.Type.Name != ServiceType.Group), flowData, useManagementNamesForFlow);
+            await ProcessServiceObjectsAsync(mgmId, managementData.ServiceObjects.Where(s => s.Type.Name != ServiceType.Group), flowData);
             cancellationToken.ThrowIfCancellationRequested();
-            await ProcessTimeObjectsAsync(mgmId, managementData.TimeObjects, flowData, useManagementNamesForFlow);
+            await ProcessTimeObjectsAsync(mgmId, managementData.TimeObjects, flowData);
             // Refresh flow data to include newly inserted objects
             cancellationToken.ThrowIfCancellationRequested();
             flowData = await GetFlowSyncDataAsync(mgmId);
             // Process groups next, as they are used in accesses
-            await ProcessNetworkGroupsAsync(mgmId, managementData.NetworkObjects.Where(o => o.Type.Name == ObjectType.Group), flowData, useManagementNamesForFlow);
+            await ProcessNetworkGroupsAsync(mgmId, managementData.NetworkObjects.Where(o => o.Type.Name == ObjectType.Group), flowData);
             cancellationToken.ThrowIfCancellationRequested();
-            await ProcessServiceGroupsAsync(mgmId, managementData.ServiceObjects.Where(s => s.Type.Name == ServiceType.Group), flowData, useManagementNamesForFlow);
+            await ProcessServiceGroupsAsync(mgmId, managementData.ServiceObjects.Where(s => s.Type.Name == ServiceType.Group), flowData);
             // Refresh flow data to include newly inserted groups
             cancellationToken.ThrowIfCancellationRequested();
             flowData = await GetFlowSyncDataAsync(mgmId);
@@ -315,7 +338,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow network objects and updates normalized object mappings.
         /// </summary>
-        private async Task ProcessNetworkObjectsAsync(int mgmId, IEnumerable<NetworkObject> nwObjects, FlowSyncFlowData flowData, bool useManagementNamesForFlow)
+        private async Task ProcessNetworkObjectsAsync(int mgmId, IEnumerable<NetworkObject> nwObjects, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowNwObjectInsert> pendingNwObjInserts = [];
             Dictionary<string, List<FlowMappingUpdate>> newFLowMappings = [];
@@ -324,7 +347,7 @@ namespace FWO.Services
 
             foreach (var obj in nwObjects)
             {
-                if (!TryBuildFlowNwObj(obj, flowData, pendingNwObjInserts, newFLowMappings, useManagementNamesForFlow))
+                if (!TryBuildFlowNwObj(obj, flowData, pendingNwObjInserts, newFLowMappings))
                 {
                     skippedNwObjects++;
                     continue;
@@ -374,7 +397,7 @@ namespace FWO.Services
         /// <summary>
         /// Builds or reuses a flow network object and prepares mapping updates for the normalized object.
         /// </summary>
-        private static bool TryBuildFlowNwObj(NetworkObject obj, FlowSyncFlowData flowData, Dictionary<string, FlowNwObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
+        private static bool TryBuildFlowNwObj(NetworkObject obj, FlowSyncFlowData flowData, Dictionary<string, FlowNwObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings)
         {
             if (!TryGetFlowNwObjectHash(obj, flowData, out var hash))
             {
@@ -394,7 +417,7 @@ namespace FWO.Services
                     State = FlowState.Implemented,
                     RemovedDate = null,
                     ShowInRequestModule = true,
-                    Name = useManagementNamesForFlow ? obj.Name : null
+                    Name = null
                 };
                 pendingInserts.Add(hash, newInsert);
             }
@@ -429,7 +452,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow service objects and updates normalized service mappings.
         /// </summary>
-        private async Task ProcessServiceObjectsAsync(int mgmId, IEnumerable<NetworkService> svcObjects, FlowSyncFlowData flowData, bool useManagementNamesForFlow)
+        private async Task ProcessServiceObjectsAsync(int mgmId, IEnumerable<NetworkService> svcObjects, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowSvcObjectInsert> pendingSvcObjInserts = [];
             Dictionary<string, List<FlowMappingUpdate>> newFLowMappings = [];
@@ -438,7 +461,7 @@ namespace FWO.Services
 
             foreach (var svc in svcObjects)
             {
-                if (!TryBuildFlowSvcObj(svc, flowData, pendingSvcObjInserts, newFLowMappings, useManagementNamesForFlow))
+                if (!TryBuildFlowSvcObj(svc, flowData, pendingSvcObjInserts, newFLowMappings))
                 {
                     skippedSvcObjects++;
                     continue;
@@ -487,7 +510,7 @@ namespace FWO.Services
         /// <summary>
         /// Builds or reuses a flow service object and prepares mapping updates for the normalized service.
         /// </summary>
-        private static bool TryBuildFlowSvcObj(NetworkService svc, FlowSyncFlowData flowData, Dictionary<string, FlowSvcObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
+        private static bool TryBuildFlowSvcObj(NetworkService svc, FlowSyncFlowData flowData, Dictionary<string, FlowSvcObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings)
         {
             if (!TryGetFlowSvcObjectHash(svc, flowData, out var hash))
             {
@@ -501,7 +524,7 @@ namespace FWO.Services
             {
                 var newInsert = new FlowSvcObjectInsert
                 {
-                    Name = useManagementNamesForFlow ? svc.Name : null,
+                    Name = null,
                     PortStart = svc.DestinationPort,
                     PortEnd = NormalizeSvcObjectPortEnd(svc),
                     IpProtoId = svc.ProtoId!.Value,
@@ -542,7 +565,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow time objects and updates normalized time object mappings.
         /// </summary>
-        private async Task ProcessTimeObjectsAsync(int mgmId, IEnumerable<TimeObject> timeObjects, FlowSyncFlowData flowData, bool useManagementNamesForFlow)
+        private async Task ProcessTimeObjectsAsync(int mgmId, IEnumerable<TimeObject> timeObjects, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowTimeObjectInsert> pendingTimeObjInserts = [];
             Dictionary<string, List<FlowMappingUpdate>> newFLowMappings = [];
@@ -551,7 +574,7 @@ namespace FWO.Services
 
             foreach (var timeObj in timeObjects)
             {
-                if (!TryBuildFlowTimeObj(timeObj, flowData, pendingTimeObjInserts, newFLowMappings, useManagementNamesForFlow))
+                if (!TryBuildFlowTimeObj(timeObj, flowData, pendingTimeObjInserts, newFLowMappings))
                 {
                     skippedTimeObjects++;
                     continue;
@@ -595,7 +618,7 @@ namespace FWO.Services
         /// <summary>
         /// Builds or reuses a flow time object and prepares mapping updates for the normalized time object.
         /// </summary>
-        private static bool TryBuildFlowTimeObj(TimeObject timeObj, FlowSyncFlowData flowData, Dictionary<string, FlowTimeObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
+        private static bool TryBuildFlowTimeObj(TimeObject timeObj, FlowSyncFlowData flowData, Dictionary<string, FlowTimeObjectInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings)
         {
             if (!TryGetFlowTimeObjectHash(timeObj, flowData, out var hash))
             {
@@ -609,7 +632,7 @@ namespace FWO.Services
             {
                 var newInsert = new FlowTimeObjectInsert
                 {
-                    Name = useManagementNamesForFlow ? timeObj.Name : null,
+                    Name = null,
                     StartTime = timeObj.StartTime?.ToUniversalTime(),
                     EndTime = timeObj.EndTime?.ToUniversalTime(),
                     TimeObjHash = hash,
@@ -651,7 +674,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow network groups, including their member references, and updates normalized group mappings.
         /// </summary>
-        private async Task ProcessNetworkGroupsAsync(int mgmId, IEnumerable<NetworkObject> nwGroups, FlowSyncFlowData flowData, bool useManagementNamesForFlow)
+        private async Task ProcessNetworkGroupsAsync(int mgmId, IEnumerable<NetworkObject> nwGroups, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowNwGroupInsert> pendingNwGroupInserts = [];
             Dictionary<string, List<FlowMappingUpdate>> newFLowMappings = [];
@@ -659,7 +682,7 @@ namespace FWO.Services
             var skippedNwGroups = 0;
             foreach (var group in nwGroups)
             {
-                if (!TryBuildNwGroup(group, flowData, pendingNwGroupInserts, newFLowMappings, useManagementNamesForFlow))
+                if (!TryBuildNwGroup(group, flowData, pendingNwGroupInserts, newFLowMappings))
                 {
                     skippedNwGroups++;
                     continue; // Skip groups with non-technical members - they need to be manually created first
@@ -711,7 +734,7 @@ namespace FWO.Services
         /// Builds or reuses a flow network group and prepares mapping updates for the normalized group. A mapped group
         /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
-        private static bool TryBuildNwGroup(NetworkObject group, FlowSyncFlowData flowData, Dictionary<string, FlowNwGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
+        private static bool TryBuildNwGroup(NetworkObject group, FlowSyncFlowData flowData, Dictionary<string, FlowNwGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings)
         {
             if (!TryBuildNwGroupMemberHashes(group, flowData, out var memberHashes))
             {
@@ -730,7 +753,7 @@ namespace FWO.Services
             {
                 var newInsert = new FlowNwGroupInsert
                 {
-                    Name = useManagementNamesForFlow ? group.Name : null,
+                    Name = null,
                     NwGrpHash = hash,
                     State = FlowState.Implemented,
                     RemovedDate = null,
@@ -777,7 +800,7 @@ namespace FWO.Services
         /// <summary>
         /// Inserts missing flow service groups, including their member references, and updates normalized group mappings.
         /// </summary>
-        private async Task ProcessServiceGroupsAsync(int mgmId, IEnumerable<NetworkService> svcGroups, FlowSyncFlowData flowData, bool useManagementNamesForFlow)
+        private async Task ProcessServiceGroupsAsync(int mgmId, IEnumerable<NetworkService> svcGroups, FlowSyncFlowData flowData)
         {
             Dictionary<string, FlowSvcGroupInsert> pendingSvcGroupInserts = [];
             Dictionary<string, List<FlowMappingUpdate>> newFLowMappings = [];
@@ -785,7 +808,7 @@ namespace FWO.Services
             var skippedSvcGroups = 0;
             foreach (var group in svcGroups)
             {
-                if (!TryBuildSvcGroup(group, flowData, pendingSvcGroupInserts, newFLowMappings, useManagementNamesForFlow))
+                if (!TryBuildSvcGroup(group, flowData, pendingSvcGroupInserts, newFLowMappings))
                 {
                     skippedSvcGroups++;
                     continue;
@@ -836,7 +859,7 @@ namespace FWO.Services
         /// Builds or reuses a flow service group and prepares mapping updates for the normalized group. A mapped group
         /// whose flow group still matches its members is left as it is; one whose members changed is mapped again.
         /// </summary>
-        private static bool TryBuildSvcGroup(NetworkService group, FlowSyncFlowData flowData, Dictionary<string, FlowSvcGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings, bool useManagementNamesForFlow)
+        private static bool TryBuildSvcGroup(NetworkService group, FlowSyncFlowData flowData, Dictionary<string, FlowSvcGroupInsert> pendingInserts, Dictionary<string, List<FlowMappingUpdate>> newFlowMappings)
         {
             if (!TryBuildSvcGroupMemberHashes(group, flowData, out var memberHashes))
             {
@@ -856,7 +879,7 @@ namespace FWO.Services
                 var newInsert = new FlowSvcGroupInsert
                 {
                     SvcGrpHash = hash,
-                    Name = useManagementNamesForFlow ? group.Name : null,
+                    Name = null,
                     State = FlowState.Implemented,
                     RemovedDate = null,
                     ShowInRequestModule = true,

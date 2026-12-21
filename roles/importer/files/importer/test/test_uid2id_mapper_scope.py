@@ -11,11 +11,11 @@ LOCAL_OBJECT_ID: int = 50
 
 
 def test_a_sub_manager_never_resolves_a_sibling_sub_managers_uid(uid2id_mapper: Uid2IdMapper) -> None:
-    uid2id_mapper.start_management(is_super_manager=False)
+    uid2id_mapper.clear_local_mappings()
     uid2id_mapper.add_rule_mappings([{"rule_uid": "implicit-deny", "rule_id": SUB_A_RULE_ID}])
     uid2id_mapper.add_rule_mappings([{"rule_uid": "only-in-a", "rule_id": SUB_A_RULE_ID + 1}])
 
-    uid2id_mapper.start_management(is_super_manager=False)
+    uid2id_mapper.clear_local_mappings()
     uid2id_mapper.add_rule_mappings([{"rule_uid": "implicit-deny", "rule_id": SUB_B_RULE_ID}])
 
     assert uid2id_mapper.get_rule_id("implicit-deny", before_update=True) == SUB_B_RULE_ID
@@ -26,9 +26,9 @@ def test_a_sub_manager_never_resolves_a_sibling_sub_managers_uid(uid2id_mapper: 
 def test_a_rule_replaced_in_a_sub_manager_resolves_to_its_previous_id_before_the_update(
     uid2id_mapper: Uid2IdMapper,
 ) -> None:
-    uid2id_mapper.start_management(is_super_manager=False)
+    uid2id_mapper.clear_local_mappings()
     uid2id_mapper.add_rule_mappings([{"rule_uid": "implicit-deny", "rule_id": SUB_A_RULE_ID}])
-    uid2id_mapper.start_management(is_super_manager=False)
+    uid2id_mapper.clear_local_mappings()
     uid2id_mapper.add_rule_mappings([{"rule_uid": "implicit-deny", "rule_id": SUB_B_RULE_ID}])
     uid2id_mapper.add_rule_mappings([{"rule_uid": "implicit-deny", "rule_id": SUB_B_NEW_RULE_ID}])
 
@@ -37,24 +37,15 @@ def test_a_rule_replaced_in_a_sub_manager_resolves_to_its_previous_id_before_the
 
 
 def test_the_super_managers_entries_stay_available_to_every_sub_manager(uid2id_mapper: Uid2IdMapper) -> None:
-    uid2id_mapper.start_management(is_super_manager=True)
+    uid2id_mapper.clear_local_mappings()
     uid2id_mapper.add_rulebase_mappings([{"uid": "global-layer", "id": SUPER_RULE_ID}])
     uid2id_mapper.add_network_object_mappings([{"obj_uid": "global-host", "obj_id": GLOBAL_OBJECT_ID}], is_global=True)
+    uid2id_mapper.make_local_mappings_global()
 
     for _ in range(2):
-        uid2id_mapper.start_management(is_super_manager=False)
+        uid2id_mapper.clear_local_mappings()
         assert uid2id_mapper.get_rulebase_id("global-layer") == SUPER_RULE_ID
         assert uid2id_mapper.get_network_object_id("global-host") == GLOBAL_OBJECT_ID
-
-
-def test_a_super_manager_starts_without_the_entries_of_an_earlier_import(uid2id_mapper: Uid2IdMapper) -> None:
-    uid2id_mapper.start_management(is_super_manager=True)
-    uid2id_mapper.add_rule_mappings([{"rule_uid": "old", "rule_id": SUPER_RULE_ID}])
-
-    uid2id_mapper.start_management(is_super_manager=True)
-
-    with pytest.raises(KeyError):
-        uid2id_mapper.get_rule_id("old")
 
 
 def test_before_the_update_the_managements_own_entry_wins_over_an_updated_global_one() -> None:

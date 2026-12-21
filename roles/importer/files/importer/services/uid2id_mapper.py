@@ -35,28 +35,23 @@ class Uid2IdMap:
             return self.local.get(uid)
         return self.local.get(uid) or self.global_map.get(uid)
 
-    def clear_local(self) -> None:
-        """Forget the entries of the previous management, keeping the global ones."""
-        self.local = {}
-        self.outdated_local = {}
-
-    def reset(self) -> None:
-        """Forget all entries."""
-        self.clear_local()
-        self.global_map = {}
-        self.outdated_global = {}
-
-    def promote_local_to_global(self) -> None:
-        """Make the entries of the management global, so that the following managements can refer to them."""
-        self.global_map.update(self.local)
-        self.outdated_global.update(self.outdated_local)
-
     def set(self, uid: str, db_id: int, is_global: bool = False) -> None:
         target_map = self.global_map if is_global else self.local
         outdated_map = self.outdated_global if is_global else self.outdated_local
         if uid in target_map:
             outdated_map[uid] = target_map[uid]
         target_map[uid] = db_id
+
+    def clear_local(self) -> None:
+        """Forget the current and outdated mappings of the manager imported last; keep the global ones."""
+        self.local.clear()
+        self.outdated_local.clear()
+
+    def make_local_global(self) -> None:
+        """Turn the mappings of the manager imported last into global ones, which the following managers keep."""
+        self.global_map.update(self.local)
+        self.outdated_global.update(self.outdated_local)
+        self.clear_local()
 
     def update(self, new_mappings: dict[str, int], is_global: bool = False) -> None:
         target_map = self.global_map if is_global else self.local
@@ -100,9 +95,8 @@ class Uid2IdMapper:
         self.timeobj_uid2id = Uid2IdMap()
         self.rule_uid2id = Uid2IdMap()
         self.rulebase_uid2id = Uid2IdMap()
-        self._previous_was_super_manager = False
 
-    def _all_maps(self) -> list[Uid2IdMap]:
+    def get_all_maps(self) -> list[Uid2IdMap]:
         return [
             self.nwobj_uid2id,
             self.svc_uid2id,
@@ -113,27 +107,23 @@ class Uid2IdMapper:
             self.rulebase_uid2id,
         ]
 
-    def start_management(self, is_super_manager: bool) -> None:
+    def clear_local_mappings(self) -> None:
         """
-        Scope the mappings to the management whose import starts now.
-
-        All managements of one import (a super manager and its sub-managers) share this mapper. A super manager
-        starts from scratch. A sub-manager keeps only the global entries, that is the entries of the super manager,
-        and never sees the entries of a sibling sub-manager, so a uid that two sub-managers share cannot resolve to
-        the other management's row.
-
-        Args:
-            is_super_manager (bool): True if the management is a super manager.
-
+        Forget the mappings of the manager imported last before the next manager is imported. Sub-managers may hold
+        objects, rules and rulebases with the same uid (e.g. those of an intermediate FMC domain in each domain below
+        it), but with their own database ids: a lookup for the next sub-manager must not find those of the previous
+        one. The global mappings stay.
         """
-        for uid_map in self._all_maps():
-            if is_super_manager:
-                uid_map.reset()
-            else:
-                if self._previous_was_super_manager:
-                    uid_map.promote_local_to_global()
-                uid_map.clear_local()
-        self._previous_was_super_manager = is_super_manager
+        for uid_map in self.get_all_maps():
+            uid_map.clear_local()
+
+    def make_local_mappings_global(self) -> None:
+        """
+        Keep the mappings of a super manager for its sub-managers, which reference its objects and link to its
+        rulebases (rules and rulebases are mapped without the global flag that objects use).
+        """
+        for uid_map in self.get_all_maps():
+            uid_map.make_local_global()
 
     def get_network_object_id(self, uid: str, before_update: bool = False, local_only: bool = False) -> int:
         """

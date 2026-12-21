@@ -33,13 +33,13 @@ namespace FWO.Test
 
         [TestCase(kGroupSearchPath)]
         [TestCase(kRoleSearchPath)]
-        public void Login_WhenTheDirectoryStopsAnsweringDuringALookup_IsRefusedAtTheDeadline(string silentSearchPath)
+        public async Task Login_WhenTheDirectoryStopsAnsweringDuringALookup_IsRefusedAtTheDeadline(string silentSearchPath)
         {
             using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
             AuthManager authManager = CreateAuthManager(CreateDirectoryNotAnsweringSearchesIn(silentSearchPath), kShortLoginTimeout);
             Stopwatch stopwatch = Stopwatch.StartNew();
 
-            LoginCapacityException? exception = Assert.ThrowsAsync<LoginCapacityException>(async () =>
+            LoginCapacityException? exception = await Assert.ThrowsAsync<LoginCapacityException>(async () =>
                 await authManager.AuthenticateAndBuildUserAsync(CreateUser(), validatePassword: false, updateLoginState: false));
 
             stopwatch.Stop();
@@ -53,14 +53,14 @@ namespace FWO.Test
 
         [TestCase(kGroupSearchPath)]
         [TestCase(kRoleSearchPath)]
-        public void Login_WhenTheRequestEndsDuringALookup_IsCancelledInsteadOfRefused(string silentSearchPath)
+        public async Task Login_WhenTheRequestEndsDuringALookup_IsCancelledInsteadOfRefused(string silentSearchPath)
         {
             using IDisposable mainKey = LdapTestSupport.UseTestMainKey();
             AuthManager authManager = CreateAuthManager(CreateDirectoryNotAnsweringSearchesIn(silentSearchPath), kLongLoginTimeout);
             using CancellationTokenSource request = new(kRequestEnd);
             Stopwatch stopwatch = Stopwatch.StartNew();
 
-            Assert.CatchAsync<OperationCanceledException>(async () =>
+            await Assert.CatchAsync<OperationCanceledException>(async () =>
                 await authManager.AuthenticateAndBuildUserAsync(CreateUser(), validatePassword: false, updateLoginState: false, request.Token));
 
             stopwatch.Stop();

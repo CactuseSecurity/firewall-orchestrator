@@ -41,12 +41,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void EnsureAnCreateImportControl_RejectsEmptyInsertResult()
+        public async Task EnsureAnCreateImportControl_RejectsEmptyInsertResult()
         {
             ImportControlApiConnection apiConnection = new() { ReturnEmptyInsert = true };
             OwnerChangeImportTracker tracker = new(apiConnection);
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await tracker.EnsureAnCreateImportControl());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await tracker.EnsureAnCreateImportControl());
             Assert.That(apiConnection.Queries, Is.EqualTo((string[])[ImportQueries.addImportForOwner]));
         }
 

@@ -113,11 +113,11 @@ internal class NetworkZoneTreePathAnalyzerTest
 
     /// <summary>Verifies a matrix without any zone, as for an id that does not exist, cannot be used.</summary>
     [Test]
-    public void AnalyzeAsync_WithMatrixWithoutZones_ThrowsZoneMatrixUnavailable()
+    public async Task AnalyzeAsync_WithMatrixWithoutZones_ThrowsZoneMatrixUnavailable()
     {
         NetworkZoneTreePathAnalyzer analyzer = CreateAnalyzer(PathAnalysisTestData.CreateEmptyApiConnection(), kDesignatedMatrixId);
 
-        ZoneMatrixUnavailableException? exception = Assert.ThrowsAsync<ZoneMatrixUnavailableException>(
+        ZoneMatrixUnavailableException? exception = await Assert.ThrowsAsync<ZoneMatrixUnavailableException>(
             async () => await analyzer.AnalyzeAsync(CreateRequest(kRequestedMatrixId)));
 
         Assert.That(exception!.MatrixId, Is.EqualTo(kRequestedMatrixId));
@@ -128,11 +128,11 @@ internal class NetworkZoneTreePathAnalyzerTest
     /// every address into those zones and silently report no device.
     /// </summary>
     [Test]
-    public void AnalyzeAsync_WithOnlyAutoCalculatedZones_ThrowsZoneMatrixUnavailable()
+    public async Task AnalyzeAsync_WithOnlyAutoCalculatedZones_ThrowsZoneMatrixUnavailable()
     {
         NetworkZoneTreePathAnalyzer analyzer = CreateAnalyzer(PathAnalysisTestData.CreateAutoCalculatedOnlyApiConnection(), kDesignatedMatrixId);
 
-        ZoneMatrixUnavailableException? exception = Assert.ThrowsAsync<ZoneMatrixUnavailableException>(
+        ZoneMatrixUnavailableException? exception = await Assert.ThrowsAsync<ZoneMatrixUnavailableException>(
             async () => await analyzer.AnalyzeAsync(CreateRequest(null)));
 
         Assert.That(exception!.MatrixId, Is.EqualTo(kDesignatedMatrixId));

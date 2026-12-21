@@ -267,9 +267,9 @@ internal class FwoAgentChatClientEventStreamTest
     /// </summary>
     [TestCase(kMalformedEvent)]
     [TestCase(kNullEvent)]
-    public void Run_WithInvalidEvent_ThrowsProtocolError(string invalidEvent)
+    public async Task Run_WithInvalidEvent_ThrowsProtocolError(string invalidEvent)
     {
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithEventStream(CreateEventStream(kRunStarted, invalidEvent, kRunFinished))));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
@@ -279,9 +279,9 @@ internal class FwoAgentChatClientEventStreamTest
     /// Verifies that a stream breaking the event lifecycle, e.g. not starting with RUN_STARTED, is a protocol error.
     /// </summary>
     [Test]
-    public void Run_BreakingEventLifecycle_ThrowsProtocolError()
+    public async Task Run_BreakingEventLifecycle_ThrowsProtocolError()
     {
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithEventStream(CreateEventStream(kTextStart, kFirstContent, kTextEnd, kRunFinished))));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
@@ -292,15 +292,15 @@ internal class FwoAgentChatClientEventStreamTest
     /// Verifies that a stream ending or breaking off before the end of the run is a protocol error.
     /// </summary>
     [Test]
-    public void Run_WithStreamEndingBeforeEndOfRun_ThrowsProtocolError()
+    public async Task Run_WithStreamEndingBeforeEndOfRun_ThrowsProtocolError()
     {
         IOException connectionReset = new("reset");
         string unfinishedRun = CreateEventStream(kRunStarted, kTextStart, kFirstContent);
 
-        AgentClientException? endedException = Assert.ThrowsAsync<AgentClientException>(() => RunAsync(AgUiFakeHandler.WithEventStream(unfinishedRun)));
-        AgentClientException? brokenException = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? endedException = await Assert.ThrowsAsync<AgentClientException>(() => RunAsync(AgUiFakeHandler.WithEventStream(unfinishedRun)));
+        AgentClientException? brokenException = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithEventStream(AgUiChunkedStream.Split(unfinishedRun, kThreeBytes, connectionReset))));
-        AgentClientException? emptyException = Assert.ThrowsAsync<AgentClientException>(() => RunAsync(AgUiFakeHandler.WithEventStream("")));
+        AgentClientException? emptyException = await Assert.ThrowsAsync<AgentClientException>(() => RunAsync(AgUiFakeHandler.WithEventStream("")));
 
         Assert.That(endedException?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
         Assert.That(brokenException?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
@@ -312,11 +312,11 @@ internal class FwoAgentChatClientEventStreamTest
     /// Verifies that a response larger than the limit is a protocol error, also if a single event never ends.
     /// </summary>
     [Test]
-    public void Run_WithResponseOverLimit_ThrowsProtocolError()
+    public async Task Run_WithResponseOverLimit_ThrowsProtocolError()
     {
         string endlessEvent = "data: " + new string('x', kSmallResponseLimit * 2);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithEventStream(endlessEvent), kSmallResponseLimit));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));

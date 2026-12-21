@@ -122,13 +122,13 @@ namespace FWO.Test
             };
             ImportChangeNotifier notifier = new(apiConnection, globalConfig);
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await notifier.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await notifier.Run());
 
             Assert.That(GetPrivateField<bool>(notifier, "WorkInProgress"), Is.False);
         }
 
         [Test]
-        public void Run_CanceledBeforeSending_KeepsImportsUnnotified()
+        public async Task Run_CanceledBeforeSending_KeepsImportsUnnotified()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             ImportChangeNotifierTestApiConn apiConnection = new()
@@ -139,14 +139,14 @@ namespace FWO.Test
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
 
             Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(0));
             Assert.That(GetPrivateField<bool>(notifier, "WorkInProgress"), Is.False);
         }
 
         [Test]
-        public void Run_CanceledWhileGeneratingChangeReport_RethrowsAndKeepsImportsUnnotified()
+        public async Task Run_CanceledWhileGeneratingChangeReport_RethrowsAndKeepsImportsUnnotified()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             ImportChangeNotifierTestApiConn apiConnection = new()
@@ -161,7 +161,7 @@ namespace FWO.Test
             };
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(cancellationTokenSource.Token));
 
             Assert.That(apiConnection.SetImportsNotifiedCalls, Is.EqualTo(0));
             Assert.That(GetPrivateField<bool>(notifier, "WorkInProgress"), Is.False);
@@ -181,12 +181,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_PreCanceledToken_StopsBeforeQueryingImports()
+        public async Task Run_PreCanceledToken_StopsBeforeQueryingImports()
         {
             ImportChangeNotifierTestApiConn apiConnection = new();
             ImportChangeNotifier notifier = new(apiConnection, new SimulatedGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(new CancellationToken(canceled: true)));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await notifier.Run(new CancellationToken(canceled: true)));
 
             Assert.That(apiConnection.LastQuery, Is.Not.EqualTo(ReportQueries.getImportsToNotifyForRuleChanges));
             Assert.That(GetPrivateField<bool>(notifier, "WorkInProgress"), Is.False);

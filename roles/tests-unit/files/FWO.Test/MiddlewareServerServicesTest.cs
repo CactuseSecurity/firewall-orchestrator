@@ -43,7 +43,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetInternalGroups_ThrowsWhenNoInternalGroupLdapExists()
+        public async Task GetInternalGroups_ThrowsWhenNoInternalGroupLdapExists()
         {
             MiddlewareServerServicesTestApiConnection apiConnection = new()
             {
@@ -57,7 +57,7 @@ namespace FWO.Test
                 ]
             };
 
-            KeyNotFoundException? exception = Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+            KeyNotFoundException? exception = await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
                 await MiddlewareServerServices.GetInternalGroups(apiConnection));
 
             Assert.That(exception?.Message, Is.EqualTo("No internal Ldap with group handling found."));

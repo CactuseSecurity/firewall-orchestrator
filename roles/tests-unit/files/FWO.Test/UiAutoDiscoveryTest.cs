@@ -1274,7 +1274,7 @@ namespace FWO.Test
             Harness invariant = new();
             invariant.SetActions(Action(ActionCode.DeleteGateway, 1), Action(ActionCode.DeleteGateway, 2));
             invariant.SetMember("actAlertId", (long?)12);
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await invariant.Call("AcknowledgeCurrentPrompt"));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await invariant.Call("AcknowledgeCurrentPrompt"));
 
             Harness failed = new();
             failed.SetMember("Actions", null);

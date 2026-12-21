@@ -45,7 +45,7 @@ namespace FWO.Test
             return ImplTaskStepPlanner.Plan(task, Context(deviceTypeId) with { GroupObjectType = groupType }, null);
         }
 
-        private static void AssertKind(FirewallWriteErrorKind kind, TestDelegate action)
+        private static void AssertKind(FirewallWriteErrorKind kind, Action action)
         {
             FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(action);
             Assert.That(exception?.Error.Kind, Is.EqualTo(kind));

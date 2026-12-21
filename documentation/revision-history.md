@@ -17,6 +17,7 @@
 - scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
   - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
   - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again
+- api: a database statement of the API is cancelled after one hour (new installer variable `api_statement_timeout` in seconds, 0 for no limit); before, a too expensive query ran until it was finished, for days if necessary, even when nobody waited for the result any more. The limit applies per SQL statement and only to the database user of the API; a change that takes longer is rolled back (#6119)
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

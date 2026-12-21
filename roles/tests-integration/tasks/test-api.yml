@@ -214,6 +214,51 @@
       - api_query_admin.content is search('obj_typ_name')
     fail_msg: "unexpected version test result (does not contain obj_typ_name): {{ api_query_admin.content }}"
 
+# Asks through Hasura, because only its own sessions show that the limit of the database user is in force.
+# An upgrade that keeps the running Hasura may still meet a session opened before the limit was set, which
+# Hasura replaces after at most 600 seconds (connection_lifetime), hence the retries.
+- name: test that statements of the API have a time limit (#6119)
+  uri:
+    url: https://{{ api_network_listening_ip_address }}:{{ api_web_port }}/api/v2/query
+    method: POST
+    headers:
+      Content-Type: application/json
+      x-hasura-role: admin
+      x-hasura-admin-secret: "{{ api_hasura_admin_secret }}"
+    body:
+      type: run_sql
+      args:
+        source: default
+        read_only: true
+        sql: "SELECT setting FROM pg_settings WHERE name = 'statement_timeout'"
+    body_format: json
+    validate_certs: true
+    ca_path: "{{ internalca_trust_bundle }}"
+    client_cert: "{{ internalca_client_certificate }}"
+    client_key: "{{ internalca_client_private_key }}"
+    return_content: true
+  register: api_statement_timeout_setting
+  until: >-
+    (api_statement_timeout_setting.json | default({})).result | default([])
+    == [['setting'], [(api_statement_timeout | int * 1000) | string]]
+  retries: 22
+  delay: 30
+  become: true
+  changed_when: false
+  failed_when: false
+  environment: "{{ proxy_env }}"
+  no_log: true
+
+- name: API statement time limit output
+  assert:
+    that:
+      - >-
+        (api_statement_timeout_setting.json | default({})).result | default([])
+        == [['setting'], [(api_statement_timeout | int * 1000) | string]]
+    fail_msg: >-
+      statements of the API should be limited to {{ api_statement_timeout }} seconds, but Hasura
+      reports (in milliseconds): {{ api_statement_timeout_setting.content | default(api_statement_timeout_setting.msg | default('')) }}
+
 # Personal settings (#5734): the UI roles may write rows of table config only for their own user and only for the keys
 # in config_user_key; all other settings are global only (config_user 0). Each role that may write config is
 # impersonated with the admin secret and sends the mutation of the personal settings page (upsertConfigItems), which

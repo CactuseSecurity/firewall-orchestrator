@@ -1,3 +1,14 @@
+# PostgreSQL keeps the limit as a number of milliseconds in a 32 bit integer. Checked before anything is
+# changed, and because the int filter would turn a value like "10min" into 0, which is no limit at all.
+- name: validate the time limit of API statements
+  assert:
+    that:
+      - api_statement_timeout | string is match('^[0-9]+$')
+      - api_statement_timeout | int <= 2147483
+    fail_msg: >-
+      api_statement_timeout must be a whole number of seconds between 0 (no limit) and 2147483,
+      but is {{ api_statement_timeout }}
+
 - block:
 
     - name: remove database dir

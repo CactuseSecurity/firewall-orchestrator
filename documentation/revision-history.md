@@ -17,6 +17,12 @@
   - new columns `rule_positioning_status`, `rule_positioning_failure`, `rule_positioning_attempts`, `rule_positioning_time` on `request.impltask`; the task list and task details show pending, failed and timed out positionings
   - a middleware job retries timed out positionings every 5 minutes with a longer time limit (10× the setting, at most 2 h), at most 5 attempts per task; a timeout log line names the step that was still running
   - new index `idx_rule_rulebase_order` on `rule (rulebase_id, rule_num_numeric, rule_id)` for reading rulebases in rule order
+- network matrix: the auto-calculated undefined-internal zone works independently of the internet zone; both zones are calculated from the defined zones and the selected internal address ranges (Settings > Internet)
+  - a matrix import may define the undefined-internal zone (`AUTO_CALCULATED_ZONE_UNDEFINED_INTERNAL`) with communications but without subnets, and other zones may reference it in `communication_to`, while it is enabled
+  - the matrix view shows and edits the communications of the undefined-internal zone like those of any other zone; before, its cells were read-only and always shown as disallowed
+  - recalculation updates both auto-calculated zones in place, so they keep their id and their communications when zones are edited in the UI; the warning that these communications are removed is gone
+  - an import that omits an auto-calculated zone or leaves its `communication_to` empty removes its outgoing communications
+  - installations with the internet zone disabled and the undefined-internal zone enabled (default) get an undefined-internal zone at the next recalculation
 - scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
   - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
   - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again

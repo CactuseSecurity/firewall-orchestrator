@@ -140,9 +140,12 @@ namespace FWO.Services.Flow
                 .. replacedCustomNames.Select(rename => DescribeRename(rename, audit))];
         }
 
+        /// <summary>
+        /// Builds the audit line of a single rename. The names are quoted so that they can be restored from the log.
+        /// </summary>
         private static string DescribeRename(FlowRenameChange rename, FlowRenameAudit audit)
         {
-            return $"Flow {GetDefinition(rename.Kind).Label} {rename.Id} renamed from \"{rename.OldName}\" to \"{rename.NewName}\" " +
+            return $"Flow {GetDefinition(rename.Kind).Label} {rename.Id} renamed from {Log.Quote(rename.OldName)} to {Log.Quote(rename.NewName)} " +
                 $"(name {DescribeReason(rename.Reason)}, {audit.Trigger})";
         }
 

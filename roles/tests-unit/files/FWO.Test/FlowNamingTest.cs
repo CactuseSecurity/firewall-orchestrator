@@ -313,6 +313,41 @@ namespace FWO.Test
             Assert.That(log, Does.Not.Contain("custom-3"));
         }
 
+        [TestCase("DMZ \U0001F512")] // supplementary character, two UTF-16 surrogates
+        [TestCase("DMZ \U0001F511")]
+        [TestCase("web\" to \"db")]
+        [TestCase("C:\\u0041")]
+        [TestCase("zero\u200Bwidth\ttab\u00A0space\r\nline")]
+        [TestCase("private\uE000 unassigned\u0378")]
+        [TestCase("M\u00FCller & S\u00F6hne <R&D>")]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ApplyChanges_AuditedNamesCanBeRestoredFromTheLog(string name)
+        {
+            List<FlowRenameChange> changes =
+            [
+                new(FlowNamingKind.NetworkObject, 1, name, "a", FlowRenameReason.ChosenByHand, 3),
+                new(FlowNamingKind.NetworkObject, 2, "b", name, FlowRenameReason.ChosenByHand, 3)
+            ];
+
+            string log = await ConsoleOutput.CaptureAsync(_ => new FlowNaming(new FlowNamingTestApiConn()).ApplyChangesAsync(changes, kAudit));
+
+            Assert.That(ReadAuditedNames(log, 1), Is.EqualTo(new List<string> { name, "a" }));
+            Assert.That(ReadAuditedNames(log, 2), Is.EqualTo(new List<string> { "b", name }));
+        }
+
+        /// <summary>
+        /// Reads the old and new name of a flow network object back from the captured audit log, where they are written
+        /// as JSON strings.
+        /// </summary>
+        private static List<string>? ReadAuditedNames(string log, long flowObjectId)
+        {
+            string prefix = $"Flow network object {flowObjectId} renamed from ";
+            int start = log.IndexOf(prefix, StringComparison.Ordinal) + prefix.Length;
+            int end = log.IndexOf(" (name chosen by hand, test)", start, StringComparison.Ordinal);
+            string names = log[start..end].Replace("\" to \"", "\",\"");
+            return JsonSerializer.Deserialize<List<string>>($"[{names}]");
+        }
+
         [Test]
         public async Task ApplyChanges_DoesNotCountObjectsRenamedInTheMeantime()
         {

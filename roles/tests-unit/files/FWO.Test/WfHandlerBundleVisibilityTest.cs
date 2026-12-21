@@ -7,9 +7,11 @@ namespace FWO.Test
 {
     /// <summary>
     /// Tests the promotion of a bundle of request tasks by a person in a visibility based workflow: a bundle is moved as a
-    /// whole, so a person moves it only if the person can see all its request tasks below the target. Otherwise no request
-    /// task of the bundle and no approval of them is changed, in every mode of the promotion. Jobs and the actions of state
-    /// events move all tasks, as documented for <see cref="WfHandler.BeginStateEventActions"/>.
+    /// whole, with the pending approvals of its request tasks, so a person moves it only if the person can see the approvals
+    /// it decides. Otherwise no request task of the bundle and no approval of them is changed, in every mode of the
+    /// promotion. Jobs and the actions of state events move all tasks, as documented for
+    /// <see cref="WfHandler.BeginStateEventActions"/>. Request tasks without approvals, and those with implementation tasks of
+    /// their own, are tested in <see cref="WfHandlerCallerScopeTest"/>.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -80,8 +82,9 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// A person who cannot see request task 2 does not move the bundle in any mode: request task 1 and its task 10 stay
-        /// where they are, as does request task 2 with its approval, and the person is told.
+        /// A person who cannot see request task 2 with its pending approval does not move the bundle in any mode, as that
+        /// would decide the approval: request task 1 and its task 10 stay where they are, as does request task 2 with its
+        /// approval, and the person is told.
         /// </summary>
         [TestCase(PromotionMode.TicketAll)]
         [TestCase(PromotionMode.TicketManual)]
@@ -102,7 +105,7 @@ namespace FWO.Test
                 Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kOpenState));
                 Assert.That(ReqTaskState(handler.ActTicket, kMemberId), Is.EqualTo(kHiddenState));
                 Assert.That(MemberApprovalState(handler), Is.EqualTo(kPendingApprovalState));
-                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages, Is.EqualTo(new[] { WfHandler.kPromotionBeyondCallerTextKey }));
             }
         }
 

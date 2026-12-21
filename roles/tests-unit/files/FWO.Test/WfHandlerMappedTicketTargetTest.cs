@@ -72,6 +72,39 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// The task selection "manual" promotes only the manual task 10, from "open" into the mapped state "implemented".
+        /// Task 11 is on an automatic target, in work while FWO writes it, or completed. The request task follows both:
+        /// the matrix derives "implemented" from "in work", but while task 11 is being written the request task stays open,
+        /// and so does the ticket. Completed, task 11 lets the request task and the ticket finish; with the identity mapping
+        /// the request task is in work.
+        /// </summary>
+        [TestCase(true, kInWorkState, true, kOpenState)]
+        [TestCase(true, kImplementedState, false, kImplementedState)]
+        [TestCase(false, kInWorkState, true, kInWorkState)]
+        public async Task ManualSelection_ImplTaskBeingWritten_KeepsTheRequestTaskOpen(bool mapped, int task11State, bool task11BeingWritten,
+            int expectedReqTaskState)
+        {
+            (WfHandler handler, _, WfTicket ticket) = TicketWithTasksInWork(mapped, task11BeingWritten);
+            WfReqTask reqTask = ticket.Tasks.Single();
+            reqTask.ImplementationTasks[0].StateId = kOpenState;
+            reqTask.ImplementationTasks[1].StateId = task11State;
+
+            bool promoted = await handler.AutoPromote(ticket, WfObjectScopes.Ticket, mapped ? kInWorkState : kImplementedState,
+                AutoPromoteTaskSelection.Manual);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(promoted, Is.True);
+                Assert.That(ImplTaskState(handler.ActTicket, 10), Is.EqualTo(kImplementedState));
+                Assert.That(ImplTaskState(handler.ActTicket, 11), Is.EqualTo(task11State));
+                Assert.That(ReqTaskState(handler.ActTicket, 1), Is.EqualTo(expectedReqTaskState));
+                Assert.That(handler.ActTicket.StateId, expectedReqTaskState == kImplementedState
+                    ? Is.EqualTo(kImplementedState)
+                    : Is.LessThan(kImplementedState));
+            }
+        }
+
+        /// <summary>
         /// Request task 2 of the bundle follows request task 1, whose task 11 is below the mapped state: it is held back
         /// with it instead of being set to "implemented" on its own.
         /// </summary>

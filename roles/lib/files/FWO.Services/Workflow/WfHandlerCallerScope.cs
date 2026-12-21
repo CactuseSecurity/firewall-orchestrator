@@ -1,0 +1,359 @@
+using FWO.Data;
+using FWO.Data.Workflow;
+using FWO.Logging;
+
+namespace FWO.Services.Workflow
+{
+    /// <summary>
+    /// The scope of a promotion by a person in a visibility based workflow, see <see cref="PromotesOnlyVisibleTasks"/>: a
+    /// person changes only what the person can see. A request task is moved together with the request tasks of its bundle,
+    /// and moving a request task decides its pending approvals. So a person does not move a request task, neither directly
+    /// nor through one of its implementation tasks, if that would decide an approval the person cannot see, or move a request
+    /// task of its bundle the person cannot see that has implementation tasks of its own. A request task of the bundle
+    /// without implementation tasks of its own only follows the bundle (see <see cref="CreateMergedBundleRequestTask"/>), so
+    /// it follows in its state also where the person cannot see it, see <see cref="HiddenFollowersOf"/>. Jobs and the actions
+    /// of state events move all tasks.
+    /// </summary>
+    public partial class WfHandler
+    {
+        private const string kCallerScopeLogTitle = "Caller scope";
+
+        /// <summary>Text key of the message that a promotion would change something the acting user cannot see.</summary>
+        public const string kPromotionBeyondCallerTextKey = "promotion_beyond_caller";
+
+        /// <summary>
+        /// Whether the handler loads tickets narrowed to what its user may see (see <see cref="GetVisibilityTicketFilter"/>), as
+        /// in the UI of a visibility based workflow: the loaded ticket may then leave out request tasks of a bundle.
+        /// </summary>
+        private bool LoadsNarrowedTickets => userConfig.ReqVisibilityBased && !SystemContext;
+
+        /// <summary>
+        /// Whether a promotion by a person may not move the request task into its target state, as it would change
+        /// something the person cannot see:
+        /// <list type="bullet">
+        /// <item>a pending approval of the request task or of a request task of its bundle, which the promotion would decide;</item>
+        /// <item>a request task of its bundle the person cannot see that has implementation tasks of its own, below its
+        /// target state: a bundle is moved as a whole, so it would either be changed or left behind, splitting the bundle.
+        /// A request task without implementation tasks of its own follows the bundle in its state instead, see
+        /// <see cref="HiddenFollowersOf"/>.</item>
+        /// </list>
+        /// Request tasks and approvals the loaded ticket leaves out count as not visible; the stored ticket decides.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task to promote.</param>
+        /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
+        /// <param name="targetStateOf">State a request task of the bundle is moved into, the request task itself included.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow, see <see cref="PrepareVisibilityCheck"/>.</param>
+        private bool ChangesBeyondCaller(WfReqTask reqTask, WfTicket? storedTicket, Func<WfReqTask, int> targetStateOf,
+            HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return false;
+            }
+            if (DecidesHiddenApproval(reqTask, storedTicket, targetStateOf(reqTask), exclusiveVisibilityGroupIds))
+            {
+                return true;
+            }
+            List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
+            return GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling)
+                .Where(bundledTask => bundledTask.Id != reqTask.Id)
+                .Any(bundledTask => BundledTaskChangesBeyondCaller(bundledTask, ActTicket.Tasks.FirstOrDefault(task => task.Id == bundledTask.Id),
+                    storedTicket, targetStateOf, exclusiveVisibilityGroupIds));
+        }
+
+        /// <summary>
+        /// Whether moving the bundle changes a request task of it, or one of its approvals, the person cannot see. A request
+        /// task the person cannot see without implementation tasks of its own only follows in its state; its pending
+        /// approvals would still be decided.
+        /// </summary>
+        /// <param name="storedTask">The request task of the bundle as stored, or as loaded if the stored ticket was not read.</param>
+        /// <param name="loadedTask">The request task as loaded; null if the loaded ticket leaves it out.</param>
+        /// <param name="storedTicket">Stored ticket; null if not read.</param>
+        /// <param name="targetStateOf">State a request task of the bundle is moved into.</param>
+        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
+        private bool BundledTaskChangesBeyondCaller(WfReqTask storedTask, WfReqTask? loadedTask, WfTicket? storedTicket,
+            Func<WfReqTask, int> targetStateOf, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            WfReqTask bundledTask = loadedTask ?? storedTask;
+            int targetStateId = targetStateOf(bundledTask);
+            bool decidesApprovals = PendingApprovalsToDecide(bundledTask, storedTicket, targetStateId).Count > 0;
+            if (bundledTask.StateId >= targetStateId && !decidesApprovals)
+            {
+                return false;
+            }
+            if (loadedTask != null && IsReqTaskVisibleForPromotion(loadedTask, exclusiveVisibilityGroupIds))
+            {
+                return DecidesHiddenApproval(loadedTask, storedTicket, targetStateId, exclusiveVisibilityGroupIds);
+            }
+            return decidesApprovals || !OnlyFollowsItsBundle(bundledTask, storedTicket);
+        }
+
+        /// <summary>
+        /// Whether a request task only follows its bundle: it has no implementation tasks of its own, loaded or stored, as the
+        /// first request task of the bundle holds them, see <see cref="CreateMergedBundleRequestTask"/>.
+        /// </summary>
+        private static bool OnlyFollowsItsBundle(WfReqTask reqTask, WfTicket? storedTicket)
+        {
+            return AllImplTasksOf(reqTask, storedTicket).Count == 0;
+        }
+
+        /// <summary>
+        /// Request tasks of a bundle the acting person cannot see that follow the bundle, see <see cref="HiddenFollowersOf"/>.
+        /// </summary>
+        /// <param name="Tasks">The loaded request tasks, and copies of the stored ones the loaded ticket leaves out.</param>
+        /// <param name="StoredTicket">Stored ticket they were taken from; null if not read.</param>
+        private sealed record HiddenFollowers(List<WfReqTask> Tasks, WfTicket? StoredTicket)
+        {
+            public static HiddenFollowers None => new([], null);
+
+            public bool Contains(long reqTaskId) => Tasks.Exists(task => task.Id == reqTaskId);
+        }
+
+        /// <summary>
+        /// The request tasks of the bundle of the given one that follow it without the user of the handler seeing them; they
+        /// follow in their state only (see <see cref="FollowHiddenBundleTasks"/>), so neither the user becomes their handler
+        /// nor are their approvals decided:
+        /// <list type="bullet">
+        /// <item>For a promotion by a person (see <see cref="PromotesOnlyVisibleTasks"/>), those the person cannot see that
+        /// have no implementation tasks of their own (see <see cref="OnlyFollowsItsBundle"/>); <see cref="ChangesBeyondCaller"/>
+        /// refuses the promotion if it would decide one of their approvals.</item>
+        /// <item>For jobs and the actions of state events, which move all tasks, those the loaded ticket leaves out, as the UI
+        /// loads only what its user may see (see <see cref="LoadsNarrowedTickets"/>); the loaded ones are moved as before.
+        /// Their pending approvals stay pending until someone who sees them, or the middleware, moves the bundle on.</item>
+        /// </list>
+        /// Taken before the bundle moves.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task the bundle follows.</param>
+        /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
+        /// <returns>The loaded request tasks the person cannot see, and copies of the stored ones the loaded ticket leaves
+        /// out, so that the stored ticket keeps their state before the change for the change history.</returns>
+        private async Task<List<WfReqTask>> HiddenFollowersOf(WfReqTask reqTask, WfTicket? storedTicket)
+        {
+            if (!MayHaveHiddenFollowers(reqTask))
+            {
+                return [];
+            }
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return storedTicket == null ? [] : [.. GetBundledRequestTasks(storedTicket.Tasks, reqTask, true)
+                    .Where(task => task.Id != reqTask.Id && !ActTicket.Tasks.Exists(loadedTask => loadedTask.Id == task.Id))
+                    .Select(task => new WfReqTask(task))];
+            }
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(GetBundledRequestTasks(reqTask));
+            List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
+            List<WfReqTask> followers = [];
+            foreach (WfReqTask storedTask in GetBundledRequestTasks(ticketTasks, reqTask, true).Where(task => task.Id != reqTask.Id))
+            {
+                WfReqTask? loadedTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == storedTask.Id);
+                bool hidden = loadedTask == null || !IsReqTaskVisibleForPromotion(loadedTask, exclusiveVisibilityGroupIds);
+                if (hidden && OnlyFollowsItsBundle(loadedTask ?? storedTask, storedTicket))
+                {
+                    followers.Add(loadedTask ?? new WfReqTask(storedTask));
+                }
+            }
+            return followers;
+        }
+
+        /// <summary>
+        /// Whether the request task may have request tasks of its bundle that follow it hidden, see <see cref="HiddenFollowersOf"/>:
+        /// it belongs to a bundle, and a person promotes or the loaded ticket may leave out request tasks.
+        /// </summary>
+        private bool MayHaveHiddenFollowers(WfReqTask reqTask)
+        {
+            return (PromotesOnlyVisibleTasks || LoadsNarrowedTickets) && userConfig.ReqConsiderBundling
+                && !string.IsNullOrWhiteSpace(reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId));
+        }
+
+        /// <summary>Reads the stored ticket and takes the request tasks that follow the given one hidden, see <see cref="HiddenFollowersOf"/>.</summary>
+        private async Task<HiddenFollowers> LoadHiddenFollowers(WfReqTask reqTask)
+        {
+            if (!MayHaveHiddenFollowers(reqTask))
+            {
+                return HiddenFollowers.None;
+            }
+            WfTicket? storedTicket = await LoadStoredTicketForCallerScope();
+            return new(await HiddenFollowersOf(reqTask, storedTicket), storedTicket);
+        }
+
+        /// <summary>Lets the hidden followers of a request task follow it into the given state, see <see cref="FollowHiddenBundleTasks"/>.</summary>
+        private async Task FollowHiddenBundleTasks(HiddenFollowers followers, WfReqTask reqTask, int stateId)
+        {
+            await FollowHiddenBundleTasks(followers.Tasks, reqTask, _ => stateId, followers.StoredTicket);
+        }
+
+        /// <summary>
+        /// Moves request tasks the acting person cannot see that follow a request task of their bundle (see
+        /// <see cref="HiddenFollowersOf"/>) into their target state, if they are below it: only their state, and start and
+        /// stop taken over from the request task where they have none. Their handler and their approvals stay as they are.
+        /// </summary>
+        /// <param name="followers">The following request tasks.</param>
+        /// <param name="reqTask">The request task they follow.</param>
+        /// <param name="targetStateOf">State a following request task is moved into.</param>
+        /// <param name="storedTicket">Stored ticket, for the change history; null to read it.</param>
+        /// <param name="triggerActions">Whether the state actions of the following request tasks are executed.</param>
+        /// <param name="placeholderData">Placeholder values of the notifications of the state changes.</param>
+        private async Task FollowHiddenBundleTasks(IEnumerable<WfReqTask> followers, WfReqTask reqTask, Func<WfReqTask, int> targetStateOf,
+            WfTicket? storedTicket, bool triggerActions = true, NotificationPlaceholderData? placeholderData = null)
+        {
+            foreach (WfReqTask follower in followers)
+            {
+                int targetStateId = targetStateOf(follower);
+                if (follower.StateId >= targetStateId)
+                {
+                    continue;
+                }
+                Log.WriteDebug(kCallerScopeLogTitle, $"Request task {follower.Id}, which the acting user cannot see, follows request task {reqTask.Id} " +
+                    $"of its bundle from state {follower.StateId} to {targetStateId}.");
+                follower.StateId = targetStateId;
+                follower.Start ??= reqTask.Start;
+                follower.Stop ??= reqTask.Stop;
+                StateMatrix? followerMatrix = stateMatrixDict.Matrices.TryGetValue(follower.TaskType, out StateMatrix? configuredMatrix) ? configuredMatrix : null;
+                await PersistReqTaskState(follower, followerMatrix, triggerActions, storedTicket, placeholderData);
+                SyncActTicketFromReqTask(follower);
+            }
+        }
+
+        /// <summary>
+        /// Lets the request tasks the acting person cannot see follow the request tasks of their bundles the promotion of the
+        /// ticket moved, into the state the target state of the ticket maps to for them, see <see cref="HiddenFollowersOf"/>.
+        /// </summary>
+        /// <param name="movedTasks">Request tasks the promotion moved.</param>
+        /// <param name="ticketTargetStateId">Target state of the ticket.</param>
+        /// <param name="storedTicket">Stored ticket with all tasks; null if not read.</param>
+        /// <returns>The following request tasks.</returns>
+        private async Task<List<WfReqTask>> FollowHiddenBundleTasksOfTicket(List<WfReqTask> movedTasks, int ticketTargetStateId, WfTicket? storedTicket)
+        {
+            List<WfReqTask> followers = [];
+            foreach (WfReqTask movedTask in movedTasks)
+            {
+                List<WfReqTask> newFollowers = [.. (await HiddenFollowersOf(movedTask, storedTicket))
+                    .Where(follower => !followers.Exists(task => task.Id == follower.Id))];
+                await FollowHiddenBundleTasks(newFollowers, movedTask, follower => ReqTaskTargetOf(follower, ticketTargetStateId), storedTicket);
+                followers.AddRange(newFollowers);
+            }
+            return followers;
+        }
+
+        /// <summary>
+        /// Whether moving the request task into the target state decides a pending approval the person cannot see: one in a
+        /// state of another group, or one the loaded ticket leaves out.
+        /// </summary>
+        private bool DecidesHiddenApproval(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId, HashSet<int> exclusiveVisibilityGroupIds)
+        {
+            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
+            {
+                return false;
+            }
+            HashSet<long> loadedIds = [.. reqTask.Approvals.Select(approval => approval.Id)];
+            return PendingApprovalsToDecide(reqTask, storedTicket, targetStateId)
+                .Any(approval => !loadedIds.Contains(approval.Id) || !CanViewApproval(approval, reqTaskMatrix, exclusiveVisibilityGroupIds));
+        }
+
+        /// <summary>
+        /// The pending approvals a promotion decides when it moves the request task into the target state, or keeps it in a
+        /// higher state of its own, see <see cref="GetApprovalsToUpdate(IEnumerable{WfApproval}, StateMatrix, int)"/>: the
+        /// loaded ones and the stored ones the loaded ticket leaves out.
+        /// </summary>
+        private List<WfApproval> PendingApprovalsToDecide(WfReqTask reqTask, WfTicket? storedTicket, int targetStateId)
+        {
+            if (!stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? reqTaskMatrix))
+            {
+                return [];
+            }
+            HashSet<long> loadedIds = [.. reqTask.Approvals.Select(approval => approval.Id)];
+            IEnumerable<WfApproval> storedApprovals = StoredVersion(storedTicket, reqTask)?.Approvals.Where(approval => !loadedIds.Contains(approval.Id)) ?? [];
+            return GetApprovalsToUpdate([.. reqTask.Approvals, .. storedApprovals], reqTaskMatrix, Math.Max(reqTask.StateId, targetStateId));
+        }
+
+        /// <summary>
+        /// Whether a promotion by a person may not move the request task with its bundle into the target state, as it would
+        /// change something the person cannot see, see <see cref="ChangesBeyondCaller"/>. The person is told.
+        /// </summary>
+        /// <param name="reqTask">Loaded request task to promote.</param>
+        /// <param name="targetStateId">Target state of the request task, which its bundle follows.</param>
+        /// <returns>True if the promotion is refused.</returns>
+        private async Task<bool> RefusesPromotionBeyondCaller(WfReqTask reqTask, int targetStateId)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return false;
+            }
+            WfTicket? storedTicket = await LoadStoredTicketForCallerScope();
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(GetBundledRequestTasks(reqTask));
+            if (!ChangesBeyondCaller(reqTask, storedTicket, _ => targetStateId, exclusiveVisibilityGroupIds))
+            {
+                return false;
+            }
+            Log.WriteInfo(kCallerScopeLogTitle, $"Request task {reqTask.Id} is not promoted to state {targetStateId}: it would change a request " +
+                "task of its bundle or an approval the acting user cannot see.");
+            ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id, kPromotionBeyondCallerTextKey);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a promotion by a person may not move the implementation task into the target state, as its request task
+        /// follows it with its bundle (see <see cref="PersistActImplTaskStateAndCascade"/>) and that would change something the
+        /// person cannot see, see <see cref="ChangesBeyondCaller"/>. Expects the request task of the implementation task as
+        /// active request task. The person is told.
+        /// </summary>
+        /// <param name="implTask">Implementation task to promote.</param>
+        /// <param name="targetStateId">Target state of the implementation task.</param>
+        /// <returns>True if the promotion is refused.</returns>
+        private async Task<bool> RefusesImplTaskPromotionBeyondCaller(WfImplTask implTask, int targetStateId)
+        {
+            if (!PromotesOnlyVisibleTasks)
+            {
+                return false;
+            }
+            WfTicket? storedTicket = await LoadStoredTicketForCallerScope();
+            int reqTaskStateId = ReqTaskStateAfterImplTaskPromotion(ActReqTask, implTask.Id, targetStateId, storedTicket);
+            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(GetBundledRequestTasks(ActReqTask));
+            if (!ChangesBeyondCaller(ActReqTask, storedTicket, _ => reqTaskStateId, exclusiveVisibilityGroupIds))
+            {
+                return false;
+            }
+            Log.WriteInfo(kCallerScopeLogTitle, $"Implementation task {implTask.Id} is not promoted to state {targetStateId}: its request task " +
+                $"{ActReqTask.Id} would change a request task of its bundle or an approval the acting user cannot see.");
+            ReportNothingToPromote(WfObjectScopes.ImplementationTask, implTask.Id, kPromotionBeyondCallerTextKey);
+            return true;
+        }
+
+        /// <summary>
+        /// The state the request task derives from its implementation tasks once the given one is in the target state, see
+        /// <see cref="UpdateReqTaskStateFromImplTasks"/>.
+        /// </summary>
+        private int ReqTaskStateAfterImplTaskPromotion(WfReqTask reqTask, long implTaskId, int targetStateId, WfTicket? storedTicket)
+        {
+            List<WfImplTask> implTasks = AllImplTasksOf(reqTask, storedTicket);
+            List<int> implTaskStates = [.. implTasks.Select(implTask => implTask.Id == implTaskId ? targetStateId : implTask.StateId)];
+            if (!implTasks.Any(implTask => implTask.Id == implTaskId))
+            {
+                implTaskStates.Add(targetStateId);
+            }
+            int derivedStateId = ActStateMatrix.getDerivedStateFromSubStates(implTaskStates);
+            return FinishesBeforeItsWrittenTask(reqTask, derivedStateId, storedTicket) ? reqTask.StateId : derivedStateId;
+        }
+
+        /// <summary>
+        /// Reads the stored active ticket for the check of the caller's scope; null if there is no database access or it
+        /// cannot be read, then the loaded tasks decide.
+        /// </summary>
+        private async Task<WfTicket?> LoadStoredTicketForCallerScope()
+        {
+            if (dbAcc == null)
+            {
+                return null;
+            }
+            try
+            {
+                return await dbAcc.LoadPreviousTicket(ActTicket.Id);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(kCallerScopeLogTitle, $"The tasks of ticket {ActTicket.Id} are checked as loaded, as the stored ones could not " +
+                    $"be read: {exception.Message}");
+                return null;
+            }
+        }
+    }
+}

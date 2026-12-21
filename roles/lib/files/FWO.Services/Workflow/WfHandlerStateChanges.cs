@@ -203,14 +203,15 @@ namespace FWO.Services.Workflow
                 List<WfReqTask> requestTasks = GetBundledRequestTasks(ActReqTask);
                 if (await RefusesReqTaskPromotionAsImplementedAutomatically(
                     [.. requestTasks.Where(requestTask => requestTask.Id == ActReqTask.Id || requestTask.StateId < reqTask.StateId)], reqTask.StateId)
-                    || await RefusesBundleBeyondCaller(ActReqTask, reqTask.StateId))
+                    || await RefusesPromotionBeyondCaller(ActReqTask, reqTask.StateId))
                 {
                     DisplayPromoteReqTaskMode = false;
                     return;
                 }
+                HiddenFollowers hiddenFollowers = await LoadHiddenFollowers(ActReqTask);
                 foreach (WfReqTask requestTask in requestTasks)
                 {
-                    if (requestTask.Id != ActReqTask.Id && requestTask.StateId >= reqTask.StateId)
+                    if ((requestTask.Id != ActReqTask.Id && requestTask.StateId >= reqTask.StateId) || hiddenFollowers.Contains(requestTask.Id))
                     {
                         continue;
                     }
@@ -224,6 +225,7 @@ namespace FWO.Services.Workflow
                         : ActStateMatrix;
                     await UpdateReqTaskAndApprovalStatesFromTicket(taskToPromote, reqTaskMatrix, taskToPromote.StateId);
                 }
+                await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, reqTask.StateId);
                 await UpdateActTicketStateFromReqTasks();
                 DisplayPromoteReqTaskMode = false;
             }
@@ -273,12 +275,13 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Keeps a bundled request-task group together when an automatic task action promotes one
-        /// request task. Tasks that already reached a later state are deliberately left untouched.
+        /// request task. Tasks that already reached a later state are deliberately left untouched, as are
+        /// the given hidden followers, which the caller lets follow, see <see cref="FollowHiddenBundleTasks"/>.
         /// </summary>
-        private async Task PromoteLaggingBundledRequestTasks(int targetStateId, UiUser? currentHandler)
+        private async Task PromoteLaggingBundledRequestTasks(int targetStateId, UiUser? currentHandler, HiddenFollowers? hiddenFollowers = null)
         {
             foreach (WfReqTask bundledTask in GetBundledRequestTasks(ActReqTask)
-                .Where(task => task.Id != ActReqTask.Id && task.StateId < targetStateId))
+                .Where(task => task.Id != ActReqTask.Id && task.StateId < targetStateId && hiddenFollowers?.Contains(task.Id) != true))
             {
                 bundledTask.StateId = targetStateId;
                 bundledTask.CurrentHandler = currentHandler;
@@ -303,7 +306,7 @@ namespace FWO.Services.Workflow
             }
             try
             {
-                if (await RefusesAsImplementedAutomatically(ActImplTask))
+                if (await RefusesAsImplementedAutomatically(ActImplTask) || await RefusesImplTaskPromotionBeyondCaller(ActImplTask, implTask.StateId))
                 {
                     DisplayPromoteImplTaskMode = false;
                     return;
@@ -400,8 +403,7 @@ namespace FWO.Services.Workflow
                 case WfObjectScopes.RequestTask:
                     return await PromoteRequestTask(statefulObject);
                 case WfObjectScopes.ImplementationTask:
-                    await PromoteImplementationTask(statefulObject);
-                    break;
+                    return await PromoteImplementationTask(statefulObject);
                 case WfObjectScopes.Approval:
                     await PromoteApproval((WfApproval)statefulObject);
                     break;
@@ -450,8 +452,9 @@ namespace FWO.Services.Workflow
         /// Promotes the request task into the state set on it, with the request tasks of its bundle still below that state;
         /// their pending approvals and the ticket follow. Like <see cref="PromoteReqTask"/>, a person's auto-forward does not
         /// move them past an implementation task the provisioning is writing (see
-        /// <see cref="RefusesReqTaskPromotionAsImplementedAutomatically"/>), nor a bundle with a request task the person
-        /// cannot see (see <see cref="RefusesBundleBeyondCaller"/>); the auto-forward of a state event is not refused.
+        /// <see cref="RefusesReqTaskPromotionAsImplementedAutomatically"/>), nor change a request task of its bundle or an
+        /// approval the person cannot see (see <see cref="RefusesPromotionBeyondCaller"/>); the auto-forward of a state event
+        /// is not refused.
         /// </summary>
         /// <param name="statefulObject">The request task, holding the target state.</param>
         /// <returns>False if the promotion was refused: nothing was written and the request task holds the state it was read in.</returns>
@@ -461,7 +464,7 @@ namespace FWO.Services.Workflow
             SetReqTaskEnv((WfReqTask)statefulObject);
             if (await RefusesReqTaskPromotionAsImplementedAutomatically(
                 [.. GetBundledRequestTasks(ActReqTask).Where(reqTask => reqTask.Id == ActReqTask.Id || reqTask.StateId < statefulObject.StateId)],
-                statefulObject.StateId) || await RefusesBundleBeyondCaller(ActReqTask, statefulObject.StateId))
+                statefulObject.StateId) || await RefusesPromotionBeyondCaller(ActReqTask, statefulObject.StateId))
             {
                 statefulObject.StateId = readStateId;
                 statefulObject.ResetStateChanged();
@@ -469,6 +472,7 @@ namespace FWO.Services.Workflow
                 ActReqTask.ResetStateChanged();
                 return false;
             }
+            HiddenFollowers hiddenFollowers = await LoadHiddenFollowers(ActReqTask);
             ActReqTask.StateId = statefulObject.StateId;
             ActReqTask.CurrentHandler = statefulObject.CurrentHandler;
             await UpdateActReqTaskState();
@@ -476,26 +480,46 @@ namespace FWO.Services.Workflow
             // to their own approval outcome before deriving the parent ticket.
             StateMatrix reqTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
             await UpdateReqTaskAndApprovalStatesFromTicket(ActReqTask, reqTaskMatrix, ActReqTask.StateId);
-            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler);
+            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, statefulObject.CurrentHandler, hiddenFollowers);
+            await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, ActReqTask.StateId);
             await UpgradeImplTaskStatesToReqTasksInPlanning(GetBundledRequestTasks(ActReqTask));
             await UpdateActTicketStateFromReqTasks();
             return true;
         }
 
-        private async Task PromoteImplementationTask(WfStatefulObject statefulObject)
+        /// <summary>
+        /// Promotes the implementation task into the state set on it; its request task with its bundle, their pending
+        /// approvals and the ticket follow. A person's auto-forward does not change a request task of the bundle or an
+        /// approval the person cannot see (see <see cref="RefusesImplTaskPromotionBeyondCaller"/>); the auto-forward of a
+        /// state event is not refused.
+        /// </summary>
+        /// <param name="statefulObject">The implementation task, holding the target state.</param>
+        /// <returns>False if the promotion was refused: nothing was written and the implementation task holds the state it was read in.</returns>
+        private async Task<bool> PromoteImplementationTask(WfStatefulObject statefulObject)
         {
+            int readStateId = statefulObject.StateChanged() ? statefulObject.ChangedFrom() : statefulObject.StateId;
             SetImplTaskEnv((WfImplTask)statefulObject);
+            bool resolvedReqTask = ActReqTask.Id == ActImplTask.ReqTaskId;
+            if (resolvedReqTask && await RefusesImplTaskPromotionBeyondCaller(ActImplTask, statefulObject.StateId))
+            {
+                statefulObject.StateId = readStateId;
+                statefulObject.ResetStateChanged();
+                ActImplTask.StateId = readStateId;
+                ActImplTask.ResetStateChanged();
+                return false;
+            }
             ActImplTask.StateId = statefulObject.StateId;
             ActImplTask.CurrentHandler = statefulObject.CurrentHandler;
-            if (ActReqTask.Id != ActImplTask.ReqTaskId)
+            if (!resolvedReqTask)
             {
                 // Without its request task the state cannot be cascaded, and deriving the ticket from an unrelated request task would be wrong.
                 Log.WriteWarning(kAutoPromoteLogTitle, $"Request task {ActImplTask.ReqTaskId} of implementation task {ActImplTask.Id} could not be resolved; " +
                     "the request task and ticket states are not updated.");
                 await UpdateActImplTaskState();
-                return;
+                return true;
             }
             await PersistActImplTaskStateAndCascade();
+            return true;
         }
 
         /// <summary>
@@ -757,13 +781,22 @@ namespace FWO.Services.Workflow
 
         private static List<WfApproval> GetApprovalsToUpdate(WfReqTask reqTask, StateMatrix reqTaskMatrix, int newReqTaskState)
         {
+            return GetApprovalsToUpdate(reqTask.Approvals, reqTaskMatrix, newReqTaskState);
+        }
+
+        /// <summary>
+        /// The pending approvals a request task decides implicitly when it moves into the given state: those below it and
+        /// below the end state of the approval, if the approval phase is active.
+        /// </summary>
+        private static List<WfApproval> GetApprovalsToUpdate(IEnumerable<WfApproval> approvals, StateMatrix reqTaskMatrix, int newReqTaskState)
+        {
             bool approvalPhaseActive = reqTaskMatrix.PhaseActive.TryGetValue(WorkflowPhases.approval, out bool active)
                 && active;
             if (!approvalPhaseActive)
             {
                 return [];
             }
-            return reqTask.Approvals
+            return approvals
                 .Where(approval => approval.StateId < reqTaskMatrix.ApprovalLowestEndState
                     && approval.StateId < newReqTaskState).ToList();
         }
@@ -823,16 +856,48 @@ namespace FWO.Services.Workflow
             }
         }
 
+        /// <summary>
+        /// Derives the state of the request task from its implementation tasks and persists it. A request task does not
+        /// finish while the provisioning is still writing one of its implementation tasks, see
+        /// <see cref="FinishesBeforeItsWrittenTask"/>.
+        /// </summary>
         private async Task UpdateReqTaskStateFromImplTasks(WfReqTask reqTask, bool triggerActions = true, WfTicket? storedTicket = null,
             NotificationPlaceholderData? placeholderData = null)
         {
             if (reqTask.ImplementationTasks.Count > 0)
             {
-                reqTask.StateId = ActStateMatrix.getDerivedStateFromSubStates(ImplTaskStatesOf(reqTask, storedTicket));
+                int derivedStateId = ActStateMatrix.getDerivedStateFromSubStates(ImplTaskStatesOf(reqTask, storedTicket));
+                if (FinishesBeforeItsWrittenTask(reqTask, derivedStateId, storedTicket))
+                {
+                    Log.WriteDebug("UpdateReqTaskStateFromImplTasks", $"Request task {reqTask.Id} keeps state {reqTask.StateId} instead of the " +
+                        $"finished state {derivedStateId}: the provisioning is still writing one of its implementation tasks.");
+                }
+                else
+                {
+                    reqTask.StateId = derivedStateId;
+                }
             }
             StateMatrix? reqTaskMatrix = dbAcc != null ? stateMatrixDict.Matrices[reqTask.TaskType] : null;
             await PersistReqTaskState(reqTask, reqTaskMatrix, triggerActions, storedTicket, placeholderData);
             SyncActTicketFromReqTask(reqTask);
+        }
+
+        /// <summary>
+        /// Whether the state derived from the implementation tasks would finish the request task while the provisioning is
+        /// still writing one of them below that state: a matrix may derive a finished state from implementation tasks in work
+        /// (see <see cref="StateMatrix.DerivedStates"/>), e.g. when a person has finished the other tasks. The stored tasks
+        /// decide, as the provisioning may have marked a task since it was loaded.
+        /// </summary>
+        /// <param name="reqTask">Request task with its loaded implementation tasks.</param>
+        /// <param name="derivedStateId">State derived from its implementation tasks.</param>
+        /// <param name="storedTicket">Stored ticket; null to use the loaded implementation tasks only.</param>
+        private bool FinishesBeforeItsWrittenTask(WfReqTask reqTask, int derivedStateId, WfTicket? storedTicket)
+        {
+            StateMatrix reqTaskMatrix = stateMatrixDict.Matrices.TryGetValue(reqTask.TaskType, out StateMatrix? configuredMatrix)
+                ? configuredMatrix
+                : ActStateMatrix;
+            return derivedStateId >= reqTaskMatrix.ImplementationLowestEndState && derivedStateId > reqTask.StateId
+                && StoredImplTasksOf(reqTask, storedTicket).Any(implTask => implTask.StateId < derivedStateId && IsBeingImplementedAutomatically(implTask));
         }
 
         /// <summary>
@@ -865,6 +930,7 @@ namespace FWO.Services.Workflow
         {
             SyncReqTaskStartTime(ActReqTask);
             WfTicket? storedTicket = dbAcc != null ? await dbAcc.LoadPreviousTicket(ActReqTask.TicketId) : null;
+            List<WfReqTask> hiddenFollowers = await HiddenFollowersOf(ActReqTask, storedTicket);
             await UpdateReqTaskStateFromImplTasks(ActReqTask, triggerActions, storedTicket, placeholderData);
 
             List<WfReqTask> bundledTasks = [.. GetBundledRequestTasks(ActReqTask)
@@ -880,6 +946,8 @@ namespace FWO.Services.Workflow
                 await PersistReqTaskState(bundledTask, bundledTaskMatrix, triggerActions, storedTicket, placeholderData);
                 SyncActTicketFromReqTask(bundledTask);
             }
+            // the loaded ones followed above; those the loaded ticket leaves out follow from the stored ticket
+            await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, _ => ActReqTask.StateId, storedTicket, triggerActions, placeholderData);
         }
 
         private List<WfReqTask> GetBundledRequestTasks(WfReqTask reqTask, int? stateId = null)

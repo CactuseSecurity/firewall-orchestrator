@@ -40,8 +40,12 @@ namespace FWO.Services.Workflow
         /// for a user working in the UI and for a user whose action the middleware executes. Jobs without a calling user
         /// move all tasks. Only what the user does directly is narrowed, a promotion or a button: the actions of the state
         /// events following it, e.g. a chain of auto-forwards, move all tasks, as the user cannot see the tasks in states
-        /// of other groups and the chain would otherwise stop there. A bundle of request tasks is moved as a whole, so only if
-        /// the user can see all its request tasks it changes, see <see cref="IsBundleBeyondCaller"/>.
+        /// of other groups and the chain would otherwise stop there; in the UI, which loads only what its user may see, the
+        /// request tasks of a bundle it leaves out follow in their state, see <see cref="HiddenFollowersOf"/>. Nor does the
+        /// user change anything else the user cannot
+        /// see: a bundle of request tasks is moved as a whole, and moving a request task decides its pending approvals, see
+        /// <see cref="ChangesBeyondCaller"/>. Only the request tasks of a bundle without implementation tasks of their own
+        /// follow it also where the user cannot see them, in their state only, see <see cref="HiddenFollowersOf"/>.
         /// </summary>
         private bool PromotesOnlyVisibleTasks => userConfig.ReqVisibilityBased && ActsDirectlyForPerson;
 
@@ -170,19 +174,19 @@ namespace FWO.Services.Workflow
         {
             SetReqTaskEnv(reqTask);
             WfReqTask ticketTask = ActTicket.Tasks.FirstOrDefault(task => task.Id == reqTask.Id) ?? reqTask;
-            int promotedCount;
+            ManualPromotion promotion;
             try
             {
-                promotedCount = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId, false);
+                promotion = await PromoteManuallyImplementedTasks(GetBundledRequestTasks(ticketTask), targetStateId, false);
             }
             catch (Exception exception)
             {
                 DisplayMessageInUi(exception, userConfig.GetText("promote_task"), "", true);
                 return false;
             }
-            if (promotedCount == 0)
+            if (promotion.PromotedCount == 0)
             {
-                ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id);
+                ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id, promotion.NothingPromotedTextKey);
                 return false;
             }
             await UpdateActTicketStateFromReqTasks();
@@ -196,10 +200,10 @@ namespace FWO.Services.Workflow
         {
             // the ticket follows its tasks, so the requested state it may already hold is dropped
             RestoreActTicketReadState(request.ReadStateId);
-            int promotedCount = await PromoteManuallyImplementedTasks([.. ActTicket.Tasks], request.TargetStateId, true, request.Comment);
-            if (promotedCount == 0)
+            ManualPromotion promotion = await PromoteManuallyImplementedTasks([.. ActTicket.Tasks], request.TargetStateId, true, request.Comment);
+            if (promotion.PromotedCount == 0)
             {
-                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+                ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id, promotion.NothingPromotedTextKey);
                 return false;
             }
             await UpdateActTicketStateFromReqTasks();
@@ -213,18 +217,20 @@ namespace FWO.Services.Workflow
         /// provisioning is writing them, is not set to the target state: in the planning phase only the other implementation
         /// tasks are promoted and it follows all of them, see <see cref="PromoteLoadedImplTasks"/>; it counts as left behind.
         /// So does a request task of its bundle without implementation tasks of its own, see <see cref="FollowsItsBundle"/>.
-        /// A request task whose bundle has a request task the user cannot see is not moved at all, see <see cref="IsBundleBeyondCaller"/>.
+        /// A request task that would change a request task of its bundle or an approval the user cannot see is not moved at
+        /// all, see <see cref="ChangesBeyondCaller"/>; the request tasks of its bundle the user cannot see without
+        /// implementation tasks of their own follow it, see <see cref="HiddenFollowersOf"/>.
         /// </summary>
         private async Task<bool> PromoteVisibleTasksAndActTicket(TicketPromotionRequest request)
         {
             List<WfReqTask> visibleTasks = await GetVisibleRequestTasks(ActTicket.Tasks);
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(visibleTasks);
-            // a bundle with a request task the user cannot see is held back as a whole, also through its implementation tasks
-            List<WfReqTask> movableTasks = [.. visibleTasks.Where(reqTask => !IsBundleBeyondCaller(reqTask, request.StoredTicket,
+            // what would change a request task or an approval the user cannot see is held back, also through its implementation tasks
+            List<WfReqTask> movableTasks = [.. visibleTasks.Where(reqTask => !ChangesBeyondCaller(reqTask, request.StoredTicket,
                 task => ReqTaskTargetOf(task, request.TargetStateId), exclusiveVisibilityGroupIds))];
             if (movableTasks.Count == 0 && ActTicket.Tasks.Count > 0)
             {
-                ReportNothingPromotedInActTicket(request);
+                ReportNothingPromotedInActTicket(request, visibleTasks.Count > 0 ? kPromotionBeyondCallerTextKey : kNoTasksToPromoteTextKey);
                 return false;
             }
             HashSet<long> partlyPromotableTaskIds = GetTaskIdsPromotedInPart(request.StoredTicket, movableTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
@@ -236,6 +242,7 @@ namespace FWO.Services.Workflow
                 .Select(reqTask => reqTask.Id)];
             await UpdateRequestTasksFromTicket(targetTicketStateId: request.TargetStateId, approvalComment: request.Comment,
                 storedTicket: request.StoredTicket, requestTasksToUpdate: tasksToPromote);
+            List<WfReqTask> followingTasks = await FollowHiddenBundleTasksOfTicket(tasksToPromote, request.TargetStateId, request.StoredTicket);
             await UpgradeImplTaskStatesToReqTasksInPlanning(tasksToPromote);
             HashSet<long> partlyPromotedTaskIds = await PromoteLoadedImplTasks(partlyPromotableTasks, request.TargetStateId, exclusiveVisibilityGroupIds);
             if (tasksToPromote.Count == 0 && partlyPromotableTasks.Count > 0 && partlyPromotedTaskIds.Count == 0)
@@ -245,7 +252,7 @@ namespace FWO.Services.Workflow
             }
             // a request task whose implementation tasks the user promoted is planned by the user as well
             promotedTaskIds.UnionWith(partlyPromotedTaskIds);
-            bool promoted = await PersistActTicketAfterTaskPromotion(request, tasksToPromote);
+            bool promoted = await PersistActTicketAfterTaskPromotion(request, [.. tasksToPromote, .. followingTasks]);
             // the request tasks are already stored in their new state, even if the ticket state was not
             await RecordPlanner(ActTicket.Tasks.Where(reqTask => promotedTaskIds.Contains(reqTask.Id)));
             return promoted;
@@ -255,10 +262,12 @@ namespace FWO.Services.Workflow
         /// Tells the acting user that no task of the active ticket was promoted, and sets the ticket back to the state it
         /// was read in, as it holds the requested state already.
         /// </summary>
-        private void ReportNothingPromotedInActTicket(TicketPromotionRequest request)
+        /// <param name="request">The promotion.</param>
+        /// <param name="textKey">Text key of the message, see <see cref="ReportNothingToPromote"/>.</param>
+        private void ReportNothingPromotedInActTicket(TicketPromotionRequest request, string textKey = kNoTasksToPromoteTextKey)
         {
             RestoreActTicketReadState(request.ReadStateId);
-            ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id);
+            ReportNothingToPromote(WfObjectScopes.Ticket, ActTicket.Id, textKey);
         }
 
         /// <summary>
@@ -366,68 +375,6 @@ namespace FWO.Services.Workflow
                 .Any(bundledTask => AllImplTasksOf(bundledTask, storedTicket).Any(implTask => implTask.StateId < targetStateOf(bundledTask)));
         }
 
-        /// <summary>
-        /// Whether a promotion by a person may not move the request task, as its bundle has a request task below the target
-        /// state the person cannot see (see <see cref="PromotesOnlyVisibleTasks"/>). A bundle is moved as a whole: moving the
-        /// request task would either move that request task, with its approvals, or leave it behind and split the bundle. A
-        /// request task the loaded ticket leaves out counts as not visible; the stored ticket decides the bundle. Jobs and the
-        /// actions of state events move all tasks, so for them no bundle is held back.
-        /// </summary>
-        /// <param name="reqTask">Loaded request task to promote.</param>
-        /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
-        /// <param name="targetStateOf">Target state of a request task of the bundle.</param>
-        /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow, see <see cref="PrepareVisibilityCheck"/>.</param>
-        private bool IsBundleBeyondCaller(WfReqTask reqTask, WfTicket? storedTicket, Func<WfReqTask, int> targetStateOf,
-            HashSet<int> exclusiveVisibilityGroupIds)
-        {
-            if (!PromotesOnlyVisibleTasks)
-            {
-                return false;
-            }
-            List<WfReqTask> ticketTasks = storedTicket != null && storedTicket.Tasks.Count > 0 ? storedTicket.Tasks : ActTicket.Tasks;
-            return GetBundledRequestTasks(ticketTasks, reqTask, userConfig.ReqConsiderBundling)
-                .Where(bundledTask => bundledTask.Id != reqTask.Id)
-                .Select(bundledTask => (Stored: bundledTask, Loaded: ActTicket.Tasks.FirstOrDefault(task => task.Id == bundledTask.Id)))
-                .Any(bundledTask => (bundledTask.Loaded ?? bundledTask.Stored).StateId < targetStateOf(bundledTask.Loaded ?? bundledTask.Stored)
-                    && (bundledTask.Loaded == null || !IsReqTaskVisibleForPromotion(bundledTask.Loaded, exclusiveVisibilityGroupIds)));
-        }
-
-        /// <summary>
-        /// Whether a promotion by a person may not move the request task with its bundle into the target state, as the bundle
-        /// has a request task the person cannot see below it, see <see cref="IsBundleBeyondCaller"/>. The person is told; a
-        /// stored ticket that cannot be read leaves the decision to the loaded one.
-        /// </summary>
-        /// <param name="reqTask">Loaded request task to promote.</param>
-        /// <param name="targetStateId">Target state of the request task, which its bundle follows.</param>
-        /// <returns>True if the promotion is refused.</returns>
-        private async Task<bool> RefusesBundleBeyondCaller(WfReqTask reqTask, int targetStateId)
-        {
-            if (!PromotesOnlyVisibleTasks || !userConfig.ReqConsiderBundling
-                || string.IsNullOrWhiteSpace(reqTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId)))
-            {
-                return false;
-            }
-            WfTicket? storedTicket = null;
-            try
-            {
-                storedTicket = dbAcc != null ? await dbAcc.LoadPreviousTicket(ActTicket.Id) : null;
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning(kSelectivePromotionLogTitle, $"The bundle of request task {reqTask.Id} is checked with the loaded ticket " +
-                    $"{ActTicket.Id}, as the stored one could not be read: {exception.Message}");
-            }
-            HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(GetBundledRequestTasks(reqTask));
-            if (!IsBundleBeyondCaller(reqTask, storedTicket, _ => targetStateId, exclusiveVisibilityGroupIds))
-            {
-                return false;
-            }
-            Log.WriteInfo(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} is not promoted to state {targetStateId}: its bundle has a " +
-                "request task below it the acting user cannot see.");
-            ReportNothingToPromote(WfObjectScopes.RequestTask, reqTask.Id);
-            return true;
-        }
-
         /// <summary>The stored version of a loaded request task; null if the ticket was not read or the task is not stored.</summary>
         private static WfReqTask? StoredVersion(WfTicket? storedTicket, WfReqTask reqTask)
         {
@@ -489,8 +436,8 @@ namespace FWO.Services.Workflow
         /// implementation tasks, also stored ones the loaded ticket leaves out. Request tasks handed to an external ticket system are left to it. The request task of a
         /// promoted implementation task follows its implementation tasks; the ticket is not updated, the caller lets it
         /// follow once after all tasks. A request task without implementation tasks whose bundle has open ones follows
-        /// them (see <see cref="FollowsItsBundle"/>) instead of being promoted as a whole. A request task whose bundle has a
-        /// request task the user cannot see is not promoted, see <see cref="IsBundleBeyondCaller"/>.
+        /// them (see <see cref="FollowsItsBundle"/>) instead of being promoted as a whole. A request task that would change a
+        /// request task of its bundle or an approval the user cannot see is not promoted, see <see cref="ChangesBeyondCaller"/>.
         /// </summary>
         /// <param name="scopeTasks">Request tasks in the scope of the promotion.</param>
         /// <param name="targetStateId">Target state of the tasks, or of the ticket.</param>
@@ -498,9 +445,10 @@ namespace FWO.Services.Workflow
         /// implementation tasks are promoted into the state the request task follows it into, like in the promotion of the
         /// whole ticket, see <see cref="ReqTaskStateFromTicketState"/>.</param>
         /// <param name="approvalComment">Comment written to approvals decided by the promotion.</param>
-        /// <returns>The number of promoted tasks.</returns>
+        /// <returns>The number of promoted tasks, and whether a request task was held back as it would change what the user
+        /// cannot see.</returns>
         /// <exception cref="InvalidOperationException">The device specific settings could not be resolved; nothing is promoted.</exception>
-        private async Task<int> PromoteManuallyImplementedTasks(List<WfReqTask> scopeTasks, int targetStateId, bool targetIsTicketState,
+        private async Task<ManualPromotion> PromoteManuallyImplementedTasks(List<WfReqTask> scopeTasks, int targetStateId, bool targetIsTicketState,
             string? approvalComment = null)
         {
             ResetImplTaskList();
@@ -515,6 +463,7 @@ namespace FWO.Services.Workflow
             HashSet<int> exclusiveVisibilityGroupIds = await PrepareVisibilityCheck(scopeTasks);
             Func<WfReqTask, int> targetStateOf = reqTask => targetIsTicketState ? ReqTaskTargetOf(reqTask, targetStateId) : targetStateId;
             int promotedCount = 0;
+            bool heldBackBeyondCaller = false;
             foreach (WfReqTask reqTask in scopeTasks.OrderBy(task => task.TaskNumber))
             {
                 if (automatic.ReqTaskIds.Contains(reqTask.Id))
@@ -522,9 +471,10 @@ namespace FWO.Services.Workflow
                     Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} is handed to an external ticket system; it is not promoted.");
                     continue;
                 }
-                if (IsBundleBeyondCaller(reqTask, storedTicket, targetStateOf, exclusiveVisibilityGroupIds))
+                if (ChangesBeyondCaller(reqTask, storedTicket, targetStateOf, exclusiveVisibilityGroupIds))
                 {
-                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} has a request task in its bundle the acting user cannot see; it is not promoted.");
+                    heldBackBeyondCaller = true;
+                    Log.WriteDebug(kSelectivePromotionLogTitle, $"Request task {reqTask.Id} would change a request task of its bundle or an approval the acting user cannot see; it is not promoted.");
                     continue;
                 }
                 bool hasImplTasks = reqTask.ImplementationTasks.Count > 0 || StoredVersion(storedTicket, reqTask)?.ImplementationTasks.Count > 0;
@@ -538,7 +488,16 @@ namespace FWO.Services.Workflow
                     ? await PromoteManualImplTasks(reqTask, automatic.ImplTaskIds, taskTargetStateId, exclusiveVisibilityGroupIds)
                     : await PromoteManualReqTask(reqTask, taskTargetStateId, exclusiveVisibilityGroupIds, approvalComment);
             }
-            return promotedCount;
+            return new(promotedCount, heldBackBeyondCaller);
+        }
+
+        /// <summary>Result of <see cref="PromoteManuallyImplementedTasks"/>.</summary>
+        /// <param name="PromotedCount">Number of promoted tasks.</param>
+        /// <param name="HeldBackBeyondCaller">Whether a request task was held back as it would change what the user cannot see.</param>
+        private readonly record struct ManualPromotion(int PromotedCount, bool HeldBackBeyondCaller)
+        {
+            /// <summary>Text key of the message that nothing was promoted, see <see cref="ReportNothingToPromote"/>.</summary>
+            public string NothingPromotedTextKey => HeldBackBeyondCaller ? kPromotionBeyondCallerTextKey : kNoTasksToPromoteTextKey;
         }
 
         /// <summary>
@@ -672,12 +631,16 @@ namespace FWO.Services.Workflow
         /// a calling user and the actions of a state event, e.g. an auto-forward after an approval, only log it, as the
         /// state change the user made did happen.
         /// </summary>
-        private void ReportNothingToPromote(WfObjectScopes scope, long objectId)
+        /// <param name="scope">Scope of the object to promote.</param>
+        /// <param name="objectId">Id of the object to promote.</param>
+        /// <param name="textKey">Text key of the message: by default that no task visible to the user could be promoted;
+        /// <see cref="kPromotionBeyondCallerTextKey"/> if the promotion would change something the user cannot see.</param>
+        private void ReportNothingToPromote(WfObjectScopes scope, long objectId, string textKey = kNoTasksToPromoteTextKey)
         {
             Log.WriteInfo(kSelectivePromotionLogTitle, $"No task of {scope} {objectId} could be promoted.");
             if (ActsDirectlyForPerson)
             {
-                DisplayMessage(null, userConfig.GetText("promote_ticket"), userConfig.GetText(kNoTasksToPromoteTextKey), false);
+                DisplayMessage(null, userConfig.GetText("promote_ticket"), userConfig.GetText(textKey), false);
             }
         }
     }

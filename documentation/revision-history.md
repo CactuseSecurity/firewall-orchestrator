@@ -29,6 +29,7 @@
 - scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
   - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
   - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again
+- dependencies: update NuGet packages (AngleSharp 1.11.2, Anthropic 13.23.0, MailKit 5.1.1, Markdig 1.8.0, Microsoft.Playwright 1.66.1, MimeKit 5.1.1, ModelContextProtocol.AspNetCore 2.5.0, ModelContextProtocol.Core 2.5.0, OllamaSharp 5.5.7, PuppeteerSharp 26.3.0, Scalar.AspNetCore 3.6.0, SoPro.FancyTable 1.8.1)
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

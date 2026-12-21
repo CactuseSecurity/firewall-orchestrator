@@ -36,16 +36,14 @@
                             </th>
                             @foreach (var destinationZone in GetSortedNetworkzones())
                             {
-                                bool readonlyZone = sourceZone.IsAutoCalculatedUndefinedInternalZone || destinationZone.IsAutoCalculatedUndefinedInternalZone;
                                 bool allowed = sourceZone.CommunicationAllowedTo(destinationZone);
                                 bool allowedInEdit = AddCommunication.Contains((sourceZone, destinationZone));
                                 bool disallowedInEdit = DeleteCommunication.Contains((sourceZone, destinationZone));
 
                                 <td id="@GetMatrixElementId(sourceZone, destinationZone)" @onclick="() => ExecuteCommunicationAction(sourceZone, destinationZone)"
-                                    class="communication-cell @(!readonlyZone && allowedInEdit ? "allowed-in-edit" : "")
-                                    @(!readonlyZone && disallowedInEdit ? "disallowed-in-edit" : "")
-                                    @(!readonlyZone && allowed && !allowedInEdit && !disallowedInEdit ? "allowed" : "disallowed")
-                                    @(readonlyZone ? "readonly" : "")" />
+                                    class="communication-cell @(allowedInEdit ? "allowed-in-edit" : "")
+                                    @(disallowedInEdit ? "disallowed-in-edit" : "")
+                                    @(allowed && !allowedInEdit && !disallowedInEdit ? "allowed" : "disallowed")" />
                             }
                         </tr>
                     }
@@ -74,7 +72,7 @@
 	
     private void ExecuteCommunicationAction(NetworkZone sourceZone, NetworkZone destinationZone)
     {
-        if (EditMode && !sourceZone.IsAutoCalculatedUndefinedInternalZone && !destinationZone.IsAutoCalculatedUndefinedInternalZone)
+        if (EditMode)
         {
             if (AddCommunication.Contains((sourceZone, destinationZone)))
             {
@@ -118,21 +116,23 @@
             {
                 networkZones.Add(internetZone);
             }
+        }
 
-            NetworkZone? undefinedInternalZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedUndefinedInternalZone);
+        NetworkZone? undefinedInternalZone = networkZoneService.NetworkZones.FirstOrDefault(zone => zone.IsAutoCalculatedUndefinedInternalZone);
 
-            if(undefinedInternalZone != null)
+        if(undefinedInternalZone != null)
+        {
+            networkZones.Remove(undefinedInternalZone);
+
+            if(!userConfig.GlobalConfig!.AutoCalculatedZonesAtTheEnd)
             {
-                networkZones.Remove(undefinedInternalZone);
-
-                if(!userConfig.GlobalConfig!.AutoCalculatedZonesAtTheEnd)
-                {
-                    networkZones.Insert(1, undefinedInternalZone);
-                }
-                else
-                {
-                    networkZones.Add(undefinedInternalZone);
-                }
+                // directly behind the internet zone, or first if there is none
+                int undefinedInternalZoneIndex = internetZone != null ? 1 : 0;
+                networkZones.Insert(undefinedInternalZoneIndex, undefinedInternalZone);
+            }
+            else
+            {
+                networkZones.Add(undefinedInternalZone);
             }
         }
 

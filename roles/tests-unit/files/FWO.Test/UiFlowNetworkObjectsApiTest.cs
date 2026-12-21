@@ -22,6 +22,32 @@ namespace FWO.Test
         public List<FlowSyncSkipCauseEntry> SkipCauses { get; set; } = [];
         public bool OfferGlobalManagementForCustomObjects { get; set; }
 
+        /// <summary>
+        /// Naming candidates per naming query of FlowNaming. By default flow object 100 has no name and the leading object
+        /// of the global management gives it one.
+        /// </summary>
+        public Dictionary<string, List<FlowNamingCandidate>> NamingCandidatesByQuery { get; } = new()
+        {
+            [FlowQueries.getFlowNwObjectNamingCandidates] =
+            [
+                new FlowNamingCandidate
+                {
+                    Id = 100,
+                    Name = null,
+                    Mappings = [new() { ManagementId = 20, Name = "Global Object Name", FlowActive = true }]
+                }
+            ]
+        };
+
+        private static readonly HashSet<string> kNamingCandidateQueries =
+        [
+            FlowQueries.getFlowNwObjectNamingCandidates,
+            FlowQueries.getFlowNwGroupNamingCandidates,
+            FlowQueries.getFlowSvcObjectNamingCandidates,
+            FlowQueries.getFlowSvcGroupNamingCandidates,
+            FlowQueries.getFlowTimeObjectNamingCandidates
+        ];
+
         private readonly FlowNwObject flowNwObject = new()
         {
             Id = 100,
@@ -127,6 +153,10 @@ namespace FWO.Test
             if (query == FlowQueries.getFlowTimeObjects)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<FlowTimeObject>());
+            }
+            if (kNamingCandidateQueries.Contains(query))
+            {
+                return Task.FromResult((QueryResponseType)(object)NamingCandidatesByQuery.GetValueOrDefault(query, []));
             }
             if (query == FlowQueries.getFlowCustomObjectCandidates)
             {
@@ -261,6 +291,10 @@ namespace FWO.Test
         public List<string> Queries { get; } = [];
         public List<(long ObjectId, long FlowNwobjId, bool ActiveOnMgm)> MappingCalls { get; } = [];
         public string? FailingQuery { get; set; }
+        /// <summary>Naming candidates per naming query of FlowNaming; a naming query without an entry finds none.</summary>
+        public Dictionary<string, List<FlowNamingCandidate>> NamingCandidatesByQuery { get; } = [];
+        /// <summary>Names written by FlowNaming: mutation, flow object id, new name.</summary>
+        public List<(string Mutation, long Id, string Name)> RenamedFlowObjects { get; } = [];
         private readonly Management customObjectManagement;
 
         private readonly FlowNwObject flowNwObject = new()
@@ -371,6 +405,10 @@ namespace FWO.Test
             if (query == FailingQuery)
             {
                 throw new InvalidOperationException($"Simulated failure for {query}");
+            }
+            if (SimulatedFlowNamingApiConn.AnswerNaming(query, variables, NamingCandidatesByQuery, RenamedFlowObjects) is object namingResult)
+            {
+                return Task.FromResult((QueryResponseType)namingResult);
             }
             if (SimulatedFlowMappings.GetCurrentMappings(query, variables, [customObjectManagement, management]) is List<Management> currentMappings)
             {

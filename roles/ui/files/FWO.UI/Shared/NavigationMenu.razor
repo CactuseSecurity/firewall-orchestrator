@@ -40,19 +40,16 @@
 							</li>
 						</ExecutionModeAuthorizeView>
 					}
-					@if (availableModules.Contains(Module.Workflow))
+					@* without a workflow page the link would lead to the start page, so it is only shown with one *@
+					@if (availableModules.Contains(Module.Workflow) && !string.IsNullOrEmpty(firstWorkflowPage))
 					{
-						@* without a workflow page the link would lead to the start page, so it is only shown with one *@
-						@if (!string.IsNullOrEmpty(firstWorkflowPage))
-						{
-							<ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")">
-								<li class="nav-item px-2">
-									<SectionNavLink class="nav-link" href="@firstWorkflowPage" ActivePath="/request">
-										<span class="@Icons.Workflow"></span> @(userConfig.GetText("workflow"))
-									</SectionNavLink>
-								</li>
-							</ExecutionModeAuthorizeView>
-						}
+						<ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")">
+							<li class="nav-item px-2">
+								<SectionNavLink class="nav-link" href="@firstWorkflowPage" ActivePath="/request">
+									<span class="@Icons.Workflow"></span> @(userConfig.GetText("workflow"))
+								</SectionNavLink>
+							</li>
+						</ExecutionModeAuthorizeView>
 					}
 					@if (availableModules.Contains(Module.Recertification) && userConfig.RecertificationMode == RecertificationMode.RuleByRule)
 					{
@@ -213,30 +210,39 @@
 
             displayedExecutionMode = executionMode;
             firstWorkflowPage = "";
-            try
-            {
-                // a user with admin and other roles may start in a mode without workflow roles, so the state matrix
-                // is only loaded when a mode with workflow roles is selected
-                await LoadWorkflowStateMatrixIfRequired();
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                if (!disposed)
-                {
-                    DisplayMessageInUi(exception, GetTextOrDefault("init_environment"), "", true);
-                }
-            }
-            if (disposed)
+            // a user with admin and other roles may start in a mode without workflow roles, so the state matrix
+            // is only loaded when a mode with workflow roles is selected
+            if (!await TryLoadWorkflowStateMatrix())
             {
                 return;
             }
             ConfigureFirstWorkflowPage();
             StateHasChanged();
         });
+    }
+
+    /// <summary>
+    /// Loads the state matrix if required and shows a failure in the UI.
+    /// </summary>
+    /// <returns>False if the component was disposed in the meantime, true otherwise.</returns>
+    private async Task<bool> TryLoadWorkflowStateMatrix()
+    {
+        try
+        {
+            await LoadWorkflowStateMatrixIfRequired();
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            if (!disposed)
+            {
+                DisplayMessageInUi(exception, GetTextOrDefault("init_environment"), "", true);
+            }
+        }
+        return !disposed;
     }
 
     /// <summary>

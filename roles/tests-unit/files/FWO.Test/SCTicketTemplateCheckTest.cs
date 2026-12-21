@@ -74,11 +74,11 @@ namespace FWO.Test
         [TestCase("", "")]
         [TestCase(kTicketTemplate, "")]
         [TestCase("", kTasksTemplate)]
-        public void TaskTypeWithoutTicketOrTaskText_IsRefused(string ticketTemplate, string tasksTemplate)
+        public async Task TaskTypeWithoutTicketOrTaskText_IsRefused(string ticketTemplate, string tasksTemplate)
         {
             SCTicket ticket = TicketWith(ticketTemplate, tasksTemplate);
 
-            ConfigException? exception = Assert.ThrowsAsync<ConfigException>(() => ticket.CreateRequestString(NetworkGroupCreateTasks(), IpProtos, NamingConvention));
+            ConfigException? exception = await Assert.ThrowsAsync<ConfigException>(() => ticket.CreateRequestString(NetworkGroupCreateTasks(), IpProtos, NamingConvention));
 
             using (Assert.EnterMultipleScope())
             {
@@ -90,11 +90,11 @@ namespace FWO.Test
         /// <summary>SecureChange only modifies groups of network objects; a service group task must not create a ticket without tasks.</summary>
         [TestCase(WfTaskType.group_create)]
         [TestCase(WfTaskType.group_modify)]
-        public void ServiceGroupTask_IsRefused(WfTaskType taskType)
+        public async Task ServiceGroupTask_IsRefused(WfTaskType taskType)
         {
             SCTicket ticket = TicketWith(kTicketTemplate, kTasksTemplate);
 
-            ConfigException? exception = Assert.ThrowsAsync<ConfigException>(() => ticket.CreateRequestString(ServiceGroupTasks(taskType), IpProtos, NamingConvention));
+            ConfigException? exception = await Assert.ThrowsAsync<ConfigException>(() => ticket.CreateRequestString(ServiceGroupTasks(taskType), IpProtos, NamingConvention));
 
             using (Assert.EnterMultipleScope())
             {

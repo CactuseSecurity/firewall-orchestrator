@@ -203,7 +203,7 @@ namespace FWO.Test
             RequestTickets component = new();
             SetMember(component, "TicketId", "not-a-number");
 
-            Assert.DoesNotThrowAsync(async () => await InvokePrivateTask(typeof(RequestTickets), component, "HandleTicketId"));
+            await Assert.DoesNotThrowAsync(async () => await InvokePrivateTask(typeof(RequestTickets), component, "HandleTicketId"));
         }
 
         [Test]

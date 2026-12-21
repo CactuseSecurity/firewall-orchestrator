@@ -181,7 +181,7 @@ namespace FWO.Test
             endpoint.AnswerToken(kFirstToken, kOneHourSeconds);
             using CachedOAuthTokenProvider provider = CreateProvider(endpoint, new OAuthTestClock(kNow));
 
-            Assert.ThrowsAsync<OAuthTokenException>(() => provider.GetAccessTokenAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<OAuthTokenException>(() => provider.GetAccessTokenAsync(CancellationToken.None));
             string token = await provider.GetAccessTokenAsync(CancellationToken.None);
 
             Assert.That(token, Is.EqualTo(kFirstToken));

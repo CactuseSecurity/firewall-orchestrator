@@ -318,13 +318,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildProvisioningWorkList_ManagementsCannotBeLoaded_ProvisionsNothing()
+        public async Task BuildProvisioningWorkList_ManagementsCannotBeLoaded_ProvisionsNothing()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
             api.FailingQuery = DeviceQueries.getManagementHierarchy;
             WfHandler handler = CreateHandler(api);
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => handler.BuildProvisioningWorkList(Ticket(ReqTask(1, 1, kAutomaticManagementId))));
 
             Assert.That(exception?.Message, Is.EqualTo($"The managements could not be loaded; nothing of ticket {kTicketId} is provisioned."));
@@ -453,13 +453,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
+        public async Task BuildProvisioningWorkList_WritesOfTheTicketCannotBeLoaded_ProvisionsNothing()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
             api.FailingQuery = ExtRequestQueries.getSharedRuleWritesOfTicket;
             (WfHandler handler, WfTicket ticket) = SharedRuleWithFinishedFirstTask(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(ticket));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(ticket));
         }
 
         [Test]
@@ -474,23 +474,23 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildProvisioningWorkList_GatewaysOfTheRulesCannotBeLoaded_ProvisionsNothing()
+        public async Task BuildProvisioningWorkList_GatewaysOfTheRulesCannotBeLoaded_ProvisionsNothing()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
             api.FailingQuery = RuleQueries.getRuleEnforcingGateways;
             WfHandler handler = CreateRuleHandler(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(Ticket(RuleDeleteTask(handler))));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(Ticket(RuleDeleteTask(handler))));
         }
 
         [Test]
-        public void BuildProvisioningWorkList_SettingsCannotBeResolved_ProvisionsNothing()
+        public async Task BuildProvisioningWorkList_SettingsCannotBeResolved_ProvisionsNothing()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
             api.FailingQuery = DeviceSpecificSettingsQueries.getNodesByNaturalKeys;
             WfHandler handler = CreateHandler(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(Ticket(ReqTask(1, 1, kExternalManagementId))));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => handler.BuildProvisioningWorkList(Ticket(ReqTask(1, 1, kExternalManagementId))));
         }
 
         [Test]

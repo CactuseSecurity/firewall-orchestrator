@@ -114,12 +114,12 @@ public class PositioningRecipeExecutorTest
     }
 
     [Test]
-    public void Cancellation_IsPropagated()
+    public async Task Cancellation_IsPropagated()
     {
         using CancellationTokenSource source = new();
         source.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await Execute(Leaf("leaf", 1), 0, source.Token));
     }
 

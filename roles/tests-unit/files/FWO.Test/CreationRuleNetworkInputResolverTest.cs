@@ -411,7 +411,7 @@ public class CreationRuleNetworkInputResolverTest
     }
 
     [Test]
-    public void Cancellation_IsPropagatedBeforeWork()
+    public async Task Cancellation_IsPropagatedBeforeWork()
     {
         WfReqTask access = Access(
             [Leaf(ElemFieldType.source, "10.0.0.1", "10.0.0.1")],
@@ -419,7 +419,7 @@ public class CreationRuleNetworkInputResolverTest
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() =>
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
             Resolver().ResolveAsync(access, [access], cancellation.Token));
     }
 

@@ -53,6 +53,17 @@ namespace FWO.Test
             Assert.That(writtenLog.Any(ch => char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format), Is.False);
         }
 
+        [TestCase(null, "\"\"")]
+        [TestCase("", "\"\"")]
+        [TestCase("M\u00FCller & S\u00F6hne  <R&D>", "\"M\u00FCller & S\u00F6hne  <R&D>\"")]
+        [TestCase("a\"b\\c", "\"a\\\"b\\\\c\"")]
+        [TestCase("DMZ \U0001F512", "\"DMZ \\uD83D\\uDD12\"")]
+        [TestCase("a\tb\u00A0c\u200Bd", "\"a\\u0009b\\u00A0c\\u200Bd\"")]
+        public void Quote_EscapesOnlyWhatTheLogWouldChange(string? value, string expectedText)
+        {
+            Assert.That(Log.Quote(value), Is.EqualTo(expectedText));
+        }
+
         [Test]
         public async Task WriteInfo_FailingConsoleWrite_DoesNotBlockLaterLogCalls()
         {

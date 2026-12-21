@@ -2,7 +2,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Names the objects that have no flow object: those that keep a rule out of the flow data, and those of a

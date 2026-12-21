@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Services.Flow;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using NUnit.Framework;
@@ -134,7 +135,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task FlowNetworkObjectsPage_DuplicateSelection_BackfillsNameAndReportsMappingFailure()
+        public async Task FlowNetworkObjectsPage_DuplicateSelection_NamesFlowObjectAndReportsMappingFailure()
         {
             await using BunitContext context = CreateNetworkDuplicateResolverContext(out FlowNetworkObjectsDuplicateResolverApiConn apiConnection);
             IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
@@ -143,17 +144,30 @@ namespace FWO.Test
                 messages.Add((title, exception?.Message ?? message, isError))));
             object duplicateGroup = ((System.Collections.IEnumerable)GetMember(component.Instance, "duplicateGroups")!).Cast<object>().First();
             NetworkObject candidate = ((List<NetworkObject>)GetMember(duplicateGroup, "Objects")!)[0];
+            int managementId = (int)GetMember(duplicateGroup, "ManagementId")!;
+            apiConnection.NamingCandidatesByQuery[FlowQueries.getFlowNwObjectNamingCandidates] =
+            [
+                new FlowNamingCandidate
+                {
+                    Id = 100,
+                    Name = "",
+                    Mappings = [new() { ManagementId = managementId, Name = "Selected network name", FlowActive = true }]
+                }
+            ];
 
             await InvokePageMethod(component, "ResolveDuplicateMapping", candidate);
             Assert.That(apiConnection.Queries, Does.Not.Contain(FlowMutations.upsertFlowNwObjectMapping));
-            await InvokePageMethod(component, "BackfillMissingFlowNwObjectName", "Selected network name");
-            Assert.That(apiConnection.Queries, Does.Not.Contain(FlowMutations.updateFlowNwObject));
+            await InvokePageMethod(component, "UpdateNameAfterDuplicateResolved");
+            Assert.That(apiConnection.RenamedFlowObjects, Is.Empty);
 
             SetMember(component.Instance, "flowNwObjects", new List<FlowNwObject> { new() { Id = 100, Name = "" } });
             await InvokePageMethod(component, "OpenDuplicateResolver", duplicateGroup);
             component.Render();
-            await InvokePageMethod(component, "BackfillMissingFlowNwObjectName", "Selected network name");
-            Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowNwObject));
+            await InvokePageMethod(component, "UpdateNameAfterDuplicateResolved");
+            Assert.That(apiConnection.RenamedFlowObjects, Is.EqualTo(new List<(string, long, string)>
+            {
+                (FlowMutations.updateFlowNwObjects, 100, "Selected network name")
+            }));
             Assert.That(((List<FlowNwObject>)GetMember(component.Instance, "flowNwObjects")!)[0].Name,
                 Is.EqualTo("Selected network name"));
 
@@ -161,6 +175,21 @@ namespace FWO.Test
             await InvokePageMethod(component, "ResolveDuplicateMapping", candidate);
             Assert.That(messages[^1].IsError, Is.True);
             Assert.That(messages[^1].Message, Does.Contain("Simulated failure"));
+        }
+
+        [Test]
+        public async Task FlowNetworkObjectsPage_RenameAfterMakeLeading_UpdatesTheOpenMappingsDialog()
+        {
+            await using BunitContext context = CreateNetworkObjectsContext(out _);
+            IRenderedComponent<SettingsFlowNetworkObjects> component = RenderPage<SettingsFlowNetworkObjects>(context);
+            component.WaitForAssertion(() => Assert.That(GetMember(component.Instance, "flowNwObjects"), Is.Not.Null.And.Not.Empty));
+
+            await InvokePageMethod(component, "OpenCatalogMappings", 100L);
+            FlowRenameChange change = new(FlowNamingKind.NetworkObject, 100, "", "confirmed-name", FlowRenameReason.ChosenByHand, 1);
+            await InvokePageMethod(component, "ApplyFlowObjectRename", change);
+
+            FlowCustomObjectRow? row = (FlowCustomObjectRow?)GetMember(component.Instance, "catalogMappingsRow");
+            Assert.That(row?.Name, Is.EqualTo("confirmed-name"));
         }
 
         [Test]

@@ -306,6 +306,32 @@ namespace FWO.Logging
             return sanitizedText.ToString().Trim();
         }
 
+        /// <summary>
+        /// Writes a value as a JSON string (with quotes) that can be restored from the log: quotes, backslashes and every
+        /// character the log output would drop or replace (<see cref="SanitizeForLogOutput"/>) are escaped, all other
+        /// characters stay readable. Use it for values that must not get lost, e.g. replaced names in the audit log.
+        /// </summary>
+        public static string Quote(string? value)
+        {
+            StringBuilder quotedValue = new("\"");
+            foreach (char currentCharacter in value ?? "")
+            {
+                if (currentCharacter is '"' or '\\')
+                {
+                    quotedValue.Append('\\').Append(currentCharacter);
+                }
+                else if (currentCharacter == ' ' || (!char.IsWhiteSpace(currentCharacter) && IsVisibleLogCharacter(currentCharacter)))
+                {
+                    quotedValue.Append(currentCharacter);
+                }
+                else
+                {
+                    quotedValue.Append(CultureInfo.InvariantCulture, $"\\u{(int)currentCharacter:X4}");
+                }
+            }
+            return quotedValue.Append('"').ToString();
+        }
+
         private static bool IsVisibleLogCharacter(char currentCharacter)
         {
             UnicodeCategory characterCategory = char.GetUnicodeCategory(currentCharacter);

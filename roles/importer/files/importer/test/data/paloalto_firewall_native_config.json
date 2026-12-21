@@ -1,0 +1,88 @@
+{
+  "is_panorama": false,
+  "shared": {
+    "location": "shared",
+    "name": "shared",
+    "addresses": [
+      {"@name": "dns-server", "ip-netmask": "10.0.0.53", "description": "shared DNS"},
+      {"@name": "corp-net6", "ip-netmask": "2001:db8::/64"}
+    ],
+    "address_groups": [],
+    "services": [
+      {"@name": "dns-udp", "protocol": {"udp": {"port": "53"}}}
+    ],
+    "service_groups": [],
+    "zones": [],
+    "rulebases": {}
+  },
+  "scopes": [
+    {
+      "location": "vsys",
+      "name": "vsys1",
+      "addresses": [
+        {"@name": "web-server", "ip-netmask": "10.1.1.10/32", "tag": {"member": ["web"]}},
+        {"@name": "web-net", "ip-netmask": "10.1.1.0/24"},
+        {"@name": "client-range", "ip-range": "10.2.0.1-10.2.0.99"},
+        {"@name": "update-site", "fqdn": "updates.example.com"},
+        {"@name": "odd-mask", "ip-wildcard": "10.0.0.1/0.0.255.0"}
+      ],
+      "address_groups": [
+        {"@name": "web-group", "static": {"member": ["web-server", "web-net", "nested-group"]}},
+        {"@name": "nested-group", "static": {"member": ["dns-server"]}},
+        {"@name": "tagged-web", "dynamic": {"filter": "'web'"}}
+      ],
+      "services": [
+        {"@name": "web-ports", "protocol": {"tcp": {"port": "80,443,8000-8080"}}, "description": "web"},
+        {"@name": "ssh", "protocol": {"tcp": {"port": "22", "source-port": "1024-65535"}}}
+      ],
+      "service_groups": [
+        {"@name": "admin-services", "members": {"member": ["ssh", "dns-udp"]}}
+      ],
+      "zones": [{"@name": "trust"}, {"@name": "untrust"}],
+      "rulebases": {
+        "security": [
+          {
+            "@name": "allow-web",
+            "@uuid": "11111111-1111-1111-1111-111111111111",
+            "from": {"member": ["untrust"]},
+            "to": {"member": ["trust", "dmz"]},
+            "source": {"member": ["any"]},
+            "destination": {"member": ["web-group", "192.0.2.7"]},
+            "source-user": {"member": ["any"]},
+            "application": {"member": ["any"]},
+            "service": {"member": ["web-ports", "service-https"]},
+            "action": "allow",
+            "description": "web access"
+          },
+          {
+            "@name": "apps-default",
+            "@uuid": "22222222-2222-2222-2222-222222222222",
+            "from": {"member": ["trust"]},
+            "to": {"member": ["any"]},
+            "source": {"member": ["client-range"]},
+            "negate-source": "yes",
+            "destination": {"member": ["any"]},
+            "application": {"member": ["ssl", "web-browsing"]},
+            "service": {"member": ["application-default"]},
+            "action": "reset-both",
+            "log-end": "no",
+            "disabled": "yes"
+          },
+          {
+            "@name": "deny-rest",
+            "@uuid": "33333333-3333-3333-3333-333333333333",
+            "from": {"member": ["any"]},
+            "to": {"member": ["any"]},
+            "source": {"member": ["any"]},
+            "destination": {"member": ["unknown-edl"]},
+            "application": {"member": ["any"]},
+            "service": {"member": ["any"]},
+            "action": "deny",
+            "log-start": "yes",
+            "log-end": "no"
+          }
+        ]
+      }
+    }
+  ]
+}

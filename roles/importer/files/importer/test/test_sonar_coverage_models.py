@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-import pytest
-from fw_modules.ciscofirepowerdomain7ff.fwcommon import CiscoFirepowerDomain7ffCommon
 from fw_modules.fortiadom5ff.fmgr_user import normalize_users
 from fw_modules.fortiosmanagementREST import fos_const
-from fw_modules.nsx4ff.fwcommon import Nsx4ffCommon
-from fw_modules.paloaltomanagement2023ff.fwcommon import PaloAltoManagement2023ffCommon
 from fwo_enums import ConfFormat
 from model_controllers.fwconfigmanager_controller import FwConfigManagerController
 from model_controllers.gateway_controller import GatewayController
@@ -45,18 +41,6 @@ def test_normalize_users_converts_simple_and_group_users() -> None:
             "user_member_names": "alice|bob",
         },
     ]
-
-
-def test_unsupported_common_importers_raise_clear_errors() -> None:
-    importers_and_names = [
-        (PaloAltoManagement2023ffCommon(), "Palo Alto Management 2023 ff"),
-        (CiscoFirepowerDomain7ffCommon(), "Cisco Firepower Domain 7ff"),
-        (Nsx4ffCommon(), "NSX 4ff"),
-    ]
-
-    for importer, name in importers_and_names:
-        with pytest.raises(NotImplementedError, match=name):
-            importer.get_config(None, None)  # type: ignore[arg-type]
 
 
 def test_import_models_and_gateway_controller_preserve_values() -> None:

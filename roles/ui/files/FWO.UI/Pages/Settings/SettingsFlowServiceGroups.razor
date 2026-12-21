@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -187,6 +188,8 @@ else
     </ChildContent>
 </FlowDuplicateResolver>
 
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.ServiceGroup" OnRenamed="ApplyFlowObjectRename" />
+
 @code
 {
     [CascadingParameter]
@@ -201,6 +204,7 @@ else
     private FlowCustomObjectRow? catalogMappingsRow;
     private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
+    private FlowLeadingRename? leadingRename;
 
     /// <summary>
     /// Only admins may change flow settings, auditors can only view them.
@@ -314,6 +318,10 @@ else
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow group {mapping.FlowObjectId} not found.");
             await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.ServiceGroup, row, mapping);
+            if (leadingRename != null)
+            {
+                await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
+            }
             await Refresh();
         }
         catch (Exception exception)
@@ -361,7 +369,7 @@ else
                 });
                 UpdateCustomServiceInCatalog(updatedService);
             }
-            await BackfillMissingFlowSvcGroupName(selectedService.Name);
+            await UpdateNameAfterDuplicateResolved();
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowSvcGroups, customServiceManagements);
@@ -471,27 +479,30 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowSvcGroupName(string? selectedName)
+    /// <summary>
+    /// Updates the name of the flow object of the resolved duplicate: a missing name is filled in, and a name taken from
+    /// the previous leading object follows the new one if this management gives the name (<see cref="FlowLeadingRename"/>).
+    /// </summary>
+    private async Task UpdateNameAfterDuplicateResolved()
     {
-        if (SelectedDuplicateGroup == null)
+        if (SelectedDuplicateGroup != null && leadingRename != null)
         {
-            return;
+            await leadingRename.AfterLeadingChangeAsync(SelectedDuplicateGroup.FlowSvcGroupId, SelectedDuplicateGroup.ManagementId);
         }
+    }
 
-        FlowSvcGroup? flowSvcGroup = flowSvcGroups.FirstOrDefault(item => item.Id == SelectedDuplicateGroup.FlowSvcGroupId);
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(flowSvcGroup?.Name, selectedName);
-        if (string.IsNullOrWhiteSpace(resolvedName) || flowSvcGroup == null)
+    /// <summary>
+    /// Shows the new name of a renamed flow object without reloading the page, also in an open "Mappings" dialog.
+    /// </summary>
+    private void ApplyFlowObjectRename(FlowRenameChange change)
+    {
+        FlowSvcGroup? flowSvcGroup = flowSvcGroups.FirstOrDefault(item => item.Id == change.Id);
+        if (flowSvcGroup != null)
         {
-            return;
+            flowSvcGroup.Name = change.NewName;
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            StateHasChanged();
         }
-
-        FlowSvcGroup updatedGroup = await apiConnection.SendQueryAsync<FlowSvcGroup>(FlowMutations.updateFlowSvcGroup, new
-        {
-            svcgroupId = flowSvcGroup.Id,
-            name = resolvedName,
-            showInRequestModule = flowSvcGroup.ShowInRequestModule
-        });
-        ReplaceFlowSvcGroupInCatalog(updatedGroup);
     }
 
     private void ReplaceFlowSvcGroupInCatalog(FlowSvcGroup updatedGroup)

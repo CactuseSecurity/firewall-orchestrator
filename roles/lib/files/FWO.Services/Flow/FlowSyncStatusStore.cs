@@ -2,7 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Logging;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Records when the flow data of a management was last synchronized (flow.sync_status), so that Settings > Flow can

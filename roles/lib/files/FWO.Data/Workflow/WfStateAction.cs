@@ -214,6 +214,38 @@ namespace FWO.Data.Workflow
                 return false;
             }
         }
+
+        /// <summary>
+        /// Reads the task selection of an auto-forward with a fixed target state. Plain state ids, conditional
+        /// parameters and unknown values give <see cref="AutoPromoteTaskSelection.All"/>.
+        /// </summary>
+        /// <param name="externalParams">The serialized action parameters to inspect.</param>
+        /// <returns>The task selection of the action.</returns>
+        public static AutoPromoteTaskSelection GetAutoPromoteTaskSelection(string externalParams)
+        {
+            if (string.IsNullOrWhiteSpace(externalParams) || int.TryParse(externalParams, out _))
+            {
+                return AutoPromoteTaskSelection.All;
+            }
+
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(externalParams);
+                if (document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty(SimpleAutoPromoteParams.kTaskSelectionProperty, out JsonElement value)
+                    && value.ValueKind == JsonValueKind.String
+                    && Enum.TryParse(value.GetString(), true, out AutoPromoteTaskSelection taskSelection)
+                    && Enum.IsDefined(taskSelection))
+                {
+                    return taskSelection;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return AutoPromoteTaskSelection.All;
+            }
+            return AutoPromoteTaskSelection.All;
+        }
     }
 
     public class ConditionalAutoPromoteParams
@@ -279,11 +311,22 @@ namespace FWO.Data.Workflow
 
     public class SimpleAutoPromoteParams
     {
+        /// <summary>Name of the serialized task selection.</summary>
+        public const string kTaskSelectionProperty = "task_selection";
+
         [JsonProperty("to_state_id"), JsonPropertyName("to_state_id")]
         public int ToStateId { get; set; }
 
         [JsonProperty("confirm_ui_message"), JsonPropertyName("confirm_ui_message")]
         public bool ConfirmUiMessage { get; set; }
+
+        /// <summary>
+        /// Tasks of a ticket or request task moved into the target state, see <see cref="AutoPromoteTaskSelection"/>.
+        /// </summary>
+        [Newtonsoft.Json.JsonConverter(typeof(StringEnumConverter))]
+        [System.Text.Json.Serialization.JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonProperty(kTaskSelectionProperty), JsonPropertyName(kTaskSelectionProperty)]
+        public AutoPromoteTaskSelection TaskSelection { get; set; } = AutoPromoteTaskSelection.All;
     }
 
     public class ActionResultStateParams

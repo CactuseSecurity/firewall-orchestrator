@@ -84,11 +84,55 @@ namespace FWO.Services.Workflow
             ActReqTask.Approvals.Add(approval);
         }
 
+        /// <summary>
+        /// Promotes the approval into the state set on it, e.g. by a configured button; the request task follows its approvals.
+        /// </summary>
+        /// <returns>False if the approval was not promoted: its request task was not found, or the promotion was refused as it
+        /// would change something the acting person cannot see (see <see cref="RefusesApprovalBeyondCaller"/>); the approval
+        /// then holds the state it was read in.</returns>
+        private async Task<bool> PromoteApproval(WfApproval approval)
+        {
+            if (!SetReqTaskEnv(approval.TaskId))
+            {
+                return false;
+            }
+
+            int readStateId = approval.StateChanged() ? approval.ChangedFrom() : approval.StateId;
+            await SetApprovalEnv(approval, false);
+            StateMatrix approvalTaskMatrix = stateMatrixDict.Matrices[ActReqTask.TaskType];
+            approval.StateId = approvalTaskMatrix.GetApprovalStateForRequestTask(approval.StateId);
+            if (await TryApproveTask(approval))
+            {
+                return true;
+            }
+            approval.StateId = readStateId;
+            approval.ResetStateChanged();
+            return false;
+        }
+
+        /// <summary>
+        /// Sets the active approval into the state of the given one; the request task follows its approvals, and the ticket
+        /// its request tasks.
+        /// </summary>
+        /// <param name="approval">Approval holding the target state and the comment.</param>
         public async Task ApproveTask(WfStatefulObject approval)
+        {
+            await TryApproveTask(approval);
+        }
+
+        /// <summary>See <see cref="ApproveTask"/>.</summary>
+        /// <returns>False if the approval was refused, see <see cref="RefusesApprovalBeyondCaller"/>.</returns>
+        private async Task<bool> TryApproveTask(WfStatefulObject approval)
         {
             using IDisposable stateChangeCommentScope = BeginStateChangeComment(approval.OptComment());
             try
             {
+                if (await RefusesApprovalBeyondCaller(ActApproval, approval.StateId))
+                {
+                    ApproveReqTaskMode = false;
+                    DisplayApproveMode = false;
+                    return false;
+                }
                 ActApproval.StateId = approval.StateId;
                 if (ActApproval.StateId >= ActStateMatrix.LowestEndState)
                 {
@@ -115,6 +159,7 @@ namespace FWO.Services.Workflow
             {
                 DisplayMessageInUi(exception, userConfig.GetText("save_approval"), "", true);
             }
+            return true;
         }
 
         public async Task AssignApprovalGroup(WfStatefulObject statefulObject)
@@ -189,14 +234,15 @@ namespace FWO.Services.Workflow
             }
             await UpdateActReqTaskState(triggerActions);
 
-            // in the case impl tasks are already existing
+            // in the case impl tasks are already existing; a person writes only those they can see
+            List<WfImplTask> implTasksToFollow = await ImplTasksWritableForCaller(ActReqTask, ActReqTask.ImplementationTasks);
             // Read the stored ticket once instead of once per implementation task: UpdateImplTaskStateInDb
             // loads the full ticket graph when it is not given one, which matters for request tasks
             // spread over many devices.
-            WfTicket? storedTicket = dbAcc != null && ActReqTask.ImplementationTasks.Count > 0
+            WfTicket? storedTicket = dbAcc != null && implTasksToFollow.Count > 0
                 ? await dbAcc.LoadPreviousTicket(ActReqTask.TicketId)
                 : null;
-            foreach (var implTask in ActReqTask.ImplementationTasks)
+            foreach (var implTask in implTasksToFollow)
             {
                 implTask.StateId = ActReqTask.StateId;
                 await PersistImplTaskState(implTask, null, triggerActions, storedTicket);

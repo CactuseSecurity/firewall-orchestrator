@@ -85,7 +85,7 @@ def test_collect_svc_objects_imports_transformed_cpmi_any_object_as_simple_servi
     object_table: dict[str, Any] = {"type": "services-other", "chunks": []}
     service_objects: list[dict[str, Any]] = []
 
-    fwcommon.add_special_objects_to_global_domain(object_table, "services-other", "sid", "https://mgm.invalid/")
+    fwcommon.add_special_objects_to_global_domain(object_table, "services-other", "sid", "https://mgm.invalid/", {})
     cp_service.collect_svc_objects(object_table, service_objects)
 
     any_service = next(service for service in service_objects if service["svc_uid"] == cp_const.any_obj_uid)

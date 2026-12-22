@@ -281,6 +281,37 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GetRoles_DoesNotMatchAnEntryWhoseEscapedCommaImitatesTheMemberDn()
+        {
+            List<string> attackerDns = [@"uid=attacker,ou=users,dc=corp", @"cn=fwo-admins\,ou=fwo,ou=groups,dc=corp"];
+            RecordingLdapClient client = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(
+                    LdapTestSupport.CreateEntry(
+                        "cn=admin,ou=roles,dc=corp",
+                        new LdapAttribute("cn", "admin"),
+                        new LdapAttribute("uniqueMember", "cn=fwo-admins,ou=fwo,ou=groups,dc=corp")))
+            };
+            TestableLdap ldap = new(client)
+            {
+                RoleSearchPath = "ou=roles,dc=corp",
+                SearchUser = "cn=search,dc=corp",
+                SearchUserPwd = kSearchPassword
+            };
+
+            List<string> roles = [];
+            await InvokePrivateAsync(
+                ldap,
+                "SearchAndCollectMemberships",
+                client,
+                "ou=roles,dc=corp",
+                attackerDns,
+                roles, CancellationToken.None);
+
+            Assert.That(roles, Is.Empty);
+        }
+
+        [Test]
         public async Task GetRoles_ReturnsMatchingMembershipsFromSearchResults()
         {
             RecordingLdapClient client = new()

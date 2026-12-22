@@ -70,6 +70,17 @@ namespace FWO.Test
             return new ReportChanges(query, new SimulatedUserConfig(), ReportType.Changes, timeFilter, includeObjects: false);
         }
 
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void APageSizeBelowOneIsRejectedBeforeAnyQuery(int elementsPerFetch)
+        {
+            ChangesPagingApiConnection apiConnection = new([6], new() { [(kImportBeforePeriod, 6, 0)] = 1 });
+            ReportChanges report = CreateReport();
+
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => report.Generate(elementsPerFetch, apiConnection, _ => Task.CompletedTask, CancellationToken.None));
+            Assert.That(apiConnection.FetchedPages, Is.Empty);
+        }
+
         [Test]
         public async Task WithOneImportInThePeriodOnlyTheFirstPageIsFetched()
         {

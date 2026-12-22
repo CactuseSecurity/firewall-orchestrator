@@ -130,8 +130,10 @@
                     ModellingFilter.SelectedOwners = ownerList;
                 }
             }
-            else
+            else if(Initialized)
             {
+                // until the own apps are loaded there is nothing to check against; the report page itself
+                // keeps foreign owners out of the generation in any case
                 NormalizeSelectedOwner();
             }
             if(Initialized && ModellingFilter.SelectedOwner.Id > 0)
@@ -153,17 +155,20 @@
         await LoadOwnerRecerts(newOwner);
     }
 
+    /// <summary>
+    /// Reduces the selection to one of the user's own apps. Without own apps nothing stays selected,
+    /// so that an owner set from elsewhere can never be reported on through this selection.
+    /// </summary>
     private void NormalizeSelectedOwner()
     {
-        List<FwoOwner> selectableOwners = ownerList.Count > 0 ? ownerList : ModellingFilter.SelectedOwners;
-        if(selectableOwners.Count == 0)
+        if(ownerList.Count == 0)
         {
             ModellingFilter.SelectedOwners = [];
         }
         else
         {
-            FwoOwner selectedOwner = selectableOwners.FirstOrDefault(owner => owner.Id == ModellingFilter.SelectedOwner.Id)
-                ?? (InjectedAppId == null ? selectableOwners.First() : selectableOwners.FirstOrDefault(owner => owner.Id == InjectedAppId) ?? selectableOwners.First());
+            FwoOwner selectedOwner = ownerList.FirstOrDefault(owner => owner.Id == ModellingFilter.SelectedOwner.Id)
+                ?? (InjectedAppId == null ? ownerList.First() : ownerList.FirstOrDefault(owner => owner.Id == InjectedAppId) ?? ownerList.First());
             ModellingFilter.SelectedOwners = [selectedOwner];
         }
     }

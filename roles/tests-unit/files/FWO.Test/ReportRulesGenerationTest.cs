@@ -146,6 +146,18 @@ namespace FWO.Test
             return management;
         }
 
+        [TestCase(ReportType.Rules, 0)]
+        [TestCase(ReportType.ResolvedRules, 0)]
+        [TestCase(ReportType.ResolvedRules, -5)]
+        public void APageSizeBelowOneIsRejectedBeforeAnyQuery(ReportType reportType, int elementsPerFetch)
+        {
+            RulesPagingApiConnection apiConnection = new(kElementsPerFetch, kElementsPerFetch, 1);
+            ReportRules report = CreateLegacyReport(reportType);
+
+            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => report.Generate(elementsPerFetch, apiConnection, _ => Task.CompletedTask, CancellationToken.None));
+            Assert.That(apiConnection.FetchedOffsets, Is.Empty);
+        }
+
         [Test]
         public async Task ARulesReportWithoutStandardQueriesPagesThroughTheFullQuery()
         {

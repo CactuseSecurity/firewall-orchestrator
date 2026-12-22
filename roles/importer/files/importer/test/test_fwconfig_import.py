@@ -220,6 +220,34 @@ class TestImportManagementSet:
         consistency_checker.assert_called_once_with()
         config_writer.assert_called_once_with()
 
+    def test_import_config_scopes_the_uid_map_to_each_manager(
+        self, importer: FwConfigImport, service_provider: ServiceProvider
+    ) -> None:
+        super_manager = make_manager(is_super_manager=True)
+        sub_manager_a = make_manager(uid="sub-a")
+        sub_manager_b = make_manager(uid="sub-b")
+        importer.import_state.state.management_map = {super_manager.manager_uid: 1, "sub-a": 2, "sub-b": 3}
+        uid2id_mapper = service_provider.get_uid2id_mapper(importer.import_state.state.import_id)
+        rule_ids_seen: list[int | None] = []
+
+        def import_single(_manager: object) -> None:
+            # each sub-manager sees its own rules and the super manager's, never a sibling's
+            rule_ids_seen.append(uid2id_mapper.rule_uid2id.get("shared-rule"))
+            own_id = importer.import_state.state.mgm_details.current_mgm_id * 100
+            uid2id_mapper.add_rule_mappings([{"rule_uid": "shared-rule", "rule_id": own_id}])
+
+        with (
+            patch.object(FwConfigImport, "import_single_config", side_effect=import_single),
+            patch.object(FwConfigImport, "consistency_check_config_against_db"),
+            patch.object(FwConfigImport, "write_latest_config"),
+        ):
+            for manager in (super_manager, sub_manager_a, sub_manager_b):
+                importer.import_config(service_provider, manager, FwConfigNormalized())
+
+        # the super manager starts empty, both sub-managers fall back to the super manager's rule only
+        assert rule_ids_seen == [None, 100, 100]
+        assert uid2id_mapper.get_rule_id("shared-rule") == 300
+
     @pytest.mark.parametrize("is_super_manager", [True, False])
     def test_import_config_separates_the_uid_mappings_of_the_managers(
         self, importer: FwConfigImport, service_provider: ServiceProvider, is_super_manager: bool

@@ -21,6 +21,7 @@ try:
         JsonDict,
         JsonList,
         apply_ssl_settings,
+        build_policy_label_value,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
@@ -35,6 +36,7 @@ except ModuleNotFoundError:
         JsonDict,
         JsonList,
         apply_ssl_settings,
+        build_policy_label_value,
         login_fwo,
         login_guardicore,
         resolve_fwo_client_identity,
@@ -98,6 +100,7 @@ class RuleBuildResult:
 class AppRoleResolution:
     label_ids: list[str]
     missing_labels: list[str]
+    ambiguous_labels: list[str]
 
 
 def parse_app_ids(value: str) -> list[str]:
@@ -321,30 +324,41 @@ def resolve_approle_labels(
     connection_approles: list[JsonDict],
     approle_id_map: dict[str, list[str]],
 ) -> AppRoleResolution:
+    """
+    Return the Guardicore label ids of the given AppRoles and NetworkAreas of a connection.
+
+    A group is found only by the full label value built from its owner, name and id string (see
+    build_policy_label_value), never by its name or id string alone: these are free text of the modellers and could
+    equal those of another application. Groups without label are listed as missing, groups whose value names more than
+    one label as ambiguous.
+    """
     label_ids: set[str] = set()
     missing_labels: set[str] = set()
+    ambiguous_labels: set[str] = set()
 
     for connection_approle in connection_approles:
         nwgroup = connection_approle.get("nwgroup")
         if not isinstance(nwgroup, dict):
             continue
         nwgroup_dict = cast("JsonDict", nwgroup)
-        id_string = nwgroup_dict.get("id_string")
-        name = nwgroup_dict.get("name")
-
-        matched_label_ids: list[str] | None = None
-        if isinstance(id_string, str) and id_string.strip():
-            matched_label_ids = approle_id_map.get(id_string.strip())
-        if not matched_label_ids and isinstance(name, str) and name.strip():
-            matched_label_ids = approle_id_map.get(name.strip())
-        if matched_label_ids:
+        label_value = build_policy_label_value(nwgroup_dict.get("owner"), nwgroup_dict)
+        matched_label_ids: set[str] = set(approle_id_map.get(label_value, [])) if label_value else set()
+        if len(matched_label_ids) == 1:
             label_ids.update(matched_label_ids)
+        elif matched_label_ids:
+            ambiguous_labels.add(cast("str", label_value))
         else:
-            identifier = format_approle_identifier(name, id_string)
+            identifier = label_value or format_approle_identifier(
+                nwgroup_dict.get("name"), nwgroup_dict.get("id_string")
+            )
             if identifier:
                 missing_labels.add(identifier)
 
-    return AppRoleResolution(label_ids=sorted(label_ids), missing_labels=sorted(missing_labels))
+    return AppRoleResolution(
+        label_ids=sorted(label_ids),
+        missing_labels=sorted(missing_labels),
+        ambiguous_labels=sorted(ambiguous_labels),
+    )
 
 
 def to_guardicore_or_labels(label_ids: list[str]) -> list[dict[str, list[str]]]:
@@ -397,6 +411,17 @@ def build_rule_payload(
         destination_approles,
         approle_id_map,
     )
+
+    source_ambiguous = source_resolution.ambiguous_labels
+    destination_ambiguous = destination_resolution.ambiguous_labels
+    if source_ambiguous or destination_ambiguous:
+        return RuleBuildResult(
+            payloads=[],
+            skip_reason=(
+                "ambiguous Guardicore AppRole/NetworkArea labels (more than one label with this value): "
+                f"source={source_ambiguous}, destination={destination_ambiguous}"
+            ),
+        )
 
     source_missing = source_resolution.missing_labels
     destination_missing = destination_resolution.missing_labels

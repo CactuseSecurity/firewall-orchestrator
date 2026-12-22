@@ -506,6 +506,185 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ChangePasswordOfOwnUserEndsAllOtherSessionsAndKeepsTheCurrentOne()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection, CreatePrincipal(42));
+            UserChangePasswordParameters parameters = CreateParameters(42);
+            parameters.CurrentRefreshToken = "current-session-token";
+
+            ActionResult<string> result = await controller.ChangePassword(parameters);
+
+            string revocationVariables = apiConnection.QueryVariables.Single(call => call.Query == AuthQueries.revokeOtherRefreshTokensOfUser).Variables?.ToString() ?? "";
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Value, Is.Empty);
+                Assert.That(revocationVariables, Does.Contain("userId = 42"));
+                Assert.That(revocationVariables, Does.Contain($"keptTokenHash = {AuthManager.GenerateTokenHash("current-session-token")}"));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeRefreshTokensOfUsers));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordOfOwnUserWithoutCurrentSessionEndsAllSessions()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection, CreatePrincipal(42));
+
+            ActionResult<string> result = await controller.ChangePassword(CreateParameters(42));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Value, Is.Empty);
+                Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.revokeRefreshTokensOfUsers));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeOtherRefreshTokensOfUser));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordByAdminForOtherUserEndsAllSessionsOfThatUser()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection,
+                CreatePrincipal(1, Roles.Admin));
+            UserChangePasswordParameters parameters = CreateParameters(42);
+            parameters.CurrentRefreshToken = "admin-session-token";
+
+            ActionResult<string> result = await controller.ChangePassword(parameters);
+
+            List<int> revokedUserIds = RevokedUserIds(apiConnection);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Value, Is.Empty);
+                Assert.That(revokedUserIds, Is.EqualTo(new List<int> { 42 }));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeOtherRefreshTokensOfUser));
+            });
+        }
+
+        [TestCase(false, 1)]
+        [TestCase(true, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, 2)]
+        public async Task PasswordWriteRetriesOnlyRevocationAndReportsPersistentFailure(bool reset, int failures)
+        {
+            RecordingLdapClient ldap = new();
+            UserControllerTestApiConnection api = new() { Users = [CreateUser(42)], RevocationFailuresRemaining = failures };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, ldap)], api,
+                reset ? PrincipalWithRoles(Roles.Admin) : CreatePrincipal(42));
+            UserChangePasswordParameters parameters = CreateParameters(42);
+            parameters.CurrentRefreshToken = "current-session-token";
+
+            ActionResult<string> result = reset
+                ? await controller.ResetPassword(new UserResetPasswordParameters { UserId = 42, NewPassword = parameters.NewPassword })
+                : await controller.ChangePassword(parameters);
+
+            string mutation = reset ? AuthQueries.revokeRefreshTokensOfUsers : AuthQueries.revokeOtherRefreshTokensOfUser;
+            Assert.Multiple(() =>
+            {
+                Assert.That(ldap.ModifyCalls, Has.Count.EqualTo(1));
+                Assert.That(api.Queries.Count(query => query == mutation), Is.EqualTo(2));
+                Assert.That(api.Queries.Count(query => query == AuthQueries.updateUserPasswordChange), Is.EqualTo(1));
+            });
+            if (failures == 2)
+            {
+                ObjectResult warning = (ObjectResult)result.Result!;
+                Assert.Multiple(() =>
+                {
+                    Assert.That(warning.StatusCode, Is.EqualTo(StatusCodes.Status424FailedDependency));
+                    Assert.That(warning.Value, Does.Contain(reset ? "password was reset" : "password was changed")
+                        .And.Contain("may still be active")
+                        .And.Contain(reset ? "Resetting the password again ends them" : "by resetting the password"));
+                    Assert.That(warning.Value, Does.Not.Contain("current-session-token"));
+                });
+            }
+            else if (reset)
+            {
+                Assert.That(result.Result, Is.TypeOf<OkResult>());
+            }
+            else
+            {
+                Assert.That(result.Value, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task ChangePasswordFailedInLdapEndsNoSession()
+        {
+            RecordingLdapClient ldapClient = new() { ModifyException = new LdapException("modify failed", LdapException.UnwillingToPerform, "") };
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, ldapClient)], apiConnection, CreatePrincipal(42));
+
+            ActionResult<string> result = await controller.ChangePassword(CreateParameters(42));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Value, Is.Not.Empty);
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeRefreshTokensOfUsers));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeOtherRefreshTokensOfUser));
+            });
+        }
+
+        [Test]
+        public async Task ChangePasswordRejectsTooLongCurrentRefreshTokenBeforeUserLookup()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection, CreatePrincipal(42));
+            UserChangePasswordParameters parameters = CreateParameters(42);
+            parameters.CurrentRefreshToken = new string('t', SessionCheckParameters.kMaxRefreshTokenLength + 1);
+
+            ActionResult<string> result = await controller.ChangePassword(parameters);
+
+            BadRequestObjectResult badRequest = (BadRequestObjectResult)result.Result!;
+            ValidationProblemDetails problem = (ValidationProblemDetails)badRequest.Value!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(problem.Errors["currentRefreshToken"], Is.EqualTo(new[] { UserChangePasswordParameters.kCurrentRefreshTokenDescription }));
+                Assert.That(apiConnection.UserQueryCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task ResetPasswordEndsAllSessionsOfTheUser()
+        {
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, new RecordingLdapClient())], apiConnection,
+                PrincipalWithRoles(Roles.Admin));
+
+            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            {
+                UserId = 42,
+                NewPassword = "new-long-enough-password"
+            });
+
+            List<int> revokedUserIds = RevokedUserIds(apiConnection);
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<OkResult>());
+                Assert.That(revokedUserIds, Is.EqualTo(new List<int> { 42 }));
+            });
+        }
+
+        [Test]
+        public async Task ResetPasswordFailedInLdapEndsNoSession()
+        {
+            RecordingLdapClient ldapClient = new() { ModifyException = new LdapException("modify failed", LdapException.UnwillingToPerform, "") };
+            UserControllerTestApiConnection apiConnection = new() { Users = [CreateUser(42)] };
+            UserController controller = CreateController([CreateWritableLdap(kUserLdapId, ldapClient)], apiConnection, PrincipalWithRoles(Roles.Admin));
+
+            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            {
+                UserId = 42,
+                NewPassword = "new-long-enough-password"
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<ObjectResult>());
+                Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.revokeRefreshTokensOfUsers));
+            });
+        }
+
+        [Test]
         public async Task ResetPasswordReturnsOkWithoutWritableLdapOfTheUser()
         {
             UserControllerTestApiConnection apiConnection = new()
@@ -641,7 +820,9 @@ namespace FWO.Test
             });
 
             Assert.That(result.Value, Is.Empty);
-            Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(1));
+            // one write ends the sessions of the user, one records the password change
+            Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(2));
+            Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.revokeRefreshTokensOfUsers));
             Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.updateUserPasswordChange));
             Assert.That(ldapClient.ModifyCalls, Has.Count.EqualTo(1));
         }
@@ -824,7 +1005,9 @@ namespace FWO.Test
             });
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());
-            Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(1));
+            // one write ends the sessions of the user, one records the password change
+            Assert.That(apiConnection.ReturnIdQueryCount, Is.EqualTo(2));
+            Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.revokeRefreshTokensOfUsers));
             Assert.That(apiConnection.Queries, Does.Contain(AuthQueries.updateUserPasswordChange));
             Assert.That(ldapClient.ModifyCalls, Has.Count.EqualTo(1));
         }
@@ -1041,6 +1224,13 @@ namespace FWO.Test
             };
         }
 
+        private static List<int> RevokedUserIds(UserControllerTestApiConnection apiConnection)
+        {
+            object? variables = apiConnection.QueryVariables.Single(call => call.Query == AuthQueries.revokeRefreshTokensOfUsers).Variables;
+            object? userIds = variables?.GetType().GetProperty("userIds")?.GetValue(variables);
+            return userIds is IEnumerable<int> ids ? [.. ids] : [];
+        }
+
         private static ClaimsPrincipal PrincipalWithRoles(params string[] roles)
         {
             List<Claim> claims =
@@ -1071,10 +1261,12 @@ namespace FWO.Test
 
     internal sealed class UserControllerTestApiConnection : SimulatedApiConnection
     {
+        public int RevocationFailuresRemaining { get; set; }
         public int UserQueryCount { get; private set; }
         public int ReturnIdQueryCount { get; private set; }
         public int ReturnIdWrapperQueryCount { get; private set; }
         public List<string> Queries { get; } = [];
+        public List<(string Query, object? Variables)> QueryVariables { get; } = [];
         public string LastVariablesText { get; private set; } = "";
         public UiUser[] Users { get; set; } = [];
         public ReturnIdWrapper AddUserResult { get; set; } = new();
@@ -1082,6 +1274,12 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            QueryVariables.Add((query, variables));
+            if (RevocationFailuresRemaining > 0 && (query == AuthQueries.revokeOtherRefreshTokensOfUser || query == AuthQueries.revokeRefreshTokensOfUsers))
+            {
+                RevocationFailuresRemaining--;
+                throw new HttpRequestException("API unavailable");
+            }
             if (typeof(QueryResponseType) == typeof(UiUser[]))
             {
                 UserQueryCount++;

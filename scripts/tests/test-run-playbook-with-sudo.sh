@@ -109,32 +109,62 @@ assert_case() {
     return 0
 }
 
-# assert_settings_case <name> <expected_rc> <expected_resolved: none|file> <file_state: absent|present|unreadable> <env: unset|set|set_missing>
-# Drives resolve_install_settings with the default path pointed at a temporary file, so the
-# case does not depend on whether this machine happens to have an installed FWO.
+# assert_settings_case <name> <expected_rc> <expected_resolved: none|file> <file_state> <env: unset|set|set_missing>
+# file_state: absent | present | unreadable | group_writable | dir_world_writable |
+#             foreign_owner | legacy_only | linked
+# Drives resolve_install_settings with the default and legacy paths pointed at temporary
+# files, so the case does not depend on whether this machine happens to have an installed
+# FWO. The fixtures belong to the user running the test, which is therefore accepted as
+# owner besides root - except in foreign_owner, which accepts root only.
 assert_settings_case() {
     local name="$1" expected_rc="$2" expected_resolved="$3" file_state="$4" env_state="$5"
-    local dir settings rc resolved
+    local dir settings target legacy trusted_uid rc resolved
 
-    # root reads a 000 file regardless of its mode, so that case cannot be expressed here.
-    if [[ "$file_state" == "unreadable" ]] && [[ "$(id -u)" -eq 0 ]]; then
+    # root reads a 000 file regardless of its mode, and owns the fixtures in foreign_owner
+    if [[ "$file_state" == "unreadable" || "$file_state" == "foreign_owner" ]] && [[ "$(id -u)" -eq 0 ]]; then
         printf 'SKIP  %s (running as root)\n' "$name"
         return 0
     fi
 
     dir="$(mktemp -d)"
+    chmod 755 "$dir"
     settings="$dir/fwo-install-settings.yml"
-    if [[ "$file_state" != "absent" ]]; then
-        printf 'fwo_endpoint_hostname: fwo.example.com\n' >"$settings"
-        if [[ "$file_state" == "unreadable" ]]; then
-            chmod 000 "$settings"
-        fi
-    fi
+    target="$settings"
+    legacy="$dir/legacy/fwo-install-settings.yml"
+    trusted_uid="$(id -u)"
+    case "$file_state" in
+        absent) ;;
+        legacy_only)
+            mkdir -p "$dir/legacy"
+            printf 'fwo_endpoint_hostname: fwo.example.com\n' >"$legacy"
+            ;;
+        linked)
+            mkdir -p "$dir/real"
+            target="$dir/real/settings.yml"
+            printf 'fwo_endpoint_hostname: fwo.example.com\n' >"$target"
+            chmod 755 "$dir/real"
+            chmod 644 "$target"
+            ln -s "$target" "$settings"
+            ;;
+        *)
+            printf 'fwo_endpoint_hostname: fwo.example.com\n' >"$settings"
+            chmod 644 "$settings"
+            ;;
+    esac
+    case "$file_state" in
+        unreadable) chmod 000 "$settings" ;;
+        group_writable) chmod 664 "$settings" ;;
+        dir_world_writable) chmod 777 "$dir" ;;
+        foreign_owner) trusted_uid=0 ;;
+        *) ;; # the other states need no change to the file or its directory
+    esac
 
     resolved="$(
         # shellcheck disable=SC1090
         source "$launcher"
         install_settings_default_file="$settings"
+        install_settings_legacy_file="$legacy"
+        install_settings_trusted_uid="$trusted_uid"
         case "$env_state" in
             set) export FWORCH_LOCAL_SETTINGS="$settings" ;;
             set_missing) export FWORCH_LOCAL_SETTINGS="$dir/not-there.yml" ;;
@@ -149,8 +179,8 @@ assert_settings_case() {
     [[ -n "$resolved" ]] && got="file"
     [[ "$rc" -eq "$expected_rc" ]] || ok=0
     [[ "$got" == "$expected_resolved" ]] || ok=0
-    # A resolved path must be the file itself, never a guess at one.
-    [[ "$got" == "none" || "$resolved" == "$settings" ]] || ok=0
+    # A resolved path must be the real file itself, never a guess at one or a link to it.
+    [[ "$got" == "none" || "$resolved" == "$(realpath "$target")" ]] || ok=0
 
     if [[ "$ok" -eq 1 ]]; then
         printf 'PASS  %s\n' "$name"
@@ -183,6 +213,12 @@ assert_settings_case "settings file at the default path: applied"      0  file  
 assert_settings_case "unreadable settings file rejected"               1  none      unreadable  unset
 assert_settings_case "FWORCH_LOCAL_SETTINGS honoured"                  0  file      present     set
 assert_settings_case "FWORCH_LOCAL_SETTINGS pointing nowhere fails"    1  none      present     set_missing
+assert_settings_case "group writable settings file rejected"           1  none      group_writable      unset
+assert_settings_case "settings below a world writable dir rejected"    1  none      dir_world_writable  unset
+assert_settings_case "settings file not owned by root rejected"        1  none      foreign_owner       unset
+assert_settings_case "untrusted FWORCH_LOCAL_SETTINGS rejected"        1  none      group_writable      set
+assert_settings_case "settings file at the legacy path rejected"       1  none      legacy_only         unset
+assert_settings_case "linked settings file applied by its real path"   0  file      linked              unset
 
 # assert_sudoers_case <name> <expected_rc> <visudo_rc> <expected_file: yes|no>
 # Drives install_temporary_sudoers with stubbed sudo and visudo and a temporary sudoers

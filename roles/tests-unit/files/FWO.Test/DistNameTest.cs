@@ -89,6 +89,49 @@ namespace FWO.Test
             Assert.That(DistName.DnEquals(leftDn, rightDn), Is.True);
         }
 
+        [TestCase(@"cn=a\,ou=b,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase(@"cn=a\2cou=b,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase(@"cn=a\2Cou=b,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase(@"cn=FWO-Admins\,ou=fwo,ou=groups,dc=corp", "cn=FWO-Admins,ou=fwo,ou=groups,dc=corp")]
+        [TestCase(@"cn=a\+sn=b,dc=c", "cn=a+sn=b,dc=c")]
+        [TestCase(@"cn=a\;ou=b,dc=c", "cn=a;ou=b,dc=c")]
+        [TestCase(@"cn=a\3bou=b,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase(@"cn=a\=b,dc=c", "cn=a,b=,dc=c")]
+        [TestCase(@"cn=\ff,dc=c", @"cn=\fe,dc=c")]
+        [TestCase(@"cn=\ff,dc=c", @"cn=\ff,dc=c")]
+        [TestCase(@"dc=c,cn=a\", @"dc=c,cn=a\")]
+        public void DnEquals_KeepsEscapedSeparatorsAndUndecodableDnsApart(string leftDn, string rightDn)
+        {
+            Assert.That(DistName.DnEquals(leftDn, rightDn), Is.False);
+        }
+
+        [TestCase("cn=a, ou=b ,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase("cn=a+sn=b,dc=c", "sn=b+cn=a,dc=c")]
+        [TestCase(@"cn=a\2c b,dc=c", @"cn=a\, b,dc=c")]
+        [TestCase(@"cn=a\2Cb,dc=c", @"cn=A\,B,DC=C")]
+        [TestCase(@"cn=x\ ,dc=c", @"cn=x\20,dc=c")]
+        [TestCase(@"cn=\#x,dc=c", @"cn=\23x,dc=c")]
+        [TestCase("cn=a;ou=b,dc=c", "cn=a,ou=b,dc=c")]
+        [TestCase("AppOwners", "appowners")]
+        public void DnEquals_TreatsEquivalentFormsAsEqual(string leftDn, string rightDn)
+        {
+            Assert.That(DistName.DnEquals(leftDn, rightDn), Is.True);
+            Assert.That(DistName.NormalizeDnForComparison(leftDn), Is.EqualTo(DistName.NormalizeDnForComparison(rightDn)));
+        }
+
+        [Test]
+        public void NormalizeDnForComparison_KeepsUndecodableDnApartFromValidOnes()
+        {
+            string undecodable = DistName.NormalizeDnForComparison(@"cn=\ff,dc=c");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(undecodable, Does.StartWith("\0"));
+                Assert.That(undecodable, Is.Not.EqualTo(DistName.NormalizeDnForComparison(@"cn=\fe,dc=c")));
+                Assert.That(DistName.DnComparer.Equals(@"cn=\ff,dc=c", @"cn=\ff,dc=c"), Is.False);
+            });
+        }
+
         [TestCase(null, null)]
         [TestCase(null, "")]
         [TestCase("", "")]

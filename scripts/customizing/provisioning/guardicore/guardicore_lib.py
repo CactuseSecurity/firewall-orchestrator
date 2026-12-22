@@ -233,3 +233,32 @@ def extract_label_items(payload: Any) -> list[JsonDict]:
                 return [cast("JsonDict", item) for item in candidate_list if isinstance(item, dict)]
         return [payload_dict]
     return []
+
+
+def _non_empty_text(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def build_policy_label_value(owner: Any, nwgroup: JsonDict) -> str | None:
+    """
+    Return the Guardicore label value of a network group: "<owner> (<app id>) - <name> (<id string>)", or
+    "<name> (<id string>)" for a group without owner name and app id. The labels are created with this value, and the
+    rules find them only by it, so that the label of one application cannot be used for another one.
+
+    Returns None for a group without name or id string.
+    """
+    nwgroup_name = _non_empty_text(nwgroup.get("name"))
+    nwgroup_id_string = _non_empty_text(nwgroup.get("id_string"))
+    if nwgroup_name is None or nwgroup_id_string is None:
+        return None
+    group_value = f"{nwgroup_name} ({nwgroup_id_string})"
+    if not isinstance(owner, dict):
+        return group_value
+    owner_dict = cast("JsonDict", owner)
+    owner_name = _non_empty_text(owner_dict.get("name"))
+    owner_app_id = _non_empty_text(owner_dict.get("app_id_external"))
+    if owner_name is None or owner_app_id is None:
+        return group_value
+    return f"{owner_name} ({owner_app_id}) - {group_value}"

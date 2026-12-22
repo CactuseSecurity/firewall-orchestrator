@@ -486,23 +486,23 @@ namespace FWO.Test
         }
 
         [Test]
-        public void EditOwner_NormalizeDnForRoleComparison_NormalizesHexEscapedComma()
+        public void EditOwner_NormalizeDnForRoleComparison_NormalizesHexEscapedCommaToEscapedComma()
         {
             string dnUser = @"CN=Mustermann\2C\20Max,OU=Users,DC=example,DC=com";
 
             string normalized = (string)GetPrivateStaticMethod("NormalizeDnForRoleComparison").Invoke(null, [dnUser])!;
 
-            Assert.That(normalized, Is.EqualTo("cn=mustermann, max,ou=users,dc=example,dc=com"));
+            Assert.That(normalized, Is.EqualTo(@"cn=mustermann\, max,ou=users,dc=example,dc=com"));
         }
 
         [Test]
-        public void EditOwner_NormalizeDnForRoleComparison_LeavesBackslashEscapedCommaUntouched()
+        public void EditOwner_NormalizeDnForRoleComparison_KeepsBackslashEscapedCommaEscaped()
         {
             string dnUser = @"CN=Mustermann\, Max,OU=Users,DC=example,DC=com";
 
             string normalized = (string)GetPrivateStaticMethod("NormalizeDnForRoleComparison").Invoke(null, [dnUser])!;
 
-            Assert.That(normalized, Is.EqualTo("cn=mustermann, max,ou=users,dc=example,dc=com"));
+            Assert.That(normalized, Is.EqualTo(@"cn=mustermann\, max,ou=users,dc=example,dc=com"));
         }
 
         [Test]

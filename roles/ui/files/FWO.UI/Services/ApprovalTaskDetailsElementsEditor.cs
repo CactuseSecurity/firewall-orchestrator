@@ -95,6 +95,14 @@ internal sealed class ApprovalTaskDetailsElementsEditor
 
     internal async Task SaveObjectTaskCore(WfReqTask task)
     {
+        if (!state.ObjectTaskIsExisting && !await ReloadEditingElementsTask())
+        {
+            state.DisplayObjectTaskEditor = false;
+            state.ObjectTaskIsModify = false;
+            state.DisplayElementsEditor = false;
+            await context.RefreshUi();
+            return;
+        }
         if (!state.ObjectTaskIsModify)
         {
             task.Title = task.Elements.FirstOrDefault()?.Name ?? task.Title;
@@ -115,6 +123,23 @@ internal sealed class ApprovalTaskDetailsElementsEditor
         state.DisplayElementsEditor = state.EditingElementsTask != null;
         await context.ResolveMissingZones();
         await context.RefreshUi();
+    }
+
+    /// <summary>
+    /// Reloads the ticket before a new object task is added for the access task being edited, and checks that the
+    /// access task can still be changed in the current phase: the view may be out of date.
+    /// </summary>
+    /// <returns>True if there is no access task being edited or it can still be changed; otherwise false, and the
+    /// access task is no longer being edited.</returns>
+    internal async Task<bool> ReloadEditingElementsTask()
+    {
+        if (state.EditingElementsTask == null)
+        {
+            return true;
+        }
+        state.EditingElementsTask = await context.WfHandler.ReloadReqTaskChangeableInCurrentPhase(
+            state.EditingElementsTask.Id, forDeletion: false);
+        return state.EditingElementsTask != null;
     }
 
     /// <summary>
@@ -202,8 +227,13 @@ internal sealed class ApprovalTaskDetailsElementsEditor
             return;
         }
 
-        context.WfHandler.SetReqTaskEnv(state.PendingObjectTask);
-        await context.WfHandler.ConfDeleteReqTask(allowLockedApprovalUpdate: true);
+        WfReqTask? currentObjectTask = await context.WfHandler.ReloadReqTaskChangeableInCurrentPhase(
+            state.PendingObjectTask.Id, forDeletion: true);
+        if (currentObjectTask != null)
+        {
+            context.WfHandler.SetReqTaskEnv(currentObjectTask);
+            await context.WfHandler.ConfDeleteReqTask(allowLockedApprovalUpdate: true);
+        }
         state.PendingObjectTask = null;
         state.DisplayDeleteObjectTask = false;
         await context.RefreshUi();
@@ -265,7 +295,8 @@ internal sealed class ApprovalTaskDetailsElementsEditor
             await RefreshAccessTasksUsingGroup(activeTask);
         }
         state.EditingElementsTask = null;
-        WfReqTask? formerObjectTask = formerObjectTasks.FirstOrDefault(task => !IsObjectTaskReferenced(task));
+        WfReqTask? formerObjectTask = formerObjectTasks.FirstOrDefault(task =>
+            !IsObjectTaskReferenced(task) && context.WfHandler.CanDeleteReqTaskInCurrentPhase(task));
         if (formerObjectTask != null)
         {
             state.PendingObjectTask = formerObjectTask;

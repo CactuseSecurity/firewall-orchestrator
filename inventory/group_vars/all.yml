@@ -1,5 +1,5 @@
 ### general settings
-product_version: "10.3.1"
+product_version: "10.5.0"
 # IANA names. Empty historical zones inherit the installation zone on upgrade.
 installation_time_zone: ""
 historical_database_time_zone: ""
@@ -63,10 +63,15 @@ fworch_inventory_hosts: >-
 # extra variables, so it outranks everything in this file. Shared by every clone on the
 # host on purpose: two administrators upgrading the same installation from their own
 # repositories would otherwise write different endpoints into fworch.json and have
-# certificates reissued for different names. The path is also hard coded in that script,
-# which cannot read Ansible variables - keep the two in step, and see the script for the
-# FWORCH_LOCAL_SETTINGS override that a relocated fworch_home needs.
-fwo_install_settings_file: "{{ fworch_conf_dir }}/fwo-install-settings.yml"
+# certificates reissued for different names. The paths are also hard coded in that script,
+# which cannot read Ansible variables - keep them in step.
+# The installer runs as root, so the file lives in a root-owned directory of its own and is
+# applied only when it and every directory above it belong to root and are not writable by
+# group or others. Earlier versions read it below fworch_conf_dir, which belongs to the
+# service account; a file left there is refused until an administrator has moved it.
+fwo_install_settings_dir: "/etc/{{ product_name }}-installer"
+fwo_install_settings_file: "{{ fwo_install_settings_dir }}/fwo-install-settings.yml"
+fwo_legacy_install_settings_file: "{{ fworch_conf_dir }}/fwo-install-settings.yml"
 ui_hostname: "{{ fwo_endpoint_hostname or groups['frontends'].0 }}"
 syslog_host: "{{ groups['logserver'].0 }}"
 # Not derived from fwo_endpoint_hostname: this is the inventory host the database tasks

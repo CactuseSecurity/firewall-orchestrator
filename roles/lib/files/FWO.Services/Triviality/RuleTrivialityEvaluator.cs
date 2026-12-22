@@ -83,11 +83,11 @@ namespace FWO.Services.Triviality
         }
 
         /// <summary>
-        /// Evaluates whether an active accept rule has an identical reverse-direction counterpart in the provided index.
+        /// Evaluates whether an active permitting rule has an identical reverse-direction counterpart in the provided index.
         /// </summary>
         public TrivialityCheckResult EvaluateForbidBidirectionalDuplicateCriterion(Rule rule, RuleBidirectionalDuplicateIndex duplicateIndex)
         {
-            if (rule.Disabled || rule.Action != RuleActions.Accept)
+            if (rule.Disabled || !RuleActions.IsPermittingAction(rule.Action))
             {
                 return new()
                 {

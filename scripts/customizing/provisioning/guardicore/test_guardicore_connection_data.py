@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from types import ModuleType
 
+# each of the 4 network group lists of a connection and of its used interface
+EXPECTED_NWGROUP_SELECTIONS = 8
+
 
 def load_module() -> ModuleType:
     module_path = Path(__file__).with_name("guardicore_connection_data.py")
@@ -86,6 +89,7 @@ def test_build_graphql_query_hardcodes_filters_and_uses_appids_variable():
     assert "$appIds" in query
     assert "owner: { app_id_external: { _in: $appIds } }" in query
     assert "id_string" in query
+    assert " ".join(query.split()).count("id_string owner { name app_id_external }") == EXPECTED_NWGROUP_SELECTIONS
     assert variables == {"appIds": ["APP-1"]}
 
 

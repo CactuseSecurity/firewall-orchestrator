@@ -434,6 +434,17 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Determines whether a request task may still be deleted in the current phase: it lies within the actionable
+        /// state range of the phase and has no implementation tasks, which a deletion would remove together with it.
+        /// </summary>
+        /// <param name="reqTask">The request task to evaluate.</param>
+        /// <returns><c>true</c> when the task can be acted on in the current phase and has no implementation tasks; otherwise, <c>false</c>.</returns>
+        public bool CanDeleteReqTaskInCurrentPhase(WfReqTask reqTask)
+        {
+            return CanActOnReqTaskInCurrentPhase(reqTask) && reqTask.ImplementationTasks.Count == 0;
+        }
+
+        /// <summary>
         /// Determines whether an implementation task is within the actionable state range of its current phase.
         /// </summary>
         /// <param name="implTask">The implementation task to evaluate.</param>

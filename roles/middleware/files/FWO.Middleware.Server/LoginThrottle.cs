@@ -23,7 +23,11 @@ namespace FWO.Middleware.Server
         /// <summary>Credentialed login attempts per minute and client address; trusted clients are exempt.</summary>
         public int ClientAttemptsPerMinute { get; init; } = kDefaultClientAttemptsPerMinute;
 
-        /// <summary>Failed logins per minute for one user name from one caller address.</summary>
+        /// <summary>
+        /// Failed logins per minute for one user name from one client address (for logins through the UI the
+        /// address of the end user). All clients together may fail <see cref="LoginThrottle.kUserTotalFailureFactor"/>
+        /// times as often for one user name.
+        /// </summary>
         public int UserFailuresPerMinute { get; init; } = kDefaultUserFailuresPerMinute;
 
         /// <summary>
@@ -99,21 +103,32 @@ namespace FWO.Middleware.Server
     }
 
     /// <summary>
-    /// Rejects credentialed login attempts before they cause LDAP work: per client address, and per user name and
-    /// client address for failed attempts. Anonymous token requests cause no LDAP work and are never limited.
+    /// Rejects credentialed login attempts before they cause LDAP work: per client address, per user name and
+    /// client address for failed attempts, and per user name for the failed attempts of all clients together.
+    /// Anonymous token requests cause no LDAP work and are never limited.
     /// </summary>
     public sealed class LoginThrottle : IDisposable
     {
         private readonly HashSet<IPAddress> trustedClients;
         private readonly PartitionedRateLimiter<string> clientAttempts;
         private readonly PartitionedRateLimiter<string> userFailures;
+        private readonly PartitionedRateLimiter<string> userTotalFailures;
         private readonly int userFailuresPerWindow;
-        // attempts of a user name and client that are still running: each of them may still fail
+        private readonly int userTotalFailuresPerWindow;
+        // attempts that are still running, per user name and client and per user name: each of them may still fail
         private readonly Dictionary<string, int> pendingAttempts = [];
+        private readonly Dictionary<string, int> pendingUserAttempts = [];
         private readonly Lock attemptLock = new();
 
         /// <summary>Retry hint for rejected clients, matching the limiter window.</summary>
         public const int kRetryAfterSeconds = 60;
+
+        /// <summary>
+        /// How many times the failures a user name may have from one client it may have from all clients together.
+        /// The failures are counted per client, so that wrong logins from one address do not lock the user out
+        /// from another one; the total bounds a caller that spreads its guesses over many addresses.
+        /// </summary>
+        public const int kUserTotalFailureFactor = 10;
 
         /// <summary>
         /// Creates the throttle with one-minute windows.
@@ -130,16 +145,20 @@ namespace FWO.Middleware.Server
             clientAttempts = CreateLimiter(settings.ClientAttemptsPerMinute, window);
             userFailures = CreateLimiter(settings.UserFailuresPerMinute, window);
             userFailuresPerWindow = settings.UserFailuresPerMinute;
+            userTotalFailuresPerWindow = (int)Math.Min((long)settings.UserFailuresPerMinute * kUserTotalFailureFactor, int.MaxValue);
+            userTotalFailures = CreateLimiter(userTotalFailuresPerWindow, window);
         }
 
         /// <summary>
-        /// Consumes one attempt of the client and checks the failures of the user, counting the attempts of the user
-        /// that are still running as possible failures: otherwise concurrent attempts would all pass the check before
-        /// the first failure is recorded.
+        /// Consumes one attempt of the client and checks the failures of the user from this client and from all
+        /// clients, counting the attempts of the user that are still running as possible failures: otherwise
+        /// concurrent attempts would all pass the check before the first failure is recorded.
         /// </summary>
         /// <remarks>
-        /// The failures of the user stay keyed by the caller even if it reports another client: a caller on a
-        /// trusted host could otherwise evade the failure limit by reporting a new client address with every guess.
+        /// The failures of the user are keyed by the client the login is for, see <see cref="ResolveClient"/>: for a
+        /// login through the UI that is the end user, so that wrong UI logins from one address cannot lock the user
+        /// out of the UI. A caller on a trusted host that reports a new client address with every guess is bounded
+        /// by the failures of the user from all clients.
         /// </remarks>
         /// <param name="userName">Login name of the attempt; null or empty for anonymous requests.</param>
         /// <param name="caller">Address of the caller as seen after forwarded-header processing.</param>
@@ -151,19 +170,29 @@ namespace FWO.Middleware.Server
             {
                 return new LoginAttempt(this, null);
             }
-            string userKey = UserKey(userName, caller);
             IPAddress? client = ResolveClient(caller, reportedClient);
+            LoginAttemptKeys keys = new(UserKey(userName, client), UserNameKey(userName));
             lock (attemptLock)
             {
-                long availableFailures = userFailures.GetStatistics(userKey)?.CurrentAvailablePermits ?? userFailuresPerWindow;
-                int pending = pendingAttempts.GetValueOrDefault(userKey);
-                if (availableFailures - pending <= 0 || !TryConsumeClientAttempt(client))
+                if (!HasFailuresLeft(userFailures, pendingAttempts, keys.UserClientKey, userFailuresPerWindow)
+                    || !HasFailuresLeft(userTotalFailures, pendingUserAttempts, keys.UserNameKey, userTotalFailuresPerWindow)
+                    || !TryConsumeClientAttempt(client))
                 {
                     return null;
                 }
-                pendingAttempts[userKey] = pending + 1;
+                pendingAttempts[keys.UserClientKey] = pendingAttempts.GetValueOrDefault(keys.UserClientKey) + 1;
+                pendingUserAttempts[keys.UserNameKey] = pendingUserAttempts.GetValueOrDefault(keys.UserNameKey) + 1;
             }
-            return new LoginAttempt(this, userKey);
+            return new LoginAttempt(this, keys);
+        }
+
+        /// <summary>
+        /// Tells whether a key has failures left, counting its running attempts as failures.
+        /// </summary>
+        private static bool HasFailuresLeft(PartitionedRateLimiter<string> failures, Dictionary<string, int> pending, string key, int failuresPerWindow)
+        {
+            long availableFailures = failures.GetStatistics(key)?.CurrentAvailablePermits ?? failuresPerWindow;
+            return availableFailures - pending.GetValueOrDefault(key) > 0;
         }
 
         /// <summary>
@@ -194,29 +223,36 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Records a failed attempt of the user key.
+        /// Records a failed attempt of the user from its client and in the total of the user.
         /// </summary>
-        internal void RecordFailure(string userKey)
+        internal void RecordFailure(LoginAttemptKeys keys)
         {
-            using RateLimitLease lease = userFailures.AttemptAcquire(userKey);
+            using RateLimitLease lease = userFailures.AttemptAcquire(keys.UserClientKey);
+            using RateLimitLease totalLease = userTotalFailures.AttemptAcquire(keys.UserNameKey);
         }
 
         /// <summary>
-        /// Ends a running attempt of the user key.
+        /// Ends a running attempt of the user.
         /// </summary>
-        internal void EndAttempt(string userKey)
+        internal void EndAttempt(LoginAttemptKeys keys)
         {
             lock (attemptLock)
             {
-                int pending = pendingAttempts.GetValueOrDefault(userKey) - 1;
-                if (pending > 0)
-                {
-                    pendingAttempts[userKey] = pending;
-                }
-                else
-                {
-                    pendingAttempts.Remove(userKey);
-                }
+                DecrementPending(pendingAttempts, keys.UserClientKey);
+                DecrementPending(pendingUserAttempts, keys.UserNameKey);
+            }
+        }
+
+        private static void DecrementPending(Dictionary<string, int> pending, string key)
+        {
+            int count = pending.GetValueOrDefault(key) - 1;
+            if (count > 0)
+            {
+                pending[key] = count;
+            }
+            else
+            {
+                pending.Remove(key);
             }
         }
 
@@ -240,6 +276,7 @@ namespace FWO.Middleware.Server
         {
             clientAttempts.Dispose();
             userFailures.Dispose();
+            userTotalFailures.Dispose();
         }
 
         /// <summary>
@@ -255,7 +292,12 @@ namespace FWO.Middleware.Server
 
         private static string UserKey(string userName, IPAddress? client)
         {
-            return $"{userName.Trim().ToLowerInvariant()}|{ClientKey(client)}";
+            return $"{UserNameKey(userName)}|{ClientKey(client)}";
+        }
+
+        private static string UserNameKey(string userName)
+        {
+            return userName.Trim().ToLowerInvariant();
         }
 
         private static PartitionedRateLimiter<string> CreateLimiter(int permitLimit, TimeSpan window)
@@ -272,24 +314,31 @@ namespace FWO.Middleware.Server
     }
 
     /// <summary>
+    /// Keys under which the failures of a login attempt are counted.
+    /// </summary>
+    /// <param name="UserClientKey">User name and client address.</param>
+    /// <param name="UserNameKey">User name alone, for the failures from all clients.</param>
+    internal sealed record LoginAttemptKeys(string UserClientKey, string UserNameKey);
+
+    /// <summary>
     /// A login attempt admitted by the <see cref="LoginThrottle"/>; it counts as a possible failure of its user until
     /// it is disposed. Anonymous attempts are not counted.
     /// </summary>
     public sealed class LoginAttempt : IDisposable
     {
         private readonly LoginThrottle throttle;
-        private readonly string? userKey;
+        private readonly LoginAttemptKeys? userKeys;
         private int ended;
 
         /// <summary>
         /// Creates an admitted attempt.
         /// </summary>
         /// <param name="throttle">The throttle that admitted the attempt.</param>
-        /// <param name="userKey">Key of the user name and client; null for anonymous attempts, which are not counted.</param>
-        internal LoginAttempt(LoginThrottle throttle, string? userKey)
+        /// <param name="userKeys">Keys of the user; null for anonymous attempts, which are not counted.</param>
+        internal LoginAttempt(LoginThrottle throttle, LoginAttemptKeys? userKeys)
         {
             this.throttle = throttle;
-            this.userKey = userKey;
+            this.userKeys = userKeys;
         }
 
         /// <summary>
@@ -297,9 +346,9 @@ namespace FWO.Middleware.Server
         /// </summary>
         public void RecordFailure()
         {
-            if (userKey != null)
+            if (userKeys != null)
             {
-                throttle.RecordFailure(userKey);
+                throttle.RecordFailure(userKeys);
             }
         }
 
@@ -308,9 +357,9 @@ namespace FWO.Middleware.Server
         /// </summary>
         public void Dispose()
         {
-            if (userKey != null && Interlocked.Exchange(ref ended, 1) == 0)
+            if (userKeys != null && Interlocked.Exchange(ref ended, 1) == 0)
             {
-                throttle.EndAttempt(userKey);
+                throttle.EndAttempt(userKeys);
             }
         }
     }

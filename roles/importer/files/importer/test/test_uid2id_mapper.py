@@ -20,11 +20,13 @@ def test_make_local_global_keeps_current_and_outdated_ids() -> None:
     uid_map.set("rb", 2)
 
     uid_map.make_local_global()
+    assert uid_map.get("rb", before_update=True) == 1
     uid_map.set("rb", 7)
 
     assert uid_map.local == {"rb": 7}
     assert uid_map.global_map == {"rb": 2}
-    assert uid_map.get("rb", before_update=True) == 1
+    # the sub-manager's own entry wins over the super manager's, also before the update
+    assert uid_map.get("rb", before_update=True) == 7
     uid_map.clear_local()
     assert uid_map.get("rb") == 2
 

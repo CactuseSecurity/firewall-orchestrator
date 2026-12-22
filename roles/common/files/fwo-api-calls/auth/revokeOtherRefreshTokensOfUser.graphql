@@ -1,0 +1,11 @@
+# GraphQL mutation to revoke all refresh tokens of a local user except the one of the current session,
+# ending all other sessions of the user
+
+mutation revokeOtherRefreshTokensOfUser($userId: Int!, $keptTokenHash: String!, $revokedAt: timestamptz!) {
+    update_refresh_token(
+        where: {user_id: {_eq: $userId}, token_hash: {_neq: $keptTokenHash}, revoked_at: {_is_null: true}},
+        _set: {revoked_at: $revokedAt}
+    ) {
+        affected_rows
+    }
+}

@@ -60,6 +60,40 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckPoint_MdsWithoutDomainWritesIntoGlobal()
+        {
+            // the MDS management itself has no domain in FWO; on the MDS level, objects would land in System Data
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(Context(FirewallVendors.kCheckPointMds));
+            simulation.Handler = request => Ok(request.Resource == "login" ? kCheckPointLogin : "{}");
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(Task(WfTaskType.object_create, Network("h1", "10.0.0.1")));
+
+            JsonNode login = JsonNode.Parse(simulation.Requests[0].Body!)!;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(Resources(simulation), Is.EqualTo(kCheckPointHostCalls));
+                Assert.That(login["domain"]!.GetValue<string>(), Is.EqualTo("Global"));
+            }
+        }
+
+        [Test]
+        public async Task CheckPoint_StandAloneManagementLogsInWithoutDomain()
+        {
+            (FirewallWriter writer, FirewallSimulation simulation, _) = Writer(Context(FirewallVendors.kCheckPointR8x));
+            simulation.Handler = request => Ok(request.Resource == "login" ? kCheckPointLogin : "{}");
+
+            ModifyFirewallResult result = await writer.ModifyFirewall(Task(WfTaskType.object_create, Network("h1", "10.0.0.1")));
+
+            JsonNode login = JsonNode.Parse(simulation.Requests[0].Body!)!;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(login["domain"], Is.Null);
+            }
+        }
+
+        [Test]
         public async Task CheckPoint_InstallsPolicyWhenConfigured()
         {
             GatewayDeviceSpecificSettings settings = new() { FwWriteInstallPolicy = true, FwWriteDeleteObjects = true };

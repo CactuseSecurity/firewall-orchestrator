@@ -364,13 +364,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ExplicitManagementThatDiffersFromGatewayOwnerFailsBeforeManagementOrSettingsRead()
+        public async Task ExplicitManagementThatDiffersFromGatewayOwnerFailsBeforeManagementOrSettingsRead()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = Api();
             WfImplTask task = Task(WfTaskType.group_delete);
             task.ManagementId = kManagementId + 1;
 
-            FirewallWriteException? exception = Assert.ThrowsAsync<FirewallWriteException>(
+            FirewallWriteException? exception = await Assert.ThrowsAsync<FirewallWriteException>(
                 () => new ApiFirewallWriteDataSource(api).LoadContext(task));
 
             using (Assert.EnterMultipleScope())
@@ -382,13 +382,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void MissingGatewayTargetFailsBeforeManagementOrSettingsRead()
+        public async Task MissingGatewayTargetFailsBeforeManagementOrSettingsRead()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = Api();
             WfImplTask task = Task(WfTaskType.group_delete);
             task.DeviceId = kGatewayId + 1;
 
-            FirewallWriteException? exception = Assert.ThrowsAsync<FirewallWriteException>(
+            FirewallWriteException? exception = await Assert.ThrowsAsync<FirewallWriteException>(
                 () => new ApiFirewallWriteDataSource(api).LoadContext(task));
 
             using (Assert.EnterMultipleScope())
@@ -400,13 +400,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void DuplicateGatewayTargetsFailBeforeManagementOrSettingsRead()
+        public async Task DuplicateGatewayTargetsFailBeforeManagementOrSettingsRead()
         {
             InMemoryDeviceSpecificSettingsApiConnection api = Api();
             Device gateway = api.Managements[0].Devices[0];
             api.Managements[0].Devices = [gateway, new Device(gateway)];
 
-            FirewallWriteException? exception = Assert.ThrowsAsync<FirewallWriteException>(
+            FirewallWriteException? exception = await Assert.ThrowsAsync<FirewallWriteException>(
                 () => new ApiFirewallWriteDataSource(api).LoadContext(Task(WfTaskType.group_delete)));
 
             using (Assert.EnterMultipleScope())
@@ -498,7 +498,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void MissingManagementOrForeignGatewayFails()
+        public async Task MissingManagementOrForeignGatewayFails()
         {
             WfImplTask withoutManagement = Task(WfTaskType.group_delete);
             withoutManagement.ManagementId = null;
@@ -513,13 +513,13 @@ namespace FWO.Test
             ApiFirewallWriteDataSource dataSource = new(Api());
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(withoutManagement))?.Error.Kind,
+                Assert.That((await Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(withoutManagement)))?.Error.Kind,
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
-                Assert.That(Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(unknownGatewayWithoutManagement))?.Error.Kind,
+                Assert.That((await Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(unknownGatewayWithoutManagement)))?.Error.Kind,
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
-                Assert.That(Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(unknownManagement))?.Error.Kind,
+                Assert.That((await Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(unknownManagement)))?.Error.Kind,
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
-                Assert.That(Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(foreignGateway))?.Error.Kind,
+                Assert.That((await Assert.ThrowsAsync<FirewallWriteException>(() => dataSource.LoadContext(foreignGateway)))?.Error.Kind,
                     Is.EqualTo(FirewallWriteErrorKind.InvalidTaskData));
             }
         }

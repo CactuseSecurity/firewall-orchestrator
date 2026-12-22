@@ -98,8 +98,8 @@ namespace FWO.Test
                 .ToArray();
             RecordingApiConnection apiConnection = new() { Result = new List<NetworkObject> { group } };
 
-            CollectionLimitExceededException exception = Assert.ThrowsAsync<CollectionLimitExceededException>(async () =>
-                await new WfObjectSearch(apiConnection, new ClaimsPrincipal()).LoadNetworkGroupMembers(kManagementId, group.Id))!;
+            CollectionLimitExceededException exception = (await Assert.ThrowsAsync<CollectionLimitExceededException>(async () =>
+                await new WfObjectSearch(apiConnection, new ClaimsPrincipal()).LoadNetworkGroupMembers(kManagementId, group.Id)))!;
 
             Assert.Multiple(() =>
             {

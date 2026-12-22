@@ -50,6 +50,21 @@ namespace FWO.Data.Workflow
         [JsonProperty("rule_positioning_time"), JsonPropertyName("rule_positioning_time")]
         public DateTime? RulePositioningTime { get; set; }
 
+        /// <summary>Whether the task holds a rule position or the state of its calculation.</summary>
+        public bool HasRulePositioning() => RulePosition != null || RulePositioningStatus != null;
+
+        /// <summary>
+        /// Removes the rule position with the state of its calculation, as for a newly created task, e.g. because the
+        /// position was removed in the database after the gateway or management of the task was changed.
+        /// </summary>
+        public void ClearRulePositioning()
+        {
+            RulePosition = null;
+            RulePositioningStatus = null;
+            RulePositioningFailure = null;
+            RulePositioningAttempts = 0;
+            RulePositioningTime = null;
+        }
 
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }

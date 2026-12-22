@@ -3,7 +3,7 @@ using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Changes the mappings of normalized objects to flow objects in Settings > Flow: maps an object, makes it the

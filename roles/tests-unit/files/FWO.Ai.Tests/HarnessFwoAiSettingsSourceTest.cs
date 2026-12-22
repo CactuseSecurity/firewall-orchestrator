@@ -206,11 +206,11 @@ internal class HarnessFwoAiSettingsSourceTest
     /// Verifies that a failure to read the settings is passed on, so that the current settings stay in effect.
     /// </summary>
     [Test]
-    public void LoadAsync_WhenReadingFails_Throws()
+    public async Task LoadAsync_WhenReadingFails_Throws()
     {
         FakeAiConfigReader reader = new() { Failure = new HttpRequestException("API not reachable") };
 
-        Assert.ThrowsAsync<HttpRequestException>(() => CreateSource(reader).LoadAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => CreateSource(reader).LoadAsync(CancellationToken.None));
     }
 
     /// <summary>

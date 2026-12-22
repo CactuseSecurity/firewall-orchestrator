@@ -279,7 +279,7 @@ internal class HarnessAgentFeatureGateTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, new AgentSettings { ReasonCheckEnabled = true });
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Modeller);
 
-        AgentFeatureDisabledException? exception = Assert.ThrowsAsync<AgentFeatureDisabledException>(
+        AgentFeatureDisabledException? exception = await Assert.ThrowsAsync<AgentFeatureDisabledException>(
             async () => await HarnessTestSetup.RunStreamingAsync(agent, kQuestion));
 
         Assert.That(exception!.Feature, Is.EqualTo(AgentFeature.Chat));
@@ -297,7 +297,7 @@ internal class HarnessAgentFeatureGateTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, new AgentSettings { ReasonCheckEnabled = true });
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Modeller);
 
-        Assert.ThrowsAsync<AgentFeatureDisabledException>(async () => await agent.RunAsync(CreateApprovalAnswerMessages()));
+        await Assert.ThrowsAsync<AgentFeatureDisabledException>(async () => await agent.RunAsync(CreateApprovalAnswerMessages()));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
     }
 
@@ -312,7 +312,7 @@ internal class HarnessAgentFeatureGateTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, new AgentSettings { ChatEnabled = true });
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Modeller);
 
-        AgentFeatureDisabledException? exception = Assert.ThrowsAsync<AgentFeatureDisabledException>(async () =>
+        AgentFeatureDisabledException? exception = await Assert.ThrowsAsync<AgentFeatureDisabledException>(async () =>
             await agent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(HarnessTestSetup.kConnectionPrompt, kReasonArguments)));
 
         Assert.That(exception!.Feature, Is.EqualTo(AgentFeature.ReasonCheck));
@@ -335,7 +335,7 @@ internal class HarnessAgentFeatureGateTest
 
         Assert.That(response.Text, Is.EqualTo(kAnswer));
         Assert.That(chatClient.ReceivedMessages.Single().Single().Text, Does.Contain(kReason));
-        Assert.ThrowsAsync<AgentFeatureDisabledException>(async () =>
+        await Assert.ThrowsAsync<AgentFeatureDisabledException>(async () =>
             await agent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(HarnessTestSetup.kAccessRequestPrompt, kReasonArguments)));
         Assert.That(chatClient.ReceivedMessages, Has.Count.EqualTo(1));
     }
@@ -351,7 +351,7 @@ internal class HarnessAgentFeatureGateTest
         ScriptedChatClient chatClient = new ScriptedChatClient().RespondWithText(kAnswer);
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, new AgentSettings { ChatEnabled = true, ChatRoles = kAdminRoles });
 
-        AgentFeatureNotPermittedException? exception = Assert.ThrowsAsync<AgentFeatureNotPermittedException>(
+        AgentFeatureNotPermittedException? exception = await Assert.ThrowsAsync<AgentFeatureNotPermittedException>(
             async () => await HarnessTestSetup.RunStreamingAsync(HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter), kQuestion));
         Assert.That(exception!.Feature, Is.EqualTo(AgentFeature.Chat));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -373,7 +373,7 @@ internal class HarnessAgentFeatureGateTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, agentSettings);
         FwoUserAgent reporterAgent = HarnessTestSetup.CreateUserAgent(factory, Roles.Reporter);
 
-        AgentFeatureNotPermittedException? exception = Assert.ThrowsAsync<AgentFeatureNotPermittedException>(async () =>
+        AgentFeatureNotPermittedException? exception = await Assert.ThrowsAsync<AgentFeatureNotPermittedException>(async () =>
             await reporterAgent.RunAsync(kNoMessages, options: HarnessTestSetup.CreatePromptRunOptions(HarnessTestSetup.kConnectionPrompt, kReasonArguments)));
         Assert.That(exception!.Feature, Is.EqualTo(AgentFeature.ReasonCheck));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -398,7 +398,7 @@ internal class HarnessAgentFeatureGateTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient, new AgentSettings { ReasonCheckEnabled = true });
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, Roles.Modeller);
 
-        Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(kConversationWithoutNewText,
+        await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(kConversationWithoutNewText,
             options: HarnessTestSetup.CreatePromptRunOptions(HarnessTestSetup.kConnectionPrompt, kReasonArguments)));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
     }

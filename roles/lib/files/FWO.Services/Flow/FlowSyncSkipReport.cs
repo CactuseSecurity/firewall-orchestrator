@@ -1,7 +1,7 @@
 using FWO.Data;
 using FWO.Data.Flow;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Collects, per management, which objects keep which rules out of the flow data, and turns this into log lines,

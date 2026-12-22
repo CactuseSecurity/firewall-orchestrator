@@ -1,10 +1,12 @@
 @page "/settings/flows/general"
 
+@using BlazorTable
 @using FWO.Api.Client.Queries
 @using FWO.Config.Api
 @using FWO.Config.Api.Data
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -54,7 +56,7 @@
                     }
                     @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
                 </button>
-                <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRecalculateConfirm">@(DisplayService.DisplayButton(userConfig, "recalculate_flow_names", Icons.Refresh))</button>
+                <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed)" @onclick="OpenRenamePreview">@(DisplayService.DisplayButton(userConfig, "rename_flow_objects", Icons.Edit))</button>
             </div>
             @if (NamingManagementRankingChanged)
             {
@@ -146,8 +148,55 @@
     </div>
 </div>
 
-<Confirm @bind-Display="RecalculateConfirmMode" PerformAction="RecalculateFlowNames" Title="@(userConfig.GetText("recalculate_flow_names"))"
-         Message="@(userConfig.GetText("recalculate_flow_names_confirm"))" />
+<PopUp Title="@(userConfig.GetText("rename_flow_objects"))" Show="@(renamePlan != null)" Size=PopupSize.Large OnClose="CloseRenamePreview">
+    <Body>
+        @if (renamePlan != null)
+        {
+            <p>@(userConfig.GetText("U5341"))</p>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" id="flowRenameSoft" name="flowRenameMode" checked="@(renameMode == FlowRenameMode.Soft)"
+                       @onchange="() => SelectRenameMode(FlowRenameMode.Soft)" />
+                <label class="form-check-label" for="flowRenameSoft">@(FormatRenameModeLabel("flow_rename_soft", FlowRenameMode.Soft))</label>
+            </div>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" id="flowRenameHard" name="flowRenameMode" checked="@(renameMode == FlowRenameMode.Hard)"
+                       @onchange="() => SelectRenameMode(FlowRenameMode.Hard)" />
+                <label class="form-check-label" for="flowRenameHard">@(FormatRenameModeLabel("flow_rename_hard", FlowRenameMode.Hard))</label>
+            </div>
+            @if (selectedRenameChanges.Count > 0)
+            {
+                <Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header"
+                       TableItem="FlowRenameChange"
+                       Items="selectedRenameChanges"
+                       PageSize="10">
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("object_type"))" Field="@(change => change.Kind)" Sortable="true" Filterable="false" Context="change">
+                        <Template>@(userConfig.GetText(GetKindTextKey(change.Kind)))</Template>
+                    </Column>
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("old_name"))" Field="@(change => change.OldName)" Sortable="true" Filterable="true" Context="change">
+                        <Template>@(string.IsNullOrWhiteSpace(change.OldName) ? "-" : change.OldName)</Template>
+                    </Column>
+                    <Column TableItem="FlowRenameChange" Title="@(userConfig.GetText("new_name"))" Field="@(change => change.NewName)" Sortable="true" Filterable="true" />
+                    <Pager ShowPageNumber="true" ShowTotalCount="true" />
+                </Table>
+            }
+            else
+            {
+                <div class="text-muted small">@(userConfig.GetText("U5342"))</div>
+            }
+        }
+    </Body>
+    <Footer>
+        <div class="btn-group">
+            <button type="button" class="btn btn-sm btn-warning" disabled="@(workInProgress || !WriteAllowed || selectedRenameChanges.Count == 0)" @onclick="RequestRename">
+                @(DisplayService.DisplayButton(userConfig, "rename_flow_objects", Icons.Edit))
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseRenamePreview">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>
+        </div>
+    </Footer>
+</PopUp>
+
+<Confirm @bind-Display="HardRenameConfirmMode" PerformAction="ApplyRenames" Title="@(userConfig.GetText("rename_flow_objects"))"
+         Message="@(FormatCount("U5343", selectedRenameChanges.Count))" />
 
 <Confirm @bind-Display="ResetFlowDbConfirmMode" PerformAction="ResetFlowDb" Title="@(userConfig.GetText("reset_flow_db"))"
          Message="@(userConfig.GetText("reset_flow_db_confirm"))" />
@@ -159,17 +208,8 @@
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
-    private List<FlowNwObject> flowNwObjects = [];
-    private List<FlowNwGroup> flowNwGroups = [];
-    private List<FlowSvcObject> flowSvcObjects = [];
-    private List<FlowSvcGroup> flowSvcGroups = [];
-    private List<FlowTimeObject> flowTimeObjects = [];
     private List<Management> selectableManagements = [];
     private List<Management> namingManagementRanking = [];
-    private List<Management> namingNetworkObjectManagements = [];
-    private List<Management> namingNetworkGroupManagements = [];
-    private List<Management> namingServiceManagements = [];
-    private List<Management> namingTimeManagements = [];
     private List<FlowZoneGroupPattern> zoneGroupPatterns = [];
     private ConfigData? configData;
     private bool workInProgress = false;
@@ -178,13 +218,26 @@
     /// Only admins may change flow settings, auditors can only view them.
     /// </summary>
     private bool WriteAllowed => userConfig.CanUseAnyRole(Roles.Admin);
-    private bool RecalculateConfirmMode = false;
+    private bool HardRenameConfirmMode = false;
+    private FlowRenamePlan? renamePlan;
+    private FlowRenameMode renameMode = FlowRenameMode.Soft;
+    private List<FlowRenameChange> selectedRenameChanges = [];
+    private const string kRenameTrigger = "Settings > Flow > General";
     private bool ResetFlowDbConfirmMode = false;
 
     private static readonly List<FlowZoneNameMatchType> ZoneNameMatchTypes = [.. Enum.GetValues<FlowZoneNameMatchType>()];
 
-    /// <summary>Management order as last loaded from or saved to the configuration.</summary>
+    /// <summary>
+    /// Management order as last loaded from or saved to the configuration, including the managements that are not in the
+    /// stored ranking and follow by id.
+    /// </summary>
     private List<int> savedNamingManagementRanking = [];
+
+    /// <summary>
+    /// True from saving a changed ranking until its renames were computed or applied, so that "Save" still opens the
+    /// rename dialog if a step after saving the ranking failed.
+    /// </summary>
+    private bool renamePreviewPending = false;
 
     /// <summary>True if the order shown differs from the stored one, so it is lost unless saved.</summary>
     private bool NamingManagementRankingChanged => !GetNamingManagementRankingIds().SequenceEqual(savedNamingManagementRanking);
@@ -211,12 +264,6 @@
             selectableManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowSelectableManagements);
             InitializeNamingManagementRanking();
             InitializeZoneGroupPatterns();
-            flowNwObjects = await apiConnection.SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowNwObjectCatalog);
-            flowNwGroups = await apiConnection.SendQueryAsync<List<FlowNwGroup>>(FlowQueries.getFlowAddressGroups) ?? [];
-            flowSvcObjects = await apiConnection.SendQueryAsync<List<FlowSvcObject>>(FlowQueries.getFlowServiceObjects) ?? [];
-            flowSvcGroups = await apiConnection.SendQueryAsync<List<FlowSvcGroup>>(FlowQueries.getFlowServiceGroups) ?? [];
-            flowTimeObjects = await apiConnection.SendQueryAsync<List<FlowTimeObject>>(FlowQueries.getFlowTimeObjects) ?? [];
-            await LoadNamingCandidateManagements(forceReload: true);
 
             workInProgress = false;
         }
@@ -242,10 +289,13 @@
             StateHasChanged();
 
             await SaveNamingManagementRankingAsync();
-            List<int> preferredManagementRanking = GetNamingManagementRankingIds();
-            await BackfillMissingNamesAsync(preferredManagementRanking);
+            FlowNamingResult result = await new FlowNaming(apiConnection).ApplyNamesAsync(GetNamingManagementRankingIds());
 
-            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), userConfig.GetText("U5301"), false);
+            DisplayMessageInUi(null, userConfig.GetText("flow_naming"), $"{userConfig.GetText("U5301")} {FormatCount("U5338", result.UpdatedCount)}", false);
+            if (renamePreviewPending)
+            {
+                await LoadRenamePlan(onlyIfNamesChange: true);
+            }
             workInProgress = false;
         }
         catch (Exception exception)
@@ -257,6 +307,9 @@
         StateHasChanged();
     }
 
+    /// <summary>
+    /// Saves the ranking shown on the page. If it differs from the order that applied so far, its renames are pending.
+    /// </summary>
     private async Task SaveNamingManagementRankingAsync()
     {
         if (configData == null)
@@ -264,22 +317,21 @@
             return;
         }
 
-        List<int> preferredManagementRanking = GetNamingManagementRankingIds();
-        configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(preferredManagementRanking);
+        bool rankingChanged = NamingManagementRankingChanged;
+        List<int> newRanking = GetNamingManagementRankingIds();
+        configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(newRanking);
         await globalConfig.WriteToDatabase(configData, apiConnection);
-        savedNamingManagementRanking = preferredManagementRanking;
+        savedNamingManagementRanking = newRanking;
+        renamePreviewPending |= rankingChanged;
     }
 
+    /// <summary>
+    /// Shows the saved ranking, followed by the other managements by id. Without a saved ranking this is the order by id,
+    /// which the flow sync uses as well.
+    /// </summary>
     private void InitializeNamingManagementRanking()
     {
-        if (configData == null)
-        {
-            namingManagementRanking = [.. selectableManagements];
-            savedNamingManagementRanking = GetNamingManagementRankingIds();
-            return;
-        }
-
-        List<int> preferredManagementRanking = FlowNamingHelper.ParseManagementRanking(configData.FlowNamingSourceManagementRanking);
+        List<int> preferredManagementRanking = FlowNamingHelper.ParseManagementRanking(configData?.FlowNamingSourceManagementRanking);
         List<int> normalizedRanking = FlowNamingHelper.NormalizeManagementRanking(
             preferredManagementRanking,
             selectableManagements.Select(management => management.Id));
@@ -292,40 +344,114 @@
         savedNamingManagementRanking = GetNamingManagementRankingIds();
     }
 
+    private string FormatCount(string textKey, int count)
+    {
+        return userConfig.GetText(textKey).Replace("@@COUNT@@", count.ToString());
+    }
+
     private List<int> GetNamingManagementRankingIds()
     {
         return [.. namingManagementRanking.Select(management => management.Id)];
     }
 
-    private void OpenRecalculateConfirm()
-    {
-        RecalculateConfirmMode = true;
-    }
-
-    private async Task RecalculateFlowNames()
+    private async Task OpenRenamePreview()
     {
         try
         {
-            if (configData == null)
-            {
-                return;
-            }
-
-            await SaveNamingManagementRankingAsync();
-            RecalculateConfirmMode = false;
             workInProgress = true;
             StateHasChanged();
-
-            List<int> preferredManagementRanking = FlowNamingHelper.ParseManagementRanking(configData.FlowNamingSourceManagementRanking);
-            await RecalculateNamesAsync(preferredManagementRanking);
-
+            await LoadRenamePlan(onlyIfNamesChange: false);
             workInProgress = false;
-            await Refresh();
         }
         catch (Exception exception)
         {
             workInProgress = false;
-            DisplayMessageInUi(exception, userConfig.GetText("recalculate_flow_names"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("rename_flow_objects"), "", true);
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Computes the renames of the ranking shown on the page and opens the dialog, which lists them per mode.
+    /// </summary>
+    /// <param name="onlyIfNamesChange">True after saving: open the dialog only if a mode would rename anything.</param>
+    private async Task LoadRenamePlan(bool onlyIfNamesChange)
+    {
+        FlowRenamePlan plan = await new FlowNaming(apiConnection).PlanRenamesAsync(GetNamingManagementRankingIds());
+        renamePreviewPending = false;
+        if (onlyIfNamesChange && plan.ChangesFor(FlowRenameMode.Hard).Count == 0)
+        {
+            return;
+        }
+        renamePlan = plan;
+        SelectRenameMode(FlowRenameMode.Soft);
+    }
+
+    private void SelectRenameMode(FlowRenameMode mode)
+    {
+        renameMode = mode;
+        selectedRenameChanges = renamePlan?.ChangesFor(mode) ?? [];
+    }
+
+    private string FormatRenameModeLabel(string textKey, FlowRenameMode mode)
+    {
+        return FormatCount(textKey, renamePlan?.ChangesFor(mode).Count ?? 0);
+    }
+
+    private static string GetKindTextKey(FlowNamingKind kind)
+    {
+        return kind switch
+        {
+            FlowNamingKind.NetworkObject => "network_object",
+            FlowNamingKind.NetworkGroup => "network_group",
+            FlowNamingKind.ServiceObject => "service",
+            FlowNamingKind.ServiceGroup => "service_group",
+            _ => "time_object"
+        };
+    }
+
+    private void CloseRenamePreview()
+    {
+        renamePlan = null;
+        selectedRenameChanges = [];
+    }
+
+    /// <summary>
+    /// A soft rename starts right away; a hard rename, which also replaces names chosen by hand, asks first.
+    /// </summary>
+    private async Task RequestRename()
+    {
+        if (renameMode == FlowRenameMode.Hard)
+        {
+            HardRenameConfirmMode = true;
+            return;
+        }
+        await ApplyRenames();
+    }
+
+    private async Task ApplyRenames()
+    {
+        try
+        {
+            HardRenameConfirmMode = false;
+            workInProgress = true;
+            StateHasChanged();
+
+            await SaveNamingManagementRankingAsync();
+            string trigger = $"{renameMode.ToString().ToLowerInvariant()} rename in {kRenameTrigger}";
+            int renamedCount = await new FlowNaming(apiConnection).ApplyChangesAsync(selectedRenameChanges,
+                new FlowRenameAudit(trigger, userConfig.User.Name, userConfig.User.Dn));
+            renamePreviewPending = false;
+            CloseRenamePreview();
+
+            workInProgress = false;
+            DisplayMessageInUi(null, userConfig.GetText("rename_flow_objects"), FormatCount("U5338", renamedCount), false);
+        }
+        catch (Exception exception)
+        {
+            workInProgress = false;
+            DisplayMessageInUi(exception, userConfig.GetText("rename_flow_objects"), "", true);
         }
 
         StateHasChanged();
@@ -438,379 +564,4 @@
         StateHasChanged();
     }
 
-    private async Task LoadNamingCandidateManagements(bool forceReload = false)
-    {
-        if (!forceReload &&
-            namingNetworkObjectManagements.Count > 0 &&
-            namingNetworkGroupManagements.Count > 0 &&
-            namingServiceManagements.Count > 0 &&
-            namingTimeManagements.Count > 0)
-        {
-            return;
-        }
-
-        List<int> managementIds = [.. selectableManagements.Select(management => management.Id)];
-        if (managementIds.Count == 0)
-        {
-            namingNetworkObjectManagements = [];
-            namingNetworkGroupManagements = [];
-            namingServiceManagements = [];
-            namingTimeManagements = [];
-            return;
-        }
-
-        namingNetworkObjectManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowCustomObjectNamingCandidates, new
-        {
-            management_id = managementIds
-        }) ?? [];
-        namingNetworkGroupManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowCustomObjectNamingCandidates, new
-        {
-            management_id = managementIds
-        }) ?? [];
-        namingServiceManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowCustomServiceNamingCandidates, new
-        {
-            management_id = managementIds
-        }) ?? [];
-        namingTimeManagements = await apiConnection.SendQueryAsync<List<Management>>(FlowQueries.getFlowCustomTimeObjectNamingCandidates, new
-        {
-            management_id = managementIds
-        }) ?? [];
-    }
-
-    private void ReplaceFlowNwObjectInCatalog(FlowNwObject updatedObject)
-    {
-        int objectIndex = flowNwObjects.FindIndex(flowObject => flowObject.Id == updatedObject.Id);
-        if (objectIndex >= 0)
-        {
-            flowNwObjects[objectIndex] = updatedObject;
-        }
-    }
-
-    private void ReplaceFlowNwGroupInCatalog(FlowNwGroup updatedGroup)
-    {
-        int groupIndex = flowNwGroups.FindIndex(flowGroup => flowGroup.Id == updatedGroup.Id);
-        if (groupIndex >= 0)
-        {
-            flowNwGroups[groupIndex] = updatedGroup;
-        }
-    }
-
-    private void ReplaceFlowSvcObjectInCatalog(FlowSvcObject updatedObject)
-    {
-        int objectIndex = flowSvcObjects.FindIndex(flowObject => flowObject.Id == updatedObject.Id);
-        if (objectIndex >= 0)
-        {
-            flowSvcObjects[objectIndex] = updatedObject;
-        }
-    }
-
-    private void ReplaceFlowSvcGroupInCatalog(FlowSvcGroup updatedGroup)
-    {
-        int groupIndex = flowSvcGroups.FindIndex(flowGroup => flowGroup.Id == updatedGroup.Id);
-        if (groupIndex >= 0)
-        {
-            flowSvcGroups[groupIndex] = updatedGroup;
-        }
-    }
-
-    private void ReplaceFlowTimeObjectInCatalog(FlowTimeObject updatedObject)
-    {
-        int objectIndex = flowTimeObjects.FindIndex(flowObject => flowObject.Id == updatedObject.Id);
-        if (objectIndex >= 0)
-        {
-            flowTimeObjects[objectIndex] = updatedObject;
-        }
-    }
-
-    private async Task SendFlowBatchUpdateAsync(string mutation, List<object> updates, int expectedAffectedRows)
-    {
-        if (updates.Count == 0)
-        {
-            return;
-        }
-
-        List<MutationResult> result = await apiConnection.SendQueryAsync<List<MutationResult>>(mutation, new
-        {
-            updates
-        }) ?? [];
-
-        int affectedRows = result.Sum(item => item.AffectedRows);
-
-        if (affectedRows != expectedAffectedRows)
-        {
-            throw new InvalidOperationException($"Expected {expectedAffectedRows} updated rows but got {affectedRows}.");
-        }
-    }
-
-    /// <summary>
-    /// Backfills missing names for all supported flow object types using the configured management ranking.
-    /// </summary>
-    private async Task BackfillMissingNamesAsync(IReadOnlyList<int> preferredManagementRanking)
-    {
-        await ApplyFlowNameUpdatesAsync(
-            flowNwObjects.Where(nwObject => string.IsNullOrWhiteSpace(nwObject.Name)),
-            nwObject => FlowNamingHelper.ResolveMissingNwObjectNameByRanking(nwObject, namingNetworkObjectManagements, preferredManagementRanking, ""),
-            (_, resolvedName) => !string.IsNullOrWhiteSpace(resolvedName),
-            CreateUpdatedFlowNwObject,
-            BuildFlowNwObjectUpdate,
-            ReplaceFlowNwObjectInCatalog,
-            FlowMutations.updateFlowNwObjects);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowNwGroups.Where(nwGroup => string.IsNullOrWhiteSpace(nwGroup.Name)),
-            nwGroup => FlowNamingHelper.ResolveNwGroupNameByRanking(nwGroup, namingNetworkGroupManagements, preferredManagementRanking, ""),
-            (_, resolvedName) => !string.IsNullOrWhiteSpace(resolvedName),
-            CreateUpdatedFlowNwGroup,
-            BuildFlowNwGroupUpdate,
-            ReplaceFlowNwGroupInCatalog,
-            FlowMutations.updateFlowNwGroups);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowSvcObjects.Where(svcObject => string.IsNullOrWhiteSpace(svcObject.Name)),
-            svcObject => FlowNamingHelper.ResolveMissingSvcObjectNameByRanking(svcObject, namingServiceManagements, preferredManagementRanking, ""),
-            (_, resolvedName) => !string.IsNullOrWhiteSpace(resolvedName),
-            CreateUpdatedFlowSvcObject,
-            BuildFlowSvcObjectUpdate,
-            ReplaceFlowSvcObjectInCatalog,
-            FlowMutations.updateFlowSvcObjects);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowSvcGroups.Where(svcGroup => string.IsNullOrWhiteSpace(svcGroup.Name)),
-            svcGroup => FlowNamingHelper.ResolveSvcGroupNameByRanking(svcGroup, namingServiceManagements, preferredManagementRanking, ""),
-            (_, resolvedName) => !string.IsNullOrWhiteSpace(resolvedName),
-            CreateUpdatedFlowSvcGroup,
-            BuildFlowSvcGroupUpdate,
-            ReplaceFlowSvcGroupInCatalog,
-            FlowMutations.updateFlowSvcGroups);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowTimeObjects.Where(timeObject => string.IsNullOrWhiteSpace(timeObject.Name)),
-            timeObject => FlowNamingHelper.ResolveMissingTimeObjectNameByRanking(timeObject, namingTimeManagements, preferredManagementRanking, ""),
-            (_, resolvedName) => !string.IsNullOrWhiteSpace(resolvedName),
-            CreateUpdatedFlowTimeObject,
-            BuildFlowTimeObjectUpdate,
-            ReplaceFlowTimeObjectInCatalog,
-            FlowMutations.updateFlowTimeObjects);
-    }
-
-    /// <summary>
-    /// Recalculates names for all supported flow object types using the configured management ranking.
-    /// </summary>
-    private async Task RecalculateNamesAsync(IReadOnlyList<int> preferredManagementRanking)
-    {
-        await ApplyFlowNameUpdatesAsync(
-            flowNwObjects,
-            nwObject => FlowNamingHelper.ResolveNwObjectNameByRanking(nwObject, namingNetworkObjectManagements, preferredManagementRanking, nwObject.Name ?? ""),
-            (nwObject, resolvedName) => !string.Equals(resolvedName, nwObject.Name, StringComparison.Ordinal),
-            CreateUpdatedFlowNwObject,
-            BuildFlowNwObjectUpdate,
-            ReplaceFlowNwObjectInCatalog,
-            FlowMutations.updateFlowNwObjects);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowNwGroups,
-            nwGroup => FlowNamingHelper.ResolveNwGroupNameByRanking(nwGroup, namingNetworkGroupManagements, preferredManagementRanking, nwGroup.Name),
-            (nwGroup, resolvedName) => !string.Equals(resolvedName, nwGroup.Name, StringComparison.Ordinal),
-            CreateUpdatedFlowNwGroup,
-            BuildFlowNwGroupUpdate,
-            ReplaceFlowNwGroupInCatalog,
-            FlowMutations.updateFlowNwGroups);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowSvcObjects,
-            svcObject => FlowNamingHelper.ResolveSvcObjectNameByRanking(svcObject, namingServiceManagements, preferredManagementRanking, svcObject.Name),
-            (svcObject, resolvedName) => !string.Equals(resolvedName, svcObject.Name, StringComparison.Ordinal),
-            CreateUpdatedFlowSvcObject,
-            BuildFlowSvcObjectUpdate,
-            ReplaceFlowSvcObjectInCatalog,
-            FlowMutations.updateFlowSvcObjects);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowSvcGroups,
-            svcGroup => FlowNamingHelper.ResolveSvcGroupNameByRanking(svcGroup, namingServiceManagements, preferredManagementRanking, svcGroup.Name),
-            (svcGroup, resolvedName) => !string.Equals(resolvedName, svcGroup.Name, StringComparison.Ordinal),
-            CreateUpdatedFlowSvcGroup,
-            BuildFlowSvcGroupUpdate,
-            ReplaceFlowSvcGroupInCatalog,
-            FlowMutations.updateFlowSvcGroups);
-
-        await ApplyFlowNameUpdatesAsync(
-            flowTimeObjects,
-            timeObject => FlowNamingHelper.ResolveTimeObjectNameByRanking(timeObject, namingTimeManagements, preferredManagementRanking, timeObject.Name),
-            (timeObject, resolvedName) => !string.Equals(resolvedName, timeObject.Name, StringComparison.Ordinal),
-            CreateUpdatedFlowTimeObject,
-            BuildFlowTimeObjectUpdate,
-            ReplaceFlowTimeObjectInCatalog,
-            FlowMutations.updateFlowTimeObjects);
-    }
-
-    private async Task ApplyFlowNameUpdatesAsync<TFlowObject>(
-        IEnumerable<TFlowObject> sourceObjects,
-        Func<TFlowObject, string> resolveName,
-        Func<TFlowObject, string, bool> shouldUpdate,
-        Func<TFlowObject, string, TFlowObject> createUpdatedObject,
-        Func<TFlowObject, string, object> buildUpdate,
-        Action<TFlowObject> replaceInCatalog,
-        string mutation)
-    {
-        List<TFlowObject> updatedObjects = [];
-        List<object> updates = [];
-
-        foreach (TFlowObject flowObject in sourceObjects.ToList())
-        {
-            string resolvedName = resolveName(flowObject);
-            if (!shouldUpdate(flowObject, resolvedName))
-            {
-                continue;
-            }
-
-            updatedObjects.Add(createUpdatedObject(flowObject, resolvedName));
-            updates.Add(buildUpdate(flowObject, resolvedName));
-        }
-
-        await SendFlowBatchUpdateAsync(mutation, updates, updatedObjects.Count);
-        foreach (TFlowObject updatedObject in updatedObjects)
-        {
-            replaceInCatalog(updatedObject);
-        }
-    }
-
-    private static FlowNwObject CreateUpdatedFlowNwObject(FlowNwObject nwObject, string resolvedName)
-    {
-        return new FlowNwObject
-        {
-            Id = nwObject.Id,
-            Name = resolvedName,
-            IpStart = nwObject.IpStart,
-            IpEnd = nwObject.IpEnd,
-            Hash = nwObject.Hash,
-            State = nwObject.State,
-            RemovedDate = nwObject.RemovedDate,
-            ShowInRequestModule = nwObject.ShowInRequestModule
-        };
-    }
-
-    private static object BuildFlowNwObjectUpdate(FlowNwObject nwObject, string resolvedName)
-    {
-        return new
-        {
-            where = new { nwobj_id = new { _eq = nwObject.Id } },
-            _set = new
-            {
-                name = resolvedName,
-                show_in_request_module = nwObject.ShowInRequestModule
-            }
-        };
-    }
-
-    private static FlowNwGroup CreateUpdatedFlowNwGroup(FlowNwGroup nwGroup, string resolvedName)
-    {
-        return new FlowNwGroup
-        {
-            Id = nwGroup.Id,
-            Name = resolvedName,
-            Hash = nwGroup.Hash,
-            State = nwGroup.State,
-            RemovedDate = nwGroup.RemovedDate,
-            ShowInRequestModule = nwGroup.ShowInRequestModule,
-            NwGroupMembers = [.. nwGroup.NwGroupMembers]
-        };
-    }
-
-    private static object BuildFlowNwGroupUpdate(FlowNwGroup nwGroup, string resolvedName)
-    {
-        return new
-        {
-            where = new { nwgrp_id = new { _eq = nwGroup.Id } },
-            _set = new
-            {
-                name = resolvedName,
-                show_in_request_module = nwGroup.ShowInRequestModule
-            }
-        };
-    }
-
-    private static FlowSvcObject CreateUpdatedFlowSvcObject(FlowSvcObject svcObject, string resolvedName)
-    {
-        return new FlowSvcObject
-        {
-            Id = svcObject.Id,
-            Name = resolvedName,
-            PortStart = svcObject.PortStart,
-            PortEnd = svcObject.PortEnd,
-            ProtoId = svcObject.ProtoId,
-            Hash = svcObject.Hash,
-            State = svcObject.State,
-            RemovedDate = svcObject.RemovedDate,
-            ShowInRequestModule = svcObject.ShowInRequestModule
-        };
-    }
-
-    private static object BuildFlowSvcObjectUpdate(FlowSvcObject svcObject, string resolvedName)
-    {
-        return new
-        {
-            where = new { svcobj_id = new { _eq = svcObject.Id } },
-            _set = new
-            {
-                name = resolvedName,
-                show_in_request_module = svcObject.ShowInRequestModule
-            }
-        };
-    }
-
-    private static FlowSvcGroup CreateUpdatedFlowSvcGroup(FlowSvcGroup svcGroup, string resolvedName)
-    {
-        return new FlowSvcGroup
-        {
-            Id = svcGroup.Id,
-            Name = resolvedName,
-            Hash = svcGroup.Hash,
-            State = svcGroup.State,
-            RemovedDate = svcGroup.RemovedDate,
-            ShowInRequestModule = svcGroup.ShowInRequestModule,
-            SvcGroupMembers = [.. svcGroup.SvcGroupMembers]
-        };
-    }
-
-    private static object BuildFlowSvcGroupUpdate(FlowSvcGroup svcGroup, string resolvedName)
-    {
-        return new
-        {
-            where = new { svcgrp_id = new { _eq = svcGroup.Id } },
-            _set = new
-            {
-                name = resolvedName,
-                show_in_request_module = svcGroup.ShowInRequestModule
-            }
-        };
-    }
-
-    private static FlowTimeObject CreateUpdatedFlowTimeObject(FlowTimeObject timeObject, string resolvedName)
-    {
-        return new FlowTimeObject
-        {
-            Id = timeObject.Id,
-            Name = resolvedName,
-            StartTime = timeObject.StartTime,
-            EndTime = timeObject.EndTime,
-            Hash = timeObject.Hash,
-            State = timeObject.State,
-            RemovedDate = timeObject.RemovedDate,
-            ShowInRequestModule = timeObject.ShowInRequestModule
-        };
-    }
-
-    private static object BuildFlowTimeObjectUpdate(FlowTimeObject timeObject, string resolvedName)
-    {
-        return new
-        {
-            where = new { timeobj_id = new { _eq = timeObject.Id } },
-            _set = new
-            {
-                name = resolvedName,
-                show_in_request_module = timeObject.ShowInRequestModule
-            }
-        };
-    }
 }

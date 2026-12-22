@@ -1,0 +1,11 @@
+query getFlowSvcObjectNamingCandidates($where: flow_svcobject_bool_exp!) {
+  flow_svcobject(where: $where) {
+    id: svcobj_id
+    name
+    mappings: services(where: {removed: {_is_null: true}}, order_by: [{mgm_id: asc}, {svc_name: asc}, {svc_id: asc}]) {
+      mgm_id
+      name: svc_name
+      flow_active
+    }
+  }
+}

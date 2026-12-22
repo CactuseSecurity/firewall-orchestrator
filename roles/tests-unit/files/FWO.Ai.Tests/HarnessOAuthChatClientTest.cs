@@ -131,7 +131,7 @@ internal class HarnessOAuthChatClientTest
         await using WebApplication app = await stub.Start();
         using IChatClient chatClient = ChatClientFactory.Create(CreateStubSettings(app));
 
-        ClientResultException? exception = Assert.CatchAsync<ClientResultException>(() => chatClient.GetResponseAsync(kPrompt));
+        ClientResultException? exception = await Assert.CatchAsync<ClientResultException>(() => chatClient.GetResponseAsync(kPrompt));
 
         Assert.Multiple(() =>
         {
@@ -152,7 +152,7 @@ internal class HarnessOAuthChatClientTest
         await using WebApplication app = await stub.Start();
         using IChatClient chatClient = ChatClientFactory.Create(CreateStubSettings(app));
 
-        Exception? exception = Assert.CatchAsync<Exception>(() => chatClient.GetResponseAsync(kPrompt));
+        Exception? exception = await Assert.CatchAsync<Exception>(() => chatClient.GetResponseAsync(kPrompt));
 
         OAuthTokenException? tokenException = FindException<OAuthTokenException>(exception);
         Assert.Multiple(() =>
@@ -242,7 +242,7 @@ internal class HarnessOAuthChatClientTest
     /// Verifies that the policy refuses to send the token over plain http to a remote host, before asking for a token.
     /// </summary>
     [Test]
-    public void Policy_PlainHttpToRemoteHost_IsRefused()
+    public async Task Policy_PlainHttpToRemoteHost_IsRefused()
     {
         RecordingHandler server = new(HttpStatusCode.OK);
         (ClientPipeline pipeline, CachedOAuthTokenProvider tokenProvider, RecordingHandler tokenEndpoint) = CreatePipeline(server);
@@ -250,7 +250,7 @@ internal class HarnessOAuthChatClientTest
         {
             using PipelineMessage message = CreateMessage(pipeline, "http://llm.example.test/v1/models");
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await pipeline.SendAsync(message));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await pipeline.SendAsync(message));
             Assert.That(tokenEndpoint.Requests, Is.Empty);
             Assert.That(server.Requests, Is.Empty);
         }

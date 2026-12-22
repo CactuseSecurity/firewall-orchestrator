@@ -3,7 +3,7 @@ using FWO.Api.Client.Queries;
 using FWO.Data.Flow;
 using FWO.Logging;
 
-namespace FWO.Services
+namespace FWO.Services.Flow
 {
     /// <summary>
     /// Repairs the hashes stored in the flow database when they no longer match the current hash logic,

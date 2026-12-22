@@ -170,6 +170,37 @@ namespace FWO.Test
 
         [Test]
         [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task StartInitialComplianceCheck_NamesTheCallerInTheAuditLog()
+        {
+            ComplianceCheckStatusTracker tracker = new();
+            DefaultHttpContext httpContext = new()
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                    new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+                ], "jwt"))
+            };
+            ComplianceCheckController controller = new(new DummyApiConnection(), tracker)
+            {
+                ControllerContext = new ControllerContext { HttpContext = httpContext }
+            };
+            ActionResult<ComplianceCheckStartResult> result = null!;
+
+            string log = await AuditLogCapture.Capture(() =>
+            {
+                result = controller.StartInitialComplianceCheck();
+                return Task.CompletedTask;
+            });
+
+            ComplianceCheckStartResult startResult = (ComplianceCheckStartResult)((AcceptedResult)result.Result!).Value!;
+            using CancellationTokenSource cancellationTokenSource = new(TimeSpan.FromSeconds(5));
+            await tracker.WaitForTerminalStatusAsync(startResult.JobId, cancellationTokenSource.Token);
+            Assert.That(log, Does.Contain($"Started initial compliance check (job id {startResult.JobId}) by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task Post_NamesTheCallerOfTheJwtNotTheUserOfTheRequestBody()
         {
             ComplianceController controller = CreateComplianceControllerWithHttpContext(out DefaultHttpContext httpContext);

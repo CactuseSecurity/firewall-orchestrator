@@ -365,6 +365,8 @@ namespace FWO.Middleware.Server.Controllers
                     bool passwordMustBeChanged = !roles.Contains(Roles.Auditor);
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId, passwordMustBeChanged);
                 }
+                Log.WriteAudit("ResetPassword", errorMsg == "" ? $"Password of user {user.Dn} reset in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}"
+                    : $"Resetting the password of user {user.Dn} in Ldap Id: {userLdap.Id} failed: {errorMsg}", Caller.Name, Caller.Dn);
             }
 
             // Return status and result

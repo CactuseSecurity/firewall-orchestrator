@@ -137,7 +137,7 @@ namespace FWO.Test
             userConfig ??= new SimulatedUserConfig
             {
                 ModIconify = true,
-                User = { Roles = [Roles.Admin] }
+                User = { Roles = [Roles.Admin], Name = "admin1", Dn = "uid=admin1,dc=fworch" }
             };
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
@@ -267,6 +267,32 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task EditExtStates_DeletingAManualStateIsAuditedWithTheUser()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            Type groupType = typeof(EditExtStates).GetNestedType("ExtStateGroup", BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(nameof(EditExtStates), "ExtStateGroup");
+            object group = Activator.CreateInstance(groupType)!;
+            groupType.GetProperty("Name")!.SetValue(group, "Manual");
+            groupType.GetProperty("ExistingIds")!.SetValue(group, new List<int> { 4 });
+
+            string log = await AuditLogCapture.Capture(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "DeleteManualExtState").Invoke(component.Instance, [group])!));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
+                Assert.That(log, Does.Contain("Deleted external state Manual by User: admin1 (DN: uid=admin1,dc=fworch)"));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task EditExtStates_ChangingAssignmentRemovesOldMappingAddsNewMappingAndRefreshes()
         {
             SettingsStatesRenderApiConn apiConnection = new();
@@ -285,10 +311,12 @@ namespace FWO.Test
                 await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { new List<WfState> { kTestStates[1] } })!;
             });
 
-            await component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!);
+            string log = await AuditLogCapture.Capture(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Saved external state Done with internal state ids [1] by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
                 Assert.That(apiConnection.Queries.Count(query => query == RequestQueries.getExtStates), Is.GreaterThanOrEqualTo(2));
                 object addVariables = apiConnection.Variables.First(variables =>

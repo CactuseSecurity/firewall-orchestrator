@@ -162,6 +162,21 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task DeleteAllViolations_IsAuditedWithTheUser()
+        {
+            ComplianceApiConn apiConn = new();
+            await using BunitContext context = CreateContext(Roles.Admin, apiConn, new SimulatedGlobalConfig(), new MockMiddlewareClient(), out SimulatedUserConfig userConfig);
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+
+            string log = await AuditLogCapture.Capture(() => page.InvokeAsync(() => InvokeTask(page.Instance, "DeleteAllViolations")));
+
+            Assert.That(log, Does.Contain("Deleted all compliance violations (3 rows) by User: admin1 (DN: uid=admin1,dc=fworch)"));
+        }
+
+        [Test]
         public async Task DeleteAllViolations_FailureShowsCrossAndMessage()
         {
             ComplianceApiConn apiConn = new() { ThrowOnDelete = true };
@@ -669,7 +684,7 @@ namespace FWO.Test
                         throw new InvalidOperationException("violation deletion failed");
                     }
                     DeleteCalls++;
-                    return Task.FromResult(default(QueryResponseType)!);
+                    return Task.FromResult((QueryResponseType)(object)new DeleteAllViolationsResult { AffectedRows = 3 });
                 }
                 throw new NotImplementedException($"Unhandled query {query}");
             }

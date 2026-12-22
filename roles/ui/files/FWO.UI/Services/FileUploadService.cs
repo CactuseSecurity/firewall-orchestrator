@@ -292,7 +292,7 @@ namespace FWO.Ui.Services
         /// Describes an app server upload for the audit log: the file, how many lines were stored, the number of errors and warnings, whether
         /// labels changed, and the distinct error messages, all on one line.
         /// </summary>
-        private static string BuildAppServerImportAuditText(string filename, int storedCount, IReadOnlyCollection<CSVFileUploadErrorModel> errors, bool labelsChanged)
+        private static string BuildAppServerImportAuditText(string filename, int storedCount, List<CSVFileUploadErrorModel> errors, bool labelsChanged)
         {
             List<string> errorMessages = [.. errors.Where(error => error.MessageType == MessageType.Error)
                 .Select(error => ToSingleLine(error.Message ?? "")).Distinct()];

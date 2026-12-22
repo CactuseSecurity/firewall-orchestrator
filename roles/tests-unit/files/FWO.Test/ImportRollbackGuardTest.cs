@@ -91,6 +91,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task FullMgmRollback_DeletesEveryImportAndLatestConfig_WhenSettingIsEnabled()
         {
             // FullMgmRollback queries getLastImport once for the initial count check and then again
@@ -104,10 +105,13 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             ImportRollback component = RenderRollbackComponent(context, managementId: 42);
 
-            await InvokePrivateAsync(component, "FullMgmRollback");
+            string log = await AuditLogCapture.Capture(() => InvokePrivateAsync(component, "FullMgmRollback"));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Rolled back import id=10 of management id=42 by User: admin1 (DN: uid=admin1,dc=fworch)"));
+                Assert.That(log, Does.Contain("Rolled back import id=9 of management id=42 by User: admin1"));
+                Assert.That(log, Does.Contain("Deleted the latest config of management id=42 after a full rollback by User: admin1"));
                 Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(2));
                 Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
             });
@@ -374,6 +378,8 @@ namespace FWO.Test
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
             UserConfig userConfig = UserConfig.ForTextOnly(globalConfig);
             userConfig.User.Roles = [role];
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
             context.Services.AddSingleton<UserConfig>(userConfig);
             return context;
         }

@@ -59,19 +59,24 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Admin changes are made on the settings pages and by the UI services, such as the app server upload.
+        /// Login, logout and session restore name the user who logs in or out in the text of the entry.
+        /// </summary>
+        private static readonly List<string> kUiFilesNamingTheSubject = ["Login.razor", "Logout.razor", "AuthStateProvider.cs"];
+
+        /// <summary>
+        /// Admin changes are made on the settings, compliance and monitoring pages, in shared components such as the
+        /// import rollback, and by the UI services, such as the app server upload.
         /// </summary>
         [Test]
-        public void SettingsAndServiceAuditEntries_NameTheActingUser()
+        public void UiAuditEntries_NameTheActingUser()
         {
-            List<string> settingsFiles = [.. UiSourceFiles().Where(file => file.Contains($"{Path.DirectorySeparatorChar}Settings{Path.DirectorySeparatorChar}")
-                || file.Contains($"{Path.DirectorySeparatorChar}Services{Path.DirectorySeparatorChar}"))];
-            List<string> violations = FindViolations(WriteAuditRegex(), settingsFiles,
+            List<string> uiFiles = [.. UiSourceFiles().Where(file => !kUiFilesNamingTheSubject.Contains(Path.GetFileName(file)))];
+            List<string> violations = FindViolations(WriteAuditRegex(), uiFiles,
                 args => args.Contains("User.Name") && args.Contains("User.Dn") || args.Contains("actingUser?.Name") && args.Contains("actingUser?.Dn"));
 
             Assert.Multiple(() =>
             {
-                Assert.That(settingsFiles, Is.Not.Empty);
+                Assert.That(uiFiles, Is.Not.Empty);
                 Assert.That(violations, Is.Empty);
             });
         }

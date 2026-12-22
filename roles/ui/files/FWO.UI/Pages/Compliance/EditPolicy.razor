@@ -94,6 +94,7 @@
     [Parameter]
     public bool AddMode { get; set; } = false;
 
+    private const string kAuditTitle = "Compliance Policy Settings";
     private List<ComplianceCriterion> AllCriteria = [];
     private List<ComplianceCriterion> CriteriaToAdd = [];
     private List<ComplianceCriterion> CriteriaToDelete = [];
@@ -159,11 +160,14 @@
                     await AddCriteriaToPolicy(Policy.Id);
                 }
                 Policies.Add(Policy);
+                Log.WriteAudit(kAuditTitle, $"Added policy {Policy.Name} (id={Policy.Id}) with criteria [{CriteriaNames(CriteriaToAdd)}]",
+                    userConfig.User.Name, userConfig.User.Dn);
             }
             else
             {
                 await AddCriteriaToPolicy(Policy.Id);
                 await RemoveCriteriaFromPolicy(Policy.Id);
+                WriteCriteriaChangeAudit();
             }
             Close();
         }
@@ -171,6 +175,24 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("edit_policy"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Writes an audit entry for the criteria added to or removed from an existing policy, if there are any.
+    /// </summary>
+    private void WriteCriteriaChangeAudit()
+    {
+        if (CriteriaToAdd.Count == 0 && CriteriaToDelete.Count == 0)
+        {
+            return;
+        }
+        Log.WriteAudit(kAuditTitle, $"Changed criteria of policy {Policy.Name} (id={Policy.Id}): added [{CriteriaNames(CriteriaToAdd)}], " +
+            $"removed [{CriteriaNames(CriteriaToDelete)}]", userConfig.User.Name, userConfig.User.Dn);
+    }
+
+    private static string CriteriaNames(List<ComplianceCriterion> criteria)
+    {
+        return string.Join(", ", criteria.Select(crit => $"{crit.Name} (id={crit.Id})"));
     }
 
     private async Task AddCriteriaToPolicy(int policyId)

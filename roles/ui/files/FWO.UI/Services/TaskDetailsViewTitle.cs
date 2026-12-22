@@ -14,7 +14,7 @@ namespace FWO.Ui.Services
         public static string Build(UserConfig userConfig, WfTicket ticket, WfStateDict states)
         {
             string requester = ticket.RequesterDisplayName;
-            string metadata = $"{userConfig.GetText("id")}: {ticket.Id}, {userConfig.GetText("state")}: {states.GetName(ticket.StateId)}";
+            string metadata = $"{userConfig.GetText("id")}: {userConfig.FormatTicketId(ticket.Id)}, {userConfig.GetText("state")}: {states.GetName(ticket.StateId)}";
             if (!string.IsNullOrWhiteSpace(requester))
             {
                 metadata += $", {userConfig.GetText("requester")}: {requester}";

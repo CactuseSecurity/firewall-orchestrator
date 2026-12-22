@@ -130,7 +130,7 @@
             </Column>
             <Column TableItem="RequestedInterfaceRow" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="true">
                 <Template>
-                    @(context.TicketId?.ToString() ?? "-")
+                    @(context.TicketId is long ticketId ? userConfig.FormatTicketId(ticketId) : "-")
                 </Template>
             </Column>
             <Column TableItem="RequestedInterfaceRow" Title="@(userConfig.GetText("state"))" Field="@(x => x.TicketState)" Sortable="true" Filterable="false">

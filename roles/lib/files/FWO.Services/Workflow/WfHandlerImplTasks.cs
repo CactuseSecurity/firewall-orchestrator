@@ -235,6 +235,34 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
+        /// Saves the implementation tasks a person added to the active request task at once, e.g. one per selected
+        /// gateway; each gets the next task number. Saving stops at the first task that may not be added (see
+        /// <see cref="AddImplTask"/>).
+        /// </summary>
+        /// <param name="newTasks">The new implementation tasks.</param>
+        /// <returns>The tasks saved, in their order; the others were not saved.</returns>
+        /// <exception cref="InvalidOperationException">A target is ignored in workflows; then no task is saved.</exception>
+        public async Task<List<WfImplTask>> AddImplTasks(IReadOnlyList<WfImplTask> newTasks)
+        {
+            if (newTasks.Any(newTask => IsNewImplTaskTargetIgnored(ActReqTask, newTask)))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
+            }
+            List<WfImplTask> savedTasks = [];
+            foreach (WfImplTask newTask in newTasks)
+            {
+                newTask.TaskNumber = ActReqTask.HighestImplTaskNumber() + 1;
+                ActImplTask = newTask;
+                if (!await AddImplTask())
+                {
+                    break;
+                }
+                savedTasks.Add(newTask);
+            }
+            return savedTasks;
+        }
+
+        /// <summary>
         /// Saves the implementation task a person changed. A task moved outside the management of its request task is
         /// not saved, see <see cref="WfRequestManagementScope"/>.
         /// </summary>

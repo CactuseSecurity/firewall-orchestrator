@@ -41,6 +41,11 @@
                 @context.Management.Name
             </Template>
         </Column>
+        <Column TableItem="Device" Title="@(userConfig.GetText("cluster"))" Field="@(x => x.ClusterDeviceId)" Sortable="true">
+            <Template>
+                @ClusterName(context)
+            </Template>
+        </Column>
         <Column TableItem="Device" Title="@(userConfig.GetText("import_enabled"))" Field="@(x => x.ImportDisabled)" Sortable="true">
             <Template>
                 @((!context.ImportDisabled).ShowAsHtml())
@@ -138,6 +143,24 @@
                         </div>
                     }
                 }
+                <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5159a"))">
+                    <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("cluster")):</label>
+                    <div class="col-sm-8">
+                        @if (DeviceClusterFilter.HasMembers(actDevice, devices))
+                        {
+                            <label class="col-form-label col-form-label-sm">@(userConfig.GetText("U5124"))</label>
+                        }
+                        else
+                        {
+                            <Dropdown ElementType="Device" ElementToString="@(d => d.Name ?? string.Empty)" SelectedElement="SelectedCluster"
+                                SelectedElementChanged="SetCluster" Elements="PossibleClusters" Nullable="true">
+                                <ElementTemplate Context="cluster">
+                                    @cluster.Name
+                                </ElementTemplate>
+                            </Dropdown>
+                        }
+                    </div>
+                </div>
                 <div class="form-check form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5158"))">
                     <input class="form-check-input" id="deviceImportDisabled" type="checkbox" @bind="actDevice.ImportDisabled">
                     <label class="form-check-label" for="deviceImportDisabled"><small>@(userConfig.GetText("import_disabled"))</small></label>
@@ -211,9 +234,34 @@
     }
 
 
+    /// <summary>The gateways that may be selected as the cluster of the edited gateway.</summary>
+    private List<Device> PossibleClusters => DeviceClusterFilter.PossibleClusters(actDevice, devices);
+
+    /// <summary>The cluster of the edited gateway, if it is one of the possible clusters.</summary>
+    private Device? SelectedCluster => PossibleClusters.FirstOrDefault(cluster => cluster.Id == actDevice.ClusterDeviceId);
+
+    /// <summary>Sets or removes the cluster of the edited gateway.</summary>
+    /// <param name="cluster">The selected cluster; null for a cluster or a stand-alone gateway.</param>
+    private void SetCluster(Device? cluster)
+    {
+        actDevice.ClusterDeviceId = cluster?.Id;
+    }
+
+    /// <summary>Returns the name of the cluster of a gateway; empty for clusters and stand-alone gateways.</summary>
+    /// <param name="device">The gateway.</param>
+    private string ClusterName(Device device)
+    {
+        return device.ClusterDeviceId is int clusterId ? devices.FirstOrDefault(cluster => cluster.Id == clusterId)?.Name ?? "" : "";
+    }
+
     private void setMatchingDevTypes(Management management)
     {
         actDevice.Management = management;
+        if (actDevice.ClusterDeviceId != null && !PossibleClusters.Any(cluster => cluster.Id == actDevice.ClusterDeviceId))
+        {
+            // the cluster belongs to the previous management
+            actDevice.ClusterDeviceId = null;
+        }
         matchingDeviceTypes = deviceTypes.Where(x => x.Manufacturer == deviceTypes.Find(
             y => y.Id == managements.Find(z => z.Id == actDevice.Management.Id)?.DeviceType.Id)?.Manufacturer);
         if (matchingDeviceTypes.FirstOrDefault(x => x.Id == actDevice.DeviceType.Id) == null)
@@ -248,6 +296,11 @@
             if (delId == actDevice.Id)
             {
                 devices.Remove(actDevice);
+                // the database removes the cluster of its members
+                foreach (Device member in devices.Where(device => device.ClusterDeviceId == delId))
+                {
+                    member.ClusterDeviceId = null;
+                }
             }
             workInProgress = false;
         }
@@ -302,7 +355,8 @@
                         package = actDevice.Package,
                         importDisabled = actDevice.ImportDisabled,
                         hideInUi = actDevice.HideInUi,
-                        comment = actDevice.Comment
+                        comment = actDevice.Comment,
+                        clusterDeviceId = actDevice.ClusterDeviceId
                     };
                     ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(DeviceQueries.newDevice, Variables)).ReturnIds;
                     if (returnIds == null)
@@ -333,7 +387,8 @@
                         package = actDevice.Package,
                         importDisabled = actDevice.ImportDisabled,
                         hideInUi = actDevice.HideInUi,
-                        comment = actDevice.Comment
+                        comment = actDevice.Comment,
+                        clusterDeviceId = actDevice.ClusterDeviceId
                     };
                     int udId = (await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.updateDevice, Variables)).UpdatedId;
                     if (udId == actDevice.Id)
@@ -359,6 +414,12 @@
         if (string.IsNullOrEmpty(actDevice.Name))
         {
             DisplayMessageInUi(null, userConfig.GetText("save_gateway"), userConfig.GetText("E5102"), true);
+            return false;
+        }
+        if (actDevice.ClusterDeviceId != null && (DeviceClusterFilter.HasMembers(actDevice, devices)
+            || !PossibleClusters.Any(cluster => cluster.Id == actDevice.ClusterDeviceId)))
+        {
+            DisplayMessageInUi(null, userConfig.GetText("save_gateway"), userConfig.GetText("E5133"), true);
             return false;
         }
         return true;

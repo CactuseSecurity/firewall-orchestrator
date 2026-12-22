@@ -270,3 +270,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_owner_network_label_active_uniqu
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_label_id ON labelling.owner_network_label (label_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_created_event ON labelling.owner_network_label (created_event_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_removed_event ON labelling.owner_network_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+-- members of a gateway cluster (#5884)
+Create index IF NOT EXISTS idx_device_cluster_dev_id on device (cluster_dev_id);

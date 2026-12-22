@@ -50,6 +50,12 @@
   - after "Make leading", also in the duplicate resolver, the name follows the new leading object if its management ranks highest among the mappings: a name taken from a mapped object right away, a name chosen by hand after a confirmation; a missing name is filled in as before
   - a name is only written if the flow object still has the old name, and renaming named flow objects is written to the audit log (one line with the old and new name for a single object, otherwise a summary with the counts per kind and one line with the old and new name for each replaced name chosen by hand; names are written as JSON strings, with characters the log would drop as `\uXXXX`); the flow sync still only fills missing names
   - new indices on the flow object id columns of `nw_object`, `nw_service` and `time_object`: loading the mapped objects of all flow objects took 16 s for 10,000 flow network objects and now takes 0.1 s, which also speeds up the flow catalogs
+- workflow planning list view, remaining items (#5884)
+  - ticket prefix: new setting `reqTicketPrefix` (Settings > Customizing, default `FWOT`, up to 16 letters, digits, `-` or `_`; empty shows plain numbers). Ticket ids are shown with the prefix in the UI, in workflow emails (`@@TICKET_ID@@`) and in texts handed to the firewall or to external ticket systems; the id filter of the workflow monitor and the ticket routes (`/request/tickets/FWOT123`) accept the id with and without prefix. The stored id stays numeric, CSV exports stay numeric
+  - gateways: new column `device.cluster_dev_id` (the cluster a gateway is a member of, another gateway of the same management; no nesting), set in Settings > Gateways. Cluster members are no longer offered as gateways in request tasks, in implementation tasks and in the planning phase; a member already chosen stays selectable. Deleting a cluster makes its members stand-alone gateways. The importers do not fill the column yet (Check Point auto discovery already leaves cluster members out)
+  - planning: when creating the implementation tasks of an access request task, several gateways can be selected at once; one implementation task is created per gateway
+  - planning and approval details show a hint when the zone columns stay empty because no designated zone matrix is set
+  - approval details: failing to load rule actions, trackings or protocols is logged as warning instead of being ignored
 
 ## 10.3.0 - Unreleased
 - Installation and personal time zones, independent display formats and DST-aware schedules.

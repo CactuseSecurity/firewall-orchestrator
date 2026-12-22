@@ -272,7 +272,7 @@ namespace FWO.Test
                 userConfig.GetText("id"), userConfig.GetText("name"), userConfig.GetText("tasks"), userConfig.GetText("requester"), userConfig.GetText("state"),
                 $"{userConfig.GetText("ticket")} {userConfig.GetText("created")}", $"{userConfig.GetText("ticket")} {userConfig.GetText("closed")}"
             }));
-            Assert.That(FirstRowCells(table).Take(5), Is.EqualTo(new List<string> { "1", "first", "1", "requester", "open" }));
+            Assert.That(FirstRowCells(table).Take(5), Is.EqualTo(new List<string> { "FWOT1", "first", "1", "requester", "open" }));
             Assert.That(table.QuerySelectorAll(":scope > tbody a[aria-expanded]"), Is.Empty);
         }
 

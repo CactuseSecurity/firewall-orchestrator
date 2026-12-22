@@ -42,7 +42,11 @@
                             }
                         </Template>
                     </Column>
-                    <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="true" />
+                    <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="true">
+                        <Template>
+                            @userConfig.FormatTicketId(context.TicketId)
+                        </Template>
+                    </Column>
                     <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("state"))" Field="@(x => x.TicketState)" Sortable="true" Filterable="true" />
                     <Column TableItem="OrphanedRequestedInterfaceTicketRow" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.TicketCreationDate)" Sortable="true" Filterable="false">
                         <Template>

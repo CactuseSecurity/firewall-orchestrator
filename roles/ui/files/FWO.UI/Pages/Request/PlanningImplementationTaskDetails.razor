@@ -9,11 +9,12 @@
 
 @if (ImplementationTasks.Count > 0)
 {
-    @foreach (WfImplTask implementationTask in ImplementationTasks.OrderBy(task => task.Id))
+    @foreach (WfImplTask implementationTask in ImplementationTasks.OrderBy(task => task.Id).ThenBy(task => task.TaskNumber))
     {
         string timeRestriction = TimeRestriction(implementationTask);
         <div>
-            <Collapse @key="implementationTask.Id" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-body" Class="mb-1"
+            @* new tasks have no id yet, so their task number tells them apart *@
+            <Collapse @key="(implementationTask.Id, implementationTask.TaskNumber)" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-body" Class="mb-1"
                       UseHtmlTitle="true" TitleWithHtml="@ImplementationTaskHeader(implementationTask)">
                 <div class="card-body">
                     @if (IsRuleImplementationTask(implementationTask))
@@ -184,8 +185,16 @@
         DisplayLogic = () => ImplLogic,
         CanEdit = (implementationTask, _) => CanEditImplementationTask(implementationTask),
         Save = SaveImplementationTask,
-        Refresh = () => InvokeAsync(StateHasChanged)
+        Refresh = () => InvokeAsync(StateHasChanged),
+        NewTaskDeviceIds = () => [.. ImplementationTasks.Select(task => task.DeviceId).OfType<int>()],
+        SaveNewTaskDevices = SelectsSeveralGateways ? ReplaceNewTasksByDevices : null
     });
+
+    /// <summary>
+    /// Whether the gateway editor selects several gateways, one new task per gateway: when new implementation tasks of an
+    /// access task are created. Rule changes and deletions stay on the gateway of their rule.
+    /// </summary>
+    private bool SelectsSeveralGateways => CreationMode && RequestTask.TaskType == WfTaskType.access.ToString();
     private bool IsInitiallyExpanded => CreationMode || RequestTask.TaskType == WfTaskType.access.ToString();
 
     /// <summary>Drops the display logic and the field visibility, which are recreated from the new parameters on first use.</summary>
@@ -346,6 +355,23 @@
             builder.CloseElement();
         }
         builder.CloseElement();
+    }
+
+    /// <summary>Replaces the new tasks by one new task per selected gateway; they are saved by the creation view.</summary>
+    /// <param name="devices">The selected gateways.</param>
+    private async Task ReplaceNewTasksByDevices(List<Device> devices)
+    {
+        WfImplTask editedTask = WfHandler.ActImplTask;
+        if (devices.Count > 0 && !editedTask.ManagementId.HasValue && devices[0].Management?.Id > 0)
+        {
+            // like a single gateway, the first gateway sets the management if none is configured
+            editedTask.ManagementId = devices[0].Management.Id;
+        }
+        List<WfImplTask> newTasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(editedTask, devices);
+        ImplementationTasks.Clear();
+        ImplementationTasks.AddRange(newTasks);
+        WfHandler.SelectImplTask(newTasks[0], ObjAction.add);
+        await InvokeAsync(StateHasChanged);
     }
 
     /// <summary>Saves the edited task; in creation mode it only replaces the new task, which is saved by the creation view.</summary>

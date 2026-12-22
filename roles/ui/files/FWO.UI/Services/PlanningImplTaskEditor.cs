@@ -17,6 +17,16 @@ namespace FWO.Ui.Services
         public Func<Task> Save { get; init; } = () => Task.CompletedTask;
         /// <summary>Renders the host again, so an opened editor is shown.</summary>
         public Func<Task> Refresh { get; init; } = () => Task.CompletedTask;
+        /// <summary>
+        /// Returns the device ids of all new tasks, when new implementation tasks are created; set together with
+        /// <see cref="SaveNewTaskDevices"/>.
+        /// </summary>
+        public Func<List<int>> NewTaskDeviceIds { get; init; } = () => [];
+        /// <summary>
+        /// Replaces the new tasks by one new task per selected gateway, when new implementation tasks are created. If set,
+        /// the device editor selects several gateways.
+        /// </summary>
+        public Func<List<Device>, Task>? SaveNewTaskDevices { get; init; }
     }
 
     /// <summary>
@@ -41,6 +51,10 @@ namespace FWO.Ui.Services
         public Management? SelectedManagement { get; private set; }
         /// <summary>The device preselected in the device editor.</summary>
         public Device? SelectedDevice { get; private set; }
+        /// <summary>The devices preselected in the device editor, when it selects several gateways.</summary>
+        public List<Device> SelectedDevices { get; private set; } = [];
+        /// <summary>Whether the device editor selects several gateways, one new implementation task per gateway.</summary>
+        public bool MultipleDevices => callbacks.SaveNewTaskDevices != null;
         /// <summary>The free text shown in the free-text editor.</summary>
         public string FreeText { get; private set; } = "";
         /// <summary>The name shown in the name editor.</summary>
@@ -90,7 +104,11 @@ namespace FWO.Ui.Services
             {
                 return Task.CompletedTask;
             }
-            SelectedDevice = callbacks.DisplayLogic().FindDevice(implementationTask.DeviceId);
+            PlanningImplTaskDisplayLogic displayLogic = callbacks.DisplayLogic();
+            SelectedDevice = displayLogic.FindDevice(implementationTask.DeviceId);
+            SelectedDevices = MultipleDevices
+                ? [.. callbacks.NewTaskDeviceIds().Select(deviceId => displayLogic.FindDevice(deviceId)).OfType<Device>()]
+                : [];
             DisplayDeviceEditor = true;
             return callbacks.Refresh();
         }
@@ -139,6 +157,22 @@ namespace FWO.Ui.Services
             {
                 await Save();
             }
+        }
+
+        /// <summary>
+        /// Replaces the new tasks by one new task per selected gateway; gateways of another management are left out.
+        /// </summary>
+        /// <param name="devices">The selected gateways.</param>
+        public async Task SaveDevices(List<Device> devices)
+        {
+            WfImplTask implementationTask = callbacks.WfHandler().ActImplTask;
+            if (!taskSelected || callbacks.SaveNewTaskDevices == null || !callbacks.CanEdit(implementationTask, RequestTask))
+            {
+                return;
+            }
+            List<Device> compatibleDevices = [.. devices.Where(device =>
+                PlanningImplTaskDisplayLogic.IsDeviceCompatible(implementationTask, RequestTask, device))];
+            await callbacks.SaveNewTaskDevices(compatibleDevices);
         }
 
         /// <summary>Sets the free text and saves the task.</summary>

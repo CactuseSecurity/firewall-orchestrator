@@ -29,6 +29,20 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqApiTicketInitialStateId"), JsonPropertyName("reqApiTicketInitialStateId")]
         public int ReqApiTicketInitialStateId { get; set; } = -1;
 
+        /// <summary>Prefix shown before the ticket ids, e.g. FWOT for FWOT123; display only, the stored id stays numeric.</summary>
+        [JsonProperty("reqTicketPrefix"), JsonPropertyName("reqTicketPrefix")]
+        public string ReqTicketPrefix { get; set; } = TicketIdFormat.kDefaultPrefix;
+
+        /// <summary>Returns the ticket id with the configured ticket prefix, e.g. FWOT123; empty for no id.</summary>
+        /// <param name="ticketId">The numeric ticket id.</param>
+        public string FormatTicketId(long? ticketId) => TicketIdFormat.Format(ticketId, ReqTicketPrefix);
+
+        /// <summary>Reads a ticket id entered with or without the configured ticket prefix.</summary>
+        /// <param name="input">The entered text.</param>
+        /// <param name="ticketId">The numeric ticket id; 0 if the text is no ticket id.</param>
+        /// <returns>True if the text is a positive ticket id.</returns>
+        public bool TryParseTicketId(string? input, out long ticketId) => TicketIdFormat.TryParse(input, ReqTicketPrefix, out ticketId);
+
         [JsonProperty("reqFlowIntegration"), JsonPropertyName("reqFlowIntegration")]
         public string ReqFlowIntegration { get; set; } = System.Text.Json.JsonSerializer.Serialize(new FlowIntegrationConfig());
 

@@ -375,7 +375,8 @@ namespace FWO.Ui.Services
 
         /// <summary>
         /// Returns the devices selectable for the task: those of its effective management, or all devices, without the
-        /// gateways ignored in workflows. The device of the task stays selectable even if it is ignored.
+        /// gateways ignored in workflows and the members of a cluster. The device of the task stays selectable even if it
+        /// is ignored or a cluster member.
         /// </summary>
         /// <param name="implementationTask">The implementation task.</param>
         /// <param name="requestTask">The request task of the implementation task.</param>
@@ -386,7 +387,7 @@ namespace FWO.Ui.Services
                 ? [.. wfHandler.Devices.Where(device => device.Management?.Id == id)]
                 : wfHandler.Devices;
             List<int> keptIds = implementationTask.DeviceId is int deviceId ? [deviceId] : [];
-            return wfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(managementDevices, keptIds);
+            return wfHandler.SelectableGateways(managementDevices, keptIds);
         }
 
         /// <summary>Returns the device with the given id, or null if there is none.</summary>
@@ -439,6 +440,32 @@ namespace FWO.Ui.Services
             }
             implementationTask.DeviceId = device?.Id;
             return true;
+        }
+
+        /// <summary>
+        /// Returns the new implementation tasks for the selected gateways: one copy of the new task per gateway, each with
+        /// its own elements and the next task number; without a gateway the task without device.
+        /// </summary>
+        /// <param name="newTask">The new task as edited so far.</param>
+        /// <param name="devices">The selected gateways.</param>
+        public static List<WfImplTask> NewTasksForDevices(WfImplTask newTask, IReadOnlyList<Device> devices)
+        {
+            if (devices.Count == 0)
+            {
+                return [new WfImplTask(newTask) { DeviceId = null }];
+            }
+            List<WfImplTask> newTasks = [];
+            for (int index = 0; index < devices.Count; index++)
+            {
+                WfImplTask task = new(newTask)
+                {
+                    DeviceId = devices[index].Id,
+                    TaskNumber = newTask.TaskNumber + index,
+                    ImplElements = [.. newTask.ImplElements.Select(element => new WfImplElement(element))]
+                };
+                newTasks.Add(task);
+            }
+            return newTasks;
         }
 
         /// <summary>Sets the name: the group name of all members of a group task, otherwise the name of the (time) object.</summary>

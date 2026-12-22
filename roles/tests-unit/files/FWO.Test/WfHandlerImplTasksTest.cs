@@ -183,6 +183,79 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task AddImplTasks_SavesEveryTaskWithTheNextTaskNumber()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfImplTask existing = new() { Id = 1, TaskType = taskType, StateId = 1, TaskNumber = 1 };
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1, ImplementationTasks = [existing] }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            WfImplTask first = new() { TaskType = taskType, StateId = 1, TaskNumber = 2, DeviceId = 21 };
+            WfImplTask second = new() { TaskType = taskType, StateId = 1, TaskNumber = 3, DeviceId = 22 };
+
+            List<WfImplTask> saved = await handler.AddImplTasks([first, second]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved, Is.EqualTo(new List<WfImplTask> { first, second }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2, 3 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { null, 21, 22 }));
+            });
+        }
+
+        [Test]
+        public void AddImplTasks_SavesNothingWhenOneGatewayIsIgnored()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                IgnoredInWorkflows = new WorkflowIgnoreList([], [22]),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket);
+            SetDbAccess(handler, api);
+            List<WfImplTask> newTasks =
+            [
+                new() { TaskType = taskType, StateId = 1, DeviceId = 21 },
+                new() { TaskType = taskType, StateId = 1, DeviceId = 22 }
+            ];
+
+            Assert.That(async () => await handler.AddImplTasks(newTasks),
+                Throws.InvalidOperationException.With.Message.EqualTo(handler.userConfig.GetText("E8020")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
+                Assert.That(api.InsertCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_StopsAtTheFirstTaskThatMayNotBeAdded()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                // the request task is beyond the phase, so no task may be added
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 20 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+
+            List<WfImplTask> saved = await handler.AddImplTasks([new WfImplTask { TaskType = taskType, DeviceId = 21 }]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved, Is.Empty);
+                Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
+            });
+        }
+
         [TestCase(null, 21, 20, true)]
         [TestCase(null, null, 21, true)]
         [TestCase(2, 20, 20, true)]

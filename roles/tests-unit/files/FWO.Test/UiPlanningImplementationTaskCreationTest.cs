@@ -131,6 +131,94 @@ internal sealed class UiPlanningImplementationTaskCreationTest
         });
     }
 
+    [Test]
+    public static async Task PlanningImplementationTaskCreationView_CreatesOneTaskPerSelectedGateway()
+    {
+        string taskType = WfTaskType.access.ToString();
+        Management management = new() { Id = 4, Name = "Management A" };
+        Device first = new() { Id = 8, Name = "gw-a", Management = management };
+        Device second = new() { Id = 9, Name = "gw-b", Management = management };
+        WfReqTask requestTask = new() { Id = 11, TicketId = 7, TaskType = taskType, StateId = 1, ManagementId = management.Id };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType, new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.Devices.AddRange([first, second]);
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        handler.SelectImplTask(new WfImplTask(requestTask, false) { TaskNumber = 1 }, ObjAction.add);
+        bool? displayChanged = null;
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskCreationView> cut = context.Render<PlanningImplementationTaskCreationView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.ImplementationTask, handler.ActImplTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.DisplayChanged, value =>
+            {
+                displayChanged = value;
+                return Task.CompletedTask;
+            }));
+        PlanningImplementationTaskDetails details = cut.FindComponent<PlanningImplementationTaskDetails>().Instance;
+        PlanningImplTaskEditor editor = (PlanningImplTaskEditor)typeof(PlanningImplementationTaskDetails)
+            .GetProperty("Editor", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(details)!;
+
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(details, "ReplaceNewTasksByDevices", new List<Device> { first, second }));
+        List<WfImplTask> newTasks = UiRequestWorkflowTest.GetMember<List<WfImplTask>>(cut.Instance, "implementationTasks");
+        List<int?> newTaskDevices = [.. newTasks.Select(task => task.DeviceId)];
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "Save"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(editor.MultipleDevices, Is.True, "new access tasks are created for several gateways");
+            Assert.That(newTaskDevices, Is.EqualTo(new List<int?> { 8, 9 }));
+            Assert.That(requestTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 8, 9 }));
+            Assert.That(requestTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2 }));
+            Assert.That(requestTask.ImplementationTasks.All(task => task.ManagementId == management.Id), Is.True);
+            Assert.That(displayChanged, Is.False);
+        });
+    }
+
+    [Test]
+    public static async Task PlanningImplementationTaskCreationView_KeepsUnsavedTasksOpen()
+    {
+        string taskType = WfTaskType.access.ToString();
+        Management management = new() { Id = 4, Name = "Management A" };
+        Device first = new() { Id = 8, Name = "gw-a", Management = management };
+        // the request task is beyond the planning phase, so no task is saved
+        WfReqTask requestTask = new() { Id = 11, TicketId = 7, TaskType = taskType, StateId = 1000, ManagementId = management.Id };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType, new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.Devices.Add(first);
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        handler.SelectImplTask(new WfImplTask(requestTask, false) { TaskNumber = 1, DeviceId = first.Id }, ObjAction.add);
+        bool? displayChanged = null;
+        bool parentReset = false;
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskCreationView> cut = context.Render<PlanningImplementationTaskCreationView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.ImplementationTask, handler.ActImplTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.DisplayChanged, value =>
+            {
+                displayChanged = value;
+                return Task.CompletedTask;
+            })
+            .Add(parameter => parameter.ResetParent, () =>
+            {
+                parentReset = true;
+                return Task.CompletedTask;
+            }));
+
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "Save"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requestTask.ImplementationTasks, Is.Empty);
+            Assert.That(UiRequestWorkflowTest.GetMember<List<WfImplTask>>(cut.Instance, "implementationTasks"), Has.Count.EqualTo(1));
+            Assert.That(displayChanged, Is.Null);
+            Assert.That(parentReset, Is.False);
+        });
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public static async Task PlanningImplementationTaskCreationView_ReportsRefusedTargetAndStaysOpen(bool targetIgnored)

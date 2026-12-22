@@ -640,4 +640,27 @@ internal sealed class PlanningImplTaskDisplayLogicTest
             Assert.That(unnamedEndOnly, Is.EqualTo("< 2027-12-31 00:00:00 (31.12.2027 00:00:00)"));
         });
     }
+
+    [Test]
+    public void NewTasksForDevices_CopiesTheNewTaskOncePerGateway()
+    {
+        WfImplElement element = new() { Field = ElemFieldType.source.ToString(), Name = "host" };
+        WfImplTask newTask = new() { TaskNumber = 3, ManagementId = 4, DeviceId = 8, FreeText = "text", ImplElements = [element] };
+        List<Device> devices = [new Device { Id = 8 }, new Device { Id = 9 }];
+
+        List<WfImplTask> tasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, devices);
+        List<WfImplTask> withoutGateway = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, []);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 8, 9 }));
+            Assert.That(tasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 3, 4 }));
+            Assert.That(tasks.All(task => task.ManagementId == 4 && task.FreeText == "text"), Is.True);
+            Assert.That(tasks[0].ImplElements, Is.Not.SameAs(tasks[1].ImplElements));
+            Assert.That(tasks[0].ImplElements[0], Is.Not.SameAs(tasks[1].ImplElements[0]), "every task gets its own elements");
+            Assert.That(tasks[1].ImplElements[0].Name, Is.EqualTo("host"));
+            Assert.That(withoutGateway.Single().DeviceId, Is.Null);
+            Assert.That(withoutGateway.Single(), Is.Not.SameAs(newTask));
+        });
+    }
 }

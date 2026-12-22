@@ -361,6 +361,106 @@ namespace FWO.Test
             });
         }
 
+        private static Device FortinetGateway(int id, int? clusterDeviceId = null) => new()
+        {
+            Id = id,
+            Name = $"gateway{id}",
+            Uid = $"gateway{id}",
+            DeviceType = BuildDeviceType(10, "FortiGate", "7", "Fortinet"),
+            Management = BuildManagement(1, "fortinet-mgr", 12, "Fortinet"),
+            ClusterDeviceId = clusterDeviceId
+        };
+
+        [Test]
+        public async Task Save_StoresTheClusterOfAGateway()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
+            apiConnection.Devices.Add(FortinetGateway(3));
+            apiConnection.UpdateDeviceResult = new ReturnId { UpdatedId = 1 };
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+            List<Device> devices = GetMember<List<Device>>(component, "devices");
+            InvokePrivateVoid(component, "Edit", devices[0]);
+            List<Device> possibleClusters = GetMember<List<Device>>(component, "PossibleClusters");
+            InvokePrivateVoid(component, "SetCluster", devices[2]);
+            await InvokePrivateTask(component, "Save");
+            object? variables = apiConnection.Variables[apiConnection.Queries.LastIndexOf(DeviceQueries.updateDevice)];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(possibleClusters.Select(device => device.Id), Is.EqualTo(new List<int> { 3 }), "only gateways of the same management");
+                Assert.That(variables?.GetType().GetProperty("clusterDeviceId")?.GetValue(variables), Is.EqualTo(3));
+                Assert.That(devices[0].ClusterDeviceId, Is.EqualTo(3));
+                Assert.That(InvokePrivateFunc<string>(component, "ClusterName", devices[0]), Is.EqualTo("gateway3"));
+                Assert.That(InvokePrivateFunc<string>(component, "ClusterName", devices[2]), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Save_RefusesToNestClusters()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
+            apiConnection.Devices.Add(FortinetGateway(3, clusterDeviceId: 1));
+            apiConnection.Devices.Add(FortinetGateway(4));
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+            List<Device> devices = GetMember<List<Device>>(component, "devices");
+            InvokePrivateVoid(component, "Edit", devices[0]);
+            GetMember<Device>(component, "actDevice").ClusterDeviceId = 4;
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries.Count(query => query == DeviceQueries.updateDevice), Is.Zero);
+                Assert.That(messages.Select(message => message.Message),
+                    Is.EqualTo(new List<string> { GetMember<UserConfig>(component, "userConfig").GetText("E5133") }));
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task ManagementChange_RemovesTheClusterOfTheOtherManagement()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
+            apiConnection.Devices.Add(FortinetGateway(3, clusterDeviceId: 1));
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin);
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+            InvokePrivateVoid(component, "Edit", GetMember<List<Device>>(component, "devices")[2]);
+            Device? clusterBefore = GetMember<Device?>(component, "SelectedCluster");
+            InvokePrivateVoid(component, "setMatchingDevTypes", BuildManagement(2, "cisco-mgr", 20, "Cisco"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(clusterBefore?.Id, Is.EqualTo(1));
+                Assert.That(GetMember<Device>(component, "actDevice").ClusterDeviceId, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task Page_DeleteOfAClusterMakesItsMembersStandAlone()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreatePageApiConnection();
+            Device member = apiConnection.Devices.First(device => device.Name == "gw-rest");
+            member.ClusterDeviceId = 1;
+            apiConnection.DeleteEchoesId = true;
+            await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
+            IRenderedComponent<SettingsGateways> page = RenderPage(context, []);
+            Assert.That(FindGatewayRow(page, "gw-rest").TextContent, Does.Contain("gw-forti"));
+
+            await ClickRowButton(page, "gw-forti", userConfig.GetText("delete"));
+            await page.InvokeAsync(() => page.Find(".custom-modal-footer .btn-danger").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindAll("tbody tr").Any(row => row.TextContent.Contains("gw-forti")), Is.False);
+                Assert.That(FindGatewayRow(page, "gw-rest").TextContent, Does.Not.Contain("gw-forti"));
+            });
+        }
+
         [Test]
         public async Task Save_UpdateMode_StaysInEditModeWhenUpdateNotAccepted()
         {
@@ -754,6 +854,11 @@ namespace FWO.Test
             MethodInfo method = FindPrivateMethod(instance.GetType(), methodName, args);
             Task task = (Task)(method.Invoke(instance, args) ?? throw new InvalidOperationException($"{methodName} returned null task."));
             await task;
+        }
+
+        private static T InvokePrivateFunc<T>(object instance, string methodName, params object?[] args)
+        {
+            return (T)FindPrivateMethod(instance.GetType(), methodName, args).Invoke(instance, args)!;
         }
 
         private static void InvokePrivateVoid(object instance, string methodName, params object?[] args)

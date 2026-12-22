@@ -99,25 +99,25 @@ namespace FWO.Test
         [TestCase(typeof(RequestApprovals))]
         [TestCase(typeof(RequestReviews))]
         [TestCase(typeof(RequestTickets))]
-        public void RequestPages_HandleInvalidTicketId_DoesNothing(Type pageType)
+        public async Task RequestPages_HandleInvalidTicketId_DoesNothing(Type pageType)
         {
             object component = Activator.CreateInstance(pageType)!;
             SetMember(component, nameof(RequestPlannings.TicketId), "invalid");
 
-            Assert.DoesNotThrowAsync(() => UiRequestCoverageTest.InvokePrivateTask(pageType, component, "HandleTicketId"));
+            await Assert.DoesNotThrowAsync(() => UiRequestCoverageTest.InvokePrivateTask(pageType, component, "HandleTicketId"));
         }
 
         [TestCase(typeof(RequestPlannings), "StartPlanTask", typeof(WfReqTask))]
         [TestCase(typeof(RequestImplementations), "StartImplementTask", typeof(WfImplTask))]
         [TestCase(typeof(RequestApprovals), "StartApproveTask", typeof(WfReqTask))]
         [TestCase(typeof(RequestReviews), "StartReviewTask", typeof(WfImplTask))]
-        public void RequestPages_BusyStartAction_DoesNothing(Type pageType, string methodName, Type taskType)
+        public async Task RequestPages_BusyStartAction_DoesNothing(Type pageType, string methodName, Type taskType)
         {
             object component = Activator.CreateInstance(pageType)!;
             SetMember(component, "WorkInProgress", true);
             object task = Activator.CreateInstance(taskType)!;
 
-            Assert.DoesNotThrowAsync(() => UiRequestCoverageTest.InvokePrivateTask(pageType, component, methodName, task));
+            await Assert.DoesNotThrowAsync(() => UiRequestCoverageTest.InvokePrivateTask(pageType, component, methodName, task));
         }
 
         [TestCase(typeof(RequestPlannings))]

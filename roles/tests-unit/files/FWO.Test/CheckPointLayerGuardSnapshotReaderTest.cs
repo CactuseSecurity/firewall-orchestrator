@@ -417,11 +417,11 @@ public class CheckPointLayerGuardSnapshotReaderTest
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.Multiple(() =>
+        await Assert.MultipleAsync(async () =>
         {
             Assert.That(failure, Is.EqualTo(CheckPointLayerGuardReadFailureCategory.QueryFailed));
             Assert.That(failure.GetDiagnostic(), Does.Not.Contain("secret"));
-            Assert.ThrowsAsync<OperationCanceledException>(() =>
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
                 new CheckPointLayerGuardSnapshotReader(new RecordingApi(kValidGuardJson))
                     .ReadAsync(Graph(), kImportId, cancellation.Token));
         });

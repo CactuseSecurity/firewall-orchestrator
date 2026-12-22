@@ -121,7 +121,7 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void GetTicketStatusAsync_ThrowsWhenExternalStatesCannotBeLoaded()
+    public async Task GetTicketStatusAsync_ThrowsWhenExternalStatesCannotBeLoaded()
     {
         WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
         {
@@ -130,7 +130,7 @@ internal class WorkflowTicketServiceTest
             ExtStateErrors = ["external state query failed"]
         }, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
     }
 
     [Test]
@@ -327,13 +327,13 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void GetTicketAsync_FailsClosedWhenTheVisibilityCannotBeDecided()
+    public async Task GetTicketAsync_FailsClosedWhenTheVisibilityCannotBeDecided()
     {
         WorkflowTicketServiceApiConn apiConnection = CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId));
         apiConnection.WorkflowConfigurations = [];
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqVisibilityBased = true });
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
     }
 
@@ -369,13 +369,13 @@ internal class WorkflowTicketServiceTest
     [TestCase("[0,1,3]")]
     [TestCase("[]")]
     [TestCase("")]
-    public void CreateTicketAsync_RejectsARequesterWhileAccessRequestsAreNotAvailable(string availableTaskTypes)
+    public async Task CreateTicketAsync_RejectsARequesterWhileAccessRequestsAreNotAvailable(string availableTaskTypes)
     {
         WorkflowTicketServiceApiConn apiConnection = new() { Protocols = [new IpProtocol { Id = 6, Name = "tcp" }] };
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = availableTaskTypes });
 
-        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () =>
-            await service.CreateTicketAsync(CreateBaseRequest("No access requests"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)))!;
+        ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await service.CreateTicketAsync(CreateBaseRequest("No access requests"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId))))!;
 
         Assert.Multiple(() =>
         {
@@ -386,11 +386,11 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void CreateTicketAsync_FailsWhenTheAvailableTaskTypesCannotBeParsed()
+    public async Task CreateTicketAsync_FailsWhenTheAvailableTaskTypesCannotBeParsed()
     {
         using WorkflowTicketService service = new(new WorkflowTicketServiceApiConn(), new GlobalConfig { ReqAvailableTaskTypes = "{" });
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.CreateTicketAsync(CreateBaseRequest("Broken setting"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
     }
 
@@ -836,12 +836,12 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void CreateTicket_RequiresRulesWithoutGroupModification()
+    public async Task CreateTicket_RequiresRulesWithoutGroupModification()
     {
         WorkflowTicketServiceApiConn apiConnection = new() { States = [new WfState { Id = 0, Name = "draft" }] };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
+        ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
             RequestorName = "Alice Example",
             RequestorId = "alice",
@@ -849,13 +849,13 @@ internal class WorkflowTicketServiceTest
             RuleContactId = "bob",
             Title = "No rule",
             AddressGroups = [new CreateTicketRequest.CreateAddressGroupRequest { Id = -1, Name = "new-group", MemberIds = [12] }]
-        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId)))!;
+        }, WorkflowTicketCallers.AdminCaller(kTrustedCallerId))))!;
 
         Assert.That(exception.Message, Is.EqualTo(CreateTicketRequestValidator.kRulesRequiredMessage));
     }
 
     [Test]
-    public void CreateTicket_RejectsInternalObjectIdUsedAsGroupReference()
+    public async Task CreateTicket_RejectsInternalObjectIdUsedAsGroupReference()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -864,7 +864,7 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
+        ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
             RequestorName = "Alice Example",
             RequestorId = "alice",
@@ -888,7 +888,7 @@ internal class WorkflowTicketServiceTest
                     SourceGroups = [-1]
                 }
             ]
-        }, WorkflowTicketCallers.AdminCaller(77)))!;
+        }, WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.That(exception.Message, Does.Contain("addressgroup"));
     }
@@ -955,7 +955,7 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void CreateTicket_RejectsPortEndWithoutPortStart()
+    public async Task CreateTicket_RejectsPortEndWithoutPortStart()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -964,7 +964,7 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        ArgumentException exception = Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
+        ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
             RequestorName = "Alice Example",
             RequestorId = "alice",
@@ -1001,7 +1001,7 @@ internal class WorkflowTicketServiceTest
                     ServiceObjects = [-2]
                 }
             ]
-        }, WorkflowTicketCallers.AdminCaller(77)))!;
+        }, WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.Multiple(() =>
         {
@@ -1455,7 +1455,7 @@ internal class WorkflowTicketServiceTest
     }
 
     [Test]
-    public void CreateTicket_RejectsWhenNoActiveWorkflowPhaseExists()
+    public async Task CreateTicket_RejectsWhenNoActiveWorkflowPhaseExists()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -1474,8 +1474,8 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Inactive workflow"), WorkflowTicketCallers.AdminCaller(77)))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Inactive workflow"), WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.That(exception.Message, Does.Contain("No active workflow phase is configured"));
     }
@@ -1500,14 +1500,14 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 1 });
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Invalid initial state"), WorkflowTicketCallers.AdminCaller(77)))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Invalid initial state"), WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.That(exception.Message, Does.Contain("does not belong to any active workflow phase"));
     }
 
     [Test]
-    public void CreateTicket_RejectsConfiguredInitialStateWhenStateIsUnknown()
+    public async Task CreateTicket_RejectsConfiguredInitialStateWhenStateIsUnknown()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -1519,7 +1519,7 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.CreateTicketAsync(new CreateTicketRequest
             {
                 RequestorName = "Alice Example",
@@ -1557,13 +1557,13 @@ internal class WorkflowTicketServiceTest
                         ServiceObjects = [-2]
                     }
                 ]
-            }, WorkflowTicketCallers.AdminCaller(77)))!;
+            }, WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.That(exception.Message, Does.Contain("does not exist in the current state list"));
     }
 
     [Test]
-    public void CreateTicket_RejectsConfiguredInitialStateWhenMultipleActivePhasesMatch()
+    public async Task CreateTicket_RejectsConfiguredInitialStateWhenMultipleActivePhasesMatch()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -1583,8 +1583,8 @@ internal class WorkflowTicketServiceTest
         };
         WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await service.CreateTicketAsync(CreateBaseRequest("Overlapping phase request"), WorkflowTicketCallers.AdminCaller(77)))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await service.CreateTicketAsync(CreateBaseRequest("Overlapping phase request"), WorkflowTicketCallers.AdminCaller(77))))!;
 
         Assert.That(exception.Message, Does.Contain("matches multiple active workflow phases"));
     }
@@ -2717,7 +2717,7 @@ internal class WorkflowTicketServiceTest
     /// Status reads must still report unavailable state data instead of treating the read as successful creation.
     /// </summary>
     [Test]
-    public void GetTicketStatusAsync_ThrowsWhenStateNamesCannotBeLoaded()
+    public async Task GetTicketStatusAsync_ThrowsWhenStateNamesCannotBeLoaded()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
@@ -2726,7 +2726,7 @@ internal class WorkflowTicketServiceTest
         };
         using WorkflowTicketService service = new(apiConnection, new GlobalConfig());
 
-        Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
     }
 
     [TestCase("999")]

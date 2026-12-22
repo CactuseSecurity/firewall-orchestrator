@@ -764,8 +764,8 @@ namespace FWO.Test
 
             // Act
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
-                await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Standard, cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+    await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Standard, cancellationTokenSource.Token));
 
             // Assert
 
@@ -774,9 +774,9 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunComplianceCheck_PreCanceledToken_StopsBeforeQuerying()
+        public async Task RunComplianceCheck_PreCanceledToken_StopsBeforeQuerying()
         {
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Variable, new CancellationToken(canceled: true)));
             Assert.That(ApiConnection.AsSub().ReceivedCalls(), Is.Empty);
         }

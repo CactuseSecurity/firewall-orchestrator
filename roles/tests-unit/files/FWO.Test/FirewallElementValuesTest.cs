@@ -33,7 +33,7 @@ namespace FWO.Test
             ImplAction = RequestAction.create.ToString()
         };
 
-        private static void AssertKind(FirewallWriteErrorKind kind, TestDelegate action)
+        private static void AssertKind(FirewallWriteErrorKind kind, Action action)
         {
             FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(action);
             Assert.That(exception?.Error.Kind, Is.EqualTo(kind));

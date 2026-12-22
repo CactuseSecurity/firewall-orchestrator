@@ -66,12 +66,12 @@ internal class DeviceSpecificSettingsManagerChangeSetsTest
     }
 
     [Test]
-    public void AChangeSetOfAnUnpersistedLevelIsRejected()
+    public async Task AChangeSetOfAnUnpersistedLevelIsRejected()
     {
         DeviceSpecificSettingsManager manager = new(CreateApi());
         DeviceSpecificSettingsScope unpersisted = new() { ScopeType = DeviceSpecificScopeType.Management, ObjectKey = "5", ParentNodeId = 2 };
 
-        Assert.ThrowsAsync<ArgumentException>(() => manager.ApplyChangeSetsAsync(
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.ApplyChangeSetsAsync(
             [new DeviceSpecificSettingsChangeSet(unpersisted).SetValue(DeviceSpecificSettingKeys.ImporterHostName, "host")]));
     }
 

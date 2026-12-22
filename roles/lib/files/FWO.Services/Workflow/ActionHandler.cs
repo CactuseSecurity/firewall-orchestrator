@@ -58,9 +58,9 @@ namespace FWO.Services.Workflow
             UserGroups = userGroups;
             this.requestedRulePolicyChecker = requestedRulePolicyChecker ?? wfHandler.RequestedRulePolicyChecker;
             this.workflowRecipientResolver = workflowRecipientResolver ?? wfHandler.WorkflowRecipientResolver;
-            this.rulePositioningWorkflowCaller = useInMwServer
+            RulePositioning = new(wfHandler, useInMwServer
                 ? rulePositioningWorkflowCaller ?? ServiceProvider.Services?.GetService(typeof(IRulePositioningWorkflowCaller)) as IRulePositioningWorkflowCaller
-                : null;
+                : null);
         }
 
         public async Task Init()
@@ -498,13 +498,25 @@ namespace FWO.Services.Workflow
                 EmailBundleId = wfHandler.WorkflowEmailBundleId,
                 EmailBundleFlushOnly = true
             };
+            await SendRequestOnlyToMiddleware(parameters, null, "Middleware email bundle flush failed.");
+        }
 
-            RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient.ExecuteWorkflowActions(parameters);
+        /// <summary>
+        /// Sends a workflow request that executes no action, e.g. an email bundle flush, to the middleware and displays
+        /// the messages it returns.
+        /// </summary>
+        /// <param name="parameters">Request parameters.</param>
+        /// <param name="timeout">Time to wait for the answer; the default of the middleware client if null.</param>
+        /// <param name="failureText">Start of the error message if the middleware did not execute the request.</param>
+        /// <exception cref="InvalidOperationException">The middleware did not execute the request.</exception>
+        private async Task SendRequestOnlyToMiddleware(WorkflowActionParameters parameters, TimeSpan? timeout, string failureText)
+        {
+            RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters, timeout);
             DisplayWorkflowActionMessages(response.Data?.Messages);
             if (!response.IsSuccessful || response.Data?.Success != true)
             {
                 string details = response.Data?.ErrorMessage ?? response.ErrorMessage ?? response.Content ?? "";
-                throw new InvalidOperationException($"Middleware email bundle flush failed. {details}");
+                throw new InvalidOperationException($"{failureText} {details}");
             }
         }
 

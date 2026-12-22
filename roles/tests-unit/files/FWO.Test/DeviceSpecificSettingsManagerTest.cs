@@ -278,7 +278,7 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void SetOverride_RejectsParentOfWrongHierarchyType()
+    public async Task SetOverride_RejectsParentOfWrongHierarchyType()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = new();
         api.Nodes.Add(Node(1, DeviceSpecificScopeType.Global, "global"));
@@ -290,7 +290,7 @@ internal class DeviceSpecificSettingsManagerTest
             ParentNodeId = 1
         };
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.SetOverrideAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.SetOverrideAsync(
             invalidManagement,
             DeviceSpecificSettingKeys.RuleLoggingOverride,
             ProvisioningLoggingMode.LogTrack));
@@ -321,13 +321,13 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void LoadLevel_DuplicateNaturalKeyFailsClearly()
+    public async Task LoadLevel_DuplicateNaturalKeyFailsClearly()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         api.Nodes.Add(Node(5, DeviceSpecificScopeType.Gateway, "200", parentId: 3));
         DeviceSpecificSettingsManager manager = new(api);
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath()));
 
         Assert.That(exception?.Message, Does.Contain("more than one node for device specific settings scope 'Gateway:200'"));
@@ -354,7 +354,7 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void LoadLevel_PropagatesApiFailure()
+    public async Task LoadLevel_PropagatesApiFailure()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         InvalidOperationException failure = new("simulated Hasura failure");
@@ -362,14 +362,14 @@ internal class DeviceSpecificSettingsManagerTest
         api.Failure = failure;
         DeviceSpecificSettingsManager manager = new(api);
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath()));
 
         Assert.That(exception, Is.SameAs(failure));
     }
 
     [Test]
-    public void SetOverride_PropagatesMutationFailure()
+    public async Task SetOverride_PropagatesMutationFailure()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         InvalidOperationException failure = new("simulated Hasura mutation failure");
@@ -377,7 +377,7 @@ internal class DeviceSpecificSettingsManagerTest
         api.Failure = failure;
         DeviceSpecificSettingsManager manager = new(api);
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await manager.SetOverrideAsync(
                 GatewayScope(),
                 DeviceSpecificSettingKeys.RuleLoggingOverride,
@@ -463,13 +463,13 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [TestCaseSource(nameof(InvalidTreeCases))]
-    public void GetAllNodes_RejectsInvalidHierarchy(Action<InMemoryDeviceSpecificSettingsApiConnection> corrupt)
+    public async Task GetAllNodes_RejectsInvalidHierarchy(Action<InMemoryDeviceSpecificSettingsApiConnection> corrupt)
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         corrupt(api);
         DeviceSpecificSettingsManager manager = new(api);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.GetAllNodesAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.GetAllNodesAsync());
     }
 
     [Test]
@@ -491,7 +491,7 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void LoadLevel_RejectsStoredUndefinedValue()
+    public async Task LoadLevel_RejectsStoredUndefinedValue()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         api.Nodes.Single(node => node.Id == 3).Values.Add(new DeviceSpecificConfigValueData
@@ -502,7 +502,7 @@ internal class DeviceSpecificSettingsManagerTest
         });
         DeviceSpecificSettingsManager manager = new(api);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await manager.LoadLevelAsync<GatewayDeviceSpecificSettings>(GatewayPath()));
     }
 
@@ -549,11 +549,11 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void LoadLevel_RejectsSettingsOfAnotherLevel()
+    public async Task LoadLevel_RejectsSettingsOfAnotherLevel()
     {
         DeviceSpecificSettingsManager manager = new(CreateFourLevelHierarchy());
 
-        Assert.ThrowsAsync<ArgumentException>(async () =>
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
             await manager.LoadLevelAsync<ManagementDeviceSpecificSettings>(GatewayPath()));
     }
 
@@ -592,30 +592,30 @@ internal class DeviceSpecificSettingsManagerTest
     }
 
     [Test]
-    public void MoveNode_RejectsAParentOfTheWrongLevel()
+    public async Task MoveNode_RejectsAParentOfTheWrongLevel()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateFourLevelHierarchy();
         DeviceSpecificSettingsManager manager = new(api);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.MoveNodeAsync(ManagementScope(parentNodeId: 2), 1));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.MoveNodeAsync(ManagementScope(parentNodeId: 2), 1));
         Assert.That(api.UpsertCallCount, Is.Zero);
     }
 
     [Test]
-    public void MoveNode_RejectsTheGlobalNode()
+    public async Task MoveNode_RejectsTheGlobalNode()
     {
         DeviceSpecificSettingsManager manager = new(CreateFourLevelHierarchy());
         DeviceSpecificSettingsScope global = new() { ScopeType = DeviceSpecificScopeType.Global, ObjectKey = "global", NodeId = 1 };
 
-        Assert.ThrowsAsync<ArgumentException>(async () => await manager.MoveNodeAsync(global, 1));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await manager.MoveNodeAsync(global, 1));
     }
 
     [Test]
-    public void MoveNode_WithoutPersistedNode_Fails()
+    public async Task MoveNode_WithoutPersistedNode_Fails()
     {
         DeviceSpecificSettingsManager manager = new(CreateFourLevelHierarchy(includeGateway: false));
 
-        Assert.ThrowsAsync<KeyNotFoundException>(async () => await manager.MoveNodeAsync(GatewayScope(nodeId: 0), 3));
+        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await manager.MoveNodeAsync(GatewayScope(nodeId: 0), 3));
     }
 
     [Test]

@@ -440,7 +440,7 @@ namespace FWO.Test
             using ExternalRequestHandler handler = CreateHandler(apiConnection);
             (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
 
-            Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
+            await Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);

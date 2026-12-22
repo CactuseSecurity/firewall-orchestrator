@@ -51,7 +51,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RecalcRecerts_CanceledBeforeClearing_KeepsOpenRecerts()
+        public async Task RecalcRecerts_CanceledBeforeClearing_KeepsOpenRecerts()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             RecordingRecertRefreshApiConnection apiConnection = new()
@@ -61,7 +61,7 @@ namespace FWO.Test
             apiConnection.Owners.Add(new FwoOwner { Id = 1, Name = "Owner A" });
             apiConnection.Managements.Add(new Management { Id = 10, Name = "Mgmt A" });
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await RecertRefresh.RecalcRecerts(apiConnection, cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await RecertRefresh.RecalcRecerts(apiConnection, cancellationTokenSource.Token));
             Assert.That(apiConnection.CountQuery(RecertQueries.clearOpenRecerts), Is.EqualTo(0));
         }
 

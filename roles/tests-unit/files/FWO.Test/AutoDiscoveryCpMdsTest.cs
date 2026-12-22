@@ -62,7 +62,7 @@ namespace FWO.Test
 
         [TestCase("""{"total":0}""")]
         [TestCase("""{"objects":[{"uid":"domain-uid"}],"total":1}""")]
-        public void Run_MalformedDomainInventoryCannotDeleteStoredDomain(string domainResponse)
+        public async Task Run_MalformedDomainInventoryCannotDeleteStoredDomain(string domainResponse)
         {
             Management management = CreateManagement();
             management.Uid = "stored-uid";
@@ -73,12 +73,12 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, domainResponse));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
         }
 
         [Test]
-        public void Run_MissingGatewayObjectsCannotDeleteStoredGateway()
+        public async Task Run_MissingGatewayObjectsCannotDeleteStoredGateway()
         {
             Management management = CreateManagement();
             management.Uid = "stored-uid";
@@ -92,7 +92,7 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CreateDiscovery(management, api, handler).Run());
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
         }
 
@@ -201,13 +201,13 @@ namespace FWO.Test
             Management unsupportedManagement = CreateManagement(typeName: "FortiManager");
             DiscoveryHttpHandler unsupportedHandler = new();
             TestDiscovery unsupportedDiscovery = CreateDiscovery(unsupportedManagement, new DiscoveryApi(), unsupportedHandler);
-            Assert.ThrowsAsync<NotSupportedException>(() => unsupportedDiscovery.Run());
+            await Assert.ThrowsAsync<NotSupportedException>(() => unsupportedDiscovery.Run());
             Assert.That(unsupportedHandler.Requests, Is.Empty);
 
             Management nullManagement = CreateManagement();
             TestDiscovery nullDiscovery = CreateDiscovery(nullManagement, new DiscoveryApi(), new DiscoveryHttpHandler());
             nullDiscovery.SuperManagement = null!;
-            Assert.ThrowsAsync<InvalidOperationException>(() => nullDiscovery.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => nullDiscovery.Run());
         }
 
         [Test]
@@ -223,12 +223,12 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
         }
 
         [Test]
-        public void Run_ThrowsWhenDomainQueryFails()
+        public async Task Run_ThrowsWhenDomainQueryFails()
         {
             Management management = CreateManagement();
             management.Uid = "known-uid";
@@ -239,11 +239,11 @@ namespace FWO.Test
             handler.Responses.Enqueue((HttpStatusCode.OK, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
         }
 
         [Test]
-        public void Run_ThrowsWhenMdsReportsNoDomains()
+        public async Task Run_ThrowsWhenMdsReportsNoDomains()
         {
             Management management = CreateManagement();
             management.Uid = "stored-uid";
@@ -255,14 +255,14 @@ namespace FWO.Test
             DiscoveryApi api = new();
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            InvalidOperationException? error = Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
             Assert.That(error?.Message, Does.Contain("reported no domains"));
             Assert.That(api.Queries, Does.Not.Contain(DeviceQueries.getManagementsDetails));
             Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(1));
         }
 
         [Test]
-        public void Run_ThrowsWhenDomainGatewayQueryFails()
+        public async Task Run_ThrowsWhenDomainGatewayQueryFails()
         {
             Management management = CreateManagement();
             management.Uid = "known-uid";
@@ -277,7 +277,7 @@ namespace FWO.Test
             DiscoveryApi api = new();
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
             Assert.Multiple(() =>
             {
                 Assert.That(handler.Requests.Count(request => request.Path == "/web_api/logout"), Is.EqualTo(2));
@@ -286,7 +286,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_ThrowsWhenSecondGatewayQueryFailsWithoutLeakingSession()
+        public async Task Run_ThrowsWhenSecondGatewayQueryFailsWithoutLeakingSession()
         {
             Management management = CreateManagement();
             management.Uid = "known-uid";
@@ -302,7 +302,7 @@ namespace FWO.Test
             DiscoveryApi api = new();
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
 
-            InvalidOperationException? error = Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
 
             Assert.Multiple(() =>
             {
@@ -314,7 +314,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_UnsupportedCheckPointDeviceTypeThrowsWithoutDeltaCalculation()
+        public async Task Run_UnsupportedCheckPointDeviceTypeThrowsWithoutDeltaCalculation()
         {
             Management management = CreateManagement(typeId: 999);
             management.Uid = "known-uid";
@@ -325,7 +325,7 @@ namespace FWO.Test
             DiscoveryApi api = new();
 
             TestDiscovery discovery = CreateDiscovery(management, api, handler);
-            Assert.ThrowsAsync<NotSupportedException>(() => discovery.Run());
+            await Assert.ThrowsAsync<NotSupportedException>(() => discovery.Run());
 
             Assert.Multiple(() =>
             {
@@ -336,14 +336,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Managers_ThrowsWhenDeviceQueryFails()
+        public async Task Managers_ThrowsWhenDeviceQueryFails()
         {
             Management management = CreateManagement();
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.InternalServerError, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Managers("session"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Managers("session"));
         }
 
         [Test]
@@ -412,17 +412,17 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_RejectsFailedLoginAndCancellation()
+        public async Task Run_RejectsFailedLoginAndCancellation()
         {
             Management management = CreateManagement();
             DiscoveryHttpHandler handler = new();
             handler.Responses.Enqueue((HttpStatusCode.Unauthorized, "{}"));
             TestDiscovery discovery = CreateDiscovery(management, new DiscoveryApi(), handler);
-            Assert.ThrowsAsync<AuthenticationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<AuthenticationException>(() => discovery.Run());
 
             using CancellationTokenSource canceled = new();
             canceled.Cancel();
-            Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
             Assert.That(handler.Requests, Has.Count.EqualTo(1));
         }
 

@@ -110,13 +110,16 @@ namespace FWO.Test
         [Test]
         public async Task CheckActiveRulesByScheduler_ProcessesDueNotification()
         {
+            GlobalConfig globalConfig = new() { OwnerActiveRuleEmailBody = "Active rules" };
+            // the check takes the day in the installation zone, not in the zone of the machine running the test
+            DateTime installationToday = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, globalConfig.InstallationZone()).Date;
             OwnerActiveRuleCheckApiConn apiConnection = new()
             {
-                Owners = [new FwoOwner { Id = 7, Name = "Owner A", ExtAppId = "APP-7", DecommDate = DateTime.Today.AddDays(1) }],
+                Owners = [new FwoOwner { Id = 7, Name = "Owner A", ExtAppId = "APP-7", DecommDate = installationToday.AddDays(1) }],
                 Notifications = [CreateNotification(4, NotificationDeadline.DecommissionDate, NotificationLayout.SimpleText)]
             };
             apiConnection.ActiveRulesByOwnerId[7] = [new Rule { Uid = "rule-1", Name = "Rule A", DeviceName = "Device A" }];
-            OwnerActiveRuleCheck service = new(apiConnection, new GlobalConfig { OwnerActiveRuleEmailBody = "Active rules" });
+            OwnerActiveRuleCheck service = new(apiConnection, globalConfig);
 
             int sent = await service.CheckActiveRulesByScheduler();
 

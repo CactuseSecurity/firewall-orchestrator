@@ -19,6 +19,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kNoConfigPath = "the management has no config path (domain, ADOM or resource group)";
         private const string kNoPolicy = "neither the gateway's package nor its imported rulebase links name a policy package";
         private const string kNoLayer = "neither the rule position nor the gateway's imported rulebase links name a layer";
+        private const string kAmbiguousLayer = "the rule position names no layer and the gateway's imported rulebase links lead to "
+            + "several first layers of the domain (one per global layer), so the layer has to be chosen in the rule position";
         private const string kNoRuleUid = "a rule to be created has no uid yet";
         private const string kNoRuleAction = "the task has no rule action";
         private const string kNotOneMember = "the call does not write exactly one member; use @@MEMBERS_TO_ADD@@ or @@MEMBERS_TO_REMOVE@@";
@@ -70,8 +72,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallRulePlacement effectivePlacement = placement ?? FirewallRulePlacement.EndOfRulebase;
             FirewallVendorProfile profile = FirewallVendorProfile.For(context.Vendor);
             string? policyName = FirstNonBlank(context.Rulebases.PolicyName, context.Gateway?.Package, context.Gateway?.LocalRulebase);
-            string? layerName = FirstNonBlank(effectivePlacement.LayerUid, context.Rulebases.FirstLayerName, profile.DefaultLayerName,
-                context.Gateway?.LocalRulebase);
+            (string? layerName, string missingLayerReason) = LayerName(effectivePlacement, context, profile);
 
             FirewallWriteStep values = new(FirewallWriteOperation.Publish);
             values.SetText(FirewallWritePlaceholders.ManagementName, context.Management.Name)
@@ -79,7 +80,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetRequiredText(FirewallWritePlaceholders.DeviceName, deviceName, kNoGateway)
                 .SetText(FirewallWritePlaceholders.VdomName, vdomName)
                 .SetRequiredText(FirewallWritePlaceholders.PolicyName, policyName, kNoPolicy, FirewallWriteErrorKind.Configuration)
-                .SetRequiredText(FirewallWritePlaceholders.LayerName, layerName, kNoLayer, FirewallWriteErrorKind.Configuration)
+                .SetRequiredText(FirewallWritePlaceholders.LayerName, layerName, missingLayerReason, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.DomainName, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.AdomName, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.ResourceGroup, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
@@ -91,6 +92,22 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetJson(FirewallWritePlaceholders.RulePosition, effectivePlacement.ToJson());
             SetInstallOn(values, context, profile);
             return values.Values;
+        }
+
+        /// <summary>
+        /// Returns the layer of a rule and the reason when there is none: the layer of the rule position, else the first imported
+        /// access layer, else the vendor's own default, else the gateway's rulebase. When the imported links lead to several first
+        /// layers, no default is taken, so that a rule without layer in its position is not written into a guessed layer.
+        /// </summary>
+        private static (string? Name, string MissingReason) LayerName(FirewallRulePlacement placement, FirewallWriteContext context,
+            FirewallVendorProfile profile)
+        {
+            if (context.Rulebases.IsFirstLayerAmbiguous)
+            {
+                return (FirstNonBlank(placement.LayerUid), kAmbiguousLayer);
+            }
+            return (FirstNonBlank(placement.LayerUid, context.Rulebases.FirstLayerName, profile.DefaultLayerName,
+                context.Gateway?.LocalRulebase), kNoLayer);
         }
 
         /// <summary>

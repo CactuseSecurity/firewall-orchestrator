@@ -188,7 +188,8 @@ namespace FWO.Test
             handler.SetReqTaskEnv(selectedTask);
             UiUser currentHandler = new() { DbId = 4, Name = "handler" };
 
-            await InvokePrivateAsync(handler, "PromoteLaggingBundledRequestTasks", kApprovalPending, currentHandler);
+            // no hidden followers: without visibility the bundle follows as a whole
+            await InvokePrivateAsync(handler, "PromoteLaggingBundledRequestTasks", kApprovalPending, currentHandler, null);
 
             Assert.Multiple(() =>
             {

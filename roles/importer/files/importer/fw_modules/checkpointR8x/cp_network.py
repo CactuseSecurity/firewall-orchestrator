@@ -7,7 +7,6 @@ from typing import Any
 
 import fwo_const
 from fw_modules.checkpointR8x import cp_const
-from fw_modules.fortiadom5ff.fmgr_network import add_member_names_for_nw_group
 from fwo_base import cidr_to_range
 from fwo_const import ANY_IP_END, ANY_IP_START, LIST_DELIMITER
 from fwo_log import FWOLogger
@@ -15,10 +14,30 @@ from models.networkobject import NETWORK_OBJECT_TYPES_WITHOUT_STATIC_IP
 from models.time_object import TimeObject, vendor_instant
 from services.service_provider import ServiceProvider
 
+# name of a group member that is not found, as the resolver of the FortiManager importer names it
+UNRESOLVED_MEMBER_NAME = 'ERROR: uid "{uid}" not found'
+
 
 def normalize_network_objects(
-    full_config: dict[str, Any], config2import: dict[str, Any], import_id: int, mgm_id: int = 0
+    full_config: dict[str, Any],
+    config2import: dict[str, Any],
+    import_id: int,
+    mgm_id: int = 0,
+    global_nw_objects: list[dict[str, Any]] | None = None,
 ):
+    """
+    Normalize the network objects of a native config.
+
+    Args:
+        full_config: Native config of one manager.
+        config2import: Normalized config the network objects are written to.
+        import_id: Id of the current import.
+        mgm_id: Id of the management.
+        global_nw_objects: Normalized network objects of the super manager, if the manager is a domain of one. Its
+            groups may have members that are predefined or global objects, which are part of the super manager
+            config only.
+
+    """
     nw_objects: list[dict[str, Any]] = []
     global_domain = initialize_global_domain(full_config["objects"])
 
@@ -33,11 +52,48 @@ def normalize_network_objects(
                 nw_obj.update({"obj_typ": "external-gateway"})
             set_dummy_ip_for_object_without_ip(nw_obj)
 
-    for idx in range(len(nw_objects) - 1):
-        if nw_objects[idx]["obj_typ"] == "group":
-            add_member_names_for_nw_group(idx, nw_objects)
+    name_index = build_nw_name_index(nw_objects, global_nw_objects)
+    for nw_obj in nw_objects:
+        if nw_obj["obj_typ"] == "group":
+            add_member_names_for_nw_group(nw_obj, name_index)
 
     config2import.update({"network_objects": nw_objects})
+
+
+def build_nw_name_index(
+    nw_objects: list[dict[str, Any]], global_nw_objects: list[dict[str, Any]] | None = None
+) -> dict[str, str]:
+    """
+    Return the network object names by uid, for resolving group members.
+
+    The objects of the super manager (global_nw_objects) come first, so that an object of the domain itself wins
+    over a global one with the same uid.
+    """
+    name_index: dict[str, str] = {obj["obj_uid"]: obj["obj_name"] for obj in global_nw_objects or []}
+    name_index.update({obj["obj_uid"]: obj["obj_name"] for obj in nw_objects})
+    return name_index
+
+
+def add_member_names_for_nw_group(group: dict[str, Any], name_index: dict[str, str]) -> None:
+    """
+    Set the member names of a network group from its member refs.
+
+    A member that is neither an object of the domain nor of its super manager is named UNRESOLVED_MEMBER_NAME.
+    """
+    member_refs: str | None = group.get("obj_member_refs")
+    if not member_refs:
+        group["obj_member_names"] = None
+        group["obj_member_refs"] = None
+        return
+
+    member_names: list[str] = []
+    for ref in member_refs.split(LIST_DELIMITER):
+        member_name = name_index.get(ref)
+        if member_name is None:
+            FWOLogger.warning(f"member {ref} of network group {group['obj_name']} not found")
+            member_name = UNRESOLVED_MEMBER_NAME.format(uid=ref)
+        member_names.append(member_name)
+    group["obj_member_names"] = LIST_DELIMITER.join(member_names)
 
 
 def set_dummy_ip_for_object_without_ip(nw_obj: dict[str, Any]) -> None:

@@ -1,3 +1,4 @@
+# A pending task without a positioning time waits for its first attempt, as its gateway or management was changed.
 query getImplTasksAwaitingRulePositioning(
   $staleBefore: timestamptz!
   $maxAttempts: Int!
@@ -13,12 +14,18 @@ query getImplTasksAwaitingRulePositioning(
           rule_positioning_status: { _eq: "pending" }
           rule_positioning_time: { _lt: $staleBefore }
         }
+        {
+          rule_positioning_status: { _eq: "pending" }
+          rule_positioning_time: { _is_null: true }
+        }
       ]
     }
-    order_by: [{ rule_positioning_time: asc }, { id: asc }]
+    order_by: [{ rule_positioning_time: asc_nulls_first }, { id: asc }]
     limit: $limit
   ) {
     id
+    device_id
+    mgm_id
     reqtask_id
     reqtask {
       ticket_id

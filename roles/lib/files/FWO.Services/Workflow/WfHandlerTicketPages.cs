@@ -15,6 +15,13 @@ namespace FWO.Services.Workflow
             && GetVisibilityTicketFilter() == null;
 
         /// <summary>
+        /// Whether the ticket pages hold only the request tasks the user may see under the workflow visibility groups, so
+        /// that filters comparing request tasks must be applied to these tasks only
+        /// (see <see cref="WfTicketPageQuery.WhereOnVisibleTasks"/>).
+        /// </summary>
+        public bool TicketPagesNarrowRequestTasks => GetVisibilityTicketFilter() != null;
+
+        /// <summary>
         /// Loads one page of tickets with the overview of their request tasks, filtered like the ticket list of
         /// <see cref="LoadTicketList"/> by the owners of the last <see cref="Init"/>, the request restriction and the
         /// visibility groups. The page becomes the <see cref="TicketList"/>, so that opened tickets update it.

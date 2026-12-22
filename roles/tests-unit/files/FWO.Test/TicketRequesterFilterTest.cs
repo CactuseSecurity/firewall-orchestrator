@@ -269,8 +269,8 @@ namespace FWO.Test
             {
                 Assert.That(ticket.RequesterDisplayName.Contains(value, StringComparison.OrdinalIgnoreCase)
                     || ticket.Requester!.Name.Contains(value, StringComparison.OrdinalIgnoreCase), Is.EqualTo(expected));
-                Assert.That(HasuraConditionEvaluator.Evaluate(condition, ticket), Is.EqualTo(expected));
-                Assert.That(HasuraConditionEvaluator.Evaluate(negated, ticket), Is.EqualTo(!expected));
+                Assert.That(HasuraTicketConditionEvaluator.Evaluate(condition, ticket), Is.EqualTo(expected));
+                Assert.That(HasuraTicketConditionEvaluator.Evaluate(negated, ticket), Is.EqualTo(!expected));
             });
         }
 
@@ -284,88 +284,7 @@ namespace FWO.Test
         {
             WfTicket ticket = DisplayFixtures()[fixture];
 
-            Assert.That(HasuraConditionEvaluator.Evaluate(TicketRequesterFilter.Condition(positiveOperator, value), ticket), Is.EqualTo(expected));
-        }
-
-        /// <summary>
-        /// Evaluates the parts of a Hasura where expression that the requester condition uses on a ticket with SQL's three-valued
-        /// logic: a comparison with null is null, "_not" keeps null, and an array relationship matches if any row matches.
-        /// </summary>
-        private static class HasuraConditionEvaluator
-        {
-            public static bool? Evaluate(Dictionary<string, object> condition, WfTicket ticket)
-            {
-                JsonNode node = JsonNode.Parse(JsonSerializer.Serialize(condition))!;
-                return EvaluateTicket(node.AsObject(), ticket);
-            }
-
-            private static bool? EvaluateTicket(JsonObject condition, WfTicket ticket)
-            {
-                return And(condition.Select(entry => EvaluateTicketEntry(entry.Key, entry.Value!, ticket)));
-            }
-
-            private static bool? EvaluateTicketEntry(string key, JsonNode value, WfTicket ticket)
-            {
-                return key switch
-                {
-                    "_or" => Or(value.AsArray().Select(alternative => EvaluateTicket(alternative!.AsObject(), ticket))),
-                    "_and" => And(value.AsArray().Select(part => EvaluateTicket(part!.AsObject(), ticket))),
-                    "_not" => !EvaluateTicket(value.AsObject(), ticket),
-                    "uiuser" => Compare(value["uiuser_username"]!.AsObject(), ticket.Requester?.Name),
-                    "additional_info" => Compare(value.AsObject(), ticket.AdditionalInfo),
-                    "reqtasks" => ticket.Tasks.Any(task => Compare(value["additional_info"]!.AsObject(), task.AdditionalInfo) == true),
-                    _ => throw new NotSupportedException(key)
-                };
-            }
-
-            private static bool? Compare(JsonObject comparison, string? value)
-            {
-                return And(comparison.Select(entry => CompareEntry(entry.Key, entry.Value!, value)));
-            }
-
-            private static bool? CompareEntry(string comparisonOperator, JsonNode operand, string? value)
-            {
-                return comparisonOperator switch
-                {
-                    "_is_null" => (value == null) == operand.GetValue<bool>(),
-                    "_iregex" => value == null ? null : Regex.IsMatch(value, operand.GetValue<string>(), kRegexOptions, kRegexTimeout),
-                    "_ilike" => value == null ? null : Regex.IsMatch(value, LikeToRegex(operand.GetValue<string>()), kRegexOptions, kRegexTimeout),
-                    _ => throw new NotSupportedException(comparisonOperator)
-                };
-            }
-
-            private static string LikeToRegex(string likePattern)
-            {
-                System.Text.StringBuilder regex = new("^");
-                int index = 0;
-                while (index < likePattern.Length)
-                {
-                    char character = likePattern[index];
-                    if (character == '\\')
-                    {
-                        index++;
-                        regex.Append(Regex.Escape(likePattern[index].ToString()));
-                    }
-                    else
-                    {
-                        regex.Append(character switch { '%' => ".*", '_' => ".", _ => Regex.Escape(character.ToString()) });
-                    }
-                    index++;
-                }
-                return regex.Append('$').ToString();
-            }
-
-            private static bool? And(IEnumerable<bool?> values)
-            {
-                List<bool?> results = [.. values];
-                return results.Contains(false) ? false : results.Contains(null) ? null : true;
-            }
-
-            private static bool? Or(IEnumerable<bool?> values)
-            {
-                List<bool?> results = [.. values];
-                return results.Contains(true) ? true : results.Contains(null) ? null : false;
-            }
+            Assert.That(HasuraTicketConditionEvaluator.Evaluate(TicketRequesterFilter.Condition(positiveOperator, value), ticket), Is.EqualTo(expected));
         }
     }
 }

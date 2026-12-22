@@ -25,9 +25,10 @@ namespace FWO.Test
             return new FancyItemsRequest(search, sortKey, ascending, filters, 1, pageSize);
         }
 
-        private static TicketOverviewQuery Build(FancyItemsRequest request, bool includeClosed = false)
+        private static TicketOverviewQuery Build(FancyItemsRequest request, bool includeClosed = false, bool narrowsRequestTasks = false)
         {
-            return TicketOverviewQueryBuilder.Build(request, new TicketOverviewSettings(includeClosed, kClosedFromState, kStateNames, kPriorityNames, kBerlin));
+            return TicketOverviewQueryBuilder.Build(request,
+                new TicketOverviewSettings(includeClosed, kClosedFromState, kStateNames, kPriorityNames, kBerlin, narrowsRequestTasks));
         }
 
         /// <summary>
@@ -35,20 +36,26 @@ namespace FWO.Test
         /// pattern, a requester of the additional info matching the regular expression of the operator and value, or the
         /// requestor name or id of a request task where the ticket leaves it blank.
         /// </summary>
-        private static string RequesterJson(string userNamePattern, FancyColumnFilterOperator positiveOperator, string value)
+        /// <param name="userNamePattern">The like pattern of the user name.</param>
+        /// <param name="positiveOperator">The operator.</param>
+        /// <param name="value">The text to compare with.</param>
+        /// <param name="taskIds">The request tasks compared, as JSON array; null for all request tasks.</param>
+        private static string RequesterJson(string userNamePattern, FancyColumnFilterOperator positiveOperator, string value, string? taskIds = null)
         {
             string additionalInfoPattern = TicketRequesterFilter.AdditionalInfoPattern(positiveOperator, value);
             return """{"_or":[{"uiuser":{"uiuser_username":{"_ilike":""" + ToJson(userNamePattern)
                 + """}}},{"additional_info":{"_is_null":false,"_iregex":""" + ToJson(additionalInfoPattern) + "}},"
-                + TaskRequestorJson(AdditionalInfoKeys.RequestorName, positiveOperator, value) + ","
-                + TaskRequestorJson(AdditionalInfoKeys.RequestorId, positiveOperator, value) + "]}";
+                + TaskRequestorJson(AdditionalInfoKeys.RequestorName, positiveOperator, value, taskIds) + ","
+                + TaskRequestorJson(AdditionalInfoKeys.RequestorId, positiveOperator, value, taskIds) + "]}";
         }
 
-        private static string TaskRequestorJson(string key, FancyColumnFilterOperator positiveOperator, string value)
+        private static string TaskRequestorJson(string key, FancyColumnFilterOperator positiveOperator, string value, string? taskIds)
         {
+            string requestorMatches = """{"additional_info":{"_iregex":"""
+                + ToJson(TicketRequesterFilter.TaskAdditionalInfoPattern(key, positiveOperator, value)) + "}}";
+            string taskCondition = taskIds == null ? requestorMatches : """{"_and":[{"id":{"_in":""" + taskIds + "}}," + requestorMatches + "]}";
             return """{"_and":[{"_or":[{"additional_info":{"_is_null":true}},{"_not":{"additional_info":{"_iregex":"""
-                + ToJson(TicketRequesterFilter.NonBlankValuePattern(key)) + """}}}]},{"reqtasks":{"additional_info":{"_iregex":"""
-                + ToJson(TicketRequesterFilter.TaskAdditionalInfoPattern(key, positiveOperator, value)) + "}}}]}";
+                + ToJson(TicketRequesterFilter.NonBlankValuePattern(key)) + """}}}]},{"reqtasks":""" + taskCondition + "}]}";
         }
 
         private static string ToJson(object value)
@@ -276,6 +283,73 @@ namespace FWO.Test
         public void PageSize_NeverAllowsLoadingAllTickets(int requestedPageSize, int expected)
         {
             Assert.That(TicketOverviewQueryBuilder.PageSize(Request(pageSize: requestedPageSize)), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Build_WithoutNarrowedRequestTasks_SelectsTheTicketsExactly()
+        {
+            TicketOverviewQuery query = Build(Request(search: "alice"));
+
+            Assert.That(query.WhereOnVisibleTasks, Is.Null);
+        }
+
+        [Test]
+        public void Build_NarrowedRequestTasksWithoutRequesterCondition_SelectsTheTicketsExactly()
+        {
+            FancyColumnFilter titleFilter = new(TicketOverviewQueryBuilder.kTitle, FancyColumnFilterOperator.NotContains, "fw", null);
+            TicketOverviewQuery query = Build(Request(search: "  ", filter: titleFilter), narrowsRequestTasks: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(query.WhereOnVisibleTasks, Is.Null);
+                Assert.That(ToJson(query.Where), Is.EqualTo(ToJson(Build(Request(search: "  ", filter: titleFilter)).Where)));
+            });
+        }
+
+        [Test]
+        public void Build_NarrowedRequestTasks_SearchPreselectsByAllTasksAndSelectsByTheVisibleTasks()
+        {
+            TicketOverviewQuery query = Build(Request(search: "alice"), narrowsRequestTasks: true);
+            string expectedTitle = """{"title":{"_ilike":"%alice%"}},""";
+            string expectedReference = """,{"pre_workflow_ticket_reference":{"_ilike":"%alice%"}}]}""";
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Conditions(query)[1], Is.EqualTo(Normalize("""{"_or":[""" + expectedTitle
+                    + RequesterJson("%alice%", FancyColumnFilterOperator.Contains, "alice") + expectedReference)));
+                Assert.That(query.WhereOnVisibleTasks, Is.Not.Null);
+                Assert.That(JsonNode.Parse(ToJson(query.WhereOnVisibleTasks!([31, 41])))!["_and"]![1]!.ToJsonString(), Is.EqualTo(Normalize("""{"_or":[""" + expectedTitle
+                    + RequesterJson("%alice%", FancyColumnFilterOperator.Contains, "alice", "[31,41]") + expectedReference)));
+            });
+        }
+
+        [Test]
+        public void Build_NarrowedRequestTasks_NegatedRequesterFilterPreselectsWithoutTasksAndSelectsByTheVisibleTasks()
+        {
+            FancyColumnFilter filter = new(TicketOverviewQueryBuilder.kRequester, FancyColumnFilterOperator.NotContains, "alice", null);
+            TicketOverviewQuery query = Build(Request(filter: filter), narrowsRequestTasks: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Conditions(query)[1],
+                    Is.EqualTo(Normalize("{\"_not\":" + RequesterJson("%alice%", FancyColumnFilterOperator.Contains, "alice", "[]") + "}")));
+                Assert.That(JsonNode.Parse(ToJson(query.WhereOnVisibleTasks!([7])))!["_and"]![1]!.ToJsonString(),
+                    Is.EqualTo(Normalize("{\"_not\":" + RequesterJson("%alice%", FancyColumnFilterOperator.Contains, "alice", "[7]") + "}")));
+            });
+        }
+
+        [Test]
+        public void Build_NarrowedRequestTasks_PositiveRequesterFilterPreselectsByAllTasks()
+        {
+            FancyColumnFilter filter = new(TicketOverviewQueryBuilder.kRequester, FancyColumnFilterOperator.Equals, "alice", null);
+            TicketOverviewQuery query = Build(Request(filter: filter), narrowsRequestTasks: true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Conditions(query)[1], Is.EqualTo(Normalize(RequesterJson("alice", FancyColumnFilterOperator.Equals, "alice"))));
+                Assert.That(JsonNode.Parse(ToJson(query.WhereOnVisibleTasks!([])))!["_and"]![1]!.ToJsonString(),
+                    Is.EqualTo(Normalize(RequesterJson("alice", FancyColumnFilterOperator.Equals, "alice", "[]"))));
+            });
         }
     }
 }

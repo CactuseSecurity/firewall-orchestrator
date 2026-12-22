@@ -205,6 +205,56 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FetchTicketPage_WithWhereOnVisibleTasks_KeepsTheTicketsMatchingOnTheirRemainingTasks()
+        {
+            List<WfTicket> tickets = CreateTickets(4);
+            tickets.ForEach(ticket => ticket.Tasks = [new WfReqTask { Id = ticket.Id * 10 }, new WfReqTask { Id = ticket.Id * 10 + 1 }]);
+            TicketPageApiConnection apiConnection = new(tickets) { MatchingTicketIds = [4, 2] };
+            WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
+            List<IReadOnlyCollection<long>> visibleTaskIds = [];
+            Dictionary<string, object> exactWhere = new() { ["exact"] = true };
+            Dictionary<string, object> whereOnVisibleTasks(IReadOnlyCollection<long> taskIds)
+            {
+                visibleTaskIds.Add(taskIds);
+                return exactWhere;
+            }
+            // the ticket filter hides ticket 3 and the second task of each other ticket
+            bool ticketFilter(WfTicket ticket)
+            {
+                ticket.Tasks = [ticket.Tasks[0]];
+                return ticket.Id != 3;
+            }
+
+            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5, whereOnVisibleTasks), ticketFilter: ticketFilter);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 4, 2 }));
+                Assert.That(page.HasMore, Is.False);
+                Assert.That(visibleTaskIds, Has.Count.EqualTo(1));
+                Assert.That(visibleTaskIds[0], Is.EqualTo(new long[] { 40, 20, 10 }));
+                Assert.That(apiConnection.TicketIdWheres, Has.Count.EqualTo(1));
+                Assert.That(System.Text.Json.JsonSerializer.Serialize(apiConnection.TicketIdWheres[0]),
+                    Is.EqualTo("""{"_and":[{"id":{"_in":[4,2,1]}},{"exact":true}]}"""));
+            });
+        }
+
+        [Test]
+        public async Task FetchTicketPage_WithWhereOnVisibleTasksAndNoVisibleTicket_DoesNotCheckTheTasks()
+        {
+            TicketPageApiConnection apiConnection = new(CreateTickets(3));
+            WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
+
+            WfTicketPage page = await dbAccess.FetchTicketPage(new WfTicketPageQuery(kWhere, kOrder, 0, 5, _ => []), ticketFilter: _ => false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Tickets, Is.Empty);
+                Assert.That(apiConnection.TicketIdWheres, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task FetchTicketPage_OwnerBasedWithoutOwners_ReturnsAnEmptyPageWithoutLoading()
         {
             TicketPageApiConnection apiConnection = new(CreateTickets(10));
@@ -314,6 +364,8 @@ namespace FWO.Test
             public int Count { get; set; }
             public object? CountWhere { get; private set; }
             public bool Failing { get; set; }
+            public List<long> MatchingTicketIds { get; set; } = [];
+            public List<object> TicketIdWheres { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 QueryChunkingOptions? chunkingOptions = null)
@@ -333,6 +385,11 @@ namespace FWO.Test
                 {
                     OwnerTicketQueries++;
                     return Task.FromResult((QueryResponseType)(object)RegisteredTicketIds.ConvertAll(id => new TicketId { Id = id }));
+                }
+                if (query == RequestQueries.getTicketIds)
+                {
+                    TicketIdWheres.Add(Variable(variables, "where"));
+                    return Task.FromResult((QueryResponseType)(object)MatchingTicketIds.ConvertAll(id => new WfTicket { Id = id }));
                 }
                 if (query == RequestQueries.getTicketCount)
                 {

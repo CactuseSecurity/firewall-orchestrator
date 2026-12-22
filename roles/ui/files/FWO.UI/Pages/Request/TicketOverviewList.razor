@@ -104,7 +104,7 @@
         try
         {
             TicketOverviewSettings settings = new(ShowClosedTickets, WfHandler.MasterStateMatrix.MinTicketCompleted, StateNames(), PriorityNames(),
-                userConfig.DisplayZone());
+                userConfig.DisplayZone(), WfHandler.TicketPagesNarrowRequestTasks);
             return await loader.Load(request, settings, WfHandler.TicketPagesAreUnfiltered, cancellationToken);
         }
         catch (Exception exception)

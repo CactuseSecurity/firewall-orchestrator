@@ -1,0 +1,5 @@
+query getTicketIds($where: request_ticket_bool_exp!) {
+  request_ticket(where: $where) {
+    id
+  }
+}

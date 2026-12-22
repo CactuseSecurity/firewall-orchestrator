@@ -20,6 +20,10 @@ namespace FWO.Services.Workflow
         /// </summary>
         private const int kMaxTicketBatchesPerPage = 10;
 
+        private const string kIdField = "id";
+        private const string kInOperator = "_in";
+        private const string kAndOperator = "_and";
+
         /// <summary>
         /// Fetches one page of tickets with the overview of their request tasks, newest first unless the query orders
         /// otherwise. The owner based filter and the ticket filter run on the loaded tickets, so the page is filled with
@@ -101,6 +105,7 @@ namespace FWO.Services.Workflow
                 List<WfTicket> batch = await ApiConnection.SendQueryAsync<List<WfTicket>>(ticketQuery,
                     new { where = pageQuery.Where, orderBy = pageQuery.OrderBy, limit = batchSize, offset });
                 List<WfTicket> visibleTickets = await FilterTicketBatch(batch, batchFilter);
+                visibleTickets = await KeepTicketsMatchingOnVisibleTasks(visibleTickets, pageQuery.WhereOnVisibleTasks);
                 int ticketsBefore = collector.Count;
                 if (collector.Add(batch, visibleTickets, offset))
                 {
@@ -129,6 +134,30 @@ namespace FWO.Services.Workflow
                 ? await FilterWrongOwnersOut(batch, batchFilter.OwnerIds, batchFilter.OwnerTicketIds)
                 : batch;
             return ApplyTicketFilter(tickets, batchFilter.TicketFilter);
+        }
+
+        /// <summary>
+        /// Keeps the tickets that match the exact where expression of the page when only the request tasks they still hold
+        /// are compared, i.e. those the visibility filter left: a ticket must not be shown, nor hidden, only because of a
+        /// request task the user may not see (e.g. its requestor).
+        /// </summary>
+        /// <param name="visibleTickets">Tickets the user may see, narrowed to the request tasks the user may see.</param>
+        /// <param name="whereOnVisibleTasks">Builds the exact where expression, see <see cref="WfTicketPageQuery.WhereOnVisibleTasks"/>.</param>
+        private async Task<List<WfTicket>> KeepTicketsMatchingOnVisibleTasks(List<WfTicket> visibleTickets,
+            Func<IReadOnlyCollection<long>, Dictionary<string, object>>? whereOnVisibleTasks)
+        {
+            if (whereOnVisibleTasks == null || visibleTickets.Count == 0)
+            {
+                return visibleTickets;
+            }
+            List<long> ticketIds = visibleTickets.ConvertAll(ticket => ticket.Id);
+            List<long> visibleTaskIds = [.. visibleTickets.SelectMany(ticket => ticket.Tasks).Select(task => task.Id)];
+            Dictionary<string, object> ticketsOfBatch = new() { [kIdField] = new Dictionary<string, object> { [kInOperator] = ticketIds } };
+            List<object> conditions = [ticketsOfBatch, whereOnVisibleTasks(visibleTaskIds)];
+            Dictionary<string, object> where = new() { [kAndOperator] = conditions };
+            List<WfTicket> matchingTickets = await ApiConnection.SendQueryAsync<List<WfTicket>>(RequestQueries.getTicketIds, new { where });
+            HashSet<long> matchingTicketIds = [.. matchingTickets.Select(ticket => ticket.Id)];
+            return visibleTickets.FindAll(ticket => matchingTicketIds.Contains(ticket.Id));
         }
 
         /// <summary>

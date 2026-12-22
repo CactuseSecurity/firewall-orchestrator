@@ -24,6 +24,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getFullTicketsByTicketState;
         public static readonly string getFullTicketsPaged;
         public static readonly string getTicketCount;
+        public static readonly string getTicketIds;
         public static readonly string getOwnerTicketIds;
         public static readonly string getTicketById;
         public static readonly string getTicketOverviewsByIds;
@@ -150,6 +151,7 @@ namespace FWO.Api.Client.Queries
                 getFullTicketsByTicketState = ticketDetailsFragment + GetQueryText("request/getFullTicketsByTicketState.graphql");
                 getFullTicketsPaged = ticketDetailsFragment + GetQueryText("request/getFullTicketsPaged.graphql");
                 getTicketCount = GetQueryText("request/getTicketCount.graphql");
+                getTicketIds = GetQueryText("request/getTicketIds.graphql");
                 getOwnerTicketIds = GetQueryText("monitor/getOwnerTicketIds.graphql");
                 getTicketsByParameters = ticketDetailsReqTaskOverviewFragment + GetQueryText("request/getTicketsByParameters.graphql");
                 getRequestTasksByIds = reqTaskDetailsFragment + GetQueryText("request/getRequestTasksByIds.graphql");

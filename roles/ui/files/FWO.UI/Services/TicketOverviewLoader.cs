@@ -56,7 +56,8 @@ namespace FWO.Ui.Services
             if (unfiltered)
             {
                 ticketCount = await CountTickets(query.Where);
-                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, (page - 1) * pageSize, pageSize), cancellationToken);
+                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, (page - 1) * pageSize, pageSize, query.WhereOnVisibleTasks),
+                    cancellationToken);
             }
             else
             {
@@ -76,7 +77,8 @@ namespace FWO.Ui.Services
             WfTicketPage loadedPage = WfTicketPage.Empty(pageStarts[currentPage]);
             while (currentPage <= page)
             {
-                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, pageStarts[currentPage], pageSize), cancellationToken);
+                loadedPage = await loadPage(new WfTicketPageQuery(query.Where, query.OrderBy, pageStarts[currentPage], pageSize, query.WhereOnVisibleTasks),
+                    cancellationToken);
                 if (signature != querySignature || cancellationToken.IsCancellationRequested)
                 {
                     // a newer request replaced this one; its page positions must not be mixed with the current ones

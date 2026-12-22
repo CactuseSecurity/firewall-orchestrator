@@ -8,7 +8,13 @@ namespace FWO.Ui.Services
     /// </summary>
     /// <param name="Where">Hasura where expression on request_ticket.</param>
     /// <param name="OrderBy">Hasura order_by expressions on request_ticket.</param>
-    public sealed record TicketOverviewQuery(Dictionary<string, object> Where, List<Dictionary<string, object>> OrderBy);
+    /// <param name="WhereOnVisibleTasks">
+    /// Null if <paramref name="Where"/> selects the tickets exactly. Otherwise <paramref name="Where"/> only preselects the
+    /// tickets, and this builds the exact where expression from the ids of the request tasks the user may see, see
+    /// <see cref="FWO.Services.Workflow.WfTicketPageQuery.WhereOnVisibleTasks"/>.
+    /// </param>
+    public sealed record TicketOverviewQuery(Dictionary<string, object> Where, List<Dictionary<string, object>> OrderBy,
+        Func<IReadOnlyCollection<long>, Dictionary<string, object>>? WhereOnVisibleTasks = null);
 
     /// <summary>
     /// Settings of the ticket overview that are not part of the table state.
@@ -18,8 +24,12 @@ namespace FWO.Ui.Services
     /// <param name="StateNames">Names of all states, used to resolve the state column filter.</param>
     /// <param name="PriorityNames">Names of the priorities by their number, used to resolve the priority column filter.</param>
     /// <param name="DisplayZone">Zone the creation and completion times are shown in, so that their day filters match the shown days.</param>
+    /// <param name="NarrowsRequestTasks">
+    /// True if the user may see only some request tasks of a ticket (workflow visibility groups): the requester filter
+    /// then compares only the requestor of these tasks.
+    /// </param>
     public sealed record TicketOverviewSettings(bool IncludeClosed, int ClosedFromState, IReadOnlyDictionary<int, string> StateNames,
-        IReadOnlyDictionary<int, string> PriorityNames, TimeZoneInfo DisplayZone);
+        IReadOnlyDictionary<int, string> PriorityNames, TimeZoneInfo DisplayZone, bool NarrowsRequestTasks = false);
 
     /// <summary>
     /// Translates the state of the ticket overview list (search, column filters, sort) into the where and order_by expressions
@@ -27,6 +37,9 @@ namespace FWO.Ui.Services
     /// <see cref="TicketRequesterFilter"/>), which also looks up the user name of the requester and the requestor of the
     /// request tasks by their ticket, so they stay fast on many tickets. Tickets in an end state are left out unless
     /// closed tickets are shown.
+    /// If the user may see only some request tasks of a ticket, the requester filter must compare only these tasks, which
+    /// are known only after the tickets were loaded: the where expression then preselects the tickets without letting a
+    /// hidden task exclude a ticket, and <see cref="TicketOverviewQuery.WhereOnVisibleTasks"/> selects them exactly.
     /// </summary>
     public static class TicketOverviewQueryBuilder
     {
@@ -63,6 +76,7 @@ namespace FWO.Ui.Services
 
         private static readonly Dictionary<string, object> kNoMatchCondition = new() { [kIdField] = new Dictionary<string, object> { ["_is_null"] = true } };
         private static readonly Dictionary<string, object> kDefaultOrder = new() { [kIdField] = kDescending };
+        private static readonly long[] kNoTasks = [];
 
         /// <summary>
         /// Ticket fields that may be null, by column key: "does not equal" and "does not contain" also match tickets without
@@ -108,32 +122,80 @@ namespace FWO.Ui.Services
         /// <param name="settings">Whether closed tickets are shown, and the names to resolve filters on states and priorities.</param>
         public static TicketOverviewQuery Build(FancyItemsRequest request, TicketOverviewSettings settings)
         {
+            List<Dictionary<string, object>> orderBy = OrderBy(request);
+            if (!settings.NarrowsRequestTasks || !ComparesRequestTasks(request))
+            {
+                return new TicketOverviewQuery(Where(request, settings, RequestTaskScope.AllTasks), orderBy);
+            }
+            return new TicketOverviewQuery(Where(request, settings, RequestTaskScope.Preselection), orderBy,
+                taskIds => Where(request, settings, new RequestTaskScope(taskIds)));
+        }
+
+        /// <summary>
+        /// The request tasks the requester filter compares.
+        /// </summary>
+        /// <param name="TaskIds">The ids of the compared request tasks; null for all request tasks of a ticket.</param>
+        /// <param name="Preselects">
+        /// True to preselect the tickets before it is known which tasks the user may see: positive comparisons compare all
+        /// request tasks and negated ones none, so that no ticket the user may see is left out because of a hidden task.
+        /// </param>
+        private sealed record RequestTaskScope(IReadOnlyCollection<long>? TaskIds, bool Preselects = false)
+        {
+            /// <summary>All request tasks of a ticket.</summary>
+            public static readonly RequestTaskScope AllTasks = new(TaskIds: null);
+            /// <summary>Preselection of the tickets, see <see cref="Preselects"/>.</summary>
+            public static readonly RequestTaskScope Preselection = new(TaskIds: null, Preselects: true);
+
+            /// <summary>The request tasks a comparison with the operator compares.</summary>
+            public IReadOnlyCollection<long>? ComparedTasks(FancyColumnFilterOperator filterOperator)
+            {
+                bool negated = PositiveOperator(filterOperator) != filterOperator;
+                return Preselects && negated ? kNoTasks : TaskIds;
+            }
+        }
+
+        /// <summary>
+        /// Whether the search or a column filter compares the requestor of request tasks.
+        /// </summary>
+        private static bool ComparesRequestTasks(FancyItemsRequest request)
+        {
+            return !string.IsNullOrWhiteSpace(request.SearchText) || request.ColumnFilters.Any(filter => filter.Key == kRequester);
+        }
+
+        /// <summary>
+        /// Builds the where expression of the overview.
+        /// </summary>
+        /// <param name="request">State of the table: search text and column filters.</param>
+        /// <param name="settings">Whether closed tickets are shown, and the names to resolve filters on states and priorities.</param>
+        /// <param name="taskScope">The request tasks the requester filter compares.</param>
+        private static Dictionary<string, object> Where(FancyItemsRequest request, TicketOverviewSettings settings, RequestTaskScope taskScope)
+        {
             List<object> conditions = [];
             if (!settings.IncludeClosed)
             {
                 conditions.Add(Field(kStateIdField, Comparison(kLt, settings.ClosedFromState)));
             }
-            Dictionary<string, object>? searchCondition = SearchCondition(request.SearchText);
+            Dictionary<string, object>? searchCondition = SearchCondition(request.SearchText, taskScope);
             if (searchCondition != null)
             {
                 conditions.Add(searchCondition);
             }
             foreach (FancyColumnFilter filter in request.ColumnFilters)
             {
-                Dictionary<string, object>? filterCondition = FilterCondition(filter, settings);
+                Dictionary<string, object>? filterCondition = FilterCondition(filter, settings, taskScope);
                 if (filterCondition != null)
                 {
                     conditions.Add(filterCondition);
                 }
             }
-            return new TicketOverviewQuery(new Dictionary<string, object> { [kAnd] = conditions }, OrderBy(request));
+            return new Dictionary<string, object> { [kAnd] = conditions };
         }
 
         /// <summary>
         /// The search matches the title, the requester (see <see cref="TicketRequesterFilter"/>) and the reference to a ticket
         /// from before the workflow by "contains", and the id if the search text is a number.
         /// </summary>
-        private static Dictionary<string, object>? SearchCondition(string? searchText)
+        private static Dictionary<string, object>? SearchCondition(string? searchText, RequestTaskScope taskScope)
         {
             string value = searchText?.Trim() ?? "";
             if (value.Length == 0)
@@ -144,7 +206,7 @@ namespace FWO.Ui.Services
             List<object> alternatives =
             [
                 Field(kTitle, contains),
-                TicketRequesterFilter.Condition(FancyColumnFilterOperator.Contains, value),
+                TicketRequesterFilter.Condition(FancyColumnFilterOperator.Contains, value, taskScope.ComparedTasks(FancyColumnFilterOperator.Contains)),
                 Field(kPreWorkflowReference, contains)
             ];
             if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
@@ -167,7 +229,7 @@ namespace FWO.Ui.Services
             return field == kIdField ? [order] : [order, kDefaultOrder];
         }
 
-        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, TicketOverviewSettings settings)
+        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, TicketOverviewSettings settings, RequestTaskScope taskScope)
         {
             FancyColumnFilterOperator positiveOperator = PositiveOperator(filter.Operator);
             string value = filter.Value?.Trim() ?? "";
@@ -175,7 +237,7 @@ namespace FWO.Ui.Services
             {
                 kId => IdCondition(positiveOperator, value),
                 kTitle or kPreWorkflowReference => Field(filter.Key, TextComparison(positiveOperator, value)),
-                kRequester => TicketRequesterFilter.Condition(positiveOperator, value),
+                kRequester => TicketRequesterFilter.Condition(positiveOperator, value, taskScope.ComparedTasks(filter.Operator)),
                 kState => Field(kStateIdField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.StateNames))),
                 kPriority => Field(kPriorityField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.PriorityNames))),
                 kCreated => DateCondition(kCreatedField, positiveOperator, value, filter.ValueTo, settings.DisplayZone),

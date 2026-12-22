@@ -19,6 +19,7 @@ namespace FWO.Ui.Services
         private const string kAdditionalInfoField = "additional_info";
         private const string kIregex = "_iregex";
         private const string kIsNull = "_is_null";
+        private const string kTaskIdField = "id";
         private const string kQuote = "\"";
 
         /// <summary>
@@ -59,7 +60,12 @@ namespace FWO.Ui.Services
         /// </summary>
         /// <param name="positiveOperator">The operator; negated operators are applied by the caller.</param>
         /// <param name="value">The text to compare with.</param>
-        public static Dictionary<string, object> Condition(FancyColumnFilterOperator positiveOperator, string value)
+        /// <param name="taskIds">
+        /// The request tasks whose requestor is compared, e.g. those the user may see; null for all request tasks of the
+        /// ticket, empty to compare none.
+        /// </param>
+        public static Dictionary<string, object> Condition(FancyColumnFilterOperator positiveOperator, string value,
+            IReadOnlyCollection<long>? taskIds = null)
         {
             Dictionary<string, object> additionalInfoComparison = new()
             {
@@ -71,8 +77,8 @@ namespace FWO.Ui.Services
             [
                 Nested(kRequesterRelationship, Field(kUserNameField, TextComparison(positiveOperator, value))),
                 Field(kAdditionalInfoField, additionalInfoComparison),
-                TaskRequestorCondition(AdditionalInfoKeys.RequestorName, positiveOperator, value),
-                TaskRequestorCondition(AdditionalInfoKeys.RequestorId, positiveOperator, value)
+                TaskRequestorCondition(AdditionalInfoKeys.RequestorName, positiveOperator, value, taskIds),
+                TaskRequestorCondition(AdditionalInfoKeys.RequestorId, positiveOperator, value, taskIds)
             ];
             return new Dictionary<string, object> { [kOr] = alternatives };
         }
@@ -115,7 +121,12 @@ namespace FWO.Ui.Services
         /// <see cref="WfTicket.GetTicketOrTaskAdditionalInfoValue"/>). The overview shows the first value found; the
         /// condition matches the value of any request task, as the tasks of a ticket are not sorted.
         /// </summary>
-        private static Dictionary<string, object> TaskRequestorCondition(string key, FancyColumnFilterOperator positiveOperator, string value)
+        /// <param name="key">The key of the entry.</param>
+        /// <param name="positiveOperator">The operator; "contains" for operators without text comparison.</param>
+        /// <param name="value">The text to compare with.</param>
+        /// <param name="taskIds">The request tasks compared; null for all request tasks of the ticket.</param>
+        private static Dictionary<string, object> TaskRequestorCondition(string key, FancyColumnFilterOperator positiveOperator, string value,
+            IReadOnlyCollection<long>? taskIds)
         {
             Dictionary<string, object> ticketHasValue = Field(kAdditionalInfoField, Comparison(kIregex, NonBlankValuePattern(key)));
             List<object> ticketLeavesValueBlank =
@@ -124,9 +135,25 @@ namespace FWO.Ui.Services
                 Field(kAdditionalInfoField, Comparison(kIsNull, true)),
                 new Dictionary<string, object> { [kNot] = ticketHasValue }
             ];
-            Dictionary<string, object> taskMatches = Nested(kTasksRelationship,
-                Field(kAdditionalInfoField, Comparison(kIregex, TaskAdditionalInfoPattern(key, positiveOperator, value))));
+            Dictionary<string, object> requestorMatches = Field(kAdditionalInfoField,
+                Comparison(kIregex, TaskAdditionalInfoPattern(key, positiveOperator, value)));
+            Dictionary<string, object> taskMatches = Nested(kTasksRelationship, RestrictToTasks(requestorMatches, taskIds));
             List<object> conditions = [new Dictionary<string, object> { [kOr] = ticketLeavesValueBlank }, taskMatches];
+            return new Dictionary<string, object> { [kAnd] = conditions };
+        }
+
+        /// <summary>
+        /// Restricts a condition on a request task to the given tasks; an empty list matches no task.
+        /// </summary>
+        /// <param name="taskCondition">The condition on a request task.</param>
+        /// <param name="taskIds">The ids of the request tasks; null for all request tasks.</param>
+        private static Dictionary<string, object> RestrictToTasks(Dictionary<string, object> taskCondition, IReadOnlyCollection<long>? taskIds)
+        {
+            if (taskIds == null)
+            {
+                return taskCondition;
+            }
+            List<object> conditions = [Field(kTaskIdField, Comparison(kIn, taskIds)), taskCondition];
             return new Dictionary<string, object> { [kAnd] = conditions };
         }
 

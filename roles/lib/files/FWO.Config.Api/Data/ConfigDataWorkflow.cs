@@ -115,6 +115,13 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqTaskListColumns"), JsonPropertyName("reqTaskListColumns")]
         public string ReqTaskListColumns { get; set; } = "";
 
+        /// <summary>
+        /// Personal column layout of the workflow task list views: per phase and table the order, widths and hidden columns
+        /// the user set in the table; empty if the user changed none.
+        /// </summary>
+        [JsonProperty("reqTaskListUserColumnLayouts"), JsonPropertyName("reqTaskListUserColumnLayouts"), UserConfigData]
+        public string ReqTaskListUserColumnLayouts { get; set; } = "";
+
         [JsonProperty("reqImplementerEditMode"), JsonPropertyName("reqImplementerEditMode")]
         public ImplementerEditMode ReqImplementerEditMode { get; set; } = ImplementerEditMode.Classic;
 

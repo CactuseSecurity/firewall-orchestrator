@@ -525,7 +525,7 @@ namespace FWO.Test
                 [2] = ["anyRole"]
             };
 
-            Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
@@ -549,11 +549,11 @@ namespace FWO.Test
                 [1] = [Roles.Modeller, Roles.Recertifier]
             };
 
-            Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
-        public void ApplyRolesToResponsibles_CallsUpdateRoles_WhenFilteredRolesRemain()
+        public async Task ApplyRolesToResponsibles_CallsUpdateRoles_WhenFilteredRolesRemain()
         {
             AppDataImport import = CreateImportWithTypeMap(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
             {
@@ -573,7 +573,7 @@ namespace FWO.Test
                 [1] = ["ReadOnlyRole"]
             };
 
-            Assert.ThrowsAsync<NullReferenceException>(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.ThrowsAsync<NullReferenceException>(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
@@ -624,7 +624,7 @@ namespace FWO.Test
                 new() { Dn = "" }
             ];
 
-            Assert.DoesNotThrowAsync(async () => await InvokeAddAllResponsiblesToUiUser(import, responsibles));
+            await Assert.DoesNotThrowAsync(async () => await InvokeAddAllResponsiblesToUiUser(import, responsibles));
         }
 
         [Test]
@@ -2502,12 +2502,12 @@ namespace FWO.Test
         /// instead of dropping the imported dn as if its entry were gone.
         /// </summary>
         [Test]
-        public void NormalizeImportedUserReferences_FailsWhenDirectoryCannotBeRead()
+        public async Task NormalizeImportedUserReferences_FailsWhenDirectoryCannotBeRead()
         {
             RecordingLdapClient ldapClient = new() { ReadException = new LdapException("busy", LdapException.Busy, null) };
             AppDataImport import = CreateImportWithDirectory(ldapClient);
 
-            Assert.ThrowsAsync<LdapException>(async () => await InvokeNormalizeImportedUserReferences(import, CreateAppWithDirectoryUser()));
+            await Assert.ThrowsAsync<LdapException>(async () => await InvokeNormalizeImportedUserReferences(import, CreateAppWithDirectoryUser()));
         }
 
         /// <summary>

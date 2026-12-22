@@ -256,12 +256,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ChangeThrowsForUnknownUser()
+        public async Task ChangeThrowsForUnknownUser()
         {
             UserControllerTestApiConnection apiConnection = new();
             UserController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             {
                 await controller.Change(new UserEditParameters
                 {
@@ -367,12 +367,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void DeleteThrowsForUnknownUserBeforeLocalDelete()
+        public async Task DeleteThrowsForUnknownUserBeforeLocalDelete()
         {
             UserControllerTestApiConnection apiConnection = new();
             UserController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             {
                 await controller.Delete(new UserDeleteParameters
                 {
@@ -453,12 +453,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ChangePasswordInUserRolesModeDoesNotRejectAuditorWithWorkflowRole()
+        public async Task ChangePasswordInUserRolesModeDoesNotRejectAuditorWithWorkflowRole()
         {
             UserControllerTestApiConnection apiConnection = new();
             UserController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Auditor, Roles.Approver));
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             {
                 await controller.ChangePassword(new UserChangePasswordParameters
                 {
@@ -487,12 +487,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ResetPasswordThrowsForUnknownUser()
+        public async Task ResetPasswordThrowsForUnknownUser()
         {
             UserControllerTestApiConnection apiConnection = new();
             UserController controller = CreateController(apiConnection, PrincipalWithRoles(Roles.Admin));
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             {
                 await controller.ResetPassword(new UserResetPasswordParameters
                 {

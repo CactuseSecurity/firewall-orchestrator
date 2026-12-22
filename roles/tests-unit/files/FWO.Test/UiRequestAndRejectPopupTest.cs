@@ -347,7 +347,7 @@ namespace FWO.Test
             Task task = (Task)(method.Invoke(component.Instance, new object?[] { 123L, null })
                 ?? throw new InvalidOperationException("RejectInTicket returned null task."));
 
-            Assert.DoesNotThrowAsync(async () => await task);
+            await Assert.DoesNotThrowAsync(async () => await task);
         }
 
         [Test]

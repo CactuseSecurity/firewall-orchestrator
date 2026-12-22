@@ -250,7 +250,7 @@ internal class FlowComplianceServiceTest
     /// Verifies a null address entry that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_NullAddressEntry_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_NullAddressEntry_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -258,7 +258,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Source = [null];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'source[0]'"));
@@ -268,7 +268,7 @@ internal class FlowComplianceServiceTest
     /// Verifies an invalid address that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_InvalidAddress_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_InvalidAddress_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -276,7 +276,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Destination = [new AddressInputRequest { IpHost = "banana" }];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'destination[0]'"));
@@ -286,7 +286,7 @@ internal class FlowComplianceServiceTest
     /// Verifies a null service entry that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_NullServiceEntry_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_NullServiceEntry_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -294,7 +294,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Service = [null];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'service[0]'"));

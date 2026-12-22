@@ -89,7 +89,7 @@ namespace FWO.Test
             ThrowingSessionStorage sessionStorage = new(deleteException: new InvalidOperationException("delete failed"));
             ExecutionModeStorage storage = new(sessionStorage);
 
-            Assert.DoesNotThrowAsync(async () => await storage.ClearExecutionMode());
+            await Assert.DoesNotThrowAsync(async () => await storage.ClearExecutionMode());
             Assert.That(sessionStorage.DeleteCallCount, Is.EqualTo(1));
         }
 

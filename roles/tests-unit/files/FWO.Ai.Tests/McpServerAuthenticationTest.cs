@@ -177,7 +177,7 @@ internal class McpServerAuthenticationTest
         using HttpClient httpClient = app.GetTestClient();
         await using McpClient client = await McpTestServer.ConnectAsync(httpClient, Roles.Reporter);
 
-        Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync(kRoleRestrictedTool));
+        await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync(kRoleRestrictedTool));
     }
 
     /// <summary>

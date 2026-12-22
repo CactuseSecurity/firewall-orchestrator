@@ -608,6 +608,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ResolveRulePositioningRequestTask_FromTicketMergesOnlyTheConsideredBundle()
+        {
+            WfReqTask firstTask = CreatePositioningRequestTask(11, [21]);
+            WfReqTask secondTask = CreatePositioningRequestTask(12, [22]);
+            WfReqTask unbundledTask = CreatePositioningRequestTask(13, [23]);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            WfTicket ticket = new() { Id = 7, Tasks = { firstTask, secondTask, unbundledTask } };
+
+            WfReqTask? merged = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 11 }, true);
+            WfReqTask? notConsidered = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 11 }, false);
+            WfReqTask? unbundled = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 13 }, true);
+            WfReqTask? missing = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 99 }, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(merged, Is.Not.SameAs(firstTask));
+                Assert.That(merged!.Id, Is.EqualTo(firstTask.Id));
+                Assert.That(merged.GetDeviceList(), Is.EqualTo(kExpectedDeviceIds));
+                Assert.That(notConsidered, Is.SameAs(firstTask));
+                Assert.That(unbundled, Is.SameAs(unbundledTask));
+                Assert.That(missing, Is.Null);
+            });
+        }
+
+        [Test]
+        public void ResolveRulePositioningRequestTask_MergedTaskKeepsTheRequestTaskOfTheImplementationTask()
+        {
+            WfReqTask firstTask = CreatePositioningRequestTask(11, [21]);
+            WfReqTask secondTask = CreatePositioningRequestTask(12, [22]);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            WfTicket ticket = new() { Id = 7, Tasks = { firstTask, secondTask } };
+
+            // the implementation task belongs to the bundled task that is not the first one of the ticket
+            WfReqTask? merged = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 12 }, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(merged!.Id, Is.EqualTo(secondTask.Id));
+                Assert.That(merged.GetDeviceList(), Is.EquivalentTo(kExpectedDeviceIds));
+            });
+        }
+
+        [Test]
         public async Task SyncImplTaskStatesAfterApproval_CreatesNoImplTasks()
         {
             WfReqTask reqTask = new()

@@ -1024,7 +1024,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ResolveActionNotifications_Throws_WhenReferencedNotificationIsMissing()
+        public async Task ResolveActionNotifications_Throws_WhenReferencedNotificationIsMissing()
         {
             ActionHandlerTestApiConn apiConn = new()
             {
@@ -1038,7 +1038,7 @@ namespace FWO.Test
 
             Task<List<FwoNotification>> task = (Task<List<FwoNotification>>)GetPrivateMethod("ResolveActionNotifications").Invoke(handler, [actionParams])!;
 
-            JsonException? exception = Assert.ThrowsAsync<JsonException>(async () => await task);
+            JsonException? exception = await Assert.ThrowsAsync<JsonException>(async () => await task);
             Assert.That(exception?.Message, Does.Contain("7"));
         }
 
@@ -1205,7 +1205,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void UpdateSentNotificationTimestamps_SwallowsUpdateFailure()
+        public async Task UpdateSentNotificationTimestamps_SwallowsUpdateFailure()
         {
             ActionHandlerTestApiConn apiConn = new()
             {
@@ -1213,7 +1213,7 @@ namespace FWO.Test
             };
             ActionHandler handler = new(apiConn, new WfHandler());
 
-            Assert.DoesNotThrowAsync(async () =>
+            await Assert.DoesNotThrowAsync(async () =>
             {
                 Task task = (Task)GetPrivateMethod("UpdateSentNotificationTimestamps").Invoke(handler, [new List<int> { 7 }])!;
                 await task;
@@ -1502,7 +1502,7 @@ namespace FWO.Test
             await handler.Init();
             WfReqTask task = CreateStateChangedReqTask(77, 200, 300);
 
-            Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(task, WfObjectScopes.RequestTask));
+            await Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(task, WfObjectScopes.RequestTask));
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.Queries.Count(query => query == MonitorQueries.addAlert), Is.EqualTo(1));
@@ -1550,7 +1550,7 @@ namespace FWO.Test
                 RulePositioningTimeout = TimeSpan.FromMilliseconds(20)
             };
 
-            Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
+            await Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
                 CreatePositioningImplementationTask(),
                 WfObjectScopes.ImplementationTask,
                 creatingRequestTask: CreatePositioningRequestTask()));
@@ -1613,7 +1613,7 @@ namespace FWO.Test
                 requestTask.Id = 999;
             }
 
-            Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
+            await Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
                 CreatePositioningImplementationTask(),
                 WfObjectScopes.ImplementationTask,
                 creatingRequestTask: requestTask));
@@ -1666,7 +1666,7 @@ namespace FWO.Test
             ActionHandler handler = new(apiConn, new WfHandler(), null, true, null, null, caller);
             await handler.Init();
 
-            Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
+            await Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
                 CreatePositioningImplementationTask(),
                 WfObjectScopes.ImplementationTask,
                 creatingRequestTask: CreatePositioningRequestTask()));
@@ -1698,7 +1698,7 @@ namespace FWO.Test
             try
             {
                 Console.SetOut(logOutput);
-                Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
+                await Assert.DoesNotThrowAsync(async () => await handler.DoStateChangeActions(
                     CreatePositioningImplementationTask(),
                     WfObjectScopes.ImplementationTask,
                     creatingRequestTask: CreatePositioningRequestTask()));
@@ -2456,7 +2456,7 @@ namespace FWO.Test
             };
             await handler.Init();
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
 
             Assert.Multiple(() =>
             {
@@ -2643,7 +2643,7 @@ namespace FWO.Test
 
             // Both request tasks share one bundle key, so one email is composed for them. No mail server is
             // reachable in the test environment, so that single email fails to deliver and is reported.
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
 
             Assert.Multiple(() =>
             {
@@ -2773,7 +2773,7 @@ namespace FWO.Test
 
             // No mail server is reachable in the test environment, so both emails are composed but fail to
             // deliver. The flush has to report that instead of discarding them.
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.FlushEmailBundleCollector());
 
             Assert.Multiple(() =>
             {
@@ -2931,13 +2931,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetAutoPromoteDecision_ThrowsForInvalidExternalParams()
+        public async Task GetAutoPromoteDecision_ThrowsForInvalidExternalParams()
         {
             ActionHandler handler = new(new ActionHandlerTestApiConn(), new WfHandler());
 
             Task<AutoPromoteDecision> task = (Task<AutoPromoteDecision>)GetPrivateMethod("GetAutoPromoteDecision").Invoke(handler, ["{invalid", new WfTicket(), WfObjectScopes.Ticket])!;
 
-            Assert.ThrowsAsync<JsonException>(async () => await task);
+            await Assert.ThrowsAsync<JsonException>(async () => await task);
         }
 
         [Test]
@@ -4033,7 +4033,7 @@ namespace FWO.Test
                 ExternalParams = new BundleTasksActionParams { CleanZones = true }.ToExternalParams()
             };
 
-            Assert.DoesNotThrowAsync(async () => await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null));
+            await Assert.DoesNotThrowAsync(async () => await handler.BundleTasks(action, ticket, WfObjectScopes.Ticket, null, null));
             Assert.That(first.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
         }
 

@@ -322,11 +322,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AddApproval_WithUnparsableExtParams_Throws()
+        public async Task AddApproval_WithUnparsableExtParams_Throws()
         {
             WfHandler handler = CreateApprovalHandler(4);
 
-            Assert.ThrowsAsync<JsonException>(async () => await handler.AddApproval("null"));
+            await Assert.ThrowsAsync<JsonException>(async () => await handler.AddApproval("null"));
             Assert.That(handler.ActReqTask.Approvals, Has.Count.EqualTo(1));
         }
 

@@ -1,3 +1,4 @@
+using FWO.Data.Workflow;
 using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Text.Json;
@@ -31,13 +32,23 @@ namespace FWO.Test
 
         /// <summary>
         /// The requester condition (see <see cref="TicketRequesterFilter"/>) as JSON: the user name compared by the like
-        /// pattern, or a requester of the additional info matching the regular expression of the operator and value.
+        /// pattern, a requester of the additional info matching the regular expression of the operator and value, or the
+        /// requestor name or id of a request task where the ticket leaves it blank.
         /// </summary>
         private static string RequesterJson(string userNamePattern, FancyColumnFilterOperator positiveOperator, string value)
         {
             string additionalInfoPattern = TicketRequesterFilter.AdditionalInfoPattern(positiveOperator, value);
             return """{"_or":[{"uiuser":{"uiuser_username":{"_ilike":""" + ToJson(userNamePattern)
-                + """}}},{"additional_info":{"_is_null":false,"_iregex":""" + ToJson(additionalInfoPattern) + "}}]}";
+                + """}}},{"additional_info":{"_is_null":false,"_iregex":""" + ToJson(additionalInfoPattern) + "}},"
+                + TaskRequestorJson(AdditionalInfoKeys.RequestorName, positiveOperator, value) + ","
+                + TaskRequestorJson(AdditionalInfoKeys.RequestorId, positiveOperator, value) + "]}";
+        }
+
+        private static string TaskRequestorJson(string key, FancyColumnFilterOperator positiveOperator, string value)
+        {
+            return """{"_and":[{"_or":[{"additional_info":{"_is_null":true}},{"_not":{"additional_info":{"_iregex":"""
+                + ToJson(TicketRequesterFilter.NonBlankValuePattern(key)) + """}}}]},{"reqtasks":{"additional_info":{"_iregex":"""
+                + ToJson(TicketRequesterFilter.TaskAdditionalInfoPattern(key, positiveOperator, value)) + "}}}]}";
         }
 
         private static string ToJson(object value)

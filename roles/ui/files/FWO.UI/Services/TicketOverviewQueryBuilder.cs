@@ -23,8 +23,9 @@ namespace FWO.Ui.Services
 
     /// <summary>
     /// Translates the state of the ticket overview list (search, column filters, sort) into the where and order_by expressions
-    /// of the paged ticket query. All filters compare fields of the ticket itself or the user name of its requester (see
-    /// <see cref="TicketRequesterFilter"/>), so they stay fast on many tickets. Tickets in an end state are left out unless
+    /// of the paged ticket query. All filters compare fields of the ticket itself, except the requester filter (see
+    /// <see cref="TicketRequesterFilter"/>), which also looks up the user name of the requester and the requestor of the
+    /// request tasks by their ticket, so they stay fast on many tickets. Tickets in an end state are left out unless
     /// closed tickets are shown.
     /// </summary>
     public static class TicketOverviewQueryBuilder

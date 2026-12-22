@@ -1,14 +1,18 @@
 @typeparam TItem
+@using FWO.Config.Api.Data
 @using FWO.Ui.Services
 
 @inject UserConfig userConfig
+@inject ApiConnection apiConnection
 
 <div class="task-list @CssClass mt-3" data-table="@Table">
     @* FancyTable keeps its own column order and appends columns added later at the end; a new key recreates it with the
-       columns in their defined order. *@
+       columns in their defined order. It takes the saved layout only when it is created. *@
     <FancyTable @key="tableGeneration" TItem="TItem"
                 Items="Items"
-                Columns="Columns"
+                Columns="orderedColumns"
+                InitialColumnLayout="initialLayout"
+                ColumnLayoutChanged="SaveLayout"
                 EnableColumnResizing="true"
                 EnableColumnReordering="true"
                 PaginationEnabled="true"
@@ -26,8 +30,13 @@
     // Pagination is only enabled to get the top-bar slot for the table title; all rows stay on one page.
     private const int kSinglePageSize = 100000;
 
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
     /// <summary>The displayed table; it defines the title.</summary>
     [Parameter] public TaskListTable Table { get; set; }
+    /// <summary>The phase of the list view; the user's layout is saved per phase and table.</summary>
+    [Parameter] public WorkflowPhases Phase { get; set; }
     /// <summary>Css class of the view, added to the common task list class.</summary>
     [Parameter] public string CssClass { get; set; } = "";
     /// <summary>The rows of the table.</summary>
@@ -42,8 +51,19 @@
     private FancyTableTexts tableTexts = FancyTableTexts.Default;
     /// <summary>Key of the FancyTable; incremented to recreate it.</summary>
     private int tableGeneration;
-    /// <summary>The column keys in the order the parent passed them when the FancyTable was created.</summary>
+    /// <summary>The column keys in the order the FancyTable shows them.</summary>
     private List<string> tableOrder = [];
+    /// <summary>The columns of the parent in the order the user saved.</summary>
+    private IReadOnlyList<FancyColumn<TItem>> orderedColumns = [];
+    /// <summary>The layout the user saved for the phase and table.</summary>
+    private IReadOnlyList<FancyColumnLayout> savedLayout = [];
+    /// <summary>The config value <see cref="savedLayout"/> was read from, so that it is only parsed again after a change.</summary>
+    private string? savedLayoutSource;
+    /// <summary>
+    /// The layout of all columns in the order of <see cref="orderedColumns"/>, with the saved widths and hidden columns. It
+    /// must be complete: the FancyTable places the columns of its initial layout first and appends all others at the end.
+    /// </summary>
+    private IReadOnlyList<FancyColumnLayout> initialLayout = [];
 
     /// <summary>Initializes the localized table texts.</summary>
     protected override void OnInitialized()
@@ -52,17 +72,46 @@
     }
 
     /// <summary>
-    /// Recreates the table if the parent passes other columns or another order, e.g. after a changed admin layout or
-    /// mode. A column the user moved by drag and drop is not saved: the table keeps the moved order, with its widths,
-    /// hidden columns, search, filters and sorting, until it is recreated.
+    /// Orders the columns of the parent by the layout the user saved; columns the user never arranged keep their position.
+    /// Recreates the table if this gives other columns or another order than the table shows, e.g. after a changed admin
+    /// layout or mode; the table keeps its search, filters and sorting until then.
     /// </summary>
     protected override void OnParametersSet()
     {
-        List<string> columnOrder = [.. Columns.Select(column => column.Key)];
+        string configValue = userConfig.ReqTaskListUserColumnLayouts;
+        if (configValue != savedLayoutSource)
+        {
+            savedLayoutSource = configValue;
+            savedLayout = TaskListUserColumnLayout.Get(configValue, Phase, Table);
+        }
+        orderedColumns = TaskListColumnLayout.ApplyOrder(Columns, column => column.Key, savedLayout.Select(entry => entry.Key).ToList());
+        Dictionary<string, FancyColumnLayout> savedEntries = savedLayout.DistinctBy(entry => entry.Key).ToDictionary(entry => entry.Key);
+        initialLayout = [.. orderedColumns.Select(column => savedEntries.GetValueOrDefault(column.Key) ?? new FancyColumnLayout(column.Key))];
+        List<string> columnOrder = [.. orderedColumns.Select(column => column.Key)];
         if (!columnOrder.SequenceEqual(tableOrder))
         {
             tableOrder = columnOrder;
             tableGeneration++;
+        }
+    }
+
+    /// <summary>
+    /// Saves the layout the user set in the table (order, widths and hidden columns) for the phase and table. The table
+    /// stays: it already shows the saved order.
+    /// </summary>
+    /// <param name="layout">The layout of all columns of the table, in display order.</param>
+    private async Task SaveLayout(IReadOnlyList<FancyColumnLayout> layout)
+    {
+        tableOrder = [.. layout.Select(entry => entry.Key)];
+        try
+        {
+            ConfigData editedConfig = await userConfig.GetEditableConfig();
+            editedConfig.ReqTaskListUserColumnLayouts = TaskListUserColumnLayout.Update(userConfig.ReqTaskListUserColumnLayouts, Phase, Table, layout);
+            await userConfig.WriteToDatabase(editedConfig, apiConnection);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("personal_settings"), "", true);
         }
     }
 

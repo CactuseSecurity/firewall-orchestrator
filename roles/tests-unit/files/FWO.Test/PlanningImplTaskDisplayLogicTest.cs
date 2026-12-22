@@ -648,8 +648,8 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         WfImplTask newTask = new() { TaskNumber = 3, ManagementId = 4, DeviceId = 8, FreeText = "text", ImplElements = [element] };
         List<Device> devices = [new Device { Id = 8 }, new Device { Id = 9 }];
 
-        List<WfImplTask> tasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, devices);
-        List<WfImplTask> withoutGateway = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, []);
+        List<WfImplTask> tasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, devices, [], 4);
+        List<WfImplTask> withoutGateway = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, [], tasks, 4);
 
         Assert.Multiple(() =>
         {
@@ -661,6 +661,57 @@ internal sealed class PlanningImplTaskDisplayLogicTest
             Assert.That(tasks[1].ImplElements[0].Name, Is.EqualTo("host"));
             Assert.That(withoutGateway.Single().DeviceId, Is.Null);
             Assert.That(withoutGateway.Single(), Is.Not.SameAs(newTask));
+            Assert.That(withoutGateway.Single().ManagementId, Is.EqualTo(4));
+            Assert.That(withoutGateway.Single().TaskNumber, Is.EqualTo(3));
+        });
+    }
+
+    [Test]
+    public void NewTasksForDevices_WithoutManagement_TakesTheManagementOfEachGateway()
+    {
+        WfReqTask requestTask = new() { TaskType = WfTaskType.access.ToString() };
+        WfImplTask newTask = new() { TaskNumber = 1, TaskType = WfTaskType.access.ToString() };
+        List<Device> devices =
+        [
+            new Device { Id = 41, Management = new Management { Id = 4 } },
+            new Device { Id = 51, Management = new Management { Id = 5 } }
+        ];
+
+        List<WfImplTask> tasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, devices, [], null);
+        List<WfImplTask> withoutGateway = PlanningImplTaskDisplayLogic.NewTasksForDevices(tasks[0], [], tasks, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tasks.Select(task => task.ManagementId), Is.EqualTo(new List<int?> { 4, 5 }));
+            for (int index = 0; index < tasks.Count; index++)
+            {
+                bool resolved = WfImplTaskTargetManagementResolver.TryResolveManagementId(requestTask, tasks[index], devices[index], out int managementId);
+                Assert.That(resolved, Is.True, $"task {index} is accepted by the provisioning");
+                Assert.That(managementId, Is.EqualTo(devices[index].Management.Id));
+            }
+            Assert.That(withoutGateway.Single().ManagementId, Is.Null, "without gateway the management is open again");
+        });
+    }
+
+    [Test]
+    public void NewTasksForDevices_KeepsTheDraftsOfGatewaysStillSelected()
+    {
+        WfImplTask newTask = new() { TaskNumber = 2, FreeText = "from A" };
+        Device gatewayA = new() { Id = 1, Management = new Management { Id = 4 } };
+        Device gatewayB = new() { Id = 2, Management = new Management { Id = 4 } };
+        Device gatewayC = new() { Id = 3, Management = new Management { Id = 4 } };
+        List<WfImplTask> drafts = PlanningImplTaskDisplayLogic.NewTasksForDevices(newTask, [gatewayA, gatewayB], [], null);
+        drafts[1].FreeText = "edited B";
+
+        List<WfImplTask> sameSelection = PlanningImplTaskDisplayLogic.NewTasksForDevices(drafts[0], [gatewayA, gatewayB], drafts, null);
+        List<WfImplTask> thirdAdded = PlanningImplTaskDisplayLogic.NewTasksForDevices(drafts[0], [gatewayA, gatewayB, gatewayC], sameSelection, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sameSelection.Select(task => task.FreeText), Is.EqualTo(new List<string?> { "from A", "edited B" }));
+            Assert.That(thirdAdded.Select(task => task.FreeText), Is.EqualTo(new List<string?> { "from A", "edited B", "from A" }));
+            Assert.That(thirdAdded.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 2, 3, 4 }));
+            Assert.That(thirdAdded.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 1, 2, 3 }));
         });
     }
 }

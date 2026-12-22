@@ -422,6 +422,28 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Save_RefusesToMoveAClusterWithMembersToAnotherManagement()
+        {
+            RecordingGatewaysApiConnection apiConnection = CreateApiConnection();
+            apiConnection.Devices.Add(FortinetGateway(3, clusterDeviceId: 1));
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            SettingsGateways component = CreateComponent(apiConnection, Roles.Admin, messages);
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+            InvokePrivateVoid(component, "Edit", GetMember<List<Device>>(component, "devices")[0]);
+            GetMember<Device>(component, "actDevice").Management = BuildManagement(2, "cisco-mgr", 20, "Cisco");
+            await InvokePrivateTask(component, "Save");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries.Count(query => query == DeviceQueries.updateDevice), Is.Zero);
+                Assert.That(messages.Select(message => message.Message),
+                    Is.EqualTo(new List<string> { GetMember<UserConfig>(component, "userConfig").GetText("E5134") }));
+                Assert.That(GetMember<bool>(component, "EditMode"), Is.True);
+            });
+        }
+
+        [Test]
         public async Task ManagementChange_RemovesTheClusterOfTheOtherManagement()
         {
             RecordingGatewaysApiConnection apiConnection = CreateApiConnection();

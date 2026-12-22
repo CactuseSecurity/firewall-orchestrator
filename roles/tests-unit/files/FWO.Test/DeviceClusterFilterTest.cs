@@ -69,6 +69,22 @@ namespace FWO.Test
         }
 
         [Test]
+        public void HasMembersOnOtherManagement_WhenTheClusterIsMoved()
+        {
+            List<Device> gateways = [Cluster(), Member(2), StandAlone()];
+            Device movedCluster = new(Cluster()) { Management = kManagementB };
+            Device movedStandAlone = new(StandAlone()) { Management = kManagementB };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(DeviceClusterFilter.HasMembersOnOtherManagement(Cluster(), gateways), Is.False);
+                Assert.That(DeviceClusterFilter.HasMembersOnOtherManagement(movedCluster, gateways), Is.True);
+                Assert.That(DeviceClusterFilter.HasMembersOnOtherManagement(movedStandAlone, gateways), Is.False);
+                Assert.That(DeviceClusterFilter.HasMembersOnOtherManagement(new Device { Id = 0, Management = kManagementB }, gateways), Is.False);
+            });
+        }
+
+        [Test]
         public void DeviceCopy_KeepsTheCluster()
         {
             Assert.That(new Device(Member(2)).ClusterDeviceId, Is.EqualTo(1));

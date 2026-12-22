@@ -32,5 +32,17 @@ namespace FWO.Data
         {
             return gateway.Id > 0 && gateways.Any(candidate => candidate.ClusterDeviceId == gateway.Id);
         }
+
+        /// <summary>
+        /// Returns whether the gateway has cluster members on another management than its own, e.g. after it was moved to
+        /// another management; a cluster and its members have to stay on the same management.
+        /// </summary>
+        /// <param name="gateway">The gateway with its (changed) management.</param>
+        /// <param name="gateways">All gateways.</param>
+        public static bool HasMembersOnOtherManagement(Device gateway, IEnumerable<Device> gateways)
+        {
+            return gateway.Id > 0 && gateways.Any(candidate => candidate.ClusterDeviceId == gateway.Id
+                && candidate.Id != gateway.Id && candidate.Management?.Id != gateway.Management?.Id);
+        }
     }
 }

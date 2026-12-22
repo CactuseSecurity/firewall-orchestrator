@@ -51,6 +51,7 @@ else if (InitComplete && accessAllowed)
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("external_id"))" Field="@(x => x.Owner.ExtAppId)" Sortable="true" Filterable="true" />
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("request_status"))" Field="@(x => x.Status)" Sortable="true" Filterable="true" />
             <Column TableItem="OwnerRequestStatus" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="true">
+                <CustomIFilters><TicketIdFilter TableItem="OwnerRequestStatus" /></CustomIFilters>
                 <Template>
                     @userConfig.FormatTicketId(context.TicketId)
                 </Template>

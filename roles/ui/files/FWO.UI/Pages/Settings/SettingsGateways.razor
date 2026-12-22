@@ -422,6 +422,11 @@
             DisplayMessageInUi(null, userConfig.GetText("save_gateway"), userConfig.GetText("E5133"), true);
             return false;
         }
+        if (DeviceClusterFilter.HasMembersOnOtherManagement(actDevice, devices))
+        {
+            DisplayMessageInUi(null, userConfig.GetText("save_gateway"), userConfig.GetText("E5134"), true);
+            return false;
+        }
         return true;
     }
 

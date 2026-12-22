@@ -78,6 +78,9 @@ namespace FWO.Test
         [TestCase("FW OT", false)]
         [TestCase("FWOT<", false)]
         [TestCase("FWÖT", false)]
+        [TestCase("1", false)]
+        [TestCase(" 42 ", false)]
+        [TestCase("T1", true)]
         public void IsValidPrefix_AllowsShortPrefixesOfLettersDigitsDashAndUnderscore(string? prefix, bool expected)
         {
             Assert.That(TicketIdFormat.IsValidPrefix(prefix), Is.EqualTo(expected));
@@ -91,6 +94,22 @@ namespace FWO.Test
                 Assert.That(TicketIdFormat.NormalizePrefix("ABCDEFGHIJKLMNOPQRST"), Is.EqualTo("ABCDEFGHIJKLMNOP"));
                 Assert.That(TicketIdFormat.NormalizePrefix("   "), Is.Empty);
                 Assert.That(TicketIdFormat.NormalizePrefix("\"x\""), Is.EqualTo("x"));
+            });
+        }
+
+        [Test]
+        public void DigitPrefix_IsNotUsed_SoPlainAndPrefixedIdsStayDistinct()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(TicketIdFormat.NormalizePrefix("1"), Is.Empty);
+                Assert.That(TicketIdFormat.Format(123, "1"), Is.EqualTo("123"));
+                Assert.That(TicketIdFormat.TryParse("123", "1", out long plainId), Is.True);
+                Assert.That(plainId, Is.EqualTo(123));
+                Assert.That(TicketIdFormat.TryParse("T1123", "T1", out long prefixedId), Is.True);
+                Assert.That(prefixedId, Is.EqualTo(123));
+                Assert.That(TicketIdFormat.TryParse("123", "T1", out long plainWithPrefixId), Is.True);
+                Assert.That(plainWithPrefixId, Is.EqualTo(123));
             });
         }
 

@@ -212,7 +212,10 @@ namespace FWO.Services.Workflow
         /// Saves the implementation task a person added to the active request task. A task outside the management of
         /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
         /// </summary>
-        /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
+        /// <returns>
+        /// True if the task was saved; false if it may not be added, e.g. outside the request management, or if the
+        /// database did not store it (the error was shown).
+        /// </returns>
         /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task<bool> AddImplTask()
         {
@@ -228,6 +231,10 @@ namespace FWO.Services.Workflow
             if (dbAcc != null)
             {
                 ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask, ActReqTask);
+                if (ActImplTask.Id <= 0)
+                {
+                    return false;
+                }
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
             await RecordWorkOnReqTask(ActReqTask);
@@ -236,8 +243,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Saves the implementation tasks a person added to the active request task at once, e.g. one per selected
-        /// gateway; each gets the next task number. Saving stops at the first task that may not be added (see
-        /// <see cref="AddImplTask"/>).
+        /// gateway; each gets the next task number. Saving stops at the first task that may not be added or that the
+        /// database did not store (see <see cref="AddImplTask"/>).
         /// </summary>
         /// <param name="newTasks">The new implementation tasks.</param>
         /// <returns>The tasks saved, in their order; the others were not saved.</returns>

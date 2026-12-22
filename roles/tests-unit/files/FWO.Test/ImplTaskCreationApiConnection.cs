@@ -20,6 +20,8 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
     public List<Dictionary<string, object?>> SnapshotUpdates { get; private set; } = [];
     public TaskCompletionSource? InsertStarted { get; set; }
     public TaskCompletionSource? ReleaseInsert { get; set; }
+    /// <summary>The number of the insert (counted from 1) that fails, if any.</summary>
+    public int? FailingInsert { get; set; }
 
     public override async Task<T> SendQueryAsync<T>(
         string query,
@@ -35,6 +37,10 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
         if (query == RequestQueries.newImplementationTask)
         {
             InsertCount++;
+            if (InsertCount == FailingInsert)
+            {
+                throw new InvalidOperationException("insert failed");
+            }
             InsertStarted?.TrySetResult();
             if (ReleaseInsert != null)
             {

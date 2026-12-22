@@ -17,6 +17,7 @@
             </Column>
         }
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true">
+            <CustomIFilters><TicketIdFilter TableItem="WfTicket" /></CustomIFilters>
             <Template>
                 @userConfig.FormatTicketId(context.Id)
             </Template>

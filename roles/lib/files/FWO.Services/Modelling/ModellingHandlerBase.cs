@@ -99,7 +99,7 @@ namespace FWO.Services.Modelling
                 }
             }
             string tooltip = $"data-toggle=\"tooltip\" title=\"{userConfig.GetText(tooltipKey)}\"";
-            string content = $"{userConfig.GetText(rejected ? "InterfaceRejected" : "interface_requested")}: ({userConfig.GetText("ticket")} {userConfig.FormatTicketId(ticketId)})";
+            string content = $"{userConfig.GetText(rejected ? "InterfaceRejected" : "interface_requested")}: ({userConfig.GetText("ticket")} {HtmlOutputEncoder.EncodeText(userConfig.FormatTicketId(ticketId))})";
             return $"<span class=\"{(rejected ? "text-danger" : "text-warning")}\" {tooltip}><i>{content}</i></span>";
         }
 

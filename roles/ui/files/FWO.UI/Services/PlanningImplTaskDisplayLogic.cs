@@ -382,11 +382,21 @@ namespace FWO.Ui.Services
         /// <param name="requestTask">The request task of the implementation task.</param>
         public List<Device> AvailableDevices(WfImplTask implementationTask, WfReqTask requestTask)
         {
-            int? managementId = EffectiveManagementId(implementationTask, requestTask);
+            List<int> keptIds = implementationTask.DeviceId is int deviceId ? [deviceId] : [];
+            return AvailableDevicesOfManagement(EffectiveManagementId(implementationTask, requestTask), keptIds);
+        }
+
+        /// <summary>
+        /// Returns the devices of the management, or all devices for none, without the gateways ignored in workflows and
+        /// the members of a cluster, apart from the kept devices.
+        /// </summary>
+        /// <param name="managementId">The management the devices belong to; null for all devices.</param>
+        /// <param name="keptIds">The ids of devices that stay selectable, e.g. those already selected.</param>
+        public List<Device> AvailableDevicesOfManagement(int? managementId, IEnumerable<int> keptIds)
+        {
             List<Device> managementDevices = managementId is int id && id > 0
                 ? [.. wfHandler.Devices.Where(device => device.Management?.Id == id)]
                 : wfHandler.Devices;
-            List<int> keptIds = implementationTask.DeviceId is int deviceId ? [deviceId] : [];
             return wfHandler.SelectableGateways(managementDevices, keptIds);
         }
 
@@ -443,29 +453,47 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Returns the new implementation tasks for the selected gateways: one copy of the new task per gateway, each with
-        /// its own elements and the next task number; without a gateway the task without device.
+        /// Returns the new implementation tasks for the selected gateways, numbered from the first new task: the new task
+        /// already drafted for a gateway is kept with its edits, every other gateway gets a copy of the edited task with
+        /// its own elements. A copy takes the given management, or the management of its gateway if none is given, so that
+        /// gateways of several managements give tasks of their own management. Without a gateway it returns the edited
+        /// task without device.
         /// </summary>
-        /// <param name="newTask">The new task as edited so far.</param>
+        /// <param name="editedTask">The new task the gateways were selected from.</param>
         /// <param name="devices">The selected gateways.</param>
-        public static List<WfImplTask> NewTasksForDevices(WfImplTask newTask, IReadOnlyList<Device> devices)
+        /// <param name="drafts">The new tasks drafted so far.</param>
+        /// <param name="managementId">The management the gateways are restricted to; null for any.</param>
+        public static List<WfImplTask> NewTasksForDevices(WfImplTask editedTask, IReadOnlyList<Device> devices,
+            IReadOnlyList<WfImplTask> drafts, int? managementId)
         {
+            int firstNumber = drafts.Count > 0 ? drafts.Min(task => task.TaskNumber) : editedTask.TaskNumber;
             if (devices.Count == 0)
             {
-                return [new WfImplTask(newTask) { DeviceId = null }];
+                return [new WfImplTask(editedTask) { DeviceId = null, ManagementId = managementId, TaskNumber = firstNumber }];
             }
             List<WfImplTask> newTasks = [];
             for (int index = 0; index < devices.Count; index++)
             {
-                WfImplTask task = new(newTask)
-                {
-                    DeviceId = devices[index].Id,
-                    TaskNumber = newTask.TaskNumber + index,
-                    ImplElements = [.. newTask.ImplElements.Select(element => new WfImplElement(element))]
-                };
+                Device device = devices[index];
+                WfImplTask? draft = drafts.FirstOrDefault(task => task.DeviceId == device.Id);
+                WfImplTask task = draft != null
+                    ? new WfImplTask(draft)
+                    : new WfImplTask(editedTask)
+                    {
+                        DeviceId = device.Id,
+                        ManagementId = managementId ?? ManagementIdOf(device),
+                        ImplElements = [.. editedTask.ImplElements.Select(element => new WfImplElement(element))]
+                    };
+                task.TaskNumber = firstNumber + index;
                 newTasks.Add(task);
             }
             return newTasks;
+        }
+
+        /// <summary>Returns the management of the device; null if it has none.</summary>
+        private static int? ManagementIdOf(Device device)
+        {
+            return device.Management?.Id > 0 ? device.Management.Id : null;
         }
 
         /// <summary>Sets the name: the group name of all members of a group task, otherwise the name of the (time) object.</summary>

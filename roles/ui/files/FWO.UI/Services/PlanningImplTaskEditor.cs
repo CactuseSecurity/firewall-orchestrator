@@ -27,6 +27,11 @@ namespace FWO.Ui.Services
         /// the device editor selects several gateways.
         /// </summary>
         public Func<List<Device>, Task>? SaveNewTaskDevices { get; init; }
+        /// <summary>
+        /// Returns the management the gateways of the new tasks are restricted to, or null for gateways of any
+        /// management; used together with <see cref="SaveNewTaskDevices"/>.
+        /// </summary>
+        public Func<int?> NewTaskManagementId { get; init; } = () => null;
     }
 
     /// <summary>
@@ -78,7 +83,9 @@ namespace FWO.Ui.Services
         /// The devices selectable for the edited implementation task: those of its effective management, or all devices,
         /// without the gateways ignored in workflows except its own device.
         /// </summary>
-        public List<Device> AvailableDevices() => callbacks.DisplayLogic().AvailableDevices(callbacks.WfHandler().ActImplTask, RequestTask);
+        public List<Device> AvailableDevices() => MultipleDevices
+            ? callbacks.DisplayLogic().AvailableDevicesOfManagement(callbacks.NewTaskManagementId(), callbacks.NewTaskDeviceIds())
+            : callbacks.DisplayLogic().AvailableDevices(callbacks.WfHandler().ActImplTask, RequestTask);
 
         /// <summary>Opens the management editor, preselecting the effective management of the task.</summary>
         /// <param name="implementationTask">The implementation task.</param>
@@ -160,7 +167,8 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
-        /// Replaces the new tasks by one new task per selected gateway; gateways of another management are left out.
+        /// Replaces the new tasks by one new task per selected gateway; gateways outside the management the new tasks are
+        /// restricted to are left out.
         /// </summary>
         /// <param name="devices">The selected gateways.</param>
         public async Task SaveDevices(List<Device> devices)
@@ -170,8 +178,8 @@ namespace FWO.Ui.Services
             {
                 return;
             }
-            List<Device> compatibleDevices = [.. devices.Where(device =>
-                PlanningImplTaskDisplayLogic.IsDeviceCompatible(implementationTask, RequestTask, device))];
+            int? managementId = callbacks.NewTaskManagementId();
+            List<Device> compatibleDevices = [.. devices.Where(device => managementId is not int id || device.Management?.Id == id)];
             await callbacks.SaveNewTaskDevices(compatibleDevices);
         }
 

@@ -193,6 +193,7 @@ internal sealed class PlanningImplTaskEditorTest
             DisplayLogic = () => new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], []),
             CanEdit = (_, _) => canEdit,
             NewTaskDeviceIds = () => [8, 99],
+            NewTaskManagementId = () => kManagementA.Id,
             SaveNewTaskDevices = devices =>
             {
                 handedOver = devices;
@@ -202,14 +203,44 @@ internal sealed class PlanningImplTaskEditorTest
         WfImplTask implementationTask = ImplementationTask();
 
         await editor.OpenDevice(implementationTask, new WfReqTask());
+        List<Device> offered = editor.AvailableDevices();
         await editor.SaveDevices([.. handler.Devices]);
 
         Assert.Multiple(() =>
         {
             Assert.That(editor.MultipleDevices, Is.True);
+            Assert.That(offered.All(device => device.Management?.Id == kManagementA.Id), Is.True, "only gateways of the management are offered");
             Assert.That(editor.SelectedDevices.Select(device => device.Id), Is.EqualTo(new List<int> { 8 }), "unknown devices are left out");
             Assert.That(handedOver?.Select(device => device.Id), Is.EqualTo(new List<int> { 8 }), "the device of the other management is left out");
             Assert.That(saveCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task SeveralDevices_WithoutManagement_OfferAndHandOverGatewaysOfEveryManagement()
+    {
+        List<Device>? handedOver = null;
+        PlanningImplTaskEditor editor = new(new PlanningImplTaskEditorCallbacks
+        {
+            WfHandler = () => handler,
+            DisplayLogic = () => new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], []),
+            CanEdit = (_, _) => canEdit,
+            NewTaskManagementId = () => null,
+            SaveNewTaskDevices = devices =>
+            {
+                handedOver = devices;
+                return Task.CompletedTask;
+            }
+        });
+
+        await editor.OpenDevice(ImplementationTask(), new WfReqTask());
+        List<Device> offered = editor.AvailableDevices();
+        await editor.SaveDevices([.. handler.Devices]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offered.Select(device => device.Management?.Id).Distinct().Count(), Is.GreaterThan(1));
+            Assert.That(handedOver?.Select(device => device.Id), Is.EqualTo(handler.Devices.Select(device => device.Id)));
         });
     }
 

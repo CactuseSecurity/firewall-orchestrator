@@ -159,6 +159,9 @@
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
     private PlanningImplTaskEditor? editor;
+    // the management scope of the gateway selection, fixed when the gateways of the new tasks are first selected
+    private bool newTaskManagementFixed;
+    private int? newTaskManagementId;
     private List<IpProtocol> ipProtocols = [];
     private const int kMaxDisplayedElements = PlanningImplTaskDisplayLogic.kMaxDisplayedElements;
     private PlanningImplTaskDisplayLogic? implLogic;
@@ -187,7 +190,8 @@
         Save = SaveImplementationTask,
         Refresh = () => InvokeAsync(StateHasChanged),
         NewTaskDeviceIds = () => [.. ImplementationTasks.Select(task => task.DeviceId).OfType<int>()],
-        SaveNewTaskDevices = SelectsSeveralGateways ? ReplaceNewTasksByDevices : null
+        SaveNewTaskDevices = SelectsSeveralGateways ? ReplaceNewTasksByDevices : null,
+        NewTaskManagementId = NewTaskManagementId
     });
 
     /// <summary>
@@ -357,17 +361,26 @@
         builder.CloseElement();
     }
 
-    /// <summary>Replaces the new tasks by one new task per selected gateway; they are saved by the creation view.</summary>
+    /// <summary>
+    /// The management the gateways of the new tasks are restricted to: the one set on the new task or its request task
+    /// when the gateways were first selected; null for gateways of any management.
+    /// </summary>
+    private int? NewTaskManagementId()
+    {
+        return newTaskManagementFixed ? newTaskManagementId : WfHandler.ActImplTask.ManagementId ?? RequestTask.ManagementId;
+    }
+
+    /// <summary>
+    /// Replaces the new tasks by one new task per selected gateway, keeping the tasks already drafted for a gateway;
+    /// they are saved by the creation view. Without a fixed management each task gets the management of its gateway.
+    /// </summary>
     /// <param name="devices">The selected gateways.</param>
     private async Task ReplaceNewTasksByDevices(List<Device> devices)
     {
-        WfImplTask editedTask = WfHandler.ActImplTask;
-        if (devices.Count > 0 && !editedTask.ManagementId.HasValue && devices[0].Management?.Id > 0)
-        {
-            // like a single gateway, the first gateway sets the management if none is configured
-            editedTask.ManagementId = devices[0].Management.Id;
-        }
-        List<WfImplTask> newTasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(editedTask, devices);
+        newTaskManagementId = NewTaskManagementId();
+        newTaskManagementFixed = true;
+        List<WfImplTask> newTasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(WfHandler.ActImplTask, devices,
+            ImplementationTasks, newTaskManagementId);
         ImplementationTasks.Clear();
         ImplementationTasks.AddRange(newTasks);
         WfHandler.SelectImplTask(newTasks[0], ObjAction.add);

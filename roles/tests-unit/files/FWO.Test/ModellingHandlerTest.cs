@@ -240,6 +240,22 @@ namespace FWO.Test
             ClassicAssert.AreEqual(expected, ModellingHandlerBase.DisplayReqInt(userConfig, 456, false, true));
         }
 
+        [TestCase("<b>T")]
+        [TestCase("T\" onmouseover=\"x")]
+        [TestCase("T'&<")]
+        public void TestDisplayReqIntKeepsMarkupOfThePrefixOut(string prefix)
+        {
+            SimulatedUserConfig hostileConfig = new() { ReqTicketPrefix = prefix };
+
+            string display = ModellingHandlerBase.DisplayReqInt(hostileConfig, 7, false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(display, Does.Not.Contain("<b>").And.Not.Contain("onmouseover=\"").And.Not.Contain("'"));
+                Assert.That(display, Does.Contain($"{hostileConfig.FormatTicketId(7)})</i>"));
+            });
+        }
+
 
         // AppRoleHandler
         [Test]

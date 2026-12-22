@@ -45,6 +45,7 @@
                 </Template>
             </Column>
             <Column TableItem="OwnerTicket" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.Ticket.Id)" Sortable="true" Filterable="true">
+                <CustomIFilters><TicketIdFilter TableItem="OwnerTicket" /></CustomIFilters>
                 <Template>
                     @userConfig.FormatTicketId(context.Ticket.Id)
                 </Template>

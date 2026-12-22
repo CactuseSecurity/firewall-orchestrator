@@ -236,6 +236,38 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AddImplTasks_AFailedInsertIsNotSaved_AndARetrySavesOnlyThePendingTasks()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket) { FailingInsert = 2 };
+            SetDbAccess(handler, api);
+            WfImplTask first = new() { TaskType = taskType, StateId = 1, DeviceId = 21 };
+            WfImplTask second = new() { TaskType = taskType, StateId = 1, DeviceId = 22 };
+            WfImplTask third = new() { TaskType = taskType, StateId = 1, DeviceId = 23 };
+
+            List<WfImplTask> savedFirst = await handler.AddImplTasks([first, second, third]);
+            List<WfImplTask> pending = [second, third];
+            api.FailingInsert = null;
+            List<WfImplTask> savedRetry = await handler.AddImplTasks(pending);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedFirst, Is.EqualTo(new List<WfImplTask> { first }));
+                Assert.That(savedRetry, Is.EqualTo(pending));
+                Assert.That(api.InsertCount, Is.EqualTo(4));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 21, 22, 23 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2, 3 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.Id), Has.All.GreaterThan(0));
+            });
+        }
+
+        [Test]
         public async Task AddImplTasks_StopsAtTheFirstTaskThatMayNotBeAdded()
         {
             string taskType = WfTaskType.access.ToString();

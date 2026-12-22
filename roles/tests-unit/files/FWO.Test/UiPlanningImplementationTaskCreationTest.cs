@@ -177,6 +177,58 @@ internal sealed class UiPlanningImplementationTaskCreationTest
     }
 
     [Test]
+    public static async Task PlanningImplementationTaskCreationView_GatewaysOfSeveralManagements_KeepTheirManagementAndDrafts()
+    {
+        string taskType = WfTaskType.access.ToString();
+        Management managementA = new() { Id = 4, Name = "Management A" };
+        Management managementB = new() { Id = 5, Name = "Management B" };
+        Device gatewayA = new() { Id = 8, Name = "gw-a", Management = managementA };
+        Device gatewayB = new() { Id = 9, Name = "gw-b", Management = managementB };
+        Device gatewayC = new() { Id = 10, Name = "gw-c", Management = managementA };
+        // the request task names no management, so gateways of every management are offered
+        WfReqTask requestTask = new() { Id = 11, TicketId = 7, TaskType = taskType, StateId = 1 };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(WorkflowPhases.planning, taskType, new WfTicket { Id = 7, Tasks = [requestTask] });
+        handler.Devices.AddRange([gatewayA, gatewayB, gatewayC]);
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        handler.SelectImplTask(new WfImplTask(requestTask, false) { TaskNumber = 1 }, ObjAction.add);
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskCreationView> cut = context.Render<PlanningImplementationTaskCreationView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.ImplementationTask, handler.ActImplTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.DisplayChanged, _ => Task.CompletedTask));
+        PlanningImplementationTaskDetails details = cut.FindComponent<PlanningImplementationTaskDetails>().Instance;
+        PlanningImplTaskEditor editor = (PlanningImplTaskEditor)typeof(PlanningImplementationTaskDetails)
+            .GetProperty("Editor", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(details)!;
+
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(details, "ReplaceNewTasksByDevices", new List<Device> { gatewayA, gatewayB }));
+        List<WfImplTask> drafts = UiRequestWorkflowTest.GetMember<List<WfImplTask>>(cut.Instance, "implementationTasks");
+        drafts[1].FreeText = "edited B";
+        // the gateways are selected again from the task of gateway A
+        handler.SelectImplTask(drafts[0], ObjAction.edit);
+        List<int> offeredAfterFirstSelection = [.. editor.AvailableDevices().Select(device => device.Id)];
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(details, "ReplaceNewTasksByDevices", new List<Device> { gatewayA, gatewayB, gatewayC }));
+        await cut.InvokeAsync(() => UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "Save"));
+        List<WfImplTask> saved = requestTask.ImplementationTasks;
+        List<Device> gateways = [gatewayA, gatewayB, gatewayC];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offeredAfterFirstSelection, Is.EquivalentTo((List<int>)[8, 9, 10]));
+            Assert.That(saved.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 8, 9, 10 }));
+            Assert.That(saved.Select(task => task.ManagementId), Is.EqualTo(new List<int?> { 4, 5, 4 }));
+            Assert.That(saved[1].FreeText, Is.EqualTo("edited B"), "the edits of a gateway still selected are kept");
+            for (int index = 0; index < saved.Count; index++)
+            {
+                Assert.That(WfImplTaskTargetManagementResolver.TryResolveManagementId(requestTask, saved[index], gateways[index], out int managementId), Is.True);
+                Assert.That(managementId, Is.EqualTo(gateways[index].Management.Id));
+            }
+        });
+    }
+
+    [Test]
     public static async Task PlanningImplementationTaskCreationView_KeepsUnsavedTasksOpen()
     {
         string taskType = WfTaskType.access.ToString();

@@ -58,10 +58,14 @@ namespace FWO.Test
             Assert.That(violations, Is.Empty);
         }
 
+        /// <summary>
+        /// Admin changes are made on the settings pages and by the UI services, such as the app server upload.
+        /// </summary>
         [Test]
-        public void SettingsAuditEntries_NameTheActingUser()
+        public void SettingsAndServiceAuditEntries_NameTheActingUser()
         {
-            List<string> settingsFiles = [.. UiSourceFiles().Where(file => file.Contains($"{Path.DirectorySeparatorChar}Settings{Path.DirectorySeparatorChar}"))];
+            List<string> settingsFiles = [.. UiSourceFiles().Where(file => file.Contains($"{Path.DirectorySeparatorChar}Settings{Path.DirectorySeparatorChar}")
+                || file.Contains($"{Path.DirectorySeparatorChar}Services{Path.DirectorySeparatorChar}"))];
             List<string> violations = FindViolations(WriteAuditRegex(), settingsFiles,
                 args => args.Contains("User.Name") && args.Contains("User.Dn") || args.Contains("actingUser?.Name") && args.Contains("actingUser?.Dn"));
 

@@ -165,14 +165,52 @@ namespace FWO.Test
             MethodInfo importLabels = typeof(FileUploadService).GetMethod("ImportLabels", BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(typeof(FileUploadService).FullName, "ImportLabels");
 
-            await (Task)importLabels.Invoke(service, [uploadedAppServers, errors])!;
+            bool labelsChanged = await (Task<bool>)importLabels.Invoke(service, [uploadedAppServers, errors])!;
 
             CSVFileUploadErrorModel error = errors.Single();
             Assert.Multiple(() =>
             {
+                Assert.That(labelsChanged, Is.False);
                 Assert.That(error.MessageType, Is.EqualTo(MessageType.Error));
                 Assert.That(error.Message, Is.EqualTo("E5425"));
                 Assert.That(error.InternalException, Is.TypeOf<InvalidOperationException>());
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ImportAppServersFromCsv_AuditsTheUploadWithTheUser()
+        {
+            RecordingEventMediator mediator = new();
+            using TestMiddlewareClient middlewareClient = new();
+            FileUploadService service = CreateService(mediator, middlewareClient);
+            await service.ReadFileToBytes(CreateInputFileChangeEventArgs("apps.csv", "text/csv", Encoding.UTF8.GetBytes(kValidImportCsv), kValidImportCsv.Length));
+
+            string log = await CaptureLog(() => service.ImportAppServersFromCSV("apps.csv"));
+
+            Assert.That(log, Does.Contain("Imported app servers from apps.csv: 0 line(s) stored, 3 error(s), 0 warning(s), labels unchanged. "
+                + "Errors: E5423; owner_appservertype_notfound At: Server2/App2; E5422 by User: tester (DN: uid=tester,ou=people,dc=example,dc=com)"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ImportAppServersFromCsv_AuditsOnOneLineAndCapsTheListedErrors()
+        {
+            List<string> lines = ["App-Server-Name;External-App-ID;App-Server-Typ;App-IP-Address-Range"];
+            lines.AddRange(Enumerable.Range(1, 12).Select(index => $"Server{index};App{index};MissingType;10.0.0.{index}/32"));
+            byte[] csvBytes = Encoding.UTF8.GetBytes(string.Join(Environment.NewLine, lines));
+            RecordingEventMediator mediator = new();
+            using TestMiddlewareClient middlewareClient = new();
+            FileUploadService service = CreateService(mediator, middlewareClient);
+            await service.ReadFileToBytes(CreateInputFileChangeEventArgs("apps.csv", "text/csv", csvBytes, csvBytes.Length));
+
+            string log = await CaptureLog(() => service.ImportAppServersFromCSV("apps\nforged line.csv"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Imported app servers from apps forged line.csv: 0 line(s) stored, 12 error(s), 0 warning(s)"));
+                Assert.That(log, Does.Contain("owner_appservertype_notfound At: Server10/App10 (+2 more) by User: tester"));
+                Assert.That(log, Does.Not.Contain("Server11/App11"));
             });
         }
 
@@ -315,6 +353,25 @@ namespace FWO.Test
 
             MockApiConnection apiConnection = new();
             return new FileUploadService(apiConnection.AsSub(), userConfig, middlewareClient, kAllowedFileFormats, mediator);
+        }
+
+        /// <summary>
+        /// Runs the action and returns everything written to the console meanwhile, which includes the log.
+        /// </summary>
+        private static async Task<string> CaptureLog(Func<Task> action)
+        {
+            TextWriter originalOut = Console.Out;
+            using StringWriter capturedOut = new();
+            Console.SetOut(capturedOut);
+            try
+            {
+                await action();
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+            return capturedOut.ToString();
         }
 
         private static ReadOnlyMemory<byte> GetLogoBytes()

@@ -11,10 +11,11 @@ namespace FWO.Services.Workflow
     /// <param name="StartOffset">Position of the first ticket to check, counted in all tickets matching the where expression.</param>
     /// <param name="PageSize">Maximum number of tickets on the page.</param>
     /// <param name="WhereOnVisibleTasks">
-    /// Null if <paramref name="Where"/> selects the tickets exactly. Otherwise <paramref name="Where"/> compares request
-    /// tasks the user may not see, so it only preselects the tickets (it matches at least all tickets that may be shown),
-    /// and this builds the exact where expression from the ids of the request tasks the user may see: only these tasks
-    /// are compared. A ticket is shown only if it also matches the exact expression.
+    /// Null if <paramref name="Where"/> selects the tickets exactly. Otherwise <paramref name="Where"/> only preselects the
+    /// tickets: it matches at least all tickets that may be shown, without looking at request tasks the user may not see,
+    /// as it also decides which tickets each batch and each page start covers. This builds the exact where expression from
+    /// the ids of the request tasks the user may see: only these tasks are compared. A ticket is shown only if it also
+    /// matches the exact expression.
     /// </param>
     public sealed record WfTicketPageQuery(Dictionary<string, object> Where, List<Dictionary<string, object>> OrderBy, int StartOffset, int PageSize,
         Func<IReadOnlyCollection<long>, Dictionary<string, object>>? WhereOnVisibleTasks = null);

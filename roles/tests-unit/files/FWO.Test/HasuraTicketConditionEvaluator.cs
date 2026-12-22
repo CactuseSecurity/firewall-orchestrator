@@ -2,6 +2,7 @@ using FWO.Data.Workflow;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace FWO.Test
@@ -16,14 +17,24 @@ namespace FWO.Test
     {
         private const RegexOptions kRegexOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         private static readonly TimeSpan kRegexTimeout = TimeSpan.FromSeconds(1);
+        /// <summary>The values of each "_in" list, read once, as a list may hold the ids of many tickets.</summary>
+        private static readonly ConditionalWeakTable<JsonArray, HashSet<long>> kInSets = [];
 
         /// <summary>
         /// Evaluates the where expression on the ticket and all its request tasks.
         /// </summary>
         public static bool? Evaluate(Dictionary<string, object> condition, WfTicket ticket)
         {
-            JsonNode node = JsonNode.Parse(JsonSerializer.Serialize(condition))!;
-            return EvaluateTicket(node.AsObject(), ticket);
+            return Compile(condition)(ticket);
+        }
+
+        /// <summary>
+        /// Reads the where expression once, so that it can be evaluated on many tickets.
+        /// </summary>
+        public static Func<WfTicket, bool?> Compile(Dictionary<string, object> condition)
+        {
+            JsonObject node = JsonNode.Parse(JsonSerializer.Serialize(condition))!.AsObject();
+            return ticket => EvaluateTicket(node, ticket);
         }
 
         private static bool? EvaluateTicket(JsonObject condition, WfTicket ticket)
@@ -94,7 +105,7 @@ namespace FWO.Test
             {
                 "_eq" => value == operand.GetValue<long>(),
                 "_lt" => value < operand.GetValue<long>(),
-                "_in" => operand.AsArray().Any(element => element!.GetValue<long>() == value),
+                "_in" => kInSets.GetValue(operand.AsArray(), array => [.. array.Select(element => element!.GetValue<long>())]).Contains(value),
                 _ => throw new NotSupportedException(comparisonOperator)
             };
         }
@@ -120,16 +131,30 @@ namespace FWO.Test
             return regex.Append('$').ToString();
         }
 
+        /// <summary>SQL AND: false if any value is false, else null if any is null; stops at the first false.</summary>
         private static bool? And(IEnumerable<bool?> values)
         {
-            List<bool?> results = [.. values];
-            return results.Contains(false) ? false : results.Contains(null) ? null : true;
+            return Combine(values, false);
         }
 
+        /// <summary>SQL OR: true if any value is true, else null if any is null; stops at the first true.</summary>
         private static bool? Or(IEnumerable<bool?> values)
         {
-            List<bool?> results = [.. values];
-            return results.Contains(true) ? true : results.Contains(null) ? null : false;
+            return Combine(values, true);
+        }
+
+        private static bool? Combine(IEnumerable<bool?> values, bool deciding)
+        {
+            bool anyNull = false;
+            foreach (bool? value in values)
+            {
+                if (value == deciding)
+                {
+                    return deciding;
+                }
+                anyNull |= value == null;
+            }
+            return anyNull ? null : !deciding;
         }
     }
 }

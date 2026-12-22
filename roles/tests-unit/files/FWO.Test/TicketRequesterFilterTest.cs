@@ -286,5 +286,51 @@ namespace FWO.Test
 
             Assert.That(HasuraTicketConditionEvaluator.Evaluate(TicketRequesterFilter.Condition(positiveOperator, value), ticket), Is.EqualTo(expected));
         }
+
+        /// <summary>
+        /// A condition that assumes any request task may match compares no request task: it matches each ticket whose own
+        /// requester values leave a task requestor shown, whatever its tasks hold, so that it never misses a ticket the
+        /// condition on all tasks finds.
+        /// </summary>
+        [TestCase("user name only", true)]
+        [TestCase("ticket requestor", false)]
+        [TestCase("task requestor", true)]
+        [TestCase("second task requestor", true)]
+        [TestCase("blank ticket requestor", true)]
+        [TestCase("name of the ticket, id of a task", true)]
+        public void Condition_AnyTaskMayMatch_IgnoresTheRequestorOfTheTasks(string fixture, bool expected)
+        {
+            WfTicket ticket = DisplayFixtures()[fixture];
+            Dictionary<string, object> condition = TicketRequesterFilter.Condition(FancyColumnFilterOperator.Equals, "nobody",
+                RequesterTaskSelection.AnyMayMatch);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(HasuraTicketConditionEvaluator.Evaluate(condition, ticket), Is.EqualTo(expected));
+                Assert.That(JsonSerializer.Serialize(condition), Does.Not.Contain("reqtasks"));
+            });
+        }
+
+        [TestCase("task requestor", "jane")]
+        [TestCase("second task requestor", "jd42")]
+        [TestCase("name of the ticket, id of a task", "m7")]
+        public void Condition_TaskSelection_ComparesOnlyTheSelectedTasks(string fixture, string value)
+        {
+            WfTicket ticket = DisplayFixtures()[fixture];
+            List<long> taskIds = [.. ticket.Tasks.Select(task => task.Id)];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Matches(ticket, value, RequesterTaskSelection.All), Is.True);
+                Assert.That(Matches(ticket, value, RequesterTaskSelection.AnyMayMatch), Is.True);
+                Assert.That(Matches(ticket, value, new RequesterTaskSelection(taskIds)), Is.True);
+                Assert.That(Matches(ticket, value, RequesterTaskSelection.None), Is.False);
+            });
+        }
+
+        private static bool? Matches(WfTicket ticket, string value, RequesterTaskSelection tasks)
+        {
+            return HasuraTicketConditionEvaluator.Evaluate(TicketRequesterFilter.Condition(FancyColumnFilterOperator.Contains, value, tasks), ticket);
+        }
     }
 }

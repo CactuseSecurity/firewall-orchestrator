@@ -38,8 +38,9 @@ namespace FWO.Ui.Services
     /// request tasks by their ticket, so they stay fast on many tickets. Tickets in an end state are left out unless
     /// closed tickets are shown.
     /// If the user may see only some request tasks of a ticket, the requester filter must compare only these tasks, which
-    /// are known only after the tickets were loaded: the where expression then preselects the tickets without letting a
-    /// hidden task exclude a ticket, and <see cref="TicketOverviewQuery.WhereOnVisibleTasks"/> selects them exactly.
+    /// are known only after the tickets were loaded: the where expression then preselects the tickets without comparing the
+    /// requestor of any request task, so that a hidden task neither adds nor removes a ticket nor shifts the pages, and
+    /// <see cref="TicketOverviewQuery.WhereOnVisibleTasks"/> selects them exactly.
     /// </summary>
     public static class TicketOverviewQueryBuilder
     {
@@ -76,7 +77,6 @@ namespace FWO.Ui.Services
 
         private static readonly Dictionary<string, object> kNoMatchCondition = new() { [kIdField] = new Dictionary<string, object> { ["_is_null"] = true } };
         private static readonly Dictionary<string, object> kDefaultOrder = new() { [kIdField] = kDescending };
-        private static readonly long[] kNoTasks = [];
 
         /// <summary>
         /// Ticket fields that may be null, by column key: "does not equal" and "does not contain" also match tickets without
@@ -136,8 +136,10 @@ namespace FWO.Ui.Services
         /// </summary>
         /// <param name="TaskIds">The ids of the compared request tasks; null for all request tasks of a ticket.</param>
         /// <param name="Preselects">
-        /// True to preselect the tickets before it is known which tasks the user may see: positive comparisons compare all
-        /// request tasks and negated ones none, so that no ticket the user may see is left out because of a hidden task.
+        /// True to preselect the tickets before it is known which tasks the user may see: no comparison looks at the
+        /// requestor of any request task, so that neither a hidden task nor its position decides which tickets are loaded.
+        /// Positive comparisons let every request task match and negated ones none, so that no ticket the user may see is
+        /// left out.
         /// </param>
         private sealed record RequestTaskScope(IReadOnlyCollection<long>? TaskIds, bool Preselects = false)
         {
@@ -147,10 +149,14 @@ namespace FWO.Ui.Services
             public static readonly RequestTaskScope Preselection = new(TaskIds: null, Preselects: true);
 
             /// <summary>The request tasks a comparison with the operator compares.</summary>
-            public IReadOnlyCollection<long>? ComparedTasks(FancyColumnFilterOperator filterOperator)
+            public RequesterTaskSelection ComparedTasks(FancyColumnFilterOperator filterOperator)
             {
-                bool negated = PositiveOperator(filterOperator) != filterOperator;
-                return Preselects && negated ? kNoTasks : TaskIds;
+                if (Preselects)
+                {
+                    bool negated = PositiveOperator(filterOperator) != filterOperator;
+                    return negated ? RequesterTaskSelection.None : RequesterTaskSelection.AnyMayMatch;
+                }
+                return TaskIds == null ? RequesterTaskSelection.All : new RequesterTaskSelection(TaskIds);
             }
         }
 

@@ -7,6 +7,29 @@ using static FWO.Ui.Services.HasuraFilterExpressions;
 namespace FWO.Ui.Services
 {
     /// <summary>
+    /// The request tasks whose requestor a requester condition compares (see <see cref="TicketRequesterFilter.Condition"/>).
+    /// </summary>
+    /// <param name="TaskIds">The ids of the compared request tasks; null for all request tasks of a ticket, empty for none.</param>
+    /// <param name="AssumesMatch">
+    /// True to compare the requestor of no request task, but to let a ticket match wherever its request tasks could
+    /// supply the requestor, i.e. wherever the ticket leaves it blank. The condition then depends on no request task, so
+    /// it can preselect tickets before it is known which request tasks the user may see.
+    /// </param>
+    public sealed record RequesterTaskSelection(IReadOnlyCollection<long>? TaskIds, bool AssumesMatch = false)
+    {
+        private static readonly long[] kNoTaskIds = [];
+
+        /// <summary>All request tasks of a ticket.</summary>
+        public static readonly RequesterTaskSelection All = new(TaskIds: null);
+
+        /// <summary>No request task: only the requester of the ticket itself is compared.</summary>
+        public static readonly RequesterTaskSelection None = new(kNoTaskIds);
+
+        /// <summary>No request task is compared, but each one may match, see <see cref="AssumesMatch"/>.</summary>
+        public static readonly RequesterTaskSelection AnyMayMatch = new(TaskIds: null, AssumesMatch: true);
+    }
+
+    /// <summary>
     /// Filter on the requester of a ticket as the ticket overview shows it (see <see cref="WfTicket.RequesterDisplayName"/>):
     /// the user name of the requester, the requestor and actual requester that tickets created through the REST API keep
     /// in their additional info, and the requestor name and id of the request tasks for each of both the ticket leaves blank.
@@ -60,13 +83,13 @@ namespace FWO.Ui.Services
         /// </summary>
         /// <param name="positiveOperator">The operator; negated operators are applied by the caller.</param>
         /// <param name="value">The text to compare with.</param>
-        /// <param name="taskIds">
-        /// The request tasks whose requestor is compared, e.g. those the user may see; null for all request tasks of the
-        /// ticket, empty to compare none.
+        /// <param name="tasks">
+        /// The request tasks whose requestor is compared, e.g. those the user may see; null for all request tasks of the ticket.
         /// </param>
         public static Dictionary<string, object> Condition(FancyColumnFilterOperator positiveOperator, string value,
-            IReadOnlyCollection<long>? taskIds = null)
+            RequesterTaskSelection? tasks = null)
         {
+            RequesterTaskSelection comparedTasks = tasks ?? RequesterTaskSelection.All;
             Dictionary<string, object> additionalInfoComparison = new()
             {
                 // without the null check a negated filter would drop tickets without additional info: NOT (false OR NULL) is NULL
@@ -77,8 +100,8 @@ namespace FWO.Ui.Services
             [
                 Nested(kRequesterRelationship, Field(kUserNameField, TextComparison(positiveOperator, value))),
                 Field(kAdditionalInfoField, additionalInfoComparison),
-                TaskRequestorCondition(AdditionalInfoKeys.RequestorName, positiveOperator, value, taskIds),
-                TaskRequestorCondition(AdditionalInfoKeys.RequestorId, positiveOperator, value, taskIds)
+                TaskRequestorCondition(AdditionalInfoKeys.RequestorName, positiveOperator, value, comparedTasks),
+                TaskRequestorCondition(AdditionalInfoKeys.RequestorId, positiveOperator, value, comparedTasks)
             ];
             return new Dictionary<string, object> { [kOr] = alternatives };
         }
@@ -119,14 +142,15 @@ namespace FWO.Ui.Services
         /// <summary>
         /// The requestor name or id of the request tasks is shown if the ticket leaves it blank (see
         /// <see cref="WfTicket.GetTicketOrTaskAdditionalInfoValue"/>). The overview shows the first value found; the
-        /// condition matches the value of any request task, as the tasks of a ticket are not sorted.
+        /// condition matches the value of any request task, as the tasks of a ticket are not sorted. If the selection
+        /// assumes a match, it matches each ticket that leaves the value blank, without looking at its request tasks.
         /// </summary>
         /// <param name="key">The key of the entry.</param>
         /// <param name="positiveOperator">The operator; "contains" for operators without text comparison.</param>
         /// <param name="value">The text to compare with.</param>
-        /// <param name="taskIds">The request tasks compared; null for all request tasks of the ticket.</param>
+        /// <param name="tasks">The request tasks compared.</param>
         private static Dictionary<string, object> TaskRequestorCondition(string key, FancyColumnFilterOperator positiveOperator, string value,
-            IReadOnlyCollection<long>? taskIds)
+            RequesterTaskSelection tasks)
         {
             Dictionary<string, object> ticketHasValue = Field(kAdditionalInfoField, Comparison(kIregex, NonBlankValuePattern(key)));
             List<object> ticketLeavesValueBlank =
@@ -135,10 +159,15 @@ namespace FWO.Ui.Services
                 Field(kAdditionalInfoField, Comparison(kIsNull, true)),
                 new Dictionary<string, object> { [kNot] = ticketHasValue }
             ];
+            Dictionary<string, object> ticketLeavesBlank = new() { [kOr] = ticketLeavesValueBlank };
+            if (tasks.AssumesMatch)
+            {
+                return ticketLeavesBlank;
+            }
             Dictionary<string, object> requestorMatches = Field(kAdditionalInfoField,
                 Comparison(kIregex, TaskAdditionalInfoPattern(key, positiveOperator, value)));
-            Dictionary<string, object> taskMatches = Nested(kTasksRelationship, RestrictToTasks(requestorMatches, taskIds));
-            List<object> conditions = [new Dictionary<string, object> { [kOr] = ticketLeavesValueBlank }, taskMatches];
+            Dictionary<string, object> taskMatches = Nested(kTasksRelationship, RestrictToTasks(requestorMatches, tasks.TaskIds));
+            List<object> conditions = [ticketLeavesBlank, taskMatches];
             return new Dictionary<string, object> { [kAnd] = conditions };
         }
 

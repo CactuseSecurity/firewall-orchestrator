@@ -232,6 +232,8 @@ namespace FWO.Services.Workflow
                 return;
             }
             SetReqTaskEnv(await LoadReqTaskDetails(reqTask, true));
+            // taken before the start, see HiddenFollowersOf
+            HiddenFollowers hiddenFollowers = await LoadHiddenFollowers(ActReqTask);
             ActReqTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActReqTask.StateId);
             if (actPossibleStates.Count == 1 && actPossibleStates[0] >= ActStateMatrix.LowestStartedState && actPossibleStates[0] < ActStateMatrix.LowestEndState)
@@ -258,7 +260,9 @@ namespace FWO.Services.Workflow
                 ActReqTask.Start = DateTime.UtcNow;
             }
             await UpdateActReqTaskState();
-            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
+            // the visible request tasks of the bundle start with it; those the user cannot see follow in their state only
+            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler, hiddenFollowers);
+            await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, ActReqTask.StateId);
             await UpdateActTicketStateFromReqTasks();
             await RecordPlanner(ActReqTask);
             SetReqTaskMode(action);

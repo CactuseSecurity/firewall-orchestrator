@@ -57,7 +57,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Stores the state of an implementation task. Records the stop if the task enters a finished state with this change,
-        /// and reports a transition the state matrix does not configure.
+        /// and reports a transition the state matrix does not configure. In the middleware a finished task also loses its mark
+        /// as written automatically, see <see cref="RemoveMarkOfFinishedImplTask"/>.
         /// </summary>
         /// <param name="implTask">The implementation task.</param>
         /// <param name="auditMatrix">State matrix the transition is checked against; null to store without the check.</param>
@@ -76,7 +77,13 @@ namespace FWO.Services.Workflow
             {
                 AuditUnexpectedStateTransition(implTask, WfObjectScopes.ImplementationTask, auditMatrix);
             }
+            if (usedInMwServer)
+            {
+                // loaded here instead of in the state update, which takes it over, so that the stored mark is known
+                storedTicket ??= await dbAcc.LoadPreviousTicket(implTask.TicketId);
+            }
             await dbAcc.UpdateImplTaskStateInDb(implTask, triggerActions, storedTicket, placeholderData);
+            await RemoveMarkOfFinishedImplTask(implTask, storedTicket);
         }
 
         /// <summary>

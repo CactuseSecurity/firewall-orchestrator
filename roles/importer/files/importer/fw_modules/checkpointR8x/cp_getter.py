@@ -2,9 +2,7 @@ from __future__ import annotations
 
 # library for API get functions
 import json
-import time
 from contextlib import contextmanager
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import fwo_const
@@ -29,10 +27,6 @@ if TYPE_CHECKING:
 
     from model_controllers.management_controller import ManagementController
 
-# Constants for status values
-STATUS_IN_PROGRESS = "in progress"
-STATUS_SUCCEEDED = "succeeded"
-STATUS_FAILED = "failed"
 # api sessions are only logged by their fingerprint, never by the session id itself
 SESSION_LOG_PREFIX = "session: "
 
@@ -121,79 +115,6 @@ def api_session(mgm_details: ManagementController) -> Generator[str, None, None]
         logout_quietly(mgm_details.build_fw_api_string(), sid)
 
 
-def process_single_task(task: dict[str, Any]) -> tuple[str, int]:
-    """Process a single task and return status and result code."""
-    FWOLogger.debug("task: " + json.dumps(task), 6)
-
-    if "status" not in task:
-        FWOLogger.error("no status in task")
-        return STATUS_FAILED, -1
-
-    status = task["status"]
-
-    if STATUS_SUCCEEDED in status:
-        result = check_task_details_for_changes(task)
-        return status, result
-    if status == STATUS_FAILED:
-        FWOLogger.debug("show-changes - status: failed -> no changes found")
-        return status, 0
-    if status == STATUS_IN_PROGRESS:
-        FWOLogger.debug("status: in progress")
-        return status, 0
-    FWOLogger.error("unknown status: " + status)
-    return STATUS_FAILED, -1
-
-
-def process_changes_task(base_url: str, task_id: dict[str, Any], sid: str) -> int:
-    """Process the changes task and return the result."""
-    sleeptime = 1
-    status = STATUS_IN_PROGRESS
-
-    while status == STATUS_IN_PROGRESS:
-        time.sleep(sleeptime)
-        tasks = cp_api_call(base_url, "show-task", task_id, sid)
-
-        if "tasks" not in tasks:
-            FWOLogger.error("no tasks in task response")
-            return -1
-
-        for task in tasks["tasks"]:
-            status, result = process_single_task(task)
-            if status != STATUS_IN_PROGRESS:
-                return result
-
-        sleeptime += 2
-        if sleeptime > 40:  # noqa: PLR2004
-            FWOLogger.error("task took too long, aborting")
-            return -1
-
-    return 0
-
-
-def check_task_details_for_changes(task: dict[str, Any]) -> int:
-    """Check task details to see if changes were found."""
-    for detail in task["task-details"]:
-        if detail["changes"]:
-            FWOLogger.debug("status: succeeded -> changes found")
-            return 1
-        FWOLogger.debug("status: succeeded -> but no changes found")
-    return 0
-
-
-def get_changes(sid: str, api_host: str, api_port: str, fromdate: str) -> int:
-    dt_object = datetime.fromisoformat(fromdate)
-    dt_truncated = dt_object.replace(microsecond=0)  # Truncate microseconds
-    fromdate = dt_truncated.isoformat()
-
-    payload = {"from-date": fromdate, "details-level": "uid"}
-    FWOLogger.debug("payload: " + json.dumps(payload))
-    base_url = "https://" + api_host + ":" + str(api_port) + "/web_api/"
-    task_id = cp_api_call(base_url, "show-changes", payload, sid)
-
-    FWOLogger.debug("task_id: " + json.dumps(task_id))
-    return process_changes_task(base_url, task_id, sid)
-
-
 def get_policy_structure(
     api_v_url: str,
     sid: str,
@@ -207,10 +128,12 @@ def get_policy_structure(
     current = 0
     total = current + 1
 
-    show_params_policy_structure.update({"offset": current})
-
     while current < total:
+        # the next chunk starts where the previous one ended
+        offset = current
+        show_params_policy_structure.update({"offset": offset})
         packages, current, total = get_show_packages_via_api(api_v_url, sid, show_params_policy_structure)
+        raise_if_page_did_not_advance("show-packages", offset, current, total)
 
         for package in packages["packages"]:
             current_package, already_fetched_package = parse_package(package, manager_details)
@@ -222,6 +145,17 @@ def get_policy_structure(
             policy_structure.append(current_package)
 
     return 0
+
+
+def raise_if_page_did_not_advance(command: str, offset: int, current: int, total: int) -> None:
+    """
+    Stop paging when a page does not end after its offset while results remain.
+
+    The next page would start at the same offset again, so the loop would never end, and the page would be added
+    to the results a second time.
+    """
+    if current < total and current <= offset:
+        raise FwApiError(f"'{command}' page for offset {offset} ended at {current} of {total} results")
 
 
 def get_show_packages_via_api(
@@ -299,11 +233,22 @@ def is_valid_installation_target(installation_target: dict[str, Any], manager_de
 
 
 def add_access_layers_to_current_package(package: dict[str, Any], current_package: dict[str, Any]) -> None:
+    """
+    Add the access layers of a package to the parsed package.
+
+    The domain type tells the layers of an assigned global policy ("global domain") in the package of a domain
+    from the layers of the domain itself.
+    """
     if "access-layers" in package:
         for access_layer in package["access-layers"]:
             if "name" in access_layer and "uid" in access_layer:
                 current_package["access-layers"].append(
-                    {"name": access_layer["name"], "uid": access_layer["uid"], "domain": access_layer["domain"]["uid"]}
+                    {
+                        "name": access_layer["name"],
+                        "uid": access_layer["uid"],
+                        "domain": access_layer["domain"]["uid"],
+                        "domain-type": access_layer["domain"].get("domain-type", ""),
+                    }
                 )
             else:
                 raise FwApiError("access layer in package: " + package["uid"] + " is missing name or uid")
@@ -348,7 +293,12 @@ def log_global_assignments_error(
 
 
 def parse_global_assignment(assignment: dict[str, Any]) -> dict[str, Any]:
-    """Parse a single global assignment object."""
+    """
+    Parse a single global assignment object.
+
+    An assignment that only assigns a global threat prevention policy has no global access policy;
+    its "global-access-policy" is None then.
+    """
     if "type" not in assignment or assignment["type"] != "global-assignment":
         raise FwoImporterError("global assignment with unexpected type")
 
@@ -359,18 +309,21 @@ def parse_global_assignment(assignment: dict[str, Any]) -> dict[str, Any]:
             "uid": assignment["dependent-domain"]["uid"],
             "name": assignment["dependent-domain"]["name"],
         },
-        "global-access-policy": assignment["global-access-policy"],
+        "global-access-policy": assignment.get("global-access-policy"),
     }
 
 
 def get_global_assignments(api_v_url: str, sid: str, show_params_policy_structure: dict[str, Any]) -> list[Any]:
     current = 0
     total = current + 1
-    show_params_policy_structure.update({"offset": current})
     global_assignments: list[dict[str, Any]] = []
 
     while current < total:
+        # the next chunk starts where the previous one ended
+        offset = current
+        show_params_policy_structure.update({"offset": offset})
         assignments, current, total = fetch_global_assignments_chunk(api_v_url, sid, show_params_policy_structure)
+        raise_if_page_did_not_advance("show-global-assignments", offset, current, total)
 
         # parse global assignments
         for assignment in assignments["objects"]:
@@ -622,20 +575,20 @@ def control_while_loop_in_get_rulebases_in_chunks(
     api_v_url: str,
     show_params_rules: dict[str, Any],
 ) -> tuple[int, int]:
-    total = 0
-    if "total" in rulebase:
-        total = rulebase["total"]
-    else:
+    if "total" not in rulebase:
+        # an error answer (e.g. code and message) is no empty rulebase: taking it as one would mark its rules removed
         FWOLogger.error(
-            "rulebase does not contain total field, get_rulebase_chunk_from_api found garbled json "
-            + str(current_rulebase)
+            f"rulebase {current_rulebase.get('uid')} - answer without total field "
+            f"({rulebase.get('code')}: {rulebase.get('message')})"
         )
         FWOLogger.warning(SESSION_LOG_PREFIX + session_fingerprint(sid))
         FWOLogger.warning("api_v_url: " + api_v_url)
         for key, value in show_params_rules.items():
             FWOLogger.warning("show_params_rules " + key + ": " + str(value))
-        for key, value in rulebase.items():
-            FWOLogger.warning("rulebase " + key + ": " + str(value))
+        raise FwApiError(
+            f"failed to get rulebase {current_rulebase.get('uid')}: {rulebase.get('code')}: {rulebase.get('message')}"
+        )
+    total = rulebase["total"]
 
     if total == 0:
         current = 0

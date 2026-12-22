@@ -43,8 +43,10 @@ namespace FWO.Middleware.Server
 
         /// <summary>
         /// Discards a firewall write request whose implementation task cannot be written automatically, which the
-        /// provisioning work list normally reports before: the task keeps its state for a person, a workflow alert names
-        /// the reason, and the provisioning of the ticket continues, unless only this task was to be written.
+        /// provisioning work list normally reports before: the task keeps its state and loses its mark as written
+        /// automatically, so that the person correcting it can change it while the provisioning writes the other tasks; a
+        /// workflow alert names the reason, and the provisioning of the ticket continues, unless only this task was to be
+        /// written.
         /// </summary>
         /// <param name="request">Request to discard.</param>
         /// <param name="implTask">Implementation task of the request.</param>
@@ -57,6 +59,8 @@ namespace FWO.Middleware.Server
             (WfReqTask? reqTask, _) = FindImplTask(firewallWriteTicket, implTask.Id);
             if (firewallWriteTicket != null && reqTask != null)
             {
+                // the task is left to a person, who is told to correct it, also while the provisioning goes on
+                await wfHandler.ClearAutomaticImplementationMarks(firewallWriteTicket, implTask.Id);
                 await ReportImplTaskNotWritten(firewallWriteTicket, reqTask, implTask, reason);
             }
             if (!IsSingleImplTaskRequest(request))

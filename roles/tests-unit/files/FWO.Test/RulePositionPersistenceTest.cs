@@ -300,6 +300,27 @@ public class RulePositionPersistenceTest
     }
 
     [Test]
+    public void PositioningWrites_AreGuardedByTheGatewayAndManagementOfTheCalculation()
+    {
+        // the database discards the position when either changes, see fworch-rule-positioning.sql
+        Assert.Multiple(() =>
+        {
+            foreach (string mutation in new[]
+            {
+                RequestQueries.startImplementationTaskRulePositioning,
+                RequestQueries.updateImplementationTaskRulePositioningStatus,
+                RequestQueries.updateImplementationTaskRulePosition
+            })
+            {
+                Assert.That(mutation, Does.Contain("$gateway: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("$management: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("where: { id: { _eq: $id }, device_id: $gateway, mgm_id: $management }"));
+                Assert.That(mutation, Does.Contain("affected_rows"));
+            }
+        });
+    }
+
+    [Test]
     public void GeneralMutations_DoNotWriteRulePosition()
     {
         Assert.Multiple(() =>

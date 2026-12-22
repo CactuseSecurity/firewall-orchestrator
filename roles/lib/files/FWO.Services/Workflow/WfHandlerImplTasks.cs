@@ -119,10 +119,7 @@ namespace FWO.Services.Workflow
                 ActImplTask.StateId = actPossibleStates[0];
             }
             await UpdateActImplTaskState();
-            if (!IsPlanningPhaseActive(ActStateMatrix) && ActReqTask.Start == null)
-            {
-                ActReqTask.Start = ActImplTask.Start;
-            }
+            // the request task takes the earliest start of its implementation tasks over, if it has none yet
             await UpdateReqTaskStatesFromActImplTask();
             await UpdateActTicketStateFromReqTasks();
             SetImplTaskOpt(action);
@@ -386,8 +383,7 @@ namespace FWO.Services.Workflow
                 foreach (WfImplTask impltask in tasksToUpgrade)
                 {
                     impltask.StateId = reqTask.StateId;
-                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
+                    await PersistImplTaskState(impltask, stateMatrixDict.Matrices[reqTask.TaskType], true, storedTicket);
                 }
             }
         }
@@ -480,28 +476,43 @@ namespace FWO.Services.Workflow
             return mergedTask;
         }
 
-        /// <summary>Resolves the persisted or merged request-task context of a delegated creation event.</summary>
+        /// <summary>
+        /// Resolves the request-task context of the rule positioning of an implementation task from the loaded tickets,
+        /// see <see cref="ResolveRulePositioningRequestTask(WfTicket, WfImplTask, bool)"/>.
+        /// </summary>
         public WfReqTask? ResolveRulePositioningRequestTask(WfImplTask implementationTask)
         {
             WfTicket? loadedTicket = ActTicket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId)
                 ? ActTicket
                 : TicketList.FirstOrDefault(ticket => ticket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId));
-            WfReqTask? requestTask = loadedTicket?.Tasks.FirstOrDefault(task => task.Id == implementationTask.ReqTaskId)
-                ?? (ActReqTask.Id == implementationTask.ReqTaskId ? ActReqTask : null);
-            if (requestTask == null || !userConfig.ReqConsiderBundling)
+            if (loadedTicket == null)
+            {
+                return ActReqTask.Id == implementationTask.ReqTaskId ? ActReqTask : null;
+            }
+            return ResolveRulePositioningRequestTask(loadedTicket, implementationTask, userConfig.ReqConsiderBundling);
+        }
+
+        /// <summary>
+        /// Resolves the request-task context of the rule positioning of an implementation task: its request task, or,
+        /// if bundles are considered and the request task belongs to one, all request tasks of the bundle merged into
+        /// one, as the implementation tasks of a bundle implement all its request tasks. The merged task keeps the id of
+        /// the request task of the implementation task, whatever the order of the bundled tasks in the ticket.
+        /// </summary>
+        /// <param name="ticket">Loaded ticket of the implementation task.</param>
+        /// <param name="implementationTask">Implementation task to position.</param>
+        /// <param name="considerBundling">Whether bundles are considered, see the workflow setting.</param>
+        /// <returns>The request-task context, or null if the request task is not part of the ticket.</returns>
+        public static WfReqTask? ResolveRulePositioningRequestTask(WfTicket ticket, WfImplTask implementationTask, bool considerBundling)
+        {
+            WfReqTask? requestTask = ticket.Tasks.FirstOrDefault(task => task.Id == implementationTask.ReqTaskId);
+            if (requestTask == null || !considerBundling
+                || string.IsNullOrWhiteSpace(requestTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId)))
             {
                 return requestTask;
             }
-
-            string bundleId = requestTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
-            if (string.IsNullOrWhiteSpace(bundleId) || loadedTicket == null)
-            {
-                return requestTask;
-            }
-
-            List<WfReqTask> bundleTasks = [.. loadedTicket.Tasks.Where(task =>
-                task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId)];
-            return CreateMergedBundleRequestTask(bundleTasks);
+            List<WfReqTask> otherBundledTasks = [.. GetBundledRequestTasks(ticket.Tasks, requestTask, considerBundling)
+                .Where(task => task.Id != requestTask.Id)];
+            return CreateMergedBundleRequestTask([requestTask, .. otherBundledTasks]);
         }
 
         /// <summary>

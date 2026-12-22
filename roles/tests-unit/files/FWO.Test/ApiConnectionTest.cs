@@ -23,11 +23,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunWithRoleSwitchesBackAfterException()
+        public async Task RunWithRoleSwitchesBackAfterException()
         {
             TrackingApiConnection connection = new();
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithRole("modeller", async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithRole("modeller", async () =>
             {
                 Assert.That(connection.ActiveRole, Is.EqualTo("modeller"));
                 await Task.CompletedTask;
@@ -58,12 +58,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunWithBestRoleResultSwitchesBackAfterException()
+        public async Task RunWithBestRoleResultSwitchesBackAfterException()
         {
             TrackingApiConnection connection = new();
             ClaimsPrincipal user = CreateUser("modeller");
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithBestRole(user, ["modeller"], async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithBestRole(user, ["modeller"], async () =>
             {
                 Assert.That(connection.ActiveRole, Is.EqualTo("modeller"));
                 await Task.CompletedTask;

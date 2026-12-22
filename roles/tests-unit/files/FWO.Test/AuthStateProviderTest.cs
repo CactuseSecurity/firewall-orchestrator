@@ -258,7 +258,7 @@ namespace FWO.Test
                 RefreshTokenExpires = DateTime.UtcNow.AddDays(1)
             };
 
-            AuthenticationException ex = Assert.ThrowsAsync<AuthenticationException>(async () =>
+            AuthenticationException ex = await Assert.ThrowsAsync<AuthenticationException>(async () =>
                 await InvokeApplyTokenPair(authStateProvider, rejectedTokenPair, new MockApiConnection(), mockMiddlewareClient, new UserConfig()))
                 ?? throw new AssertionException("Expected AuthenticationException.");
 
@@ -672,12 +672,12 @@ namespace FWO.Test
 
         [TestCase(null, "no response content")]
         [TestCase("null", "failed to deserialize token pair")]
-        public void Authenticate_WhenTheAnswerHoldsNoTokenPair_Throws(string? content, string expectedMessage)
+        public async Task Authenticate_WhenTheAnswerHoldsNoTokenPair_Throws(string? content, string expectedMessage)
         {
             MockMiddlewareClient mockMiddlewareClient = new() { AuthenticateUserResponse = LoginResponse(HttpStatusCode.OK, content) };
             AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, new MockProtectedSessionStorage()), new EventMediator(), default!);
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
                 await authStateProvider.Authenticate("alice", "secret", new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
 
             Assert.That(exception?.Message, Is.EqualTo(expectedMessage));
@@ -685,7 +685,7 @@ namespace FWO.Test
 
         [TestCase("", "refresh-token", "no access token in response")]
         [TestCase("access-token", " ", "no refresh token in response")]
-        public void Authenticate_WhenATokenIsMissing_ThrowsWithoutStoringThePair(string accessToken, string refreshToken, string expectedMessage)
+        public async Task Authenticate_WhenATokenIsMissing_ThrowsWithoutStoringThePair(string accessToken, string refreshToken, string expectedMessage)
         {
             MockMiddlewareClient mockMiddlewareClient = new()
             {
@@ -694,7 +694,7 @@ namespace FWO.Test
             MockProtectedSessionStorage mockSessionStorage = new();
             AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, mockSessionStorage), new EventMediator(), default!);
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
                 await authStateProvider.Authenticate("alice", "secret", new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
 
             Assert.Multiple(() =>
@@ -714,7 +714,7 @@ namespace FWO.Test
             MockProtectedSessionStorage mockSessionStorage = new();
             AuthStateProvider authStateProvider = new(new TokenService(mockMiddlewareClient, mockSessionStorage), new EventMediator(), default!);
 
-            AuthenticationException? exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
+            AuthenticationException? exception = await Assert.ThrowsAsync<AuthenticationException>(async () =>
                 await InvokeApplyTokenPair(authStateProvider, CreateTokenPair(foreignToken, "refresh-token"), new TestApiConnection(), mockMiddlewareClient, new UserConfig()));
             AuthenticationState authenticationState = await authStateProvider.GetAuthenticationStateAsync();
 

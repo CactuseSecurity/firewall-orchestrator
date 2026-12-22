@@ -5,6 +5,7 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Logging;
+using FWO.Services.RulePositioning;
 
 namespace FWO.Services.Workflow
 {
@@ -91,8 +92,51 @@ namespace FWO.Services.Workflow
                         await LogWorkflowChange(new(reqtask.TicketId, ModellingTypes.ChangeType.Update, ChangeHistoryObjectType.ImplementationTask, impltask.Id),
                             "Updated workflow implementation task", ImplementationTaskHistorySnapshot(previousTask), ImplementationTaskHistorySnapshot(impltask), previousTicket.Requester, true);
                     }
+                    // before the state change actions, so that they find the position of the new gateway
+                    if (NeedsRulePositionRecalculation(previousTask, impltask, reqtask))
+                    {
+                        await RecalculateRulePosition(impltask, reqtask.TicketId);
+                    }
                     await ActionHandler.DoStateChangeActions(impltask, WfObjectScopes.ImplementationTask);
                 }
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// Checks whether a change of an implementation task makes its rule position wrong, as the position belongs to its
+        /// gateway: its gateway or management was changed, or is unknown because the stored task could not be loaded. Only
+        /// a task that gets a position, i.e. a new access rule, or that still holds one is positioned anew.
+        /// </summary>
+        /// <param name="previousTask">Stored task before the change, null if it could not be loaded.</param>
+        /// <param name="changedTask">Changed task.</param>
+        /// <param name="reqTask">Request task of the changed task.</param>
+        internal static bool NeedsRulePositionRecalculation(WfImplTask? previousTask, WfImplTask changedTask, WfReqTask reqTask)
+        {
+            bool targetChanged = previousTask == null
+                || previousTask.DeviceId != changedTask.DeviceId
+                || previousTask.ManagementId != changedTask.ManagementId;
+            bool hasOrGetsPosition = RulePositioningContextValidator.IsNewAccessRule(changedTask, reqTask)
+                || previousTask?.HasRulePositioning() == true;
+            return targetChanged && hasOrGetsPosition;
+        }
+
+        /// <summary>
+        /// Calculates the rule position of a saved implementation task anew. A failure is displayed, but does not stop
+        /// the rest of the save, as the task itself is stored.
+        /// </summary>
+        /// <param name="impltask">Saved implementation task.</param>
+        /// <param name="ticketId">Ticket of the implementation task.</param>
+        private async Task RecalculateRulePosition(WfImplTask impltask, long ticketId)
+        {
+            // the database discarded the stored position with the change of the gateway, see RulePositioningActivation.Recalculate
+            impltask.ClearRulePositioning();
+            try
+            {
+                await ActionHandler.RecalculateRulePositionAfterTargetChange(impltask, ticketId);
             }
             catch (Exception exception)
             {

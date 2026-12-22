@@ -475,6 +475,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public void EditNotification_KeepsOwnerOptionOfWorkflowActionNotification()
+        {
+            EditNotifications component = new();
+            SetClient(component, NotificationClient.WfAction);
+            SetPrivateField(component, "activeOwnerResponsibleTypes", new List<OwnerResponsibleType>
+            {
+                new() { Id = 1, Name = "Main", Active = true, SortOrder = 10 }
+            });
+            FwoNotification notification = new()
+            {
+                RecipientTo = EmailRecipientOption.OwnerMainResponsible,
+                RecipientCc = EmailRecipientOption.AllOwnerResponsibles
+            };
+
+            GetPrivateMethod("EditNotification").Invoke(component, [notification]);
+
+            FwoNotification actNotification = GetPrivateField<FwoNotification>(component, "actNotification");
+            Assert.Multiple(() =>
+            {
+                Assert.That(actNotification.RecipientTo, Is.EqualTo(EmailRecipientOption.OwnerMainResponsible));
+                Assert.That(actNotification.RecipientCc, Is.EqualTo(EmailRecipientOption.AllOwnerResponsibles));
+                Assert.That(actNotification.EmailAddressTo, Is.Empty);
+            });
+        }
+
+        [Test]
         public void EditNotification_ThenSyncAddressesClearsSelection()
         {
             EditNotifications component = new();
@@ -908,7 +934,7 @@ namespace FWO.Test
             MethodInfo resetMethod = typeof(EditNotifications).GetMethod("ResetNotification", BindingFlags.NonPublic | BindingFlags.Instance,
                 binder: null, types: Type.EmptyTypes, modifiers: null)
                 ?? throw new MissingMethodException(typeof(EditNotifications).FullName, "ResetNotification()");
-            Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
+            await Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {

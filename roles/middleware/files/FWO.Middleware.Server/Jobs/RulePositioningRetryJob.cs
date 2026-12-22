@@ -45,7 +45,7 @@ namespace FWO.Middleware.Server.Jobs
             {
                 using GlobalConfig currentGlobalConfig = await globalConfig.WithCurrentConfigItemsAsync(apiConnection);
                 RulePositioningRetryRunner runner = new(apiConnection, positioningCaller, ticketLocks,
-                    currentGlobalConfig.GetRulePositioningTimeLimit());
+                    currentGlobalConfig.GetRulePositioningTimeLimit(), considerBundling: currentGlobalConfig.ReqConsiderBundling);
                 int attempted = await runner.Run(cancellationToken);
                 if (attempted > 0)
                 {

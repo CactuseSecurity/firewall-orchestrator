@@ -77,7 +77,7 @@ public class RulePositioningOperationScopeTest
             return release.Task;
         }, firstCaller.Token);
         await firstCaller.CancelAsync();
-        Assert.CatchAsync<OperationCanceledException>(async () => await first);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await first);
 
         Task<int> second = RulePositioningOperationScope.ShareAsync("slow read", _ =>
         {
@@ -100,7 +100,7 @@ public class RulePositioningOperationScopeTest
         int runs = 0;
         using IDisposable scope = RulePositioningOperationScope.Begin();
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await RulePositioningOperationScope.ShareAsync<int>("read", _ =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await RulePositioningOperationScope.ShareAsync<int>("read", _ =>
         {
             runs++;
             throw new InvalidOperationException("query failed");
@@ -119,18 +119,18 @@ public class RulePositioningOperationScopeTest
     }
 
     [Test]
-    public void ShareAsync_RejectsMissingArgumentsAndCancelledCaller()
+    public async Task ShareAsync_RejectsMissingArgumentsAndCancelledCaller()
     {
         using CancellationTokenSource cancelled = new();
         cancelled.Cancel();
 
-        Assert.Multiple(() =>
+        await Assert.MultipleAsync(async () =>
         {
-            Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await Assert.ThrowsAsync<ArgumentNullException>(async () =>
                 await RulePositioningOperationScope.ShareAsync(null!, _ => Task.FromResult(1), CancellationToken.None));
-            Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await Assert.ThrowsAsync<ArgumentNullException>(async () =>
                 await RulePositioningOperationScope.ShareAsync<int>("key", null!, CancellationToken.None));
-            Assert.CatchAsync<OperationCanceledException>(async () =>
+            await Assert.CatchAsync<OperationCanceledException>(async () =>
                 await RulePositioningOperationScope.ShareAsync("key", _ => Task.FromResult(1), cancelled.Token));
         });
     }

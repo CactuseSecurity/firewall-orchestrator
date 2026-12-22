@@ -8,6 +8,7 @@ using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Recert;
+using FWO.Report;
 using FWO.Services.RuleTreeBuilder;
 using FWO.Ui.Pages;
 using FWO.Ui.Services;
@@ -608,9 +609,12 @@ namespace FWO.Test
         [TestCase(true, true, false)]
         public void ApplyGeneratedReport_WarnsAboutMissingRulesOnlyForAFinishedGeneration(bool cancelled, bool hasRules, bool expectedWarning)
         {
-            Certification component = CreateComponent(new SimulatedUserConfig());
+            SimulatedUserConfig userConfig = new();
+            Certification component = CreateComponent(userConfig);
             Rule[] rules = hasRules ? [CreateRule(1, recert: true)] : [];
-            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(rules) } });
+            ReportBase report = ReportBase.ConstructReport(new ReportTemplate("", new ReportParams((int)ReportType.Recertification, new DeviceFilter())), userConfig);
+            report.ReportData.ManagementData = [new() { Rulebases = CreateRulebases(rules) }];
+            SetMember(component, "currentReport", report);
             SetMember(component, "processing", true);
 
             bool showWarning = (bool)InvokePrivate(component, "ApplyGeneratedReport", new CancellationToken(cancelled))!;
@@ -618,7 +622,58 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(showWarning, Is.EqualTo(expectedWarning));
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.SameAs(report.ReportData.ManagementData));
                 Assert.That(GetMember<bool>(component, "rulesFound"), Is.EqualTo(hasRules));
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// A failed generation (e.g. a query timeout) has already shown its error: the rules of the previous selection
+        /// must not stay on screen or selected, and the "no rules found" warning must not hide the failure.
+        /// </summary>
+        [Test]
+        public void ApplyGeneratedReport_FailedGenerationClearsThePreviousRules()
+        {
+            Certification component = CreateComponent(new SimulatedUserConfig());
+            Rule previousRule = CreateRule(1, recert: true);
+            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(previousRule) } });
+            SetMember(component, "selectedRules", new List<Rule> { previousRule });
+            SetMember(component, "rulesFound", true);
+            SetMember(component, "currentReport", (ReportBase?)null);
+            SetMember(component, "processing", true);
+
+            bool showWarning = (bool)InvokePrivate(component, "ApplyGeneratedReport", CancellationToken.None)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(showWarning, Is.False, "the failure is shown instead of the no rules found warning");
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Empty);
+                Assert.That(GetMember<List<Rule>>(component, "selectedRules"), Is.Empty);
+                Assert.That(GetMember<bool>(component, "rulesFound"), Is.False);
+                Assert.That(GetMember<bool>(component, "processing"), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task GenerateRecertificationReport_TimedOutGenerationShowsTheErrorAndClearsThePreviousRules()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            // a query timeout surfaces as a cancellation that the user did not request
+            CancellingCertificationApiConnection apiConnection = new();
+            Certification component = CreateGeneratingComponent(apiConnection, messages);
+            SetMember(component, "managementsReport", new List<ManagementReport> { new() { Rulebases = CreateRulebases(CreateRule(1, recert: true)) } });
+            SetMember(component, "rulesFound", true);
+
+            await InvokePrivateTask(component, "GenerateRecertificationReport");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.QueryCount, Is.GreaterThan(0));
+                Assert.That(messages.Count(message => message.Exception is OperationCanceledException && message.IsError), Is.EqualTo(1),
+                    "the failed generation is reported to the user");
+                Assert.That(GetMember<List<ManagementReport>>(component, "managementsReport"), Is.Empty);
+                Assert.That(GetMember<bool>(component, "rulesFound"), Is.False);
                 Assert.That(GetMember<bool>(component, "processing"), Is.False);
             });
         }

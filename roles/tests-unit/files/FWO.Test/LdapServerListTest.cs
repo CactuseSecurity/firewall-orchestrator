@@ -113,11 +113,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Connect_FailsWhenNoServerAnswers()
+        public async Task Connect_FailsWhenNoServerAnswers()
         {
             ServerListLdap ldap = new(kFirstAndSecond, kFirst, kSecond);
 
-            LdapConnectionException exception = Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.OpenConnection())!;
+            LdapConnectionException exception = (await Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.OpenConnection()))!;
 
             Assert.Multiple(() =>
             {
@@ -128,11 +128,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Connect_FailsWithoutServer()
+        public async Task Connect_FailsWithoutServer()
         {
             ServerListLdap ldap = new(kNoServers);
 
-            Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.OpenConnection());
+            await Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.OpenConnection());
             Assert.That(ldap.Attempts, Is.Empty);
         }
 
@@ -151,19 +151,19 @@ namespace FWO.Test
         }
 
         [Test]
-        public void TestConnection_NamesTheServerThatCannotBeReached()
+        public async Task TestConnection_NamesTheServerThatCannotBeReached()
         {
             ServerListLdap ldap = new(kSecondThenThird, kThird);
 
-            LdapConnectionException exception = Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.TestConnection())!;
+            LdapConnectionException exception = (await Assert.ThrowsAsync<LdapConnectionException>(async () => await ldap.TestConnection()))!;
 
             Assert.That(exception.Message, Does.Contain(kThird));
         }
 
         [Test]
-        public void TestConnection_FailsWithoutServer()
+        public async Task TestConnection_FailsWithoutServer()
         {
-            Assert.ThrowsAsync<LdapConnectionException>(async () => await new ServerListLdap(kNoServers).TestConnection());
+            await Assert.ThrowsAsync<LdapConnectionException>(async () => await new ServerListLdap(kNoServers).TestConnection());
         }
 
         [TestCase("")]

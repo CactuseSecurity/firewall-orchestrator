@@ -123,7 +123,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenWorkflowVisibilityGroupsCannotBeResolved_Throws()
+        public async Task SynchronizeUiUserContext_WhenWorkflowVisibilityGroupsCannotBeResolved_Throws()
         {
             FailingVisibilityApiConnection apiConnection = new();
             UiUser user = new()
@@ -133,14 +133,14 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user)))!;
 
             Assert.That(exception.Message, Does.Contain("Workflow visibility groups could not be determined"));
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenApiUnreachableForVisibilityGroups_RethrowsOriginalException()
+        public async Task SynchronizeUiUserContext_WhenApiUnreachableForVisibilityGroups_RethrowsOriginalException()
         {
             FailingVisibilityApiConnection apiConnection = new(new HttpRequestException("connection reset"));
             UiUser user = new()
@@ -150,14 +150,14 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            HttpRequestException exception = Assert.ThrowsAsync<HttpRequestException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: false))!;
+            HttpRequestException exception = (await Assert.ThrowsAsync<HttpRequestException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: false)))!;
 
             Assert.That(exception.Message, Is.EqualTo("connection reset"));
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenApiUnreachableForUserLookup_RethrowsOriginalException()
+        public async Task SynchronizeUiUserContext_WhenApiUnreachableForUserLookup_RethrowsOriginalException()
         {
             UnreachableUserLookupApiConnection apiConnection = new();
             UiUser user = new()
@@ -167,7 +167,7 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            Assert.ThrowsAsync<HttpRequestException>(async () =>
+            await Assert.ThrowsAsync<HttpRequestException>(async () =>
                 await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: false));
         }
 
@@ -342,7 +342,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenUserIsMissingAndCreateIfMissingIsFalse_Throws()
+        public async Task SynchronizeUiUserContext_WhenUserIsMissingAndCreateIfMissingIsFalse_Throws()
         {
             UiUserContextApiConnection apiConnection = new()
             {
@@ -355,15 +355,15 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            KeyNotFoundException exception = Assert.ThrowsAsync<KeyNotFoundException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: false))!;
+            KeyNotFoundException exception = (await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: false)))!;
 
             Assert.That(exception.Message, Does.Contain("could not be found in the local database"));
             Assert.That(apiConnection.Queries, Does.Not.Contain(AuthQueries.upsertUiUser));
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenApiCannotBeReached_PropagatesAndDoesNotUpsert()
+        public async Task SynchronizeUiUserContext_WhenApiCannotBeReached_PropagatesAndDoesNotUpsert()
         {
             UnreachableApiConnection apiConnection = new(AuthQueries.getUserByDn);
             UiUser user = new()
@@ -373,8 +373,8 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            HttpRequestException exception = Assert.ThrowsAsync<HttpRequestException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: true))!;
+            HttpRequestException exception = (await Assert.ThrowsAsync<HttpRequestException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: true)))!;
 
             Assert.Multiple(() =>
             {
@@ -390,7 +390,7 @@ namespace FWO.Test
         /// failure. It has to surface as the API failure it is.
         /// </summary>
         [Test]
-        public void SynchronizeUiUserContext_WhenApiIsLostDuringLastLoginUpdate_PropagatesInsteadOfForcingPasswordChange()
+        public async Task SynchronizeUiUserContext_WhenApiIsLostDuringLastLoginUpdate_PropagatesInsteadOfForcingPasswordChange()
         {
             UnreachableApiConnection apiConnection = new(AuthQueries.updateUserLastLogin);
             UiUser user = new()
@@ -401,7 +401,7 @@ namespace FWO.Test
                 LdapConnection = new() { Id = kLdapConnectionId }
             };
 
-            Assert.ThrowsAsync<HttpRequestException>(async () =>
+            await Assert.ThrowsAsync<HttpRequestException>(async () =>
                 await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: true, createIfMissing: true));
 
             Assert.Multiple(() =>
@@ -627,7 +627,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SynchronizeUiUserContext_WhenUserHasNoLdapConnection_ThrowsWithoutLookup()
+        public async Task SynchronizeUiUserContext_WhenUserHasNoLdapConnection_ThrowsWithoutLookup()
         {
             UiUserContextApiConnection apiConnection = new()
             {
@@ -635,8 +635,8 @@ namespace FWO.Test
             };
             UiUser user = new() { Name = "shared", Dn = kSharedDn, LdapConnection = null! };
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: true))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, user, updateLastLogin: false, createIfMissing: true)))!;
 
             Assert.Multiple(() =>
             {

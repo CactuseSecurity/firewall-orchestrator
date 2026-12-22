@@ -144,40 +144,44 @@ def define_global_rulebase_link(
 
     """
     local_layer_uids = ordered_layer_uids[1:]
-
-    # parse global rulebases, find place-holders and link local rulebases
-    placeholder_link_index = 0
-    for global_rulebase_uid in global_policy_rulebases_uid_list:
-        placeholder_rule_uid = ""
-        for rulebase in native_config_global_domain["rulebases"]:
-            if rulebase["uid"] == global_rulebase_uid:
-                placeholder_rule_uid, placeholder_rulebase_uid = cp_getter.get_placeholder_in_rulebase(rulebase)
-
-                if placeholder_rule_uid:
-                    ordered_layer_uid = ""
-                    # we might find more than one placeholder, may be unequal to number of domain ordered layers
-                    if len(local_layer_uids) > placeholder_link_index:
-                        ordered_layer_uid = local_layer_uids[placeholder_link_index]
-
-                    device_config["rulebase_links"].append(
-                        {
-                            "from_rulebase_uid": placeholder_rulebase_uid,
-                            "from_rule_uid": None,
-                            "to_rulebase_uid": ordered_layer_uid,
-                            "type": "domain",
-                            "is_global": False,
-                            "is_initial": False,
-                            "is_section": False,
-                        }
-                    )
-
-                    placeholder_link_index += 1
-
-    if len(local_layer_uids) > 0 and placeholder_link_index == 0:
+    placeholder_rulebase_uids = get_placeholder_rulebase_uids(
+        native_config_global_domain, global_policy_rulebases_uid_list
+    )
+    if len(local_layer_uids) > 0 and len(placeholder_rulebase_uids) == 0:
         raise FwoImporterError(
             f"no placeholder found in the global layers {global_policy_rulebases_uid_list} to link the domain layer "
             f"{local_layer_uids[0]} from"
         )
+
+    # we might find more than one placeholder, may be unequal to number of domain ordered layers
+    for placeholder_index, placeholder_rulebase_uid in enumerate(placeholder_rulebase_uids):
+        ordered_layer_uid = local_layer_uids[placeholder_index] if placeholder_index < len(local_layer_uids) else ""
+        device_config["rulebase_links"].append(
+            {
+                "from_rulebase_uid": placeholder_rulebase_uid,
+                "from_rule_uid": None,
+                "to_rulebase_uid": ordered_layer_uid,
+                "type": "domain",
+                "is_global": False,
+                "is_initial": False,
+                "is_section": False,
+            }
+        )
+
+
+def get_placeholder_rulebase_uids(
+    native_config_global_domain: dict[str, Any], global_policy_rulebases_uid_list: list[str]
+) -> list[str | None]:
+    """Return the rulebases (layer or section) of the placeholder rules of the global rulebases, in their order."""
+    placeholder_rulebase_uids: list[str | None] = []
+    for global_rulebase_uid in global_policy_rulebases_uid_list:
+        for rulebase in native_config_global_domain["rulebases"]:
+            if rulebase["uid"] != global_rulebase_uid:
+                continue
+            placeholder_rule_uid, placeholder_rulebase_uid = cp_getter.get_placeholder_in_rulebase(rulebase)
+            if placeholder_rule_uid:
+                placeholder_rulebase_uids.append(placeholder_rulebase_uid)
+    return placeholder_rulebase_uids
 
 
 def define_initial_rulebase_links(

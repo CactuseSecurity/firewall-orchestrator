@@ -111,6 +111,12 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
+            if (await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             SetImplTaskEnv(implTask);
             ActImplTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActImplTask.StateId);
@@ -134,6 +140,12 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
+            if (!ReadOnlyMode && await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             ViewImplTaskInPhase(implTask);
             if (!ReadOnlyMode && ActImplTask.CurrentHandler != userConfig.User)
             {
@@ -152,8 +164,20 @@ namespace FWO.Services.Workflow
             SelectImplTask(implTask, contOption);
         }
 
+        /// <summary>
+        /// Stores the group the assign dialog set on the active implementation task and runs the assignment actions. A task
+        /// the provisioning has marked since the page was loaded is not assigned, see
+        /// <see cref="RefusesAsImplementedAutomatically"/>; it takes its stored group back, as the dialog already set the new one.
+        /// </summary>
+        /// <param name="statefulObject">The object the dialog assigned, handed to the assignment actions.</param>
         public async Task AssignImplTaskGroup(WfStatefulObject statefulObject)
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                await RestoreStoredAssignedGroup(ActImplTask);
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             if (ActionHandler != null)
             {
@@ -163,8 +187,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
+        /// <summary>
+        /// Assigns the active implementation task back to its recent handler and runs the assignment actions. A task the
+        /// provisioning has marked since the page was loaded is left as it is, see <see cref="RefusesAsImplementedAutomatically"/>.
+        /// </summary>
         public async Task AssignImplTaskBack()
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.AssignedGroup = ActImplTask.RecentHandler?.Dn;
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             await UpdateActImplTaskState();
@@ -211,6 +244,7 @@ namespace FWO.Services.Workflow
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
                 || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask)
                 || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
                 return false;
@@ -258,7 +292,8 @@ namespace FWO.Services.Workflow
         {
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
-                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask))
             {
                 return;
             }
@@ -371,13 +406,16 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Raises the implementation tasks of a request task that lag behind to the request task state; implementation
-        /// tasks already further along keep their state.
+        /// tasks already further along keep their state, and so do those a person cannot see, see
+        /// <see cref="ImplTasksWritableForCaller"/>.
         /// </summary>
         private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
         {
             if (dbAcc != null)
             {
-                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
+                // a person writes only those they can see
+                List<WfImplTask> tasksToUpgrade = await ImplTasksWritableForCaller(reqTask,
+                    [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)]);
                 // only read the stored ticket when there is something to write, and then only once
                 WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
                 foreach (WfImplTask impltask in tasksToUpgrade)

@@ -343,6 +343,40 @@ internal sealed class UiDisplayImplTaskTableRenderTest
         });
     }
 
+    /// <summary>
+    /// An open implementation task the provisioning writes to the firewall itself is labelled as such for the admin, who
+    /// still sees it in the implementation phase (#6040).
+    /// </summary>
+    /// <summary>
+    /// The open task the provisioning writes itself is labelled for every role, as it is shown to the implementers as
+    /// well (#6040).
+    /// </summary>
+    [TestCase(Roles.Admin)]
+    [TestCase(Roles.Implementer)]
+    public async Task DisplayImplTaskTable_LabelsTheTaskTheProvisioningWritesItself(string role)
+    {
+        UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(role);
+        await using BunitContext context = CreateContext(userConfig, role);
+        WfHandler handler = CreateHandler(userConfig, WorkflowPhases.implementation, readOnly: false, planningActive: false);
+        StateMatrix matrix = UiRequestCoverageTest.CreateMatrix();
+        matrix.ImplementationLowestEndState = 10;
+        UiRequestCoverageTest.SetMatrix(handler, WfTaskType.access.ToString(), matrix);
+        handler.ActReqTask.ImplementationTasks[0].SetImplementedAutomatically(true);
+        handler.ActReqTask.ImplementationTasks[0].ProvisioningRunning = true;
+
+        IRenderedComponent<DisplayImplTaskTable> table = RenderTable(context, handler, WorkflowPhases.implementation, implTaskView: true);
+
+        List<AngleSharp.Dom.IElement> badges = [.. table.FindAll("span.badge")];
+        Assert.Multiple(() =>
+        {
+            Assert.That(badges, Has.Count.EqualTo(1), "only the task written automatically");
+            Assert.That(badges[0].TextContent.Trim(), Is.EqualTo(userConfig.GetText("implemented_automatically")));
+            Assert.That(badges[0].ClassList, Does.Contain(TaskListHelper.ImplementedAutomaticallyBadge(userConfig).CssClass));
+            Assert.That(badges[0].GetAttribute("title"), Is.EqualTo(userConfig.PureLine("C8000")));
+            Assert.That(badges[0].Closest("tr")?.QuerySelectorAll("td").Select(cell => cell.TextContent.Trim()), Does.Contain("1"), "the row of the first task");
+        });
+    }
+
     [Test]
     public async Task DisplayImplTaskTable_ResetsTheHandlerAndTheParentWhenADialogCloses()
     {

@@ -137,6 +137,11 @@ def define_global_rulebase_link(
 
     The initial rulebase link is registered by the caller (define_initial_rulebase_links) before the
     global ordered layers are fetched, so it is not repeated here.
+
+    Raises:
+        FwoImporterError: The domain has layers of its own, but no global layer has a placeholder to link the first
+            of them from. Without that link its rules would count as removed, so the import fails instead.
+
     """
     local_layer_uids = ordered_layer_uids[1:]
 
@@ -167,6 +172,12 @@ def define_global_rulebase_link(
                     )
 
                     placeholder_link_index += 1
+
+    if len(local_layer_uids) > 0 and placeholder_link_index == 0:
+        raise FwoImporterError(
+            f"no placeholder found in the global layers {global_policy_rulebases_uid_list} to link the domain layer "
+            f"{local_layer_uids[0]} from"
+        )
 
 
 def define_initial_rulebase_links(

@@ -575,20 +575,20 @@ def control_while_loop_in_get_rulebases_in_chunks(
     api_v_url: str,
     show_params_rules: dict[str, Any],
 ) -> tuple[int, int]:
-    total = 0
-    if "total" in rulebase:
-        total = rulebase["total"]
-    else:
+    if "total" not in rulebase:
+        # an error answer (e.g. code and message) is no empty rulebase: taking it as one would mark its rules removed
         FWOLogger.error(
-            "rulebase does not contain total field, get_rulebase_chunk_from_api found garbled json "
-            + str(current_rulebase)
+            f"rulebase {current_rulebase.get('uid')} - answer without total field "
+            f"({rulebase.get('code')}: {rulebase.get('message')})"
         )
         FWOLogger.warning(SESSION_LOG_PREFIX + session_fingerprint(sid))
         FWOLogger.warning("api_v_url: " + api_v_url)
         for key, value in show_params_rules.items():
             FWOLogger.warning("show_params_rules " + key + ": " + str(value))
-        for key, value in rulebase.items():
-            FWOLogger.warning("rulebase " + key + ": " + str(value))
+        raise FwApiError(
+            f"failed to get rulebase {current_rulebase.get('uid')}: {rulebase.get('code')}: {rulebase.get('message')}"
+        )
+    total = rulebase["total"]
 
     if total == 0:
         current = 0

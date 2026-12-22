@@ -328,6 +328,7 @@ class TestCheckPointAnswers:
             CheckPointApiStub(succeeded_task({})),
             CheckPointApiStub(succeeded_task({"task-details": []})),
             CheckPointApiStub(succeeded_task({"task-details": [{"uid": "detail-without-changes"}]})),
+            CheckPointApiStub(succeeded_task({"task-details": [{"changes": None}]})),
             CheckPointApiStub({"tasks": [{"status": "failed"}]}),
             CheckPointApiStub({"tasks": [{"status": "failed", "progress-description": "Diff operation timed out"}]}),
             CheckPointApiStub({}, show_changes_answer=INVALID_DATE_ANSWER),
@@ -338,6 +339,7 @@ class TestCheckPointAnswers:
             "succeeded without task details",
             "empty task details",
             "task detail without changes",
+            "task detail with changes null",
             "failed task",
             "failed task for another reason",
             "show-changes rejects its parameters",
@@ -374,14 +376,15 @@ class TestCheckPointAnswers:
         [
             (published_session(LAST_IMPORT_START_INSTANT), True),
             (published_session(LAST_IMPORT_START_INSTANT - timedelta(hours=1)), False),
-            (NO_PUBLISHED_SESSION_ANSWER, False),
+            # no published session, or one hidden by the permission profile: a first publication could go unseen
+            (NO_PUBLISHED_SESSION_ANSWER, True),
             ({"code": "generic_err_internal", "message": "boom"}, True),
             ({"type": "session", "publish-time": "2026-12-18T10:00+0000"}, True),
         ],
         ids=[
             "published after the start",
             "published before the start",
-            "no published session",
+            "no published session visible",
             "unexpected error",
             "publish time without posix value",
         ],
@@ -441,6 +444,15 @@ class TestCheckPointAnswers:
         cp_api = CheckPointApiStub(succeeded_task({"task-details": [{"changes": []}]}))
 
         assert run_with_check_point(cp_api, api) is True
+        assert cp_api.commands == []
+
+    def test_management_cleared_before_is_fetched_by_the_next_import(self) -> None:
+        # the clearing import removed the latest config; without gateways no gateway link can show the change
+        api = ApiStub([1], devices=[])
+        api.latest_configs = []
+        cp_api = CheckPointApiStub(succeeded_task({"task-details": [{"changes": []}]}))
+
+        assert run_with_check_point(cp_api, api, managers=[manager_mock(1)]) is True
         assert cp_api.commands == []
 
 
@@ -674,12 +686,20 @@ class TestShowChangesTask:
         assert cp_change_detection.process_single_task({}) == ("failed", cp_change_detection.CHANGES_UNDETERMINED)
 
     def test_process_single_task_succeeded_with_changes(self) -> None:
-        task = {"status": "succeeded", "task-details": [{"changes": True}]}
+        task = {"status": "succeeded", "task-details": [{"changes": [{"uid": "changed-object"}]}]}
         assert cp_change_detection.process_single_task(task) == ("succeeded", cp_change_detection.CHANGES_FOUND)
 
     def test_process_single_task_succeeded_without_changes(self) -> None:
-        task = {"status": "succeeded", "task-details": [{"changes": False}]}
+        task: dict[str, Any] = {"status": "succeeded", "task-details": [{"changes": []}]}
         assert cp_change_detection.process_single_task(task) == ("succeeded", cp_change_detection.NO_CHANGES)
+
+    @pytest.mark.parametrize("changes", [None, False, True, "none"])
+    def test_process_single_task_without_list_of_changes_is_undetermined(self, changes: Any) -> None:
+        task = {"status": "succeeded", "task-details": [{"changes": changes}]}
+        assert cp_change_detection.process_single_task(task) == (
+            "succeeded",
+            cp_change_detection.CHANGES_UNDETERMINED,
+        )
 
     def test_process_single_task_failed_because_nothing_changed(self) -> None:
         task = NO_CHANGES_TASK["tasks"][0]
@@ -695,7 +715,7 @@ class TestShowChangesTask:
     def test_process_changes_task_returns_first_final_result(self) -> None:
         responses = [
             {"tasks": [{"status": "in progress"}]},
-            {"tasks": [{"status": "succeeded", "task-details": [{"changes": True}]}]},
+            {"tasks": [{"status": "succeeded", "task-details": [{"changes": [{"uid": "changed-object"}]}]}]},
         ]
         with (
             patch.object(cp_change_detection.time, "sleep"),
@@ -728,11 +748,11 @@ class TestLastPublishedSession:
         [
             (published_session(NOW), cp_change_detection.CHANGES_FOUND),
             (published_session(NOW - timedelta(milliseconds=1)), cp_change_detection.NO_CHANGES),
-            (NO_PUBLISHED_SESSION_ANSWER, cp_change_detection.NO_CHANGES),
+            (NO_PUBLISHED_SESSION_ANSWER, cp_change_detection.CHANGES_UNDETERMINED),
             ({}, cp_change_detection.CHANGES_UNDETERMINED),
             ({"publish-time": {"iso-8601": "2026-12-18T13:00+0100"}}, cp_change_detection.CHANGES_UNDETERMINED),
         ],
-        ids=["published at the start", "published just before", "none published", "empty answer", "no posix value"],
+        ids=["published at the start", "published just before", "none visible", "empty answer", "no posix value"],
     )
     def test_compares_the_publish_time_with_the_start(self, answer: dict[str, Any], expected: int) -> None:
         with patch.object(cp_getter, "cp_api_call", return_value=answer) as api_call:

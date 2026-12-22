@@ -6,9 +6,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fw_modules.checkpointR8x import cp_const, cp_getter, cp_policy_layers, fwcommon
-from fwo_exceptions import FwApiError
+from fwo_exceptions import FwApiError, FwoImporterError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from model_controllers.management_controller import ManagementController
     from models.import_state import ImportState
 
@@ -543,7 +545,9 @@ class TestDomainImportedOnItsOwn:
             native_config_domain["rulebases"].append({"uid": rulebase_uid, "chunks": [{"rulebase": rules}]})
         return policy_rulebases_uid_list
 
-    def process(self, policy: dict[str, Any]) -> tuple[dict[str, Any], MagicMock]:
+    def process(
+        self, policy: dict[str, Any], fetch_rulebase: Callable[..., list[str]] | None = None
+    ) -> tuple[dict[str, Any], MagicMock]:
         gateway: dict[str, Any] = {"name": "gw", "uid": "gw-uid", "importDisabled": False}
         manager = manager_mock(domain_uid="domain-a", devices=[gateway])
         import_state = cast(
@@ -552,7 +556,9 @@ class TestDomainImportedOnItsOwn:
         )
         domain = native_domain()
         with (
-            patch.object(cp_getter, "get_rulebases", side_effect=self.fetch_rulebase) as get_rulebases,
+            patch.object(
+                cp_getter, "get_rulebases", side_effect=fetch_rulebase or self.fetch_rulebase
+            ) as get_rulebases,
             patch.object(fwcommon, "handle_nat_rules"),
         ):
             fwcommon.process_devices(
@@ -597,6 +603,55 @@ class TestDomainImportedOnItsOwn:
             "access-layer",
             "post-layer",
         ]
+
+    def test_global_layer_without_placeholder_fails_instead_of_dropping_the_domain_layers(self) -> None:
+        def fetch_without_placeholder(*args: Any, **kwargs: Any) -> list[str]:
+            native_config_domain: dict[str, Any] = args[3]
+            policy_rulebases_uid_list: list[str] = args[5]
+            rulebase_uid: str = kwargs["rulebase_uid"]
+            policy_rulebases_uid_list.append(rulebase_uid)
+            native_config_domain["rulebases"].append({"uid": rulebase_uid, "chunks": []})
+            return policy_rulebases_uid_list
+
+        with pytest.raises(FwoImporterError, match="no placeholder"):
+            self.process(self.POLICY, fetch_without_placeholder)
+
+    def test_failed_answer_for_the_global_layer_fails_the_import(self) -> None:
+        # the import ends while fetching the config, so the previous import with the same local rule is kept
+        def cp_api_call(_url: str, command: str, payload: dict[str, Any], _sid: str | None) -> dict[str, Any]:
+            assert command == "show-access-rulebase"
+            if payload["uid"] == "global-layer":
+                return {"code": "generic_error", "message": "global layer could not be read"}
+            rule = {"type": "access-rule", "uid": f"{payload['uid']}-rule"}
+            return {"uid": payload["uid"], "name": payload["uid"], "total": 1, "from": 1, "to": 1, "rulebase": [rule]}
+
+        gateway: dict[str, Any] = {"name": "gw", "uid": "gw-uid", "importDisabled": False}
+        manager = manager_mock(domain_uid="domain-a", devices=[gateway])
+        import_state = cast(
+            "ImportState",
+            SimpleNamespace(fwo_config=SimpleNamespace(api_fetch_size=100), mgm_details=manager, force_import=False),
+        )
+        domain = native_domain()
+        with (
+            patch.object(cp_getter, "cp_api_call", side_effect=cp_api_call),
+            patch.object(cp_getter, "resolve_checkpoint_uids_via_object_dict"),
+            patch.object(fwcommon, "handle_nat_rules"),
+            pytest.raises(FwApiError, match="global layer could not be read"),
+        ):
+            fwcommon.process_devices(
+                manager,
+                [self.POLICY],
+                None,
+                None,
+                None,
+                None,
+                CP_URL,
+                "sid-domain-a",
+                domain,
+                domain,
+                import_state,
+                [{"uid": "gw-uid", "policy": {"access-policy-name": self.POLICY["name"]}}],
+            )
 
     def test_policy_without_global_layers_is_linked_as_before(self) -> None:
         policy = {**self.POLICY, "access-layers": self.POLICY["access-layers"][1:]}

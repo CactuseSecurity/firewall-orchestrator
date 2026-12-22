@@ -290,8 +290,8 @@ class FwConfigImport:
 
     def write_latest_config(self) -> None:
         if self.import_state.state.import_version > 8:  # noqa: PLR2004
-            if self.import_state.state.import_file_name != "":
-                self.drop_latest_config_after_file_import()
+            if self.import_state.state.import_file_name != "" or self.import_state.state.is_clearing_import:
+                self.drop_latest_config_instead_of_unfetched_config()
                 return
             if self.normalized_config is None:
                 raise FwoImporterError("cannot write latest config: NormalizedConfig is None")
@@ -336,18 +336,20 @@ class FwConfigImport:
                 )
                 raise
 
-    def drop_latest_config_after_file_import(self) -> None:
+    def drop_latest_config_instead_of_unfetched_config(self) -> None:
         """
-        Remove the latest config of the management instead of writing the config read from a file or URI.
+        Remove the latest config of the management instead of writing a config that was not fetched from it.
 
         The latest config marks the last config fetched from the management, from which the change detection
-        (Check Point) checks for changes: a file can be older than the config on the management, so the next import
-        has to fetch it.
+        (Check Point) checks for changes. A config read from a file or URI can be older than the config on the
+        management, and a clearing import writes an empty config; in both cases the next import has to fetch the
+        config.
         """
         mgm_id = self.import_state.state.mgm_details.current_mgm_id
-        FWOLogger.debug(f"config of mgm id {mgm_id} was read from a file, it is not stored as its latest config")
+        source = "an empty config of a clearing import" if self.import_state.state.is_clearing_import else "a file"
+        FWOLogger.debug(f"config of mgm id {mgm_id} is {source}, it is not stored as its latest config")
         if not self.delete_latest_config_of_management():
-            raise FwoImporterError(f"could not delete the latest config of mgm id {mgm_id} after a file import")
+            raise FwoImporterError(f"could not delete the latest config of mgm id {mgm_id} after an import of {source}")
 
     def delete_latest_config_of_management(self) -> bool:
         """Delete the latest config of the management; returns whether this succeeded."""

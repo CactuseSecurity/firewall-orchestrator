@@ -375,8 +375,16 @@ class TestChunkMerging:
             {}, {"total": 5, "to": 5}, "sid-1", "url", {}
         ) == (5, 5)
         assert cp_getter.control_while_loop_in_get_rulebases_in_chunks(
-            {"uid": "rb-1"}, {"warning": "odd"}, "sid-1", "url", {"limit": 500}
+            {"uid": "rb-1"}, {"total": 0}, "sid-1", "url", {"limit": 500}
         ) == (0, 0)
+
+    def test_control_while_loop_rejects_an_answer_without_total(self):
+        # an error answer is no empty rulebase, which would mark all its rules removed
+        error_answer = {"code": "generic_err_object_not_found", "message": "Requested object not found"}
+        with pytest.raises(FwApiError, match="generic_err_object_not_found"):
+            cp_getter.control_while_loop_in_get_rulebases_in_chunks(
+                {"uid": "rb-1"}, error_answer, "sid-1", "url", {"limit": 500}
+            )
 
     def test_control_while_loop_rejects_missing_to_field(self):
         with pytest.raises(FwoImporterError, match="to field"):

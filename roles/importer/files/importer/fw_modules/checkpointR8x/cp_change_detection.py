@@ -5,7 +5,8 @@ An import is skipped only when all of the following hold for every management to
 server the MDS itself and every domain whose import is enabled):
 - it was imported before by a successful import, which is the last import that wrote its latest_config;
   this is the start of the change check, so imports that were skipped or failed never move it, and an import from
-  a file, which may be older than the config on the management, removes it, so that the next import fetches it,
+  a file, which may be older than the config on the management, and a clearing import, which writes an empty config,
+  remove it, so that the next import fetches the config,
 - that import is not older than FULL_IMPORT_INTERVAL (a periodic full import also covers changes that cannot be
   detected, e.g. a changed normalization after an upgrade of FWO),
 - no gateway was changed in FWO since then: an enabled gateway without active rulebase links or a disabled gateway
@@ -22,7 +23,9 @@ Answers of Check Point (seen with R81.20 and the MDS API 2.2.1) that the change 
   as all domains of a multi-domain server run on its clock),
 - no change since from-date is a failed task with NO_CHANGES_DESCRIPTION, not a task with an empty list,
 - in a domain with fewer than two published sessions (often the MDS level and the Global domain) show-changes starts
-  no task; the last published session decides then, and when there is none, nothing has changed.
+  no task; the last published session decides then. When Check Point finds none, its answer is the same as when the
+  permission profile hides it, so a first publication could go unseen: the import runs (on the MDS level, which has no
+  published session, this means that a multi-domain server is always imported).
 """
 
 from __future__ import annotations
@@ -61,7 +64,7 @@ STATUS_FAILED = "failed"
 NO_CHANGES_DESCRIPTION = "Unable to build the diff reply"
 # message of show-changes in a domain with fewer than two published sessions, which starts no task then
 TOO_FEW_SESSIONS_MESSAGE = "minimum of two published sessions"
-# code of show-last-published-session when no published session is found
+# code of show-last-published-session when no published session is found or the permission profile hides it
 OBJECT_NOT_FOUND_CODE = "generic_err_object_not_found"
 # from-date format of show-changes, which rejects an offset
 CHECK_POINT_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
@@ -273,8 +276,9 @@ def get_changes_from_last_published_session(base_url: str, sid: str, from_time: 
     """
     Return whether the last published session of the domain is not older than from_time.
 
-    Used where show-changes needs two published sessions. When Check Point finds no published session (its answer
-    is the same when the permission profile hides it), nothing has changed.
+    Used where show-changes needs two published sessions. Only a published session with its publish time is a
+    conclusive answer: Check Point gives the same answer when there is no published session and when the permission
+    profile hides it, so that answer cannot rule out changes.
     """
     response = cp_getter.cp_api_call(base_url, "show-last-published-session", {}, sid)
     raw_publish_time: Any = response.get("publish-time")
@@ -287,8 +291,11 @@ def get_changes_from_last_published_session(base_url: str, sid: str, from_time: 
             return CHANGES_FOUND
         return NO_CHANGES
     if response.get("code") == OBJECT_NOT_FOUND_CODE:
-        FWOLogger.debug("no published session found -> no changes")
-        return NO_CHANGES
+        FWOLogger.info(
+            "show-last-published-session - no published session visible (none or hidden by the permission profile) "
+            "-> changes could not be determined"
+        )
+        return CHANGES_UNDETERMINED
     FWOLogger.warning(
         f"show-last-published-session - unexpected answer ({response.get('code')}: {response.get('message')}) "
         "-> changes could not be determined"
@@ -358,8 +365,9 @@ def check_task_details_for_changes(task: dict[str, Any]) -> int:
         return CHANGES_UNDETERMINED
     for detail in task_details:
         detail_object: JsonObject = cast("JsonObject", detail) if isinstance(detail, dict) else {}
-        if "changes" not in detail_object:
-            FWOLogger.warning("show-changes - task detail without changes -> changes could not be determined")
+        # only a list of changes is an answer, an empty list the explicit answer that nothing changed
+        if not isinstance(detail_object.get("changes"), list):
+            FWOLogger.warning("show-changes - task detail without list of changes -> changes could not be determined")
             return CHANGES_UNDETERMINED
         if detail_object["changes"]:
             FWOLogger.debug("status: succeeded -> changes found")

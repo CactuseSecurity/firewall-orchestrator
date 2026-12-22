@@ -458,13 +458,37 @@ class TestWriteLatestConfig:
         assert len(mutations) == 1
         assert "delete_latest_config" in mutations[0]
 
+    def test_clearing_import_drops_latest_config_instead_of_writing_it(self, importer: FwConfigImport):
+        # the empty config of a clearing import is no fetched config: the change detection must not take it as the
+        # last fetched config, so the next import fetches the config (here: a management without gateways)
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.is_clearing_import = True
+        importer.normalized_config = FwConfigNormalized()
+        api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
+
+        importer.write_latest_config()
+
+        mutations = [call.args[0] for call in api_call_mock(importer).call.call_args_list]
+        assert len(mutations) == 1
+        assert "delete_latest_config" in mutations[0]
+
+    def test_clearing_import_fails_when_latest_config_cannot_be_dropped(self, importer: FwConfigImport):
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.is_clearing_import = True
+        importer.normalized_config = FwConfigNormalized()
+        with (
+            patch.object(FwConfigImport, "delete_latest_config_of_management", return_value=False),
+            pytest.raises(FwoImporterError, match="clearing import"),
+        ):
+            importer.write_latest_config()
+
     def test_config_from_file_fails_when_latest_config_cannot_be_dropped(self, importer: FwConfigImport):
         importer.import_state.state.import_version = 9
         importer.import_state.state.import_file_name = "old_config.json"
         importer.normalized_config = FwConfigNormalized()
         with (
             patch.object(FwConfigImport, "delete_latest_config_of_management", return_value=False),
-            pytest.raises(FwoImporterError, match="after a file import"),
+            pytest.raises(FwoImporterError, match="after an import of a file"),
         ):
             importer.write_latest_config()
 

@@ -37,11 +37,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CaptureAsyncRestoresOutputWhenActionFails()
+        public async Task CaptureAsyncRestoresOutputWhenActionFails()
         {
             TextWriter originalOutput = Console.Out;
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await ConsoleOutput.CaptureAsync(() => throw new InvalidOperationException("failure")));
 
             Assert.That(Console.Out, Is.SameAs(originalOutput));
@@ -84,7 +84,7 @@ namespace FWO.Test
         [Test]
         public async Task CaptureAsyncReleasesTheLockAfterAFailedAction()
         {
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await ConsoleOutput.CaptureAsync(() => throw new InvalidOperationException("failure")));
 
             string output = await ConsoleOutput.CaptureAsync(_ =>
@@ -97,9 +97,9 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CaptureAsyncReportsANestedCaptureInsteadOfDeadlocking()
+        public async Task CaptureAsyncReportsANestedCaptureInsteadOfDeadlocking()
         {
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await ConsoleOutput.CaptureAsync(async () =>
                     await ConsoleOutput.CaptureAsync(_ => Task.CompletedTask, kShortCaptureTimeout)));
 

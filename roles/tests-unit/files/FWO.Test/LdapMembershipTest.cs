@@ -387,7 +387,7 @@ namespace FWO.Test
 
             List<string> groups = [];
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await InvokePrivateAsync(
                     ldap,
                     "SearchAndCollectMemberships",

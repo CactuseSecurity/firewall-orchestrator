@@ -46,7 +46,7 @@ namespace FWO.Test
     internal class LdapAuthenticationGateTest
     {
         [Test]
-        public void RunAsync_RejectsTooManyDirectoriesBeforeStartingWork()
+        public async Task RunAsync_RejectsTooManyDirectoriesBeforeStartingWork()
         {
             int started = 0;
             List<Func<CancellationToken, Task<int>>> attempts = Enumerable.Range(0, LdapAuthenticationGate.MaxDirectories + 1)
@@ -56,7 +56,7 @@ namespace FWO.Test
                     return Task.FromResult(index);
                 }).ToList();
 
-            LoginCapacityException? exception = Assert.ThrowsAsync<LoginCapacityException>(async () =>
+            LoginCapacityException? exception = await Assert.ThrowsAsync<LoginCapacityException>(async () =>
                 await LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None));
             Assert.That(exception!.StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
             Assert.That(exception.Message, Does.StartWith("A0007"));
@@ -111,7 +111,7 @@ namespace FWO.Test
             await WaitForStartedAttemptsAsync(() => Volatile.Read(ref started) == LdapAuthenticationGate.kMaxConcurrentOperations);
             cancellation.Cancel();
 
-            Assert.ThrowsAsync<TaskCanceledException>(async () => await run);
+            await Assert.ThrowsAsync<TaskCanceledException>(async () => await run);
             Assert.That(started, Is.EqualTo(LdapAuthenticationGate.kMaxConcurrentOperations));
         }
 
@@ -133,7 +133,7 @@ namespace FWO.Test
                 running.Add(LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None));
             }
 
-            LoginCapacityException? exception = Assert.ThrowsAsync<LoginCapacityException>(async () =>
+            LoginCapacityException? exception = await Assert.ThrowsAsync<LoginCapacityException>(async () =>
                 await LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None));
             Assert.That(exception!.StatusCode, Is.EqualTo(StatusCodes.Status429TooManyRequests));
             Assert.That(exception.Message, Does.StartWith("A0006"));
@@ -161,7 +161,7 @@ namespace FWO.Test
                 }).ToList();
             System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-            LoginCapacityException? exception = Assert.ThrowsAsync<LoginCapacityException>(async () =>
+            LoginCapacityException? exception = await Assert.ThrowsAsync<LoginCapacityException>(async () =>
                 await LdapAuthenticationGate.RunAsync(attempts, TimeSpan.FromMilliseconds(100), CancellationToken.None));
 
             Assert.That(exception!.StatusCode, Is.EqualTo(StatusCodes.Status503ServiceUnavailable));
@@ -177,7 +177,7 @@ namespace FWO.Test
             try
             {
                 LdapAuthenticationGate.Configure(new LoginThrottleSettings { MaxDirectories = 2 });
-                Assert.ThrowsAsync<LoginCapacityException>(async () => await LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None));
+                await Assert.ThrowsAsync<LoginCapacityException>(async () => await LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None));
 
                 LdapAuthenticationGate.Configure(new LoginThrottleSettings { MaxDirectories = 3 });
                 Assert.That(await LdapAuthenticationGate.RunAsync(attempts, CancellationToken.None), Has.Length.EqualTo(3));

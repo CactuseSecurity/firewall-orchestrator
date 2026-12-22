@@ -1138,7 +1138,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildRulesFromRequestTasks_ThrowsWhenMiddlewareGroupResolutionFails()
+        public async Task BuildRulesFromRequestTasks_ThrowsWhenMiddlewareGroupResolutionFails()
         {
             TestFlowGroupMiddlewareClient middlewareClient = new() { FailureStatus = HttpStatusCode.Forbidden };
             ComplianceRequestedRulePolicyChecker middlewareChecker = new(UserConfig, ApiConnection, middlewareClient);
@@ -1147,7 +1147,7 @@ namespace FWO.Test
             destination.IpString = null;
             destination.GroupName = "forbidden-group";
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await InvokeBuildRules(middlewareChecker, task));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await InvokeBuildRules(middlewareChecker, task));
         }
 
         [Test]

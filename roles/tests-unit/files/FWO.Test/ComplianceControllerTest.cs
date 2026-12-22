@@ -241,7 +241,7 @@ namespace FWO.Test
                     Description = "Demilitarized zone",
                     IPRanges = [new IPAddressRange(IPAddress.Parse("10.0.0.0"), IPAddress.Parse("10.0.0.255"))]
                 }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -302,7 +302,7 @@ namespace FWO.Test
                     new NetworkZone { Id = 10, Name = "A" },
                     new NetworkZone { Id = 20, Name = "B" }
                 ]);
-            return new ComplianceZoneController(CreateZoneService(apiConnection, 12), globalConfig)
+            return new ComplianceZoneController(CreateZoneService(apiConnection), globalConfig)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -320,7 +320,7 @@ namespace FWO.Test
                 [new ConfigItem { Key = "designatedZoneMatrix", Value = "12", User = 0 }],
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             _ = await controller.GetDesignatedZoneMatrixZones();
 
@@ -337,7 +337,7 @@ namespace FWO.Test
                 [new ConfigItem { Key = "designatedZoneMatrix", Value = "12", User = 0 }],
                 [],
                 [new NetworkZone { Id = 99, Name = "DMZ" }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -373,7 +373,7 @@ namespace FWO.Test
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }],
                 throwOnNetworkZoneQuery: true);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -403,7 +403,7 @@ namespace FWO.Test
                         IPRanges = [new IPAddressRange(IPAddress.Parse("10.0.1.1"), IPAddress.Parse("10.0.1.1"))]
                     }
                 ]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -460,7 +460,7 @@ namespace FWO.Test
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }],
                 throwOnNetworkZoneQuery: true);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -495,7 +495,7 @@ namespace FWO.Test
                 }
             ];
             DummyApiConnection apiConnection = new(configItems, matrices, zones);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
             List<ResolveZonesForObjectsRequest.ObjectRequest> requestedObjects =
             [
                 new ResolveZonesForObjectsRequest.LeafObjectRequest
@@ -530,7 +530,7 @@ namespace FWO.Test
                 matrices,
                 zones,
                 networkZoneQueryException: new ArgumentException("Zone query argument rejected."));
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
             List<ResolveZonesForObjectsRequest.ObjectRequest> requestedObjects =
             [
                 new ResolveZonesForObjectsRequest.LeafObjectRequest
@@ -553,7 +553,7 @@ namespace FWO.Test
         [Test]
         public async Task ResolveZonesForObjects_ReturnsBadRequestWhenValidationFails()
         {
-            ComplianceZoneController controller = new(CreateZoneService(new DummyApiConnection(), 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(new DummyApiConnection()), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -708,14 +708,13 @@ namespace FWO.Test
             return (T)value!;
         }
 
-        private static DesignatedZoneMatrixService CreateZoneService(ApiConnection apiConnection, int matrixId = 0)
+        /// <summary>
+        /// Creates the zone service as the middleware does, with the config loaded at its start, which here holds only
+        /// defaults: the designated zone matrix comes from the config rows the connection stores.
+        /// </summary>
+        private static DesignatedZoneMatrixService CreateZoneService(ApiConnection apiConnection)
         {
-            SimulatedGlobalConfig globalConfig = new()
-            {
-                DesignatedZoneMatrixId = matrixId
-            };
-
-            return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), globalConfig);
+            return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), new SimulatedGlobalConfig(), apiConnection);
         }
 
     }

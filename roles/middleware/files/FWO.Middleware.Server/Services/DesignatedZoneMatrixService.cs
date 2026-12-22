@@ -1,3 +1,4 @@
+using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Basics.Exceptions;
 using FWO.Compliance;
@@ -19,7 +20,11 @@ namespace FWO.Middleware.Server.Services;
 /// <summary>
 /// Resolves network zones for stored and provided network objects.
 /// </summary>
-public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zoneMatrixReader, GlobalConfig globalConfig)
+/// <param name="zoneMatrixReader">Reads the zones of a zone matrix.</param>
+/// <param name="globalConfig">Config loaded at the start of the middleware. Its settings are not used, as they may have
+/// changed since: every call reads the designated zone matrix and the internet zone setting as they are stored now.</param>
+/// <param name="apiConnection">Connection of the middleware server, which reads the current settings.</param>
+public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zoneMatrixReader, GlobalConfig globalConfig, ApiConnection apiConnection)
 {
     /// <summary>
     /// Returns one page of the zones defined by the configured designated zone matrix, ordered by zone id.
@@ -28,7 +33,8 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
     /// <param name="offset">Number of zones skipped before the page; null skips none.</param>
     public async Task<ListPage<ComplianceDesignatedZoneResponse>> GetDesignatedZoneMatrixZonesAsync(int pageSize, int? offset)
     {
-        List<NetworkZone> zones = await LoadDesignatedZoneMatrixZonesAsync();
+        using GlobalConfig currentConfig = await globalConfig.WithCurrentConfigItemsAsync(apiConnection);
+        List<NetworkZone> zones = await LoadDesignatedZoneMatrixZonesAsync(currentConfig);
         ListPage<NetworkZone> page = ListPage<NetworkZone>.FromOrderedItems(zones.OrderBy(zone => zone.Id), pageSize, offset);
         List<ComplianceDesignatedZoneResponse> zoneResponses = page.Items.Select(MapDesignatedZoneResponse).ToList();
         return new ListPage<ComplianceDesignatedZoneResponse>(zoneResponses, page.HasMore);
@@ -45,7 +51,8 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
             return [];
         }
 
-        List<NetworkZone> zones = await LoadDesignatedZoneMatrixZonesAsync();
+        using GlobalConfig currentConfig = await globalConfig.WithCurrentConfigItemsAsync(apiConnection);
+        List<NetworkZone> zones = await LoadDesignatedZoneMatrixZonesAsync(currentConfig);
         if (zones.Count == 0)
         {
             return [];
@@ -54,8 +61,8 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
         List<NetworkZone> resolvedZones = NetworkZoneResolver.ResolveZones(
             ranges,
             zones,
-            globalConfig.AutoCalculateInternetZone,
-            globalConfig.GetText("internet_local_zone"),
+            currentConfig.AutoCalculateInternetZone,
+            currentConfig.GetText("internet_local_zone"),
             out List<IPAddressRange> unassignableRanges);
 
         if (unassignableRanges.Count > 0)
@@ -82,15 +89,21 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
     public async Task<List<AddressZoneResponse>> ResolveAddressZonesAsync(ResolveAddressZonesRequest request)
     {
         List<IPAddressRange> ranges = PathAnalysisService.ToRanges(request.Addresses, ResolveAddressZonesValidationSchema.kAddressesPath);
-        List<NetworkZone> zones = ranges.Count == 0 ? [] : await LoadDesignatedZoneMatrixZonesAsync();
+        if (ranges.Count == 0)
+        {
+            return [];
+        }
+
+        using GlobalConfig currentConfig = await globalConfig.WithCurrentConfigItemsAsync(apiConnection);
+        List<NetworkZone> zones = await LoadDesignatedZoneMatrixZonesAsync(currentConfig);
         List<AddressZoneResponse> assignments = [];
         for (int index = 0; index < ranges.Count && zones.Count > 0; index++)
         {
             List<NetworkZone> resolvedZones = NetworkZoneResolver.ResolveZones(
                 [ranges[index]],
                 zones,
-                globalConfig.AutoCalculateInternetZone,
-                globalConfig.GetText("internet_local_zone"));
+                currentConfig.AutoCalculateInternetZone,
+                currentConfig.GetText("internet_local_zone"));
             assignments.AddRange(resolvedZones
                 .Where(IsPersistedMatrixZone)
                 .Select(zone => new AddressZoneResponse { AddressIndex = index, ZoneId = zone.Id, ZoneName = zone.Name }));
@@ -111,10 +124,10 @@ public sealed class DesignatedZoneMatrixService(IDesignatedZoneMatrixReader zone
                 && (filter.ZoneName == null || string.Equals(filter.ZoneName, assignment.ZoneName, StringComparison.OrdinalIgnoreCase)));
     }
 
-    private async Task<List<NetworkZone>> LoadDesignatedZoneMatrixZonesAsync()
+    private async Task<List<NetworkZone>> LoadDesignatedZoneMatrixZonesAsync(GlobalConfig currentConfig)
     {
         DesignatedZoneMatrixReadResult result = await zoneMatrixReader.ReadAsync(
-            globalConfig.DesignatedZoneMatrixId,
+            currentConfig.DesignatedZoneMatrixId,
             CancellationToken.None);
         if (result.TryGetValue(out DesignatedZoneMatrixReadValue? value))
         {

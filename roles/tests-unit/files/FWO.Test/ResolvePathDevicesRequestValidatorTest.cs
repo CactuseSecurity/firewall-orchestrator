@@ -19,6 +19,7 @@ internal class ResolvePathDevicesRequestValidatorTest
 {
     private const long kNetworkZoneTree = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree;
     private const long kNone = GlobalConst.kPathAnalysisAlgorithmNone;
+    private const long kUnknownAlgorithmId = 99;
     private const int kDesignatedMatrixId = 7;
     private const int kNoDesignatedMatrix = 0;
 
@@ -193,20 +194,34 @@ internal class ResolvePathDevicesRequestValidatorTest
         Assert.Multiple(() =>
         {
             Assert.That(PathsOf(result), Is.EqualTo(new List<string> { "options.algorithm" }));
-            Assert.That(MessageAt(result, "options.algorithm"), Does.StartWith("No default path analysis algorithm is configured."));
+            Assert.That(MessageAt(result, "options.algorithm"),
+                Does.StartWith("The configured path analysis algorithm 'none' analyses no path."));
         });
     }
 
     /// <summary>
     /// Verifies a configured device selection of the workflow is no usable default either, as it ignores the addresses.
     /// </summary>
-    [TestCase(GlobalConst.kPathAnalysisAlgorithmForEachDevice)]
-    [TestCase(GlobalConst.kPathAnalysisAlgorithmFirstDevice)]
-    public void Validate_WithoutAlgorithmAndDeviceSelectionDefault_ReportsMissingDefault(long configuredAlgorithmId)
+    [TestCase(GlobalConst.kPathAnalysisAlgorithmForEachDevice, PathAnalysisAlgorithmNames.kForEachDevice)]
+    [TestCase(GlobalConst.kPathAnalysisAlgorithmFirstDevice, PathAnalysisAlgorithmNames.kFirstDevice)]
+    public void Validate_WithoutAlgorithmAndDeviceSelectionDefault_ReportsMissingDefault(long configuredAlgorithmId, string configuredName)
     {
         RequestValidationErrorResponse result = Validate(Request(), configuredAlgorithmId);
 
-        Assert.That(MessageAt(result, "options.algorithm"), Does.StartWith("No default path analysis algorithm is configured."));
+        Assert.That(MessageAt(result, "options.algorithm"),
+            Does.StartWith($"The configured path analysis algorithm '{configuredName}' analyses no path."));
+    }
+
+    /// <summary>
+    /// Verifies a configured algorithm id unknown to the middleware is named by its id, as it has no name.
+    /// </summary>
+    [Test]
+    public void Validate_WithoutAlgorithmAndUnknownDefault_NamesTheConfiguredId()
+    {
+        RequestValidationErrorResponse result = Validate(Request(), kUnknownAlgorithmId);
+
+        Assert.That(MessageAt(result, "options.algorithm"),
+            Does.StartWith("The configured path analysis algorithm '99' analyses no path."));
     }
 
     /// <summary>Verifies a device selection cannot be requested explicitly.</summary>

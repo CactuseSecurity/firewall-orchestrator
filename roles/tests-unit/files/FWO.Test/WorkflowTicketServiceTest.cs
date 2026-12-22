@@ -11,9 +11,6 @@ using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
 using FWO.Services.Workflow;
-using GraphQL;
-using GraphQL.Client.Http;
-using GraphQL.Client.Serializer.SystemTextJson;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NUnit.Framework;
@@ -60,7 +57,7 @@ internal class WorkflowTicketServiceTest
                 new WfExtState { Name = "external_implementation", StateId = 7 }
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
         List<string> expectedQueries = [RequestQueries.getTicketById, RequestQueries.getStates, RequestQueries.getExtStates];
 
         GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
@@ -83,7 +80,7 @@ internal class WorkflowTicketServiceTest
             Ticket = new WfTicket { Id = 42, StateId = 7 },
             States = [new WfState { Id = 7, Name = "implementation" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         GetTicketStatusResponse? first = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
         apiConnection.States = [new WfState { Id = 7, Name = "changed" }];
@@ -100,7 +97,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatusAsync_ReturnsNullForUnknownTicket()
     {
-        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn(), new GlobalConfig());
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn(), new GlobalConfig());
 
         GetTicketStatusResponse? result = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller());
 
@@ -110,7 +107,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatusAsync_FallsBackToStateIdWhenStateNameMissing()
     {
-        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket { Id = 42, StateId = 99 }
         }, new GlobalConfig());
@@ -123,7 +120,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatusAsync_ThrowsWhenExternalStatesCannotBeLoaded()
     {
-        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket { Id = 42, StateId = 7 },
             States = [new WfState { Id = 7, Name = "implementation" }],
@@ -136,7 +133,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatusAsync_IgnoresNullCommentWrappers()
     {
-        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket
             {
@@ -160,7 +157,7 @@ internal class WorkflowTicketServiceTest
     public async Task GetTicketStatus_ReturnsBadRequestForInvalidTicketId()
     {
         WorkflowTicketServiceApiConn apiConnection = new();
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()))
         {
             ControllerContext = WorkflowTicketCallers.Admin()
         };
@@ -178,7 +175,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatus_ReturnsOkResponseForExistingTicket()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        WorkflowTicketController controller = new(CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket
             {
@@ -209,7 +206,7 @@ internal class WorkflowTicketServiceTest
     [TestCase(kOtherCallerId, Roles.Requester, Roles.Admin)]
     public async Task GetTicketStatus_ReturnsStatusToReadersOfAllTicketsAndToTheRequester(int callerId, params string[] roles)
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        WorkflowTicketController controller = new(CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket { Id = 42, StateId = 7, Requester = new UiUser { DbId = kTrustedCallerId } },
             States = [new WfState { Id = 7, Name = "implementation" }]
@@ -233,7 +230,7 @@ internal class WorkflowTicketServiceTest
             Ticket = new WfTicket { Id = 42, StateId = 7, Requester = new UiUser { DbId = kTrustedCallerId } },
             States = [new WfState { Id = 7, Name = "implementation" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()))
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()))
         {
             ControllerContext = WorkflowTicketCallers.Caller(callerId, Roles.Requester)
         };
@@ -250,7 +247,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatusAsync_RefusesATicketWithoutRequesterToARestrictedCaller()
     {
-        WorkflowTicketService service = new(new WorkflowTicketServiceApiConn
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket { Id = 42, StateId = 7 },
             States = [new WfState { Id = 7, Name = "implementation" }]
@@ -268,7 +265,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketAsync_LeavesOutTheTasksAVisibilityGroupHidesFromTheRequester()
     {
-        using WorkflowTicketService service = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+        WorkflowTicketService service = CreateService(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
             new GlobalConfig { ReqVisibilityBased = true });
 
         GetTicketResponse? result = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
@@ -279,7 +276,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketAsync_ShowsAHiddenTaskToARequesterInItsVisibilityGroup()
     {
-        using WorkflowTicketService service = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+        WorkflowTicketService service = CreateService(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
             new GlobalConfig { ReqVisibilityBased = true });
 
         GetTicketResponse? result = await service.GetTicketAsync(42, null,
@@ -291,9 +288,9 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketAsync_ShowsEveryTaskToAnAdminAndWithoutVisibilityBasedWorkflow()
     {
-        using WorkflowTicketService visibilityService = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+        WorkflowTicketService visibilityService = CreateService(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
             new GlobalConfig { ReqVisibilityBased = true });
-        using WorkflowTicketService plainService = new(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
+        WorkflowTicketService plainService = CreateService(CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId)),
             new GlobalConfig { ReqVisibilityBased = false });
 
         GetTicketResponse? adminResult = await visibilityService.GetTicketAsync(42, null, WorkflowTicketCallers.AdminCaller());
@@ -314,7 +311,7 @@ internal class WorkflowTicketServiceTest
     {
         WfTicket hiddenTicket = CreateTicketWithTasksInStates(kRestrictedStateId);
         hiddenTicket.StateId = kRestrictedStateId;
-        using WorkflowTicketService service = new(CreateVisibilityApiConnection(hiddenTicket), new GlobalConfig { ReqVisibilityBased = true });
+        WorkflowTicketService service = CreateService(CreateVisibilityApiConnection(hiddenTicket), new GlobalConfig { ReqVisibilityBased = true });
 
         GetTicketResponse? ticket = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
         GetTicketStatusResponse? status = await service.GetTicketStatusAsync(42, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
@@ -331,7 +328,7 @@ internal class WorkflowTicketServiceTest
     {
         WorkflowTicketServiceApiConn apiConnection = CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId));
         apiConnection.WorkflowConfigurations = [];
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqVisibilityBased = true });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqVisibilityBased = true });
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
@@ -358,7 +355,7 @@ internal class WorkflowTicketServiceTest
             ]
         };
         WorkflowTicketCaller caller = isAdmin ? WorkflowTicketCallers.AdminCaller(kTrustedCallerId) : WorkflowTicketCallers.RequesterCaller(kTrustedCallerId);
-        using WorkflowTicketService service = new(apiConnection,
+        WorkflowTicketService service = CreateService(apiConnection,
             new GlobalConfig { ReqApiTicketInitialStateId = configuredStateId, ReqAvailableTaskTypes = kAccessRequestsAvailable });
 
         await service.CreateTicketAsync(CreateBaseRequest("Initial state"), caller);
@@ -372,7 +369,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicketAsync_RejectsARequesterWhileAccessRequestsAreNotAvailable(string availableTaskTypes)
     {
         WorkflowTicketServiceApiConn apiConnection = new() { Protocols = [new IpProtocol { Id = 6, Name = "tcp" }] };
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = availableTaskTypes });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = availableTaskTypes });
 
         ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () =>
             await service.CreateTicketAsync(CreateBaseRequest("No access requests"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId))))!;
@@ -380,7 +377,8 @@ internal class WorkflowTicketServiceTest
         Assert.Multiple(() =>
         {
             Assert.That(exception.Message, Does.Contain("not an available task type"));
-            Assert.That(apiConnection.SentQueries, Is.Empty);
+            Assert.That(apiConnection.SentQueries, Is.EqualTo(new List<string> { ConfigQueries.getConfigItemsByUser }),
+                "only the settings are read before the request is refused");
             Assert.That(apiConnection.CreatedTicket, Is.Null);
         });
     }
@@ -388,7 +386,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task CreateTicketAsync_FailsWhenTheAvailableTaskTypesCannotBeParsed()
     {
-        using WorkflowTicketService service = new(new WorkflowTicketServiceApiConn(), new GlobalConfig { ReqAvailableTaskTypes = "{" });
+        WorkflowTicketService service = CreateService(new WorkflowTicketServiceApiConn(), new GlobalConfig { ReqAvailableTaskTypes = "{" });
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.CreateTicketAsync(CreateBaseRequest("Broken setting"), WorkflowTicketCallers.RequesterCaller(kTrustedCallerId)));
@@ -403,7 +401,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
         };
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" });
 
         await service.CreateTicketAsync(CreateBaseRequest("Admin access request"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
@@ -414,7 +412,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_AnswersARequesterWithBadRequestWhileAccessRequestsAreNotAvailable()
     {
         WorkflowTicketServiceApiConn apiConnection = new();
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" }))
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqAvailableTaskTypes = "[0,1,3]" }))
         {
             ControllerContext = WorkflowTicketCallers.Caller(kTrustedCallerId, Roles.Requester)
         };
@@ -470,7 +468,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task GetTicketStatus_ReturnsInternalServerErrorWhenExternalStatesCannotBeLoaded()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        WorkflowTicketController controller = new(CreateService(new WorkflowTicketServiceApiConn
         {
             Ticket = new WfTicket { Id = 42, StateId = 7 },
             States = [new WfState { Id = 7, Name = "implementation" }],
@@ -507,7 +505,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 0, Name = "HOPOPT" }, new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -624,7 +622,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -685,7 +683,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -750,7 +748,7 @@ internal class WorkflowTicketServiceTest
             FlowTimeObjects = [new FlowTimeObject { Id = 404, Name = "maintenance", StartTime = startTime, EndTime = endTime }]
         };
 
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
         await service.CreateTicketAsync(new CreateTicketRequest
         {
             RequestorName = "Alice Example",
@@ -807,7 +805,7 @@ internal class WorkflowTicketServiceTest
                 }
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -839,7 +837,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_RequiresRulesWithoutGroupModification()
     {
         WorkflowTicketServiceApiConn apiConnection = new() { States = [new WfState { Id = 0, Name = "draft" }] };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -862,7 +860,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -901,7 +899,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = -1, Name = "ANY" }, new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -962,7 +960,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         ArgumentException exception = (await Assert.ThrowsAsync<ArgumentException>(async () => await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1018,7 +1016,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1078,7 +1076,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1165,7 +1163,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1235,7 +1233,7 @@ internal class WorkflowTicketServiceTest
             ]
         };
         GlobalConfig globalConfig = new() { ReqApiTicketInitialStateId = 49 };
-        WorkflowTicketService service = new(apiConnection, globalConfig);
+        WorkflowTicketService service = CreateService(apiConnection, globalConfig);
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1283,144 +1281,77 @@ internal class WorkflowTicketServiceTest
         });
     }
 
+    /// <summary>
+    /// The API initial state is read on every call: a value an administrator changes while the middleware runs
+    /// applies to the next ticket without a restart.
+    /// </summary>
     [Test]
-    public void GlobalConfigSubscription_UpdatesSharedConfigAndRaisesChange()
-    {
-        WorkflowTicketServiceApiConn apiConnection = new();
-        GlobalConfig globalConfig = new() { ReqApiTicketInitialStateId = -1 };
-        WorkflowTicketService service = new(apiConnection, globalConfig);
-        int onChangeCount = 0;
-        globalConfig.OnChange += (_, _) => onChangeCount++;
-
-        apiConnection.EmitGlobalConfigChange(new ConfigItem
-        {
-            Key = "reqApiTicketInitialStateId",
-            Value = "49",
-            User = 0
-        });
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(globalConfig.ReqApiTicketInitialStateId, Is.EqualTo(49));
-            Assert.That(globalConfig.RawConfigItems, Has.Length.EqualTo(1));
-            Assert.That(globalConfig.RawConfigItems[0].Key, Is.EqualTo("reqApiTicketInitialStateId"));
-            Assert.That(onChangeCount, Is.EqualTo(1));
-            Assert.That(apiConnection.ConfigSubscriptionQuery, Does.Contain("config_user: {_eq: 0}"));
-        });
-
-        service.Dispose();
-    }
-
-    [Test]
-    public void GlobalConfigSubscription_MergesRawSnapshotWithoutDroppingUnrelatedItems()
-    {
-        WorkflowTicketServiceApiConn apiConnection = new();
-        GlobalConfig globalConfig = new()
-        {
-            ReqApiTicketInitialStateId = -1
-        };
-        globalConfig.RawConfigItems =
-        [
-            new ConfigItem { Key = "welcomeMessage", Value = "keep-me", User = 0 }
-        ];
-        WorkflowTicketService service = new(apiConnection, globalConfig);
-
-        apiConnection.EmitGlobalConfigChange(new ConfigItem
-        {
-            Key = "reqApiTicketInitialStateId",
-            Value = "49",
-            User = 0
-        });
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(globalConfig.ReqApiTicketInitialStateId, Is.EqualTo(49));
-            Assert.That(globalConfig.RawConfigItems, Has.Length.EqualTo(2));
-            Assert.That(Array.Exists(globalConfig.RawConfigItems, item => item.Key == "welcomeMessage"), Is.True);
-            Assert.That(Array.Exists(globalConfig.RawConfigItems, item => item.Key == "reqApiTicketInitialStateId"), Is.True);
-        });
-
-        service.Dispose();
-    }
-
-    [Test]
-    public async Task GlobalConfigSubscription_RebindAndDisposeUsesSingleHandle()
-    {
-        WorkflowTicketServiceApiConn apiConnection = new();
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
-
-        await apiConnection.ReconnectSubscriptionsAsync("jwt", default);
-        service.Dispose();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(apiConnection.ConfigSubscriptionCreateCount, Is.EqualTo(1));
-            Assert.That(apiConnection.ConfigSubscriptionRebindCount, Is.EqualTo(1));
-            Assert.That(apiConnection.ConfigSubscriptionDisposeCount, Is.EqualTo(1));
-            Assert.That(apiConnection.ConfigSubscriptionIsDisposed, Is.True);
-        });
-    }
-
-    [Test]
-    public async Task Constructor_IgnoresConfigSubscriptionFailures()
+    public async Task CreateTicket_FollowsAnInitialStateChangedAfterTheServiceStarted()
     {
         WorkflowTicketServiceApiConn apiConnection = new()
         {
-            ThrowOnConfigSubscriptionInit = true,
-            States =
-            [
-                new WfState { Id = 17, Name = "requested" }
-            ],
+            States = [new WfState { Id = 17, Name = "requested" }, new WfState { Id = 49, Name = "approval" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             WorkflowConfigurations =
             [
-                CreateWorkflowConfiguration("request-active",
-                    CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 71))
+                CreateWorkflowConfiguration("request-and-approval",
+                    CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 71),
+                    CreateWorkflowConfigurationPhase(WorkflowPhases.approval, true, 49, 50, 72))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
-        CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
+        CreateTicketResponse before = await service.CreateTicketAsync(CreateBaseRequest("Before the change"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(new GlobalConfig { ReqApiTicketInitialStateId = 49 });
+        CreateTicketResponse after = await service.CreateTicketAsync(CreateBaseRequest("After the change"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
+
+        Assert.Multiple(() =>
         {
-            RequestorName = "Alice Example",
-            RequestorId = "alice",
-            RuleContactName = "Bob Approver",
-            RuleContactId = "bob",
-            Title = "Config subscription failure fallback",
-            AddressObjects =
-            [
-                new CreateTicketRequest.CreateAddressObjectRequest
-                {
-                    Id = -1,
-                    Name = "app-server-1",
-                    IpHost = "192.0.2.10"
-                }
-            ],
-            ServiceObjects =
-            [
-                new CreateTicketRequest.CreateServiceObjectRequest
-                {
-                    Id = -2,
-                    Name = "https",
-                    Protocol = "tcp",
-                    PortStart = 443,
-                    PortEnd = 443
-                }
-            ],
-            Rules =
-            [
-                new CreateTicketRequest.CreateTicketRuleRequest
-                {
-                    Action = "accept",
-                    SourceObjects = [-1],
-                    DestinationObjects = [-1],
-                    ServiceObjects = [-2]
-                }
-            ]
-        }, WorkflowTicketCallers.AdminCaller(77));
+            Assert.That(before.Status, Is.EqualTo("requested"));
+            Assert.That(after.Status, Is.EqualTo("approval"));
+        });
+    }
 
-        Assert.That(response.Status, Is.EqualTo("requested"));
-        service.Dispose();
+    /// <summary>
+    /// If the settings cannot be read, no ticket is created with settings that may be outdated.
+    /// </summary>
+    [Test]
+    public async Task CreateTicket_AnswersInternalServerErrorWhenTheSettingsCannotBeRead()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new() { ThrowOnConfigRead = true };
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }))
+        {
+            ControllerContext = WorkflowTicketCallers.Admin()
+        };
+
+        ActionResult<CreateTicketResponse> result = await controller.CreateTicket(CreateBaseRequest("Settings unreadable"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.TypeOf<ObjectResult>());
+            Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+            Assert.That(apiConnection.LastTicketWriter, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// Whether the workflow is visibility based is read on every call, so switching it on narrows the next answer.
+    /// </summary>
+    [Test]
+    public async Task GetTicketAsync_FollowsAVisibilitySettingChangedAfterTheServiceStarted()
+    {
+        WorkflowTicketServiceApiConn apiConnection = CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId));
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqVisibilityBased = false });
+
+        GetTicketResponse? before = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(new GlobalConfig { ReqVisibilityBased = true });
+        GetTicketResponse? after = await service.GetTicketAsync(42, null, WorkflowTicketCallers.RequesterCaller(kTrustedCallerId));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(before?.Tasks, Has.Count.EqualTo(2));
+            Assert.That(after?.Tasks.Select(task => task.Id).ToList(), Is.EqualTo(new List<long> { 1 }));
+        });
     }
 
     [Test]
@@ -1441,7 +1372,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.approval, true, 11, 12, 22))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Approval phase request"), WorkflowTicketCallers.AdminCaller(77));
 
@@ -1472,7 +1403,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.approval, false, 11, 12, 32))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.CreateTicketAsync(CreateBaseRequest("Inactive workflow"), WorkflowTicketCallers.AdminCaller(77))))!;
@@ -1498,7 +1429,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.approval, true, 11, 12, 42))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 1 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 1 });
 
         InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.CreateTicketAsync(CreateBaseRequest("Invalid initial state"), WorkflowTicketCallers.AdminCaller(77))))!;
@@ -1517,7 +1448,7 @@ internal class WorkflowTicketServiceTest
             ],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.CreateTicketAsync(new CreateTicketRequest
@@ -1581,7 +1512,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.planning, true, 15, 25, 53))
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await service.CreateTicketAsync(CreateBaseRequest("Overlapping phase request"), WorkflowTicketCallers.AdminCaller(77))))!;
@@ -1602,7 +1533,7 @@ internal class WorkflowTicketServiceTest
                 new RuleAction { Id = 2, Name = "drop", Allowed = false }
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1661,7 +1592,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             RuleActions = [new RuleAction { Id = 1, Name = "accept", Allowed = true }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -1743,7 +1674,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             RuleActions = [new RuleAction { Id = 1, Name = "accept", Allowed = true }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig
         {
             ReqCreateRequestTaskSortConfig = """
                 {"group_create_priority":1,"group_modify_add_priority":2,"access_priority":0,"rule_modify_priority":3,"rule_delete_priority":4,"group_modify_remove_priority":5,"group_delete_priority":6,"allow_task_split":true}
@@ -1830,7 +1761,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             RuleActions = [new RuleAction { Id = 1, Name = "accept", Allowed = true }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig
         {
             ReqCreateRequestTaskSortConfig = "{not valid json"
         });
@@ -1915,7 +1846,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             Owners = [new FwoOwner { Id = 42, Name = "Finance" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -2051,7 +1982,7 @@ internal class WorkflowTicketServiceTest
                 }
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -2118,7 +2049,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))
             ]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2180,7 +2111,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_LogsTheAuthenticatedCallerAsChanger()
     {
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2200,7 +2131,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_LogsTheMiddlewareServerAsChangerWhenTheCallerIsUnknown()
     {
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), WorkflowTicketCallers.AdminCaller(77));
 
@@ -2215,7 +2146,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_LogsTheAuthenticatedCallerIdAsChangerId()
     {
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2237,7 +2168,7 @@ internal class WorkflowTicketServiceTest
     public async Task CreateTicket_LeavesTheChangerIdEmptyWhenTheCallerIsUnknown()
     {
         WorkflowTicketServiceApiConn apiConnection = CreatePromotingApiConn();
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         await service.CreateTicketAsync(CreateAccessRequest("Unattributed request"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
@@ -2257,7 +2188,7 @@ internal class WorkflowTicketServiceTest
             States = [new() { Id = 0, Name = "draft" }],
             Protocols = [new() { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2348,7 +2279,7 @@ internal class WorkflowTicketServiceTest
                     CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))
             ]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 }));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -2426,7 +2357,7 @@ internal class WorkflowTicketServiceTest
                 new() { Id = 17, Name = "udp" }
             ]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -2480,7 +2411,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task CreateTicket_ReturnsBadRequestForZeroEntityId()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        WorkflowTicketController controller = new(CreateService(new WorkflowTicketServiceApiConn
         {
             States = [new() { Id = 0, Name = "draft" }],
             Protocols = [new() { Id = 6, Name = "tcp" }]
@@ -2539,7 +2470,7 @@ internal class WorkflowTicketServiceTest
     [Test]
     public async Task CreateTicket_ReturnsBadRequestForDuplicateEntityId()
     {
-        WorkflowTicketController controller = new(new WorkflowTicketService(new WorkflowTicketServiceApiConn
+        WorkflowTicketController controller = new(CreateService(new WorkflowTicketServiceApiConn
         {
             States = [new() { Id = 0, Name = "draft" }],
             Protocols = [new() { Id = 6, Name = "tcp" }]
@@ -2604,7 +2535,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new() { Id = 6, Name = "tcp" }],
             ExtStateErrors = new List<string> { "external state query failed" }.ToArray()
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         CreateTicketResponse response = await service.CreateTicketAsync(new CreateTicketRequest
         {
@@ -2669,7 +2600,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
         };
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         await service.CreateTicketAsync(CreateBaseRequest("Actual requester"),
             WorkflowTicketCallers.AdminCaller(kTrustedCallerId, callerName ?? "", callerDn ?? ""));
@@ -2699,7 +2630,7 @@ internal class WorkflowTicketServiceTest
             ThrowOnStateLookupAfterCreation = stateNamesFail,
             ThrowOnExternalStateLookup = !stateNamesFail
         };
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
         CreateTicketResponse response = await service.CreateTicketAsync(CreateBaseRequest("Status enrichment failure"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
 
@@ -2724,7 +2655,7 @@ internal class WorkflowTicketServiceTest
             Ticket = new WfTicket { Id = 42, StateId = 17 },
             ThrowOnStateLookup = true
         };
-        using WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetTicketStatusAsync(42, WorkflowTicketCallers.AdminCaller()));
     }
@@ -2739,7 +2670,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = -1, Name = "ANY" }, new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -2810,7 +2741,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2873,7 +2804,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2931,7 +2862,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
 
         await service.CreateTicketAsync(CreateBaseRequest("Default logging"), WorkflowTicketCallers.AdminCaller(77));
 
@@ -2951,7 +2882,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketService service = new(apiConnection, new GlobalConfig());
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
         CreateTicketRequest request = CreateBaseRequest("Explicit logging");
         request.Rules[0].Logging = " None ";
 
@@ -2969,7 +2900,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext { User = CreateTrustedRequesterPrincipal() }
@@ -2997,7 +2928,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             Owners = [new FwoOwner { Id = 42, Name = "Finance" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -3069,7 +3000,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -3141,7 +3072,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -3213,7 +3144,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -3284,7 +3215,7 @@ internal class WorkflowTicketServiceTest
             States = [new WfState { Id = 0, Name = "draft" }],
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
         };
-        WorkflowTicketController controller = new(new WorkflowTicketService(apiConnection, new GlobalConfig()));
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -3574,6 +3505,17 @@ internal class WorkflowTicketServiceTest
         };
     }
 
+    /// <summary>
+    /// Creates the service as the middleware does, with the config loaded at its start, which here holds only defaults,
+    /// while the database holds <paramref name="storedSettings"/>. So every test also shows that the service reads the
+    /// settings as they are stored now.
+    /// </summary>
+    private static WorkflowTicketService CreateService(WorkflowTicketServiceApiConn apiConnection, GlobalConfig storedSettings)
+    {
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(storedSettings);
+        return new WorkflowTicketService(apiConnection, new GlobalConfig());
+    }
+
     private sealed class WorkflowTicketServiceApiConn : SimulatedApiConnection
     {
         public List<string> SentQueries { get; } = [];
@@ -3627,16 +3569,9 @@ internal class WorkflowTicketServiceTest
         public string? LastHistoryQuery { get; private set; }
         public object? NewTicketVariables { get; private set; }
         public WfTicket? CreatedTicket { get; private set; }
-        public string? ConfigSubscriptionQuery { get; private set; }
-        public object? ConfigSubscriptionVariables { get; private set; }
-        public int ConfigSubscriptionCreateCount { get; private set; }
-        public int ConfigSubscriptionDisposeCount => configSubscription?.DisposeCount ?? 0;
-        public int ConfigSubscriptionRebindCount => configSubscription?.RebindCount ?? 0;
-        public bool ConfigSubscriptionIsDisposed => configSubscription?.DisposedState ?? false;
-        public bool ThrowOnConfigSubscriptionInit { get; set; }
+        public ConfigItem[] StoredConfigItems { get; set; } = [];
+        public bool ThrowOnConfigRead { get; set; }
         private long nextId = 99;
-        private Action<ConfigItem[]>? configSubscriptionUpdateHandler;
-        private TrackingConfigSubscription? configSubscription;
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -3651,7 +3586,12 @@ internal class WorkflowTicketServiceTest
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(ConfigItem[]))
             {
-                return Task.FromResult((QueryResponseType)(object)Array.Empty<ConfigItem>());
+                if (ThrowOnConfigRead && query == ConfigQueries.getConfigItemsByUser)
+                {
+                    throw new InvalidOperationException("Simulated config query failure");
+                }
+                ConfigItem[] configItems = query == ConfigQueries.getConfigItemsByUser ? StoredConfigItems : [];
+                return Task.FromResult((QueryResponseType)(object)configItems);
             }
 
             if (responseType == typeof(List<UiText>))
@@ -3790,32 +3730,6 @@ internal class WorkflowTicketServiceTest
             throw new NotImplementedException($"Unsupported response type {typeof(QueryResponseType).Name}");
         }
 
-        public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(Action<Exception> exceptionHandler, GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler, string subscription, object? variables = null, string? operationName = null)
-        {
-            if (typeof(SubscriptionResponseType) == typeof(ConfigItem[]))
-            {
-                if (ThrowOnConfigSubscriptionInit)
-                {
-                    throw new InvalidOperationException("Simulated config subscription failure");
-                }
-
-                ConfigSubscriptionQuery = subscription;
-                ConfigSubscriptionVariables = variables;
-                configSubscriptionUpdateHandler = configItems =>
-                    subscriptionUpdateHandler((SubscriptionResponseType)(object)configItems);
-                configSubscription = new(
-                    this,
-                    new GraphQLHttpClient(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new HttpClient()),
-                    new GraphQLRequest(subscription, variables, operationName),
-                    exceptionHandler,
-                    (GraphQlApiSubscription<ConfigItem[]>.SubscriptionUpdate)(object)subscriptionUpdateHandler);
-                ConfigSubscriptionCreateCount++;
-                return (GraphQlApiSubscription<SubscriptionResponseType>)(object)configSubscription;
-            }
-
-            throw new NotImplementedException();
-        }
-
         public override void SetAuthHeader(string jwt)
         {
         }
@@ -3834,19 +3748,6 @@ internal class WorkflowTicketServiceTest
 
         protected override void DisposeResources(bool disposing)
         {
-        }
-
-        public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct)
-        {
-            using GraphQLHttpClient rebindingClient = new(new GraphQLHttpClientOptions(), new SystemTextJsonSerializer(), new HttpClient());
-            configSubscription?.Rebind(rebindingClient);
-
-            return Task.CompletedTask;
-        }
-
-        public void EmitGlobalConfigChange(params ConfigItem[] configItems)
-        {
-            configSubscriptionUpdateHandler?.Invoke(configItems);
         }
 
         private static WfTicket BuildCreatedTicket(object? variables, long ticketId)
@@ -3906,29 +3807,5 @@ internal class WorkflowTicketServiceTest
                 Tasks = tasks
             };
         }
-
-        private sealed class TrackingConfigSubscription : SimulatedApiSubscription<ConfigItem[]>
-        {
-            public int DisposeCount { get; private set; }
-            public int RebindCount { get; private set; }
-            public bool DisposedState => IsDisposed;
-
-            public TrackingConfigSubscription(ApiConnection apiConnection, GraphQLHttpClient graphQlClient, GraphQLRequest request,
-                Action<Exception> exceptionHandler, SubscriptionUpdate onUpdate)
-                : base(apiConnection, graphQlClient, request, exceptionHandler, onUpdate)
-            { }
-
-            internal override void Rebind(GraphQLHttpClient graphQlClient)
-            {
-                RebindCount++;
-            }
-
-            protected override void DisposeResources(bool disposing)
-            {
-                DisposeCount++;
-                base.DisposeResources(disposing);
-            }
-        }
     }
-
 }

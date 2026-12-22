@@ -2,7 +2,7 @@
 
 @inject UserConfig userConfig
 
-<TaskListGrid TItem="PlanningTaskListRow" Table="Table" CssClass="planning-task-list" Items="Rows" Columns="columns"
+<TaskListGrid TItem="PlanningTaskListRow" Table="Table" Phase="Phase" CssClass="planning-task-list" Items="Rows" Columns="columns"
     HeaderButtons="HeaderButtons" RowClassSelector="RowClass" />
 
 @code {
@@ -10,6 +10,8 @@
 
     /// <summary>The displayed table; its title is the one of the approval task list view.</summary>
     [Parameter] public TaskListTable Table { get; set; }
+    /// <summary>The phase of the list view (planning, implementation or review); the user's layout is saved per phase.</summary>
+    [Parameter] public WorkflowPhases Phase { get; set; } = WorkflowPhases.planning;
     /// <summary>The rows of the table.</summary>
     [Parameter] public IReadOnlyList<PlanningTaskListRow> Rows { get; set; } = [];
     /// <summary>The visible columns in display order.</summary>

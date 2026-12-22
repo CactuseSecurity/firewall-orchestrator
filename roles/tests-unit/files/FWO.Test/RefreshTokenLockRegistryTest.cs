@@ -59,7 +59,7 @@ namespace FWO.Test
             Task<IDisposable?> waiter = RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), waitCancellation.Token);
             await waitCancellation.CancelAsync();
 
-            Assert.CatchAsync<OperationCanceledException>(async () => await waiter);
+            await Assert.CatchAsync<OperationCanceledException>(async () => await waiter);
             holder.Dispose();
             Assert.That(RefreshTokenLockRegistry.IsTracked(lockKey), Is.False);
         }

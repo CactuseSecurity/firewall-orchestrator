@@ -1526,7 +1526,7 @@ namespace FWO.Test
             Assert.That(apiConnection.Queries, Does.Contain(RuleQueries.getModelledRulesByRuleOwnerNameField));
             Assert.That(apiConnection.Queries, Does.Not.Contain(RuleQueries.getModelledRulesByManagementName));
             Assert.That(taskList, Has.Some.Matches<WfReqTask>(task =>
-                task.TaskType == WfTaskType.rule_delete.ToString()
+                task is not null && task.TaskType == WfTaskType.rule_delete.ToString()
                 && task.Title == "Delete Rule: FWOC5047"));
         }
 

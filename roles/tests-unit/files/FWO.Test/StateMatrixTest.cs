@@ -274,7 +274,7 @@ namespace FWO.Test
             await matrix.Init(apiConnection);
             matrix.GlobalMatrix[WorkflowPhases.request].Matrix[1] = [2];
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => matrix.Save(apiConnection));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => matrix.Save(apiConnection));
 
             Assert.That(exception?.Message, Does.Contain("uses 2 transition groups"));
             Assert.That(apiConnection.LastQuery, Is.EqualTo(RequestQueries.getActiveStateMatrixConfiguration));
@@ -452,11 +452,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void LoadActiveForAllTaskTypes_NeedsExactlyOneActiveConfiguration()
+        public async Task LoadActiveForAllTaskTypes_NeedsExactlyOneActiveConfiguration()
         {
             StateMatrixApiConnection apiConnection = new([]);
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await StateMatrixConfigurationRepository.LoadActiveForAllTaskTypes(apiConnection));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await StateMatrixConfigurationRepository.LoadActiveForAllTaskTypes(apiConnection));
         }
 
         [Test]

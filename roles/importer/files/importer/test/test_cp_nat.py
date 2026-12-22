@@ -212,7 +212,7 @@ class TestGetInitialNatRulebaseLink:
         """
         On a super manager (MDS), a gateway covered by a global policy has its local policy
         link marked is_initial=False (the global link is the RuleTreeBuilder entry point
-        instead - see define_initial_rulebase_links in fwcommon.py). The local link must still
+        instead - see define_initial_rulebase_links in cp_policy_layers.py). The local link must still
         be found here, since it identifies the gateway's own NAT rulebase.
         """
         gateway = {"uid": "gw-1"}

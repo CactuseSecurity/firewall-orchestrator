@@ -168,7 +168,7 @@ namespace FWO.Test
 
             await runner.DisposeAsync();
 
-            Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
+            await Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
         }
 
         [Test]
@@ -178,7 +178,7 @@ namespace FWO.Test
             runner.Start();
             runner.Dispose();
 
-            Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
+            await Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
             await Task.CompletedTask;
         }
 

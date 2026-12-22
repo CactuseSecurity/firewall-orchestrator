@@ -335,11 +335,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AskingForObjectsOfAnUnknownManagementIsRejected()
+        public async Task AskingForObjectsOfAnUnknownManagementIsRejected()
         {
             ReportAppRules report = CreateReport(new ModellingFilter());
 
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(ObjectQueryVariables(), ObjCategory.nobj, 2,
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(ObjectQueryVariables(), ObjCategory.nobj, 2,
                 new AppRulesApiConnection(OwnerServers()), _ => Task.CompletedTask));
         }
     }

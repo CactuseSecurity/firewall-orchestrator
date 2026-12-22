@@ -24,7 +24,7 @@ namespace FWO.Test
     internal class ServiceCancellationTest
     {
         [Test]
-        public void ExternalRequestSender_PreCanceledToken_DoesNotLockRequests()
+        public async Task ExternalRequestSender_PreCanceledToken_DoesNotLockRequests()
         {
             LockingExternalRequestApiConnection apiConnection = new(requestCount: 2);
             ExternalRequestSender sender = new(apiConnection, new SimulatedGlobalConfig());
@@ -32,12 +32,12 @@ namespace FWO.Test
             using CancellationTokenSource cancellationTokenSource = new();
             cancellationTokenSource.Cancel();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await sender.Run(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await sender.Run(cancellationTokenSource.Token));
             Assert.That(apiConnection.Queries, Is.Empty);
         }
 
         [Test]
-        public void ExternalRequestSender_CanceledAfterLocking_ReleasesAllLocks()
+        public async Task ExternalRequestSender_CanceledAfterLocking_ReleasesAllLocks()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             LockingExternalRequestApiConnection apiConnection = new(requestCount: 3)
@@ -47,7 +47,7 @@ namespace FWO.Test
             ExternalRequestSender sender = new(apiConnection, new SimulatedGlobalConfig());
             apiConnection.Queries.Clear();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await sender.Run(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await sender.Run(cancellationTokenSource.Token));
 
             Assert.That(apiConnection.Queries[0], Is.EqualTo(ExtRequestQueries.getAndLockOpenRequests));
             Assert.That(apiConnection.Queries.Skip(1), Is.All.EqualTo(ExtRequestQueries.updateExternalRequestLock));
@@ -55,18 +55,18 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AppDataImport_PreCanceledToken_StopsBeforeQuerying()
+        public async Task AppDataImport_PreCanceledToken_StopsBeforeQuerying()
         {
             RecordingApiConnection apiConnection = new();
             using AppDataImport import = new(apiConnection, new SimulatedGlobalConfig());
             apiConnection.Queries.Clear();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(CanceledToken()));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(CanceledToken()));
             Assert.That(apiConnection.Queries, Is.Empty);
         }
 
         [Test]
-        public void AppDataImport_CanceledDuringImport_DoesNotDeactivateMissingApps()
+        public async Task AppDataImport_CanceledDuringImport_DoesNotDeactivateMissingApps()
         {
             RecordingApiConnection apiConnection = new()
             {
@@ -85,14 +85,14 @@ namespace FWO.Test
             });
             MethodInfo importApps = typeof(AppDataImport).GetMethod("ImportApps", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await (Task)importApps.Invoke(import, ["apps.json", new OwnerChangeImportTracker(apiConnection), CanceledToken()])!);
             Assert.That(apiConnection.Queries, Does.Not.Contain(OwnerQueries.deactivateOwner));
         }
 
         [Test]
         [NonParallelizable]
-        public void AppDataImport_CanceledDuringFirstSource_StopsBeforeNextSourceAndDeactivation()
+        public async Task AppDataImport_CanceledDuringFirstSource_StopsBeforeNextSourceAndDeactivation()
         {
             string fwoHome = Path.Combine(Path.GetTempPath(), $"fwo-app-data-cancel-{Guid.NewGuid():N}");
             (object? Data, object? JwtPrivateKey, object? JwtPublicKey)? configSnapshot = null;
@@ -126,7 +126,7 @@ namespace FWO.Test
                 };
                 using AppDataImport import = new(apiConnection, globalConfig);
 
-                Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(cancellationTokenSource.Token));
+                await Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(cancellationTokenSource.Token));
 
                 Assert.Multiple(() =>
                 {
@@ -151,7 +151,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AdjustAppServerNames_PreCanceledToken_DoesNotRenameAppServers()
+        public async Task AdjustAppServerNames_PreCanceledToken_DoesNotRenameAppServers()
         {
             RecordingApiConnection apiConnection = new()
             {
@@ -163,34 +163,34 @@ namespace FWO.Test
             using UserConfig userConfig = UserConfig.ForGlobalSettings(new SimulatedGlobalConfig(), apiConnection);
             apiConnection.Queries.Clear();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await AppServerHelper.AdjustAppServerNames(apiConnection, userConfig, CanceledToken()));
             Assert.That(apiConnection.Queries, Is.EqualTo(new[] { ModellingQueries.getAllAppServers }));
         }
 
         [Test]
-        public void LogDataImport_PreCanceledToken_StopsBeforeQuerying()
+        public async Task LogDataImport_PreCanceledToken_StopsBeforeQuerying()
         {
             RecordingApiConnection apiConnection = new();
             LogDataImport import = new(apiConnection, new SimulatedGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(CanceledToken()));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(CanceledToken()));
             Assert.That(apiConnection.Queries, Is.Empty);
         }
 
         [Test]
-        public void RecertCheck_PreCanceledToken_StopsBeforeQuerying()
+        public async Task RecertCheck_PreCanceledToken_StopsBeforeQuerying()
         {
             RecordingApiConnection apiConnection = new();
             RecertCheck recertCheck = new(apiConnection, new SimulatedGlobalConfig(), new TokenLifetimeProvider());
             apiConnection.Queries.Clear();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await recertCheck.CheckRecertifications(CanceledToken()));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await recertCheck.CheckRecertifications(CanceledToken()));
             Assert.That(apiConnection.Queries, Is.Empty);
         }
 
         [Test]
-        public void OwnerActiveRuleCheck_CanceledAfterLoadingOwners_SendsNoNotifications()
+        public async Task OwnerActiveRuleCheck_CanceledAfterLoadingOwners_SendsNoNotifications()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             RecordingApiConnection apiConnection = new()
@@ -203,19 +203,19 @@ namespace FWO.Test
             };
             OwnerActiveRuleCheck check = new(apiConnection, new SimulatedGlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await check.CheckActiveRulesByScheduler(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await check.CheckActiveRulesByScheduler(cancellationTokenSource.Token));
             Assert.That(apiConnection.Queries, Is.EqualTo(new[] { OwnerQueries.getOwners }));
         }
 
         [Test]
-        public void ModellingVarianceAnalysis_PreCanceledToken_WritesNoConnectionStatus()
+        public async Task ModellingVarianceAnalysis_PreCanceledToken_WritesNoConnectionStatus()
         {
             RecordingApiConnection apiConnection = new();
             ModellingVarianceAnalysis varianceAnalysis = new(apiConnection, new ExtStateHandler(apiConnection), new SimulatedUserConfig(),
                 new FwoOwner { Id = 1, Name = "App1" }, DefaultInit.DoNothing);
             apiConnection.Queries.Clear();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await varianceAnalysis.AnalyseConnsForStatusAsync([new ModellingConnection { Id = 1 }], 0, CanceledToken()));
             Assert.That(apiConnection.Queries, Does.Not.Contain(ModellingQueries.updateConnectionProperties));
         }

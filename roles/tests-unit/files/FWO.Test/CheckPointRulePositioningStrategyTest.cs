@@ -591,6 +591,30 @@ internal class CheckPointRulePositioningStrategyTest
         AssertDownstream(fixture, graph: 1, matrix: 1, resolver: 1, selection: 1, execution: 0);
     }
 
+    [Test]
+    public async Task CalculateAsync_AppendsBlockDetailToTechnicalDiagnosticOnly()
+    {
+        const string detail = "Searched for section \"[DMZ] < [LAN]\" (NormalizedName) in layer \"DMZ\" with 3 sections.";
+        StrategyFixture fixture = new();
+        RecordingResultBlock block = new((_, _, _) => Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(
+            new PositioningBlockFailure<CheckPointBlockValue>(
+                PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind, detail)));
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(block);
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        PositioningBlockFailure<CheckPointBlockValue> expectedFailure =
+            new(PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind);
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Is.EqualTo(
+                $"recipe execution / {CheckPointSectionScopeBlock.kKind} / ScopeNotFound: " +
+                $"{expectedFailure.Diagnostic} {detail}"));
+            Assert.That(failure.Diagnostic, Does.Not.Contain("DMZ"));
+        });
+    }
+
     [TestCase(PositioningBlockFailureCategory.InvalidRecipe, RulePositioningFailureCategory.ConfigurationInvalid)]
     [TestCase(PositioningBlockFailureCategory.InvalidSnapshot, RulePositioningFailureCategory.CalculationFailed)]
     [TestCase(PositioningBlockFailureCategory.ScopeNotFound, RulePositioningFailureCategory.CalculationFailed)]

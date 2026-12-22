@@ -3,6 +3,7 @@ using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
+using FWO.Logging;
 using FWO.Services.RulePositioning.Blocks;
 
 namespace FWO.Services.RulePositioning.CheckPoint;
@@ -511,11 +512,20 @@ public sealed class CheckPointSectionScopeBlock : IPositioningBlock<CheckPointPo
         List<CheckPointSectionStructure> matches = parent.LayerStructure.Sections.Where(Matches).ToList();
         return Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(matches.Count switch
         {
-            0 => CheckPointBlockValidation.Failure(PositioningBlockFailureCategory.ScopeNotFound, Kind),
+            0 => CheckPointBlockValidation.Failure(
+                PositioningBlockFailureCategory.ScopeNotFound, Kind, SearchDetail(parent.LayerStructure)),
             1 => new PositioningBlockSuccess<CheckPointBlockValue>(
                 new CheckPointScopeValue(parent.LayerStructure, matches[0])),
-            _ => CheckPointBlockValidation.Failure(PositioningBlockFailureCategory.ScopeAmbiguous, Kind)
+            _ => CheckPointBlockValidation.Failure(
+                PositioningBlockFailureCategory.ScopeAmbiguous, Kind, SearchDetail(parent.LayerStructure))
         });
+    }
+
+    /// <summary>Names the searched section and the layer it was searched in, for the technical log.</summary>
+    private string SearchDetail(CheckPointLayerStructure layer)
+    {
+        return $"Searched for section {CheckPointBlockValidation.LogName(Selector.Value)} ({Selector.Mode}) " +
+            $"in layer {CheckPointBlockValidation.LogName(layer.Node.Name)} with {layer.Sections.Count} sections.";
     }
 
     /// <summary>
@@ -756,6 +766,8 @@ internal static class CheckPointBlockRoles
 /// <summary>Shared validation and failure construction for Check Point blocks.</summary>
 internal static class CheckPointBlockValidation
 {
+    private const int kMaxLoggedNameLength = 120;
+
     /// <summary>
     /// Verifies snapshot identity and the Phase 1 calculation inputs used by every block.
     /// </summary>
@@ -808,5 +820,26 @@ internal static class CheckPointBlockValidation
         string blockKind)
     {
         return new PositioningBlockFailure<CheckPointBlockValue>(category, blockKind);
+    }
+
+    /// <summary>Creates one block failure with a detail for the technical log.</summary>
+    internal static PositioningBlockFailure<CheckPointBlockValue> Failure(
+        PositioningBlockFailureCategory category,
+        string blockKind,
+        string detail)
+    {
+        return new PositioningBlockFailure<CheckPointBlockValue>(category, blockKind, detail);
+    }
+
+    /// <summary>
+    /// Quotes a policy name for the log, so that invisible characters (e.g. a non-breaking space) and repeated spaces,
+    /// which make a name differ from the expected one, are visible. Long names are shortened.
+    /// </summary>
+    internal static string LogName(string? name)
+    {
+        string value = name ?? "";
+        string shortened = value.Length <= kMaxLoggedNameLength ? value : value[..kMaxLoggedNameLength] + "...";
+        // the technical log collapses repeated spaces, so all but the first are escaped
+        return Log.Quote(shortened).Replace("  ", @" \u0020", StringComparison.Ordinal);
     }
 }

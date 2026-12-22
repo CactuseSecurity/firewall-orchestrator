@@ -41,15 +41,15 @@ internal class HarnessStoppableModelClientTest
     /// Verifies that no request is sent once the run was stopped.
     /// </summary>
     [Test]
-    public void Requests_AfterStop_AreNotSent()
+    public async Task Requests_AfterStop_AreNotSent()
     {
         ScriptedChatClient providerClient = new ScriptedChatClient().RespondWithText(kAnswer);
         using RunStop runStop = new(kLongGrace);
         using StoppableModelClient client = new(providerClient, runStop);
         runStop.RequestStop();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await client.GetResponseAsync(kQuestionMessages));
-        Assert.CatchAsync<OperationCanceledException>(async () => await client.GetStreamingResponseAsync(kQuestionMessages).ToChatResponseAsync());
+        await Assert.CatchAsync<OperationCanceledException>(async () => await client.GetResponseAsync(kQuestionMessages));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await client.GetStreamingResponseAsync(kQuestionMessages).ToChatResponseAsync());
         Assert.That(providerClient.ReceivedMessages, Is.Empty);
     }
 
@@ -68,14 +68,14 @@ internal class HarnessStoppableModelClientTest
         await answer.Started;
         runStop.RequestStop();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await request);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await request);
     }
 
     /// <summary>
     /// Verifies that a request whose answer the provider ended at the stop is discarded, as it is not complete.
     /// </summary>
     [Test]
-    public void Request_StoppedWhileTheProviderAnswers_IsDiscarded()
+    public async Task Request_StoppedWhileTheProviderAnswers_IsDiscarded()
     {
         using RunStop runStop = new(kLongGrace);
         ScriptedChatClient providerClient = new ScriptedChatClient().Respond((_, _, _) =>
@@ -85,7 +85,7 @@ internal class HarnessStoppableModelClientTest
         });
         using StoppableModelClient client = new(providerClient, runStop);
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await client.GetResponseAsync(kQuestionMessages));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await client.GetResponseAsync(kQuestionMessages));
     }
 
     /// <summary>

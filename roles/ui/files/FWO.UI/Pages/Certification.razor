@@ -284,17 +284,24 @@
     /// Shows the generated report, also the part fetched before the user stopped the generation.
     /// </summary>
     /// <param name="token">The token of the generation.</param>
-    /// <returns>True if the "no rules found" warning applies: the generation was not stopped and found no rules.</returns>
+    /// <returns>True if the "no rules found" warning applies: the generation neither failed nor was stopped and found no rules.</returns>
     private bool ApplyGeneratedReport(CancellationToken token)
     {
-        if (currentReport != null)
+        if (currentReport == null)
+        {
+            // the failed generation has already shown its error; the rules of the previous selection
+            // must neither stay on screen nor remain selectable for recertification
+            managementsReport = [];
+            selectedRules.Clear();
+        }
+        else
         {
             managementsReport = currentReport.ReportData.ManagementData;
         }
 
         postProcessReport();
         processing = false;
-        return !rulesFound && !token.IsCancellationRequested;
+        return currentReport != null && !rulesFound && !token.IsCancellationRequested;
     }
 
     private void CancelGeneration()

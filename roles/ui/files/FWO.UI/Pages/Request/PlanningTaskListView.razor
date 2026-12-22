@@ -123,7 +123,8 @@
             EditManagement = Editor.OpenManagement,
             EditDevice = Editor.OpenDevice,
             EditFreeText = Editor.OpenFreeText,
-            EditName = Editor.OpenName
+            EditName = Editor.OpenName,
+            IsImplementedAutomatically = WfHandler.IsReadOnlyAsImplementedAutomatically
         };
         return new PlanningTaskListRowBuilder(Context, userConfig, States, ImplLogic, implActions);
     }

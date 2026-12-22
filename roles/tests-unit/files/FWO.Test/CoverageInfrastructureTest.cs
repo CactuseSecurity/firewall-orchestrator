@@ -301,11 +301,11 @@ namespace FWO.Test
 
             Assert.That(tokenPair.AccessToken, Is.EqualTo(expectedTokenPair.AccessToken));
             server.EnqueueResponse("{}");
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await provider.CreateTokenPairAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await provider.CreateTokenPairAsync(CancellationToken.None));
 
             provider.Dispose();
 
-            Assert.ThrowsAsync<ObjectDisposedException>(async () => await provider.CreateTokenPairAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<ObjectDisposedException>(async () => await provider.CreateTokenPairAsync(CancellationToken.None));
         }
 
         private sealed class TestNotifier : FWImportChangesNotifierBase<AppServerImportEventArgs>

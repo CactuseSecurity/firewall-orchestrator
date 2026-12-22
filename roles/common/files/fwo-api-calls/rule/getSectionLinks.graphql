@@ -1,8 +1,11 @@
+# Links from a rulebase to a section below it. Check Point also links the rules after the placeholder of a global
+# policy below that placeholder, with a concatenated link (link type 4) that is no section link, so these links count
+# as well: otherwise a global rule after the placeholder would be traced to the placeholder instead of its layer.
 query getSectionLinks($managementId: Int!, $linkLimit: Int!) {
   sectionLinks: firewall_rulebase_link(
     limit: $linkLimit
     where: {
-      is_section: { _eq: true }
+      _or: [{ is_section: { _eq: true } }, { link_type: { _eq: 4 } }]
       removed: { _is_null: true }
       rulebase: { mgm_id: { _eq: $managementId } }
     }

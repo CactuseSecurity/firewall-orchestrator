@@ -110,5 +110,13 @@ namespace FWO.Ui.Services
             nameof(RequestAction.unchanged) => new(userConfig.GetText("unchanged"), "text-bg-secondary"),
             _ => new(userConfig.GetText("add_member"), "bg-success")
         };
+
+        /// <summary>
+        /// Badge of an implementation task the provisioning is writing itself, which is read-only meanwhile, see
+        /// WfHandler.IsReadOnlyAsImplementedAutomatically.
+        /// </summary>
+        /// <param name="userConfig">User configuration providing the text.</param>
+        public static TaskListBadge ImplementedAutomaticallyBadge(UserConfig userConfig) =>
+            new(userConfig.GetText("implemented_automatically"), "bg-info");
     }
 }

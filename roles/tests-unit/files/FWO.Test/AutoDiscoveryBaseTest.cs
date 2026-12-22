@@ -48,12 +48,12 @@ namespace FWO.Test
         [TestCase("CheckPoint")]
         [TestCase("Check Point")]
         [TestCase("Azure")]
-        public void Run_PropagatesCancellationForSupportedManagers(string type)
+        public async Task Run_PropagatesCancellationForSupportedManagers(string type)
         {
             AutoDiscoveryBase discovery = new(CreateSuper(type), new DiscoveryApi(), true);
             using CancellationTokenSource canceled = new();
             canceled.Cancel();
-            Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => discovery.Run(canceled.Token));
         }
 
         [Test]
@@ -110,20 +110,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetDeltas_ThrowsWhenStoredManagementLookupFails()
+        public async Task GetDeltas_ThrowsWhenStoredManagementLookupFails()
         {
             AutoDiscoveryBase discovery = new(CreateSuper(), new DiscoveryApi { FailManagementLookup = true }, true);
-            DiscoveryProcessingException? error = Assert.ThrowsAsync<DiscoveryProcessingException>(
+            DiscoveryProcessingException? error = await Assert.ThrowsAsync<DiscoveryProcessingException>(
                 () => discovery.GetDeltas([new Management { Name = "new" }]));
             Assert.That(error?.InnerException, Is.TypeOf<InvalidOperationException>());
         }
 
         [Test]
-        public void GetDeltas_PropagatesCanceledManagementLookup()
+        public async Task GetDeltas_PropagatesCanceledManagementLookup()
         {
             AutoDiscoveryBase discovery = new(CreateSuper(), new DiscoveryApi { CancelManagementLookup = true }, true);
 
-            OperationCanceledException? error = Assert.ThrowsAsync<OperationCanceledException>(() => discovery.GetDeltas([]));
+            OperationCanceledException? error = await Assert.ThrowsAsync<OperationCanceledException>(() => discovery.GetDeltas([]));
 
             Assert.That(error?.Message, Is.EqualTo("management lookup canceled"));
         }

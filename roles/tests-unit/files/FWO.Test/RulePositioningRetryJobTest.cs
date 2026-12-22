@@ -36,17 +36,17 @@ public class RulePositioningRetryJobTest
     }
 
     [Test]
-    public void Execute_ReportsAFailedRunAsJobFailure()
+    public async Task Execute_ReportsAFailedRunAsJobFailure()
     {
         JobApiConnection api = new() { AwaitingQueryFails = true };
         RulePositioningRetryJob job = new(api, new SimulatedGlobalConfig(), new WorkflowTicketLocks(),
             new RecordingRulePositioningWorkflowCaller());
 
-        Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
+        await Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
     }
 
     [Test]
-    public void Execute_EndsQuietlyWhenStopped()
+    public async Task Execute_EndsQuietlyWhenStopped()
     {
         JobApiConnection api = new();
         RulePositioningRetryJob job = new(api, new SimulatedGlobalConfig(), new WorkflowTicketLocks(),
@@ -54,7 +54,7 @@ public class RulePositioningRetryJobTest
         using CancellationTokenSource stop = new();
         stop.Cancel();
 
-        Assert.DoesNotThrowAsync(async () => await job.Execute(null!, stop.Token));
+        await Assert.DoesNotThrowAsync(async () => await job.Execute(null!, stop.Token));
     }
 
     [Test]

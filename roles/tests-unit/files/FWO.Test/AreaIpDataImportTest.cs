@@ -257,7 +257,7 @@ namespace FWO.Test
                 };
                 AreaIpDataImport import = new(apiConnection, globalConfig);
 
-                Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(cancellationTokenSource.Token));
+                await Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(cancellationTokenSource.Token));
                 Assert.That(apiConnection.Calls.Select(call => call.Query), Is.EqualTo(new[] { ModellingQueries.getAreas }));
             }
             finally
@@ -275,12 +275,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_PreCanceledToken_StopsBeforeReadingFiles()
+        public async Task Run_PreCanceledToken_StopsBeforeReadingFiles()
         {
             AreaIpDataImportTestApiConnection apiConnection = new();
             AreaIpDataImport import = new(apiConnection, new GlobalConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(new CancellationToken(canceled: true)));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await import.Run(new CancellationToken(canceled: true)));
             Assert.That(apiConnection.Calls, Is.Empty);
         }
 

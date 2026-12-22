@@ -171,6 +171,11 @@
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("state"))" Field="@(x => x.StateId)" Sortable="true" Filterable="false" >
                     <Template>
                         @(States.GetName(implTask.StateId))
+                        @if (WfHandler.IsReadOnlyAsImplementedAutomatically(implTask))
+                        {
+                            TaskListBadge badge = TaskListHelper.ImplementedAutomaticallyBadge(userConfig);
+                            <span class="badge @badge.CssClass ml-1" data-toggle="tooltip" title="@(userConfig.PureLine("C8000"))">@badge.Text</span>
+                        }
                     </Template>
                 </Column>
                 <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("implementer"))" Field="@(x => x.CurrentHandler)" Sortable="true" Filterable="true" >

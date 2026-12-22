@@ -296,6 +296,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Flow Network Object Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -431,6 +433,8 @@ else
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }
+            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow network object id={SelectedDuplicateGroup.FlowNwObjectId} " +
+                $"in management id={SelectedDuplicateGroup.ManagementId}: leading object id={selectedObject.Id}", userConfig.User.Name, userConfig.User.Dn);
             await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
@@ -576,7 +580,7 @@ else
             }
             int ownerManagementId = namingObjectManagements
                 .FirstOrDefault(management => (management.Objects ?? []).Any(nwObject => nwObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.NetworkObject, assignEntry.ObjectId, ownerManagementId, row);
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.NetworkObject, assignEntry.ObjectId, ownerManagementId, row, userConfig.User);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();
@@ -601,7 +605,7 @@ else
         try
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping, userConfig.User);
             if (leadingRename != null)
             {
                 await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
@@ -619,7 +623,7 @@ else
         try
         {
             FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.NetworkObject, row, mapping, userConfig.User);
             await RequestFlowSync(managementIds);
             await Refresh();
         }
@@ -733,6 +737,7 @@ else
             StateHasChanged();
 
             FlowNwObject targetObject = await InsertCustomFlowNwObject();
+            Log.WriteAudit(kAuditTitle, $"Added custom flow network object: {targetObject.Name} (id={targetObject.Id})", userConfig.User.Name, userConfig.User.Dn);
             List<FlowCustomObjectSelection<NetworkObject>> selectedManagements = [.. customObjectSelections.Where(selection => selection.Selected != null)];
             foreach (FlowCustomObjectSelection<NetworkObject> selection in selectedManagements)
             {
@@ -747,6 +752,7 @@ else
                 });
                 UpdateCustomObjectInCatalog(updatedObject);
             }
+            Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetObject.Id}: {string.Join(", ", selectedManagements.Select(selection => $"id={selection.Selected!.Id} of management id={selection.Management.Id}"))}", userConfig.User.Name, userConfig.User.Dn);
             await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;
@@ -798,6 +804,7 @@ else
                 name = EditFlowNwObject.Name.Trim(),
                 showInRequestModule = EditFlowNwObject.ShowInRequestModule
             });
+            Log.WriteAudit(kAuditTitle, $"Updated flow network object: {updatedObject.Name} (id={updatedObject.Id}, show in request module={updatedObject.ShowInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
             ReplaceFlowObjectInCatalog(updatedObject);
             EditNwObjectMode = false;
@@ -833,6 +840,7 @@ else
                     nwobjId = nwObject.Id,
                     showInRequestModule
                 });
+                Log.WriteAudit(kAuditTitle, $"Changed visibility of flow network object: {nwObject.Name} (id={nwObject.Id}, show in request module={showInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
                 ReplaceFlowObjectInCatalog(updatedObject);
             }

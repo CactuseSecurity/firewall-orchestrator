@@ -241,6 +241,8 @@
                     MatrixId = selectedMatrix.Id,
                     MatrixName = selectedMatrix.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.UiSettings
                 });
                 matrices.Remove(selectedMatrix);

@@ -35,7 +35,7 @@ namespace FWO.Config.Api.Data
         /// Additional HTTP headers sent to the AI provider as JSON array of objects with name and value, none if empty, see
         /// <see cref="AiSettings.CustomHeaders"/>.
         /// </summary>
-        [JsonProperty(AiSettings.kCustomHeadersKey), JsonPropertyName(AiSettings.kCustomHeadersKey)]
+        [JsonProperty(AiSettings.kCustomHeadersKey), JsonPropertyName(AiSettings.kCustomHeadersKey), SensitiveConfigData]
         public string AiCustomHeaders { get; set; } = AiCustomHeaderList.kNone;
 
         /// <summary>Context window of the AI model, see <see cref="AiSettings.ContextWindowTokens"/>.</summary>

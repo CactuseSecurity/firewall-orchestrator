@@ -122,7 +122,7 @@ else
             if (configData != null)
             {
                 PrepareConfigData();
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 initiatorKeysToAdd = [];
                 initiatorKeysToDelete = [];
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);

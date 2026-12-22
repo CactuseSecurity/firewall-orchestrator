@@ -159,7 +159,7 @@
             editableConfig.ModIntegrationStateMarker = string.IsNullOrWhiteSpace(stateMarker)
                 ? ModIntegrationStateConfig.DefaultMarker
                 : stateMarker.Trim();
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             await ConfigValueChanged.InvokeAsync(configValue);
             await ConfigMarkerChanged.InvokeAsync(editableConfig.ModIntegrationStateMarker);
             loadedConfigValue = configValue;

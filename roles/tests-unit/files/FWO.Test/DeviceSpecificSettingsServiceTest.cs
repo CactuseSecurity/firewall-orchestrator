@@ -135,6 +135,41 @@ internal class DeviceSpecificSettingsServiceTest
     }
 
     [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
+    public async Task Save_WritesTheChangedKeysAndTheActingUserToTheAuditLog()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = PersistedCheckPointChain(includeGateway: true);
+        DeviceSpecificSettingsService service = Service(api);
+        DeviceSpecificNode root = await service.LoadHierarchyAsync(DeviceSpecificSettingsDataTest.SampleManagements());
+        DeviceSpecificLevelForm form = await service.LoadFormAsync(Node(root, DeviceSpecificScopeType.Gateway, "200"));
+        DeviceSpecificFieldState state = State(form, DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate);
+        state.Override();
+        state.LocalValue = "audited @@SOURCE_ZONE@@";
+        UiUser actingUser = new() { Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal" };
+
+        TextWriter originalOut = Console.Out;
+        using StringWriter capturedOut = new();
+        Console.SetOut(capturedOut);
+        try
+        {
+            await service.SaveAsync(form, actingUser);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        string log = capturedOut.ToString();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log, Does.Contain("Audit - Device Specific Settings"));
+            Assert.That(log, Does.Contain($"set [{DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate.DatabaseKey}]"));
+            Assert.That(log, Does.Contain("by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+            Assert.That(log, Does.Not.Contain("audited @@SOURCE_ZONE@@"));
+        }
+    }
+
+    [Test]
     public async Task LoadForm_LocalOverride_KnowsTheValueItWouldInherit()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = PersistedCheckPointChain(includeGateway: false);

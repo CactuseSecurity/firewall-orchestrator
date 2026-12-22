@@ -449,6 +449,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getWorkflowVisibilityGroups, new List<WorkflowVisibilityGroup>());
             EditStateMatrixTransitionGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "editGroup", new StateMatrixTransitionGroup
             {
                 Id = groupId,
@@ -483,6 +484,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getWorkflowVisibilityGroups, new List<WorkflowVisibilityGroup>());
             EditStateMatrixTransitionGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "editGroup", new StateMatrixTransitionGroup
             {
                 Name = "Group",

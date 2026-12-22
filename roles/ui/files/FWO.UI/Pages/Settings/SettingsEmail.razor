@@ -130,7 +130,7 @@
                 editableConfig.EmailPassword = actEmailConnection.Password != null ? AesEnc.TryEncrypt(actEmailConnection.Password) : "";
                 editableConfig.EmailSenderAddress = actEmailConnection.SenderEmailAddress ?? "";
                 editableConfig.EmailCheckCertificates = actEmailConnection.CheckCertificates;
-                await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+                await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
         }

@@ -967,6 +967,7 @@ namespace FWO.Test
                 ]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "states", new List<WfState> { new() { Id = 5, Name = "Later" } });
             SetPrivateField(component, "actState", addedState);
             SetPrivateField(component, "AddStateMode", true);
@@ -1297,6 +1298,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1405,6 +1407,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1438,6 +1441,7 @@ namespace FWO.Test
                 Actions = [first, second, third]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1480,6 +1484,7 @@ namespace FWO.Test
                 Actions = [first, second, fourth, third]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1513,6 +1518,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1), StateAction(20, 2), StateAction(30, 3), StateAction(40, 4)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", draggedState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1554,6 +1560,7 @@ namespace FWO.Test
                 Actions = [StateAction(20, 1), StateAction(30, 2), StateAction(10, 3)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", editedState);
             SetPrivateField(component, "AddStateMode", false);
 

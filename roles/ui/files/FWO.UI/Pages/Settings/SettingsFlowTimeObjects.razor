@@ -275,6 +275,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Flow Time Object Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -409,6 +411,8 @@ else
                 });
                 UpdateCustomTimeObjectInCatalog(updatedTimeObject);
             }
+            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow time object id={SelectedDuplicateGroup.FlowTimeObjectId} " +
+                $"in management id={SelectedDuplicateGroup.ManagementId}: leading time object id={selectedTimeObject.Id}", userConfig.User.Name, userConfig.User.Dn);
             await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
@@ -445,6 +449,7 @@ else
                 name = EditFlowTimeObject.Name.Trim(),
                 showInRequestModule = EditFlowTimeObject.ShowInRequestModule
             });
+            Log.WriteAudit(kAuditTitle, $"Updated flow time object: {EditFlowTimeObject.Name.Trim()} (id={EditFlowTimeObject.Id}, show in request module={EditFlowTimeObject.ShowInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
             EditMode = false;
             await Refresh();
@@ -480,6 +485,7 @@ else
                     name = timeObject.Name,
                     showInRequestModule
                 });
+                Log.WriteAudit(kAuditTitle, $"Changed visibility of flow time object: {timeObject.Name} (id={timeObject.Id}, show in request module={showInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
                 ReplaceFlowTimeObjectInCatalog(updatedObject);
             }
 
@@ -668,7 +674,7 @@ else
             }
             int ownerManagementId = customTimeManagements
                 .FirstOrDefault(management => management.TimeObjects.Any(timeObject => timeObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row);
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row, userConfig.User);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();
@@ -693,7 +699,7 @@ else
         try
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping, userConfig.User);
             if (leadingRename != null)
             {
                 await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
@@ -711,7 +717,7 @@ else
         try
         {
             FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping, userConfig.User);
             await RequestFlowSync(managementIds);
             await Refresh();
         }
@@ -756,6 +762,7 @@ else
             StateHasChanged();
 
             long targetId = await InsertCustomFlowTimeObject();
+            Log.WriteAudit(kAuditTitle, $"Added custom flow time object: {newCustomObjectName.Trim()} (id={targetId})", userConfig.User.Name, userConfig.User.Dn);
             foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
             {
                 TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
@@ -766,6 +773,7 @@ else
                 });
                 UpdateCustomTimeObjectInCatalog(updatedTimeObject);
             }
+            Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetId}: {string.Join(", ", selectedManagements.Select(selection => $"id={selection.Selected!.Id} of management id={selection.Management.Id}"))}", userConfig.User.Name, userConfig.User.Dn);
             await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;

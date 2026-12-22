@@ -18,7 +18,7 @@ namespace FWO.Services.Logging
             switch (request.Family)
             {
                 case ChangeLogFamily.Manual:
-                    Log.WriteAudit(title, text);
+                    WriteAudit(title, text, request);
                     break;
                 case ChangeLogFamily.Import:
                     Log.WriteInfo(title, text);
@@ -29,6 +29,14 @@ namespace FWO.Services.Logging
             }
 
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Writes a manual change to the audit log, naming the acting user with login name and DN if known.
+        /// </summary>
+        private static void WriteAudit(string title, string text, ChangeLogRequest request)
+        {
+            Log.WriteAudit(title, text, request.UserName ?? "", request.UserDn ?? "");
         }
 
         public static Task LogMatrixChange(MatrixChangeLogRequest request)

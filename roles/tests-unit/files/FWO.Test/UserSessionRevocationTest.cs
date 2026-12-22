@@ -92,6 +92,29 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task RevokeSessions_NamesTheActingUserInTheAuditLog()
+        {
+            SessionRevocationApiConnection apiConnection = CreateApiConnection();
+            apiConnection.RevokedRows = 2;
+            UserSessionRevocation revocation = new(apiConnection, []);
+
+            TextWriter originalOut = Console.Out;
+            using StringWriter capturedOut = new();
+            Console.SetOut(capturedOut);
+            try
+            {
+                await revocation.RevokeSessions(kUserIds, kReason, new AuditActor("jdoe", "uid=jdoe,ou=users,dc=fworch,dc=internal"));
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+
+            Assert.That(capturedOut.ToString(), Does.Contain($"{kReason}: ended 2 session(s)").And.Contain("by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+        }
+
+        [Test]
         public async Task RevokeSessions_SendsNothingWithoutUsers()
         {
             SessionRevocationApiConnection apiConnection = CreateApiConnection();

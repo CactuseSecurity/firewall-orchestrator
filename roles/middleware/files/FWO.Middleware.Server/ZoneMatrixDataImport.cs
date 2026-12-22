@@ -22,7 +22,11 @@ namespace FWO.Middleware.Server
         private List<NetworkZone> ExistingZones = [];
         private readonly Dictionary<string, int> ZoneIds = [];
         private int MatrixId = 0;
+        private string importedMatrixName = "";
+        private bool matrixCreated;
+        private bool importSucceeded;
         private const string LogMessageTitle = "Import Network Zone Matrix Data";
+        private const string kAuditTitle = "Compliance Matrix Import";
         private const string LevelFile = "Import File";
         private const string LevelZone = "Zone";
         private const string PathFieldNameRoot = "path_to_root";
@@ -60,18 +64,41 @@ namespace FWO.Middleware.Server
         /// <summary>A device whose successor towards the root differs between two subnets.</summary>
         private sealed record RootPathConflict(string Gateway, string? ExpectedParent, string? FoundParent);
         /// <summary>
-        /// Run a single Network Zone Matrix Data Import with uploaded data
+        /// Run a single Network Zone Matrix Data Import with uploaded data. The start and the result of the import are
+        /// written to the audit log, naming the user who started it.
         /// </summary>
+        /// <param name="importFileName">Name of the uploaded file.</param>
+        /// <param name="importedData">Content of the uploaded file.</param>
+        /// <param name="userName">Login name of the user who started the import, from the caller's JWT.</param>
+        /// <param name="userDn">Distinguished name of the user who started the import, from the caller's JWT.</param>
+        /// <returns>The result message of the import.</returns>
         public async Task<string> Run(string importFileName, string importedData, string userName, string userDn)
         {
             importFile = importedData;
             Log.WriteAudit(
-                Title: $"Compliance Matrix Import",
+                Title: kAuditTitle,
                 Text: $"Run import from {importFileName}",
                 UserName: userName,
                 UserDN: userDn);
 
-            return await ImportSingleMatrix(importFileName);
+            string responseMessage = await ImportSingleMatrix(importFileName);
+            Log.WriteAudit(kAuditTitle, BuildResultAuditText(importFileName, responseMessage), userName, userDn);
+            return responseMessage;
+        }
+
+        /// <summary>
+        /// Describes the result of the import for the audit log: the created or updated matrix, or why the import failed.
+        /// </summary>
+        private string BuildResultAuditText(string importFileName, string responseMessage)
+        {
+            IEnumerable<string> messageLines = responseMessage.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.TrimEnd(';'));
+            string singleLineMessage = string.Join("; ", messageLines);
+            if (!importSucceeded)
+            {
+                return $"Import from {importFileName} failed: {singleLineMessage}";
+            }
+            return $"{(matrixCreated ? "Created" : "Updated")} matrix {importedMatrixName} (id={MatrixId}) from {importFileName}. {singleLineMessage}";
         }
 
         /// <summary>
@@ -83,10 +110,12 @@ namespace FWO.Middleware.Server
             try
             {
                 ImportNwZoneMatrixData importedZoneMatrixData = JsonSerializer.Deserialize<ImportNwZoneMatrixData>(importFile) ?? throw new JsonException("File could not be parsed.");
+                importedMatrixName = importedZoneMatrixData.Name;
                 DeviceNameResolver deviceLookup = await DeviceNameResolver.ConstructAsync(apiConnection);
                 CheckData(importedZoneMatrixData, deviceLookup, globalConfig);
                 (MatrixId, ExistingZones) = await GetExistingMatrixWithZones(importedZoneMatrixData.Name);
                 responseMessage = await ImportMatrix(importedZoneMatrixData, importFileName, deviceLookup);
+                importSucceeded = true;
             }
             catch (Exception exc)
             {
@@ -492,6 +521,7 @@ namespace FWO.Middleware.Server
             if (returnIds != null && returnIds.Length > 0)
             {
                 MatrixId = returnIds[0].InsertedId;
+                matrixCreated = true;
                 await ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
                 {
                     Family = ChangeLogFamily.Import,

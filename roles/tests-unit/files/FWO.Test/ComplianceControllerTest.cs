@@ -169,6 +169,43 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Post_NamesTheCallerOfTheJwtNotTheUserOfTheRequestBody()
+        {
+            ComplianceController controller = CreateComplianceControllerWithHttpContext(out DefaultHttpContext httpContext);
+            httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+            ], "jwt"));
+
+            TextWriter originalOut = Console.Out;
+            using StringWriter capturedOut = new();
+            Console.SetOut(capturedOut);
+            try
+            {
+                await controller.Post(new ImportMatrixParameters
+                {
+                    FileName = "matrix.json",
+                    Data = "not json",
+                    UserName = "someone-else",
+                    UserDn = "uid=someone-else,dc=fworch"
+                });
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+
+            string log = capturedOut.ToString();
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Run import from matrix.json by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+                Assert.That(log, Does.Not.Contain("someone-else"));
+            });
+        }
+
+        [Test]
         public async Task Get_ReturnsServerErrorInsteadOfAnEmptyReportWhenReportGenerationFails()
         {
             ComplianceController controller = CreateComplianceController();

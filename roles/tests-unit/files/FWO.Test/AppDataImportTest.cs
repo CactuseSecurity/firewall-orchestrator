@@ -491,6 +491,16 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ParseRolesWithImport_DropsRolesBeyondOwnerScope()
+        {
+            Dictionary<int, List<string>> parsed = AppDataImport.ParseRolesWithImport(
+                "{\"1\":[\"admin\",\"modeller\",\"auditor\"],\"2\":[\"reporter-viewall\",\"reporter\"]}");
+
+            Assert.That(parsed[1], Is.EqualTo(new List<string> { Roles.Modeller }));
+            Assert.That(parsed[2], Is.EqualTo(new List<string> { Roles.Reporter }));
+        }
+
+        [Test]
         public void ParseRolesWithImport_ReturnsEmptyForWhitespaceInput()
         {
             Dictionary<int, List<string>> parsed = InvokeParseRolesWithImport("   ");
@@ -981,6 +991,64 @@ namespace FWO.Test
             string? resolvedDn = await import.ResolveUserIdentifier("user-a");
 
             Assert.That(resolvedDn, Is.Null);
+        }
+
+        [Test]
+        public async Task ResolveImportedUserIdentifierToDn_ResolvesOnlyAUniqueExactMatch()
+        {
+            RecordingLdapClient uniqueClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(LdapTestSupport.CreateEntry("uid=user-a,ou=users,dc=example,dc=com"))
+            };
+            RecordingLdapClient ambiguousClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(
+                    LdapTestSupport.CreateEntry("uid=user-a,ou=users,dc=example,dc=com"),
+                    LdapTestSupport.CreateEntry("uid=user-a2,ou=users,dc=example,dc=com"))
+            };
+
+            string? uniqueDn = await CreateResolverWithDirectory(uniqueClient).ResolveUserIdentifier("user-a");
+            string? ambiguousDn = await CreateResolverWithDirectory(ambiguousClient).ResolveUserIdentifier("user-a");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(uniqueDn, Is.EqualTo("uid=user-a,ou=users,dc=example,dc=com"));
+                Assert.That(uniqueClient.SearchCalls.Single().Filter, Does.Contain("uid=user-a)").And.Not.Contain("*"));
+                Assert.That(ambiguousDn, Is.Null);
+            });
+        }
+
+        [TestCase("*")]
+        [TestCase("adm*")]
+        public async Task ResolveImportedResponsibleIdentifierToDn_RefusesWildcards(string identifier)
+        {
+            RecordingLdapClient client = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(LdapTestSupport.CreateEntry("uid=admin,ou=users,dc=example,dc=com"))
+            };
+            BaseResolverTestAppDataImport import = CreateResolverWithDirectory(client);
+
+            string? resolvedDn = await import.ResolveResponsibleIdentifier(identifier);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(resolvedDn, Is.Null);
+                Assert.That(client.SearchCalls, Is.Empty);
+            });
+        }
+
+        private static BaseResolverTestAppDataImport CreateResolverWithDirectory(RecordingLdapClient ldapClient)
+        {
+            BaseResolverTestAppDataImport import = new(new SimulatedApiConnection(), new GlobalConfig());
+            TestableLdap ldap = new(ldapClient)
+            {
+                Id = kDirectoryLdapId,
+                Type = (int)LdapType.OpenLdap,
+                UserSearchPath = "ou=users,dc=example,dc=com",
+                GroupSearchPath = "ou=groups,dc=example,dc=com"
+            };
+            SetConnectedLdaps(import, [ldap]);
+            return import;
         }
 
         [Test]

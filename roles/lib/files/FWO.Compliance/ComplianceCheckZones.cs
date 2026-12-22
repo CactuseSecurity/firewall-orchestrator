@@ -179,13 +179,16 @@ namespace FWO.Compliance
         /// <param name="inputData">Pairs of network objects and IP ranges.</param>
         /// <param name="networkZonesForCriterion">Zones configured for the criterion under test.</param>
         /// <param name="notAssessableObjects">Objects holding ranges that no zone of the criterion can cover.</param>
+        /// <param name="objectsWithIssue">Objects that no zone can stand for (e.g. "any"), with the reason; they are not mapped.</param>
         private List<(NetworkObject networkObject, List<NetworkZone> networkZones)> MapZonesToNetworkObjects(
             List<(NetworkObject networkObject, List<IPAddressRange> ipRanges)> inputData,
             List<NetworkZone> networkZonesForCriterion,
-            out List<NetworkObject> notAssessableObjects)
+            out List<NetworkObject> notAssessableObjects,
+            out List<(NetworkObject networkObject, AssessabilityIssue issue)> objectsWithIssue)
         {
             List<(NetworkObject networkObject, List<NetworkZone> networkZones)> map = [];
             notAssessableObjects = [];
+            objectsWithIssue = [];
 
             foreach ((NetworkObject networkObject, List<IPAddressRange> ipRanges) dataItem in inputData)
             {
@@ -202,8 +205,10 @@ namespace FWO.Compliance
                 }
                 else if (dataItem.ipRanges.Count > 0)
                 {
-                    if (TryGetAssessabilityIssue(dataItem.networkObject) != null)
+                    AssessabilityIssue? assessabilityIssue = TryGetAssessabilityIssue(dataItem.networkObject);
+                    if (assessabilityIssue != null)
                     {
+                        objectsWithIssue.Add((dataItem.networkObject, assessabilityIssue.Value));
                         continue;
                     }
 

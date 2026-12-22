@@ -164,8 +164,10 @@ public sealed class UiLoginLogoutTest
     {
         GlobalConfig globalConfig = new();
         UserConfig userConfig = UserConfig.ForTextOnly(globalConfig, registerOnChangeHandler: false);
-        using BunitContext context = CreateContext(globalConfig, userConfig, out MockMiddlewareClient middlewareClient, out _);
+        using BunitContext context = CreateContext(globalConfig, userConfig, out MockMiddlewareClient middlewareClient, out TokenService tokenService);
         Login component = context.Render<Login>().Instance;
+        // the login stores the token pair of the new session before it asks for the required password change
+        await tokenService.SetTokenPair(new TokenPair { AccessToken = "access", RefreshToken = "login-session-token" });
         SetPrivateField(component, "showPasswordChangeForm", true);
         SetPrivateField(component, "oldPassword", "OldPassword123!");
         SetPrivateField(component, "newPassword1", "NewPassword123!");
@@ -176,6 +178,7 @@ public sealed class UiLoginLogoutTest
         Assert.Multiple(() =>
         {
             Assert.That(middlewareClient.ChangePasswordCallCount, Is.EqualTo(1));
+            Assert.That(middlewareClient.LastChangePasswordRequest?.CurrentRefreshToken, Is.EqualTo("login-session-token"));
             Assert.That(GetPrivateField<bool>(component, "showPasswordChangeForm"), Is.False);
             Assert.That(GetPrivateField<bool>(component, "passwordChangeInProgress"), Is.False);
         });
@@ -365,6 +368,7 @@ public sealed class UiLoginLogoutTest
         AuthStateProvider authStateProvider = new(tokenService, new EventMediator(), navigationManager);
 
         context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+        context.Services.AddSingleton(tokenService);
         context.Services.AddSingleton<AuthenticationStateProvider>(authStateProvider);
         context.Services.AddSingleton<ApiConnection>(apiConnection ?? new MockApiConnection());
         context.Services.AddSingleton(globalConfig);

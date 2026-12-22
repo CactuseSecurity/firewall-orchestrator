@@ -123,6 +123,8 @@ public class ComplianceZoneController(DesignatedZoneMatrixService designatedZone
     /// <param name="request">The object tree to resolve.</param>
     [HttpPost("resolveZonesForObjects")]
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     [ProducesResponseType(typeof(List<ComplianceDesignatedZoneResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

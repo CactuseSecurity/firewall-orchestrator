@@ -2,6 +2,15 @@ from __future__ import annotations
 
 import re
 
+from fw_modules.ciscoasa9.asa_acl_parser import (
+    MAX_PORT,
+    MIN_PORT,
+    AsaConfigParseError,
+    is_icmp_type,
+    is_known_port,
+    port_as_number,
+)
+from fw_modules.ciscoasa9.asa_maps import protocol_map
 from fw_modules.ciscoasa9.asa_models import (
     AsaNetworkObject,
     AsaNetworkObjectGroup,
@@ -18,6 +27,9 @@ from fw_modules.ciscoasa9.asa_models import (
     PolicyMap,
 )
 from fwo_log import FWOLogger
+
+MAX_IP_PROTOCOL_NUMBER = 255
+DESCRIPTION_PREFIX = "description "
 
 
 def clean_numbered_lines(text: str) -> list[tuple[int, str]]:
@@ -56,7 +68,7 @@ def consume_block(lines: list[str], start_idx: int) -> tuple[list[str], int]:
 
 def _find_description(blocks: list[str]) -> str | None:
     """Helper to find description line in a block."""
-    return _find_line_with_prefix(list(blocks), "description ")
+    return _find_line_with_prefix(list(blocks), DESCRIPTION_PREFIX)
 
 
 def _find_line_with_prefix(block: list[str], prefix: str, only_first: bool = False) -> str | None:
@@ -97,7 +109,7 @@ def parse_interface_block(block: list[str]) -> Interface:
     sec = _find_line_with_prefix(blocks, "security-level ", only_first=True)
     sec = int(sec) if sec is not None else 0
     ip, mask = _parse_interface_block_find_ip_address(blocks, "ip address ")
-    desc = _find_line_with_prefix(blocks, "description ")
+    desc = _find_line_with_prefix(blocks, DESCRIPTION_PREFIX)
     # All non-consumed lines remain in blocks as additional
 
     # Defaults for missing bits
@@ -224,6 +236,7 @@ def parse_network_object_group_block(block: list[str]) -> AsaNetworkObjectGroup:
         mhostv6 = re.match(r"^network-object\s+host\s+(\S+)$", s, re.IGNORECASE)  # e.g. 2001:db8:abcd::1
         msub = re.match(r"^network-object\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)$", s, re.IGNORECASE)
         msubv6 = re.match(r"^network-object\s+(\S+)$", s, re.IGNORECASE)  # e.g. 2001:db8:abcd::/40 or 2001::/12
+        mname_sub = re.match(r"^network-object\s+(\S+)\s+(\d+\.\d+\.\d+\.\d+)$", s, re.IGNORECASE)  # name alias
         mgroup = re.match(r"^group-object\s+(\S+)$", s, re.IGNORECASE)
 
         if mobj:
@@ -242,11 +255,36 @@ def parse_network_object_group_block(block: list[str]) -> AsaNetworkObjectGroup:
         elif msubv6:
             ip = msubv6.group(1)
             members.append(AsaNetworkObjectGroupMember(kind="subnetv6", value=ip))
+        elif mname_sub:
+            members.append(
+                AsaNetworkObjectGroupMember(kind="subnet", value=mname_sub.group(1), mask=mname_sub.group(2))
+            )
         elif mgroup:
             ref = mgroup.group(1)
             members.append(AsaNetworkObjectGroupMember(kind="object-group", value=ref))
+        elif not _is_description(s):
+            raise unsupported_group_member("network", grp_name, s)
 
     return AsaNetworkObjectGroup(name=grp_name, objects=members, description=desc)
+
+
+def _is_description(line: str) -> bool:
+    return line.lower().startswith(DESCRIPTION_PREFIX)
+
+
+def unsupported_group_member(group_kind: str, group_name: str, line: str) -> AsaConfigParseError:
+    """
+    Return the error for a group member line the importer does not understand.
+
+    Dropping the member would import a group narrower than the firewall's, so the import stops instead.
+    """
+    return AsaConfigParseError(f"unsupported member of {group_kind} object-group '{group_name}'", line=line)
+
+
+def _reject_unconsumed_lines(remaining_lines: list[str], group_kind: str, group_name: str) -> None:
+    for line in remaining_lines:
+        if not _is_description(line.strip()):
+            raise unsupported_group_member(group_kind, group_name, line.strip())
 
 
 def parse_service_object_block(block: list[str]) -> AsaServiceObject | None:
@@ -255,6 +293,7 @@ def parse_service_object_block(block: list[str]) -> AsaServiceObject | None:
     protocol = None
     eq = None
     prange = None
+    icmp_type = None
     desc = _find_description(block[1:])
 
     for b in block[1:]:
@@ -262,7 +301,7 @@ def parse_service_object_block(block: list[str]) -> AsaServiceObject | None:
         # e.g., "service tcp destination eq 1234"
         meq = re.match(r"^service\s+(tcp|udp|ip)\s+destination\s+eq\s+(\S+)$", s, re.IGNORECASE)
         mrange = re.match(r"^service\s+(tcp|udp|ip)\s+destination\s+range\s+(\S+)\s+(\S+)$", s, re.IGNORECASE)
-        micmp = re.match(r"^service\s+icmp.*$", s, re.IGNORECASE)
+        micmp = re.match(r"^service\s+(icmp6?)(?:\s+(.+))?$", s, re.IGNORECASE)
         msvc = re.match(r"^service\s+(\S+)$", s, re.IGNORECASE)
 
         if meq:
@@ -272,15 +311,18 @@ def parse_service_object_block(block: list[str]) -> AsaServiceObject | None:
             protocol = mrange.group(1).lower()
             prange = (mrange.group(2), mrange.group(3))
         elif micmp:
-            protocol = "icmp"
+            protocol = micmp.group(1).lower()
+            icmp_type = micmp.group(2)
         elif msvc:
             protocol = msvc.group(1).lower()
 
-    if protocol is None or protocol not in ("tcp", "udp", "ip", "icmp", "gre"):
+    if protocol is None or protocol not in ("tcp", "udp", "ip", "icmp", "icmp6", "gre"):
         FWOLogger.warning(f"Unsupported or missing protocol {protocol} in service object {name}")
         return None  # unsupported protocol
 
-    return AsaServiceObject(name=name, protocol=protocol, dst_port_eq=eq, dst_port_range=prange, description=desc)
+    return AsaServiceObject(
+        name=name, protocol=protocol, icmp_type=icmp_type, dst_port_eq=eq, dst_port_range=prange, description=desc
+    )
 
 
 def _convert_ports_to_dicts(
@@ -315,11 +357,11 @@ def _consume_port_objects(
     for b in list(service_group_block):
         s = b.strip()
         mport_eq = re.match(r"^port-object\s+eq\s+(\S+)$", s, re.IGNORECASE)
-        mport_range = re.match(r"^port-object\s+range\s+(\d+)\s+(\d+)$", s, re.IGNORECASE)
+        mport_range = re.match(r"^port-object\s+range\s+(\S+)\s+(\S+)$", s, re.IGNORECASE)
 
-        if mport_eq:
+        if mport_eq and is_known_port(mport_eq.group(1)):
             ports_eq.append((proto_mode, mport_eq.group(1)))
-        elif mport_range:
+        elif mport_range and is_known_port(mport_range.group(1)) and is_known_port(mport_range.group(2)):
             ports_range.append((proto_mode, (mport_range.group(1), mport_range.group(2))))
         else:
             continue
@@ -337,25 +379,66 @@ def _consume_service_definitions(
     protocols: list[str] = []  # list of fully enabled protocols
 
     for b in list(service_group_block):
-        s = b.strip()
-        mproto = re.match(r"^service-object\s+(tcp|udp|icmp|tcp-udp)$", s, re.IGNORECASE)
-        msvc_eq = re.match(
-            r"^service-object\s+(tcp|udp|icmp|tcp-udp)\s+(?:destination\s+)?eq\s+(\S+)$", s, re.IGNORECASE
-        )
-        msvc_range = re.match(
-            r"^service-object\s+(tcp|udp|icmp|tcp-udp)\s+(?:destination\s+)?range\s+(\S+)\s+(\S+)$", s, re.IGNORECASE
-        )
-        if mproto:
-            protocols.append(mproto.group(1).lower())
-        elif msvc_eq:
-            ports_eq.append((msvc_eq.group(1).lower(), msvc_eq.group(2)))
-        elif msvc_range:
-            ports_range.append((msvc_range.group(1).lower(), (msvc_range.group(2), msvc_range.group(3))))
-        else:
+        definition = _parse_service_definition(b.strip())
+        if definition is None:
             continue
+        kind, protocol, ports = definition
+        if kind == "protocol":
+            protocols.extend(protocol.split("-") if protocol == "tcp-udp" else [protocol])
+        elif kind == "eq":
+            ports_eq.append((protocol, ports[0]))
+        else:
+            ports_range.append((protocol, ports))
         service_group_block.remove(b)
 
     return ports_eq, ports_range, protocols
+
+
+def _parse_service_definition(line: str) -> tuple[str, str, tuple[str, str]] | None:
+    """
+    Parse a 'service-object' definition; returns (kind, protocol, ports) or None if it is not a supported form.
+
+    kind is "protocol" (all of the protocol), "eq" (ports[0] is the port or icmp type) or "range" (ports).
+    """
+    mproto = re.match(r"^service-object\s+(\S+)$", line, re.IGNORECASE)
+    if mproto and _is_service_protocol(mproto.group(1).lower()):
+        return "protocol", mproto.group(1).lower(), ("", "")
+    micmp = re.match(r"^service-object\s+(icmp6?)\s+(\S+)$", line, re.IGNORECASE)
+    if micmp and is_icmp_type(micmp.group(2)):
+        return "eq", micmp.group(1).lower(), (micmp.group(2), micmp.group(2))
+    mport = re.match(
+        r"^service-object\s+(tcp|udp|tcp-udp|sctp)\s+(?:destination\s+)?(eq|lt|gt|range)\s+(\S+)(?:\s+(\S+))?$",
+        line,
+        re.IGNORECASE,
+    )
+    if mport is None:
+        return None
+    return _service_port_definition(mport.group(1).lower(), mport.group(2).lower(), mport.group(3), mport.group(4))
+
+
+def _is_service_protocol(protocol: str) -> bool:
+    return (
+        protocol in ("ip", "tcp-udp")
+        or protocol in protocol_map
+        or (protocol.isdigit() and int(protocol) <= MAX_IP_PROTOCOL_NUMBER)
+    )
+
+
+def _service_port_definition(
+    protocol: str, operator: str, port: str, port_end: str | None
+) -> tuple[str, str, tuple[str, str]] | None:
+    if not is_known_port(port) or (port_end is not None and (operator != "range" or not is_known_port(port_end))):
+        return None
+    if operator == "eq":
+        return "eq", protocol, (port, port)
+    if operator == "range":
+        return None if port_end is None else ("range", protocol, (port, port_end))
+    number = port_as_number(port)
+    if operator == "lt" and number > MIN_PORT:
+        return "range", protocol, (str(MIN_PORT), str(number - 1))
+    if operator == "gt" and number < MAX_PORT:
+        return "range", protocol, (str(number + 1), str(MAX_PORT))
+    return None
 
 
 def _consume_service_references(service_group_block: list[str]) -> list[str]:
@@ -400,11 +483,13 @@ def parse_service_object_group_block(block: list[str]) -> AsaServiceObjectGroup:
     nested_refs: list[str] = []
     protocols: list[str] = []
 
+    remaining_lines = block[1:]
     if proto_mode:
-        ports_eq, ports_range = _consume_port_objects(block[1:], proto_mode)
+        ports_eq, ports_range = _consume_port_objects(remaining_lines, proto_mode)
     else:
-        ports_eq, ports_range, protocols = _consume_service_definitions(block[1:])
-    nested_refs = _consume_service_references(block[1:])
+        ports_eq, ports_range, protocols = _consume_service_definitions(remaining_lines)
+    nested_refs = _consume_service_references(remaining_lines)
+    _reject_unconsumed_lines(remaining_lines, "service", name)
 
     # Convert port lists to dictionaries using helper function
     ports_eq_dict, ports_range_dict = _convert_ports_to_dicts(ports_eq, ports_range)
@@ -529,6 +614,8 @@ def parse_protocol_object_group_block(block: list[str]) -> AsaProtocolGroup:
 
         if mproto:
             protocols.append(mproto.group(1))
+        elif not _is_description(s):
+            raise unsupported_group_member("protocol", name, s)
 
     return AsaProtocolGroup(name=name, protocols=protocols, description=desc)
 
@@ -541,8 +628,10 @@ def parse_icmp_object_group_block(block: list[str]) -> AsaServiceObjectGroup:
     for b in block[1:]:
         s = b.strip()
         mobj = re.match(r"^icmp-object\s+(\S+)$", s, re.IGNORECASE)
-        if mobj:
+        if mobj and is_icmp_type(mobj.group(1)):
             objects.append(mobj.group(1))
+        elif not _is_description(s):
+            raise unsupported_group_member("icmp-type", grp_name, s)
 
     return AsaServiceObjectGroup(
         name=grp_name,

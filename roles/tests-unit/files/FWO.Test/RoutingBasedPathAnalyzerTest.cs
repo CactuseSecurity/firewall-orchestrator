@@ -52,6 +52,44 @@ internal class RoutingBasedPathAnalyzerTest
         });
     }
 
+    /// <summary>Verifies repeated addresses are analysed once per distinct pair.</summary>
+    [Test]
+    public async Task GetAllDevices_RepeatedAddresses_AreAnalysedOnce()
+    {
+        PathApiConn apiConnection = new();
+        List<WfReqElement> elements =
+        [
+            Element(ElemFieldType.source, "10.1.0.1"),
+            Element(ElemFieldType.source, "10.1.0.1"),
+            Element(ElemFieldType.destination, "10.2.0.1"),
+            Element(ElemFieldType.destination, "10.2.0.1")
+        ];
+
+        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+
+        Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(kSinglePair));
+    }
+
+    /// <summary>Verifies more distinct pairs than the maximum are refused without a single path query.</summary>
+    [Test]
+    public async Task GetAllDevices_TooManyPairs_AreNotAnalysed()
+    {
+        PathApiConn apiConnection = new();
+        List<WfReqElement> elements = [Element(ElemFieldType.destination, "10.2.0.1"), Element(ElemFieldType.destination, "10.2.0.2")];
+        for (int index = 0; index <= RoutingBasedPathAnalyzer.kMaxPathPairs / 2; index++)
+        {
+            elements.Add(Element(ElemFieldType.source, $"10.1.{index / 250}.{index % 250 + 1}"));
+        }
+
+        List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(devices, Is.Empty);
+            Assert.That(apiConnection.Queries, Is.Empty);
+        });
+    }
+
     /// <summary>Verifies a device on several paths is returned once, in the order it was first found.</summary>
     [Test]
     public async Task GetAllDevices_DeviceOnSeveralPaths_IsReturnedOnce()

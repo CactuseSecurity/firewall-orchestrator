@@ -113,15 +113,13 @@
 
 # Derived from the listener URLs themselves rather than a restated host/port matrix,
 # so a host without an IPv6 loopback is not asked to answer on [::1].
-- name: Internal LDAP must accept every configured loopback listener
+- name: Internal LDAP must accept every configured listener
   wait_for:
     host: "{{ item | regex_replace('^ldaps?://\\[?([^]/]+)\\]?/$', '\\1') }}"
     port: "{{ openldap_tls_listener_port if item.startswith('ldaps://') else openldap_plain_listener_port }}"
     timeout: 5
   loop: "{{ openldap_server_services | split }}"
-  when:
-    - "'middlewareserver' in group_names"
-    - not (distributed_install | default(false) | bool)
+  when: "'middlewareserver' in group_names"
 
 - name: Verify the Hasura listener configuration
   command:

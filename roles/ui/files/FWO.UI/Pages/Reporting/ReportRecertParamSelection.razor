@@ -44,6 +44,7 @@ else
     private List<FwoOwner> ownerList = [];
     private FwoOwner? selectedOwner;
     private bool ownerSet = false;
+    private bool restrictedToOwnOwners = false;
     private RecertFilter? previousRecertFilter;
     private const int AllId = -1;
     private const int UnselectedId = -2;
@@ -115,6 +116,8 @@ else
             }
             else
             {
+                // an empty owner list means "all owners" in the report query, so "all" stands for the own owners
+                restrictedToOwnOwners = true;
                 List<int> readableOwnerIds = userConfig.User.Ownerships
                     .Concat(userConfig.User.RecertOwnerships)
                     .Distinct()
@@ -198,6 +201,15 @@ else
         if (ownerList.Count > 0)
         {
             selectedOwner = ownerList[0];
+            if (restrictedToOwnOwners && selectedOwner.Id == AllId)
+            {
+                RecertFilter.RecertOwnerList = [.. ownerList.Select(o => o.Id).Where(id => id >= 0)];
+            }
+        }
+        else if (restrictedToOwnOwners)
+        {
+            // no own owners: an id no owner has, as an empty list would select all owners
+            RecertFilter.RecertOwnerList = [UnselectedId];
         }
     }
 

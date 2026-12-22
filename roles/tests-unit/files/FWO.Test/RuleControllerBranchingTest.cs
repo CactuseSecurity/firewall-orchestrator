@@ -98,6 +98,33 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task GetRulesByFilter_IpFilterLoadsRuleDetailsInChunksAndStopsWhenThePageIsFull()
+        {
+            BranchingApiConnection apiConnection = new(includeGroupRule: false) { AdditionalMatchingRuleCount = 1200 };
+            RuleController controller = CreateController(apiConnection, "req-ip-chunks");
+
+            ActionResult<RulesByFilterResponse> actionResult = await controller.GetRulesByFilter(
+                new RulesByFilterRequest
+                {
+                    RequestContext = new RequestContext { UserName = "debug", UserID = "42" },
+                    Query = new RulesByFilterQuery
+                    {
+                        IpAddress = "10.1.2.3",
+                        Filter = new RuleFilter { Action = "any", MinPrefixLength = 16, InField = "source" }
+                    },
+                    Options = new RulesByFilterOptions { Limit = 10, Offset = 5 }
+                }, "req-ip-chunks");
+
+            RulesByFilterResponse response = ExtractResponse(actionResult);
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Result.Count, Is.EqualTo(10));
+                Assert.That(apiConnection.IpFilterCandidateQueryCount, Is.EqualTo(1));
+                Assert.That(apiConnection.IpFilterDetailChunkSizes, Is.EqualTo((List<int>)[500]));
+            });
+        }
+
+        [Test]
         public async Task GetRulesByFilter_RuleUidOnlyReturnsDetailsAndIgnoresIpFilter()
         {
             BranchingApiConnection apiConnection = new();
@@ -874,53 +901,82 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)ruleIds);
                 }
 
+                if (typeof(QueryResponseType) == typeof(List<RuleOwnerItem>) && query == RuleQueries.getRuleIdsByAction)
+                {
+                    IpFilterCandidateQueryCount++;
+                    List<RuleOwnerItem> candidateIds = [.. IpFilterRules().Select(rule => new RuleOwnerItem { RuleId = rule.Id })];
+                    return Task.FromResult((QueryResponseType)(object)candidateIds);
+                }
+
                 if (typeof(QueryResponseType) == typeof(List<Rule>) && query == RuleQueries.getRuleDetailsById)
                 {
-                    if (HasVariable(variables, "rule_ids"))
+                    if (HasVariable(variables, "rule_action"))
                     {
-                        LastDetailRuleIds = GetLongListVariable(variables, "rule_ids");
-                        List<Rule> details = LastDetailRuleIds
-                            .Select(BuildRuleForId)
-                            .OrderByDescending(rule => rule.Id)
-                            .ToList();
-                        return Task.FromResult((QueryResponseType)(object)details);
+                        List<long> chunkIds = GetLongListVariable(variables, "rule_ids");
+                        IpFilterDetailChunkSizes.Add(chunkIds.Count);
+                        List<Rule> chunkRules = [.. IpFilterRules().Where(rule => chunkIds.Contains(rule.Id)).OrderByDescending(rule => rule.Id)];
+                        return Task.FromResult((QueryResponseType)(object)chunkRules);
                     }
 
-                    List<Rule> rules =
-                    [
-                        BuildMatchingRule(101),
-                        BuildNonMatchingRule(202)
-                    ];
-
-                    if (_includeGroupRule)
-                    {
-                        rules.Add(BuildGroupRule(303));
-                    }
-
-                    if (_includeDestinationRule)
-                    {
-                        rules.Add(BuildDestinationRule(404));
-                    }
-
-                    if (_includeBroadDestinationRule)
-                    {
-                        rules.Add(BuildSourceMatchWithBroadDestinationRule(505));
-                    }
-
-                    if (_includeBroadSourceRule)
-                    {
-                        rules.Add(BuildDestinationMatchWithBroadSourceRule(606));
-                    }
-
-                    if (_includeAnyRule)
-                    {
-                        rules.Add(BuildAnySourceRule(707));
-                    }
-
-                    return Task.FromResult((QueryResponseType)(object)rules);
+                    LastDetailRuleIds = GetLongListVariable(variables, "rule_ids");
+                    List<Rule> details = LastDetailRuleIds
+                        .Select(BuildRuleForId)
+                        .OrderByDescending(rule => rule.Id)
+                        .ToList();
+                    return Task.FromResult((QueryResponseType)(object)details);
                 }
 
                 throw new NotImplementedException($"Unexpected query: {query}");
+            }
+
+            /// <summary>Number of candidate id queries of the ip filter path.</summary>
+            public int IpFilterCandidateQueryCount { get; private set; }
+
+            /// <summary>Sizes of the rule detail chunks loaded by the ip filter path.</summary>
+            public List<int> IpFilterDetailChunkSizes { get; } = [];
+
+            /// <summary>Additional plain matching rules, to fill several detail chunks.</summary>
+            public int AdditionalMatchingRuleCount { get; set; }
+
+            private List<Rule> IpFilterRules()
+            {
+                List<Rule> rules =
+                [
+                    BuildMatchingRule(101),
+                        BuildNonMatchingRule(202)
+                ];
+
+                if (_includeGroupRule)
+                {
+                    rules.Add(BuildGroupRule(303));
+                }
+
+                if (_includeDestinationRule)
+                {
+                    rules.Add(BuildDestinationRule(404));
+                }
+
+                if (_includeBroadDestinationRule)
+                {
+                    rules.Add(BuildSourceMatchWithBroadDestinationRule(505));
+                }
+
+                if (_includeBroadSourceRule)
+                {
+                    rules.Add(BuildDestinationMatchWithBroadSourceRule(606));
+                }
+
+                if (_includeAnyRule)
+                {
+                    rules.Add(BuildAnySourceRule(707));
+                }
+
+                for (int index = 0; index < AdditionalMatchingRuleCount; index++)
+                {
+                    rules.Add(BuildMatchingRule(10000 + index));
+                }
+
+                return rules;
             }
 
             public override Task<ApiResponse<QueryResponseType>> SendQuerySafeAsync<QueryResponseType>(

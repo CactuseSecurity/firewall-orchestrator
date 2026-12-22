@@ -16,5 +16,23 @@ namespace FWO.Data.Middleware
 
         [JsonPropertyName("created_at"), JsonProperty("created_at")]
         public DateTime CreatedAt { get; set; }
+
+        /// <summary>
+        /// Login time of the session the token belongs to, kept by every rotation; null for tokens issued before it
+        /// was recorded.
+        /// </summary>
+        [JsonPropertyName("session_started_at"), JsonProperty("session_started_at")]
+        public DateTime? SessionStartedAt { get; set; }
+
+        /// <summary>
+        /// Time the token was consumed by a rotation; null if it was not (yet) rotated.
+        /// </summary>
+        [JsonPropertyName("rotated_at"), JsonProperty("rotated_at")]
+        public DateTime? RotatedAt { get; set; }
+
+        /// <summary>
+        /// Start of the session of the token: its recorded login time, for older tokens their own creation time.
+        /// </summary>
+        public DateTime SessionStart => SessionStartedAt ?? CreatedAt;
     }
 }

@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
@@ -29,6 +30,12 @@ namespace FWO.Middleware.Server.Controllers
         private readonly TokenLifetimeProvider tokenLifetimeProvider;
         private readonly string UserAuthentication = "User Authentication";
         private const string kValidationLogCategory = "Token Validation";
+
+        /// <summary>
+        /// Time after a rotation during which presenting the consumed token again is answered as invalid only, without
+        /// ending the session: concurrent refreshes of one client with the same token are not an attack.
+        /// </summary>
+        internal static readonly TimeSpan kRefreshReuseGracePeriod = TimeSpan.FromSeconds(60);
 
         /// <summary>
         /// Deadline for all directory work of one login (authentication, groups and roles); shorter in tests.
@@ -84,6 +91,7 @@ namespace FWO.Middleware.Server.Controllers
         /// one deadline so that slow directories cannot hold the request.
         /// </summary>
         /// <exception cref="AuthenticationException">Thrown if the credentials are invalid.</exception>
+        /// <exception cref="FWO.Basics.Exceptions.AccountDisabledException">Thrown if the directory marks the account as disabled, locked by an administrator or expired.</exception>
         /// <exception cref="LoginCapacityException">Thrown if the directories are busy or did not answer in time.</exception>
         private async Task<(LdapEntry, Ldap)> ResolveDirectoryContextAsync(UiUser user, bool validatePassword, int boundLdapId, CancellationToken cancellationToken)
         {
@@ -93,6 +101,9 @@ namespace FWO.Middleware.Server.Controllers
             {
                 // Retrieve ldap entry for user (throws exception if credentials are invalid)
                 (LdapEntry ldapUser, Ldap ldap) = await AuthenticateInAnyLdap(user, validatePassword, boundLdapId, deadline.Token);
+
+                // a refresh or a delegated token does not bind as the user, so the directory does not refuse a disabled account
+                LdapAccountState.ThrowIfDisabled(ldapUser, DateTime.UtcNow);
 
                 // Get dn and immutable directory object id of user
                 user.Dn = ldapUser.Dn;
@@ -426,7 +437,11 @@ namespace FWO.Middleware.Server.Controllers
         /// <summary>
         /// Stores a refresh token in the database
         /// </summary>
-        public async Task StoreRefreshToken(int userId, string refreshToken, DateTime expiresAt)
+        /// <param name="userId">Local id of the user.</param>
+        /// <param name="refreshToken">The refresh token; only its hash is stored.</param>
+        /// <param name="expiresAt">End of the validity of the token.</param>
+        /// <param name="sessionStartedAt">Login time of the session the token belongs to.</param>
+        public async Task StoreRefreshToken(int userId, string refreshToken, DateTime expiresAt, DateTime sessionStartedAt)
         {
             try
             {
@@ -437,7 +452,8 @@ namespace FWO.Middleware.Server.Controllers
                     userId,
                     tokenHash,
                     expiresAt,
-                    createdAt = DateTime.UtcNow
+                    createdAt = DateTime.UtcNow,
+                    sessionStartedAt
                 };
 
                 await apiConnection.SendQueryAsync<object>(AuthQueries.storeRefreshToken, mutationVariables);
@@ -477,6 +493,66 @@ namespace FWO.Middleware.Server.Controllers
         }
 
         /// <summary>
+        /// Consumes a refresh token for a rotation: revokes it and marks it as rotated, so that presenting it again is
+        /// recognized as reuse (see <see cref="EndSessionOnReuse"/>).
+        /// </summary>
+        /// <param name="refreshToken">The refresh token to consume.</param>
+        /// <returns>The number of refresh-token rows that were consumed.</returns>
+        public async Task<int> RotateRefreshToken(string refreshToken)
+        {
+            var mutationVariables = new
+            {
+                tokenHash = GenerateTokenHash(refreshToken),
+                rotatedAt = DateTime.UtcNow
+            };
+            ReturnId rotateResult = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.rotateRefreshToken, mutationVariables);
+            return rotateResult.AffectedRows;
+        }
+
+        /// <summary>
+        /// Ends the session of a refresh token that was presented again after a rotation had consumed it: either the
+        /// token was stolen or the client is broken, and the live token of the session may be in the wrong hands.
+        /// Within <see cref="kRefreshReuseGracePeriod"/> after the rotation the session is kept, as concurrent refreshes
+        /// of one client present the same token.
+        /// </summary>
+        /// <param name="refreshToken">The refresh token that was presented and is not live.</param>
+        /// <returns>The owner of the token if its session was ended; null if the token was not rotated or the reuse is within the grace period.</returns>
+        public async Task<int?> EndSessionOnReuse(string refreshToken)
+        {
+            RefreshTokenInfo[] rotated = await apiConnection.SendQueryAsync<RefreshTokenInfo[]>(AuthQueries.getRotatedRefreshToken,
+                new { tokenHash = GenerateTokenHash(refreshToken) });
+            RefreshTokenInfo? tokenInfo = rotated?.FirstOrDefault();
+            DateTime now = DateTime.UtcNow;
+            if (tokenInfo?.RotatedAt == null || now - tokenInfo.RotatedAt.Value < kRefreshReuseGracePeriod)
+            {
+                return null;
+            }
+            var mutationVariables = new
+            {
+                userId = tokenInfo.UserId,
+                sessionStartedAt = tokenInfo.SessionStart,
+                revokedAt = now
+            };
+            await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokenFamily, mutationVariables);
+            return tokenInfo.UserId;
+        }
+
+        /// <summary>
+        /// Returns the time a session started at the given time ends: refreshing its tokens does not extend it beyond.
+        /// </summary>
+        /// <param name="sessionStart">Login time of the session.</param>
+        public async Task<DateTime> GetSessionEnd(DateTime sessionStart)
+        {
+            TimeSpan sessionLifetime = await tokenLifetimeProvider.GetSessionMaxLifetimeAsync(apiConnection);
+            return sessionStart.ToUniversalTime().Add(sessionLifetime);
+        }
+
+        private static DateTime Earliest(DateTime first, DateTime second)
+        {
+            return first <= second ? first : second;
+        }
+
+        /// <summary>
         /// Generates a SHA256 hash of the refresh token for secure storage
         /// </summary>
         internal static string GenerateTokenHash(string token)
@@ -491,27 +567,38 @@ namespace FWO.Middleware.Server.Controllers
         /// <param name="user">The authenticated user for whom the token pair is created. If null, an anonymous access token without a refresh token is created.</param>
         /// <param name="accessTokenLifetime">Optional access-token lifetime override.</param>
         /// <param name="issueRefreshToken">When false, no refresh token is issued so the access token cannot be rotated into a longer-lived session. Used for delegated (admin-on-behalf-of-user) tokens.</param>
+        /// <param name="sessionStartedAt">Login time of the session a refresh continues; null for a new login. Neither
+        /// token of the pair outlives the maximum session lifetime counted from it.</param>
         /// <returns>A token pair containing the signed access token and, for authenticated users, a persisted refresh token with its expiration metadata.</returns>
-        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true)
+        public async Task<TokenPair> CreateTokenPair(UiUser? user = null, TimeSpan? accessTokenLifetime = null, bool issueRefreshToken = true,
+            DateTime? sessionStartedAt = null)
         {
             TimeSpan accessLifetime = user == null
                 ? tokenLifetimeProvider.GetAnonymousTokenLifetime()
                 : accessTokenLifetime ?? await tokenLifetimeProvider.GetUserAccessTokenLifetimeAsync(apiConnection);
-
-            string accessToken = jwtWriter.CreateJWT(user, accessLifetime);
-
-            JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
 
             string refreshToken = "";
             DateTime refreshExpiry = DateTime.MinValue;
 
             if (user is not null && issueRefreshToken)
             {
-                refreshToken = JwtWriter.GenerateRefreshToken();
+                DateTime now = DateTime.UtcNow;
+                DateTime sessionStart = sessionStartedAt ?? now;
+                DateTime sessionEnd = await GetSessionEnd(sessionStart);
                 TimeSpan refreshLifetime = await tokenLifetimeProvider.GetRefreshTokenLifetimeAsync(apiConnection);
-                refreshExpiry = DateTime.UtcNow.Add(refreshLifetime);
-                await StoreRefreshToken(user.DbId, refreshToken, refreshExpiry);
+                refreshExpiry = Earliest(now.Add(refreshLifetime), sessionEnd);
+                if (refreshExpiry <= now)
+                {
+                    throw new SessionExpiredException("The session has reached its maximum lifetime.");
+                }
+                accessLifetime = Earliest(now.Add(accessLifetime), sessionEnd) - now;
+                refreshToken = JwtWriter.GenerateRefreshToken();
+                await StoreRefreshToken(user.DbId, refreshToken, refreshExpiry, sessionStart);
             }
+
+            string accessToken = jwtWriter.CreateJWT(user, accessLifetime);
+
+            JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
 
             return new TokenPair
             {

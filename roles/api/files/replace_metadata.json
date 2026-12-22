@@ -9153,7 +9153,14 @@
                 {
                   "role": "approver",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9170,12 +9177,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "implementer",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9192,7 +9207,8 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "importer",
@@ -9241,7 +9257,14 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9258,12 +9281,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "planner",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9280,12 +9311,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9302,12 +9341,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9324,12 +9371,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9346,12 +9401,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "requester",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9368,12 +9431,20 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reviewer",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
                     "columns": [
                       "ack_by",
                       "ack_timestamp",
@@ -9390,7 +9461,8 @@
                       "title",
                       "user_id"
                     ]
-                  }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 }
               ],
               "select_permissions": [
@@ -9413,8 +9485,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "auditor",
@@ -9457,8 +9537,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "importer",
@@ -9524,8 +9612,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "planner",
@@ -9546,8 +9642,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "recertifier",
@@ -9568,9 +9672,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reporter",
@@ -9591,8 +9702,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reporter-viewall",
@@ -9601,8 +9720,16 @@
                       "alert_id",
                       "ack_by"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "requester",
@@ -9623,8 +9750,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 },
                 {
                   "role": "reviewer",
@@ -9645,8 +9780,16 @@
                       "ack_timestamp",
                       "alert_timestamp"
                     ],
-                    "filter": {}
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor"
                 }
               ],
               "update_permissions": [
@@ -9657,9 +9800,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "implementer",
@@ -9668,9 +9837,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "importer",
@@ -9713,9 +9908,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "planner",
@@ -9724,9 +9945,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "recertifier",
@@ -9735,9 +9982,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "reporter",
@@ -9746,9 +10019,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "reporter-viewall",
@@ -9757,9 +10056,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "requester",
@@ -9768,9 +10093,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 },
                 {
                   "role": "reviewer",
@@ -9779,9 +10130,35 @@
                       "ack_by",
                       "ack_timestamp"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "alert_code": {
+                        "_in": [
+                          2,
+                          31
+                        ]
+                      }
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "ack_by": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": 0
+                          }
+                        },
+                        {
+                          "ack_by": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": "only the alerts a UI session writes itself (UI errors, workflow alerts); monitoring alerts are for admin and auditor; acknowledged as the own user"
                 }
               ]
             },
@@ -16358,7 +16735,20 @@
                 {
                   "role": "approver",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16376,7 +16766,8 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "auditor",
@@ -16404,7 +16795,20 @@
                 {
                   "role": "implementer",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16422,7 +16826,8 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "importer",
@@ -16473,7 +16878,20 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16492,12 +16910,25 @@
                       "issue_timestamp"
                     ]
                   },
-                  "comment": ""
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "planner",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16515,12 +16946,26 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16538,12 +16983,26 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16561,12 +17020,26 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16584,12 +17057,26 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "requester",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16607,12 +17094,26 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reviewer",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "columns": [
                       "data_issue_id",
                       "import_id",
@@ -16630,7 +17131,8 @@
                       "user_id",
                       "issue_timestamp"
                     ]
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 }
               ],
               "select_permissions": [
@@ -16654,9 +17156,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "auditor",
@@ -16702,9 +17218,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "importer",
@@ -16774,9 +17304,22 @@
                       "user_id",
                       "issue_timestamp"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    }
                   },
-                  "comment": ""
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "planner",
@@ -16798,9 +17341,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "recertifier",
@@ -16822,9 +17379,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reporter",
@@ -16846,9 +17417,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reporter-viewall",
@@ -16870,9 +17455,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "requester",
@@ -16894,9 +17493,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 },
                 {
                   "role": "reviewer",
@@ -16918,9 +17531,23 @@
                       "suspected_cause",
                       "user_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_or": [
+                        {
+                          "issue_mgm_id": {
+                            "_is_null": true
+                          }
+                        },
+                        {
+                          "issue_mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "data issues without management or of the visible managements only"
                 }
               ]
             },
@@ -17240,7 +17867,8 @@
                     "function": {
                       "name": "filter_rule_nwobj_resolveds",
                       "schema": "public"
-                    }
+                    },
+                    "session_argument": "hasura_session"
                   }
                 },
                 {
@@ -17249,7 +17877,8 @@
                     "function": {
                       "name": "filter_rule_svc_resolveds",
                       "schema": "public"
-                    }
+                    },
+                    "session_argument": "hasura_session"
                   }
                 },
                 {
@@ -17258,7 +17887,8 @@
                     "function": {
                       "name": "filter_rule_user_resolveds",
                       "schema": "public"
-                    }
+                    },
+                    "session_argument": "hasura_session"
                   }
                 },
                 {
@@ -17709,9 +18339,18 @@
                   "role": "modeller",
                   "permission": {
                     "check": {
-                      "user_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "notification_client": {
+                            "_eq": "Report"
+                          }
+                        },
+                        {
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "bundle_id",
@@ -17745,15 +18384,24 @@
                       "email_priority"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only report schedule notifications of the own user; the others are configured by admins"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
                     "check": {
-                      "user_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "notification_client": {
+                            "_eq": "Report"
+                          }
+                        },
+                        {
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "bundle_id",
@@ -17787,15 +18435,24 @@
                       "email_priority"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only report schedule notifications of the own user; the others are configured by admins"
                 },
                 {
                   "role": "reporter",
                   "permission": {
                     "check": {
-                      "user_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "notification_client": {
+                            "_eq": "Report"
+                          }
+                        },
+                        {
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "bundle_id",
@@ -17829,15 +18486,24 @@
                       "email_priority"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only report schedule notifications of the own user; the others are configured by admins"
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
                     "check": {
-                      "user_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "notification_client": {
+                            "_eq": "Report"
+                          }
+                        },
+                        {
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        }
+                      ]
                     },
                     "columns": [
                       "bundle_id",
@@ -17871,7 +18537,7 @@
                       "email_priority"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only report schedule notifications of the own user; the others are configured by admins"
                 }
               ],
               "select_permissions": [
@@ -18077,14 +18743,23 @@
                           }
                         },
                         {
-                          "user_id": {
-                            "_is_null": true
-                          }
+                          "_and": [
+                            {
+                              "user_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "notification_client": {
+                                "_eq": "WfAction"
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "own notifications, and the workflow notifications a workflow action of the role may send"
                 },
                 {
                   "role": "planner",
@@ -18170,14 +18845,23 @@
                           }
                         },
                         {
-                          "user_id": {
-                            "_is_null": true
-                          }
+                          "_and": [
+                            {
+                              "user_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "notification_client": {
+                                "_eq": "WfAction"
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "own notifications, and the workflow notifications a workflow action of the role may send"
                 },
                 {
                   "role": "reporter",
@@ -18221,14 +18905,23 @@
                           }
                         },
                         {
-                          "user_id": {
-                            "_is_null": true
-                          }
+                          "_and": [
+                            {
+                              "user_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "notification_client": {
+                                "_eq": "WfAction"
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "own notifications, and the workflow notifications a workflow action of the role may send"
                 },
                 {
                   "role": "reporter-viewall",
@@ -18272,14 +18965,23 @@
                           }
                         },
                         {
-                          "user_id": {
-                            "_is_null": true
-                          }
+                          "_and": [
+                            {
+                              "user_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "notification_client": {
+                                "_eq": "WfAction"
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "own notifications, and the workflow notifications a workflow action of the role may send"
                 },
                 {
                   "role": "requester",
@@ -18409,18 +19111,9 @@
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "user_id": {
-                                "_eq": "X-Hasura-User-Id"
-                              }
-                            },
-                            {
-                              "user_id": {
-                                "_is_null": true
-                              }
-                            }
-                          ]
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
                         }
                       ]
                     },
@@ -18432,18 +19125,9 @@
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "user_id": {
-                                "_eq": "X-Hasura-User-Id"
-                              }
-                            },
-                            {
-                              "user_id": {
-                                "_is_null": true
-                              }
-                            }
-                          ]
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
                         }
                       ]
                     }
@@ -18499,35 +19183,35 @@
                       "email_priority"
                     ],
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     },
                     "check": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "recertifier",
@@ -18564,35 +19248,35 @@
                       "email_priority"
                     ],
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     },
                     "check": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "reporter",
@@ -18629,35 +19313,35 @@
                       "email_priority"
                     ],
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     },
                     "check": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "reporter-viewall",
@@ -18694,35 +19378,35 @@
                       "email_priority"
                     ],
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     },
                     "check": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 }
               ],
               "delete_permissions": [
@@ -18737,18 +19421,9 @@
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "user_id": {
-                                "_eq": "X-Hasura-User-Id"
-                              }
-                            },
-                            {
-                              "user_id": {
-                                "_is_null": true
-                              }
-                            }
-                          ]
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
                         }
                       ]
                     }
@@ -18759,81 +19434,81 @@
                   "role": "modeller",
                   "permission": {
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "reporter",
                   "permission": {
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
                     "filter": {
-                      "_or": [
+                      "_and": [
                         {
-                          "user_id": {
-                            "_eq": "X-Hasura-User-Id"
+                          "notification_client": {
+                            "_eq": "Report"
                           }
                         },
                         {
                           "user_id": {
-                            "_is_null": true
+                            "_eq": "X-Hasura-User-Id"
                           }
                         }
                       ]
                     }
                   },
-                  "comment": ""
+                  "comment": "only own report schedule notifications"
                 }
               ]
             },
@@ -20741,12 +21416,39 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "id": {
+                            "_in": "x-hasura-editable-owners"
+                          }
                         }
                       ]
                     },
-                    "check": {}
+                    "check": {
+                      "_and": [
+                        {
+                          "_or": [
+                            {
+                              "tenant_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "tenant_id": {
+                                "_eq": "x-hasura-tenant-id"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": {
+                            "_in": "x-hasura-editable-owners"
+                          }
+                        }
+                      ]
+                    }
                   },
-                  "comment": ""
+                  "comment": "recertification state only of owners in x-hasura-editable-owners"
                 },
                 {
                   "role": "recertifier",
@@ -20774,12 +21476,39 @@
                               }
                             }
                           ]
+                        },
+                        {
+                          "id": {
+                            "_in": "x-hasura-recertifiable-owners"
+                          }
                         }
                       ]
                     },
-                    "check": {}
+                    "check": {
+                      "_and": [
+                        {
+                          "_or": [
+                            {
+                              "tenant_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "tenant_id": {
+                                "_eq": "x-hasura-tenant-id"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": {
+                            "_in": "x-hasura-recertifiable-owners"
+                          }
+                        }
+                      ]
+                    }
                   },
-                  "comment": ""
+                  "comment": "recertification state only of owners in x-hasura-recertifiable-owners"
                 }
               ]
             },
@@ -20989,9 +21718,24 @@
                       "owner_id",
                       "port"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "recertifier",
@@ -21009,9 +21753,24 @@
                       "owner_id",
                       "port"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 }
               ],
               "update_permissions": [
@@ -21098,7 +21857,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
                     "columns": [
                       "id",
                       "report_id",
@@ -21110,12 +21873,16 @@
                       "recert_date"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-editable-owners, as in the UI"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    },
                     "columns": [
                       "recertified",
                       "comment",
@@ -21125,7 +21892,7 @@
                       "recert_date"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-recertifiable-owners, as in the UI"
                 }
               ],
               "select_permissions": [
@@ -21176,9 +21943,24 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "recertifier",
@@ -21193,9 +21975,24 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter",
@@ -21210,9 +22007,24 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter-viewall",
@@ -21239,10 +22051,18 @@
                     "columns": [
                       "report_id"
                     ],
-                    "filter": {},
-                    "check": null
+                    "filter": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-editable-owners, as in the UI"
                 },
                 {
                   "role": "recertifier",
@@ -21250,10 +22070,18 @@
                     "columns": [
                       "report_id"
                     ],
-                    "filter": {},
-                    "check": null
+                    "filter": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    },
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-recertifiable-owners, as in the UI"
                 }
               ]
             },
@@ -21366,9 +22194,24 @@
                       "dn",
                       "responsible_type"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "planner",
@@ -21392,9 +22235,24 @@
                       "dn",
                       "responsible_type"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter",
@@ -21405,9 +22263,24 @@
                       "dn",
                       "responsible_type"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter-viewall",
@@ -21938,7 +22811,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
                     "columns": [
                       "id",
                       "owner_recert_id",
@@ -21953,12 +22830,16 @@
                       "recert_date"
                     ]
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-editable-owners, as in the UI"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    },
                     "columns": [
                       "id",
                       "owner_recert_id",
@@ -21972,7 +22853,8 @@
                       "next_recert_date",
                       "recert_date"
                     ]
-                  }
+                  },
+                  "comment": "only for owners in x-hasura-recertifiable-owners, as in the UI"
                 }
               ],
               "select_permissions": [
@@ -22031,10 +22913,25 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "recertifier",
@@ -22052,9 +22949,25 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter",
@@ -22072,9 +22985,25 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter-viewall",
@@ -22114,10 +23043,18 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {},
-                    "check": {}
+                    "filter": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "only for owners in x-hasura-editable-owners, as in the UI"
                 },
                 {
                   "role": "recertifier",
@@ -22135,9 +23072,18 @@
                       "next_recert_date",
                       "recert_date"
                     ],
-                    "filter": {},
-                    "check": null
-                  }
+                    "filter": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    },
+                    "check": {
+                      "owner_id": {
+                        "_in": "x-hasura-recertifiable-owners"
+                      }
+                    }
+                  },
+                  "comment": "only for owners in x-hasura-recertifiable-owners, as in the UI"
                 }
               ],
               "delete_permissions": [
@@ -22195,7 +23141,8 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at"
                     ]
                   },
                   "comment": ""
@@ -22211,7 +23158,9 @@
                       "user_id",
                       "created_at",
                       "expires_at",
-                      "revoked_at"
+                      "revoked_at",
+                      "session_started_at",
+                      "rotated_at"
                     ],
                     "filter": {}
                   },
@@ -22223,7 +23172,8 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
-                      "revoked_at"
+                      "revoked_at",
+                      "rotated_at"
                     ],
                     "filter": {},
                     "check": {}
@@ -22282,9 +23232,27 @@
                   "role": "auditor",
                   "permission": {
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     },
                     "columns": [
                       "report_id",
@@ -22303,7 +23271,8 @@
                       "report_end_time",
                       "report_start_time"
                     ]
-                  }
+                  },
+                  "comment": "the archive owner of a report must be one of the editable owners of the user"
                 },
                 {
                   "role": "middleware-server",
@@ -22332,9 +23301,27 @@
                   "role": "modeller",
                   "permission": {
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     },
                     "columns": [
                       "report_id",
@@ -22354,15 +23341,33 @@
                       "report_start_time"
                     ]
                   },
-                  "comment": ""
+                  "comment": "the archive owner of a report must be one of the editable owners of the user"
                 },
                 {
                   "role": "recertifier",
                   "permission": {
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     },
                     "columns": [
                       "report_id",
@@ -22381,15 +23386,34 @@
                       "report_end_time",
                       "report_start_time"
                     ]
-                  }
+                  },
+                  "comment": "the archive owner of a report must be one of the editable owners of the user"
                 },
                 {
                   "role": "reporter",
                   "permission": {
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     },
                     "columns": [
                       "report_id",
@@ -22408,15 +23432,34 @@
                       "report_end_time",
                       "report_start_time"
                     ]
-                  }
+                  },
+                  "comment": "the archive owner of a report must be one of the editable owners of the user"
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     },
                     "columns": [
                       "report_id",
@@ -22435,7 +23478,8 @@
                       "report_end_time",
                       "report_start_time"
                     ]
-                  }
+                  },
+                  "comment": "the archive owner of a report must be one of the editable owners of the user"
                 }
               ],
               "select_permissions": [
@@ -22636,9 +23680,27 @@
                       }
                     },
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   }
                 },
@@ -22666,9 +23728,27 @@
                       }
                     },
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   }
                 },
@@ -22696,9 +23776,27 @@
                       }
                     },
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   }
                 },
@@ -22726,9 +23824,27 @@
                       }
                     },
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   }
                 },
@@ -22756,9 +23872,27 @@
                       }
                     },
                     "check": {
-                      "report_owner_id": {
-                        "_eq": "X-Hasura-User-Id"
-                      }
+                      "_and": [
+                        {
+                          "report_owner_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "owner_id": {
+                                "_is_null": true
+                              }
+                            },
+                            {
+                              "owner_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   }
                 }
@@ -25107,7 +26241,20 @@
                     "computed_fields": [
                       "rule_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        },
+                        {
+                          "rule_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -25312,7 +26459,23 @@
                       "rule_id",
                       "rule_uid"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "_and": [
+                        {
+                          "mgm_id": {
+                            "_in": "x-hasura-visible-managements"
+                          }
+                        },
+                        {
+                          "rule_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
+                    "computed_fields": [
+                      "rule_relevant_for_tenant"
+                    ]
                   },
                   "comment": ""
                 }
@@ -25364,6 +26527,7 @@
                   "using": {
                     "manual_configuration": {
                       "column_mapping": {
+                        "mgm_id": "mgm_id",
                         "rule_uid": "rule_uid"
                       },
                       "insertion_order": null,
@@ -25661,8 +26825,11 @@
                         }
                       ]
                     },
-                    "allow_aggregations": true
-                  }
+                    "allow_aggregations": true,
+                    "query_root_fields": [],
+                    "subscription_root_fields": []
+                  },
+                  "comment": "reachable only through rulebase.get_rules_for_owner, which binds the owner to the caller; the view itself has no tenant predicate"
                 },
                 {
                   "role": "recertifier",
@@ -25716,8 +26883,11 @@
                         }
                       ]
                     },
-                    "allow_aggregations": true
-                  }
+                    "allow_aggregations": true,
+                    "query_root_fields": [],
+                    "subscription_root_fields": []
+                  },
+                  "comment": "reachable only through rulebase.get_rules_for_owner, which binds the owner to the caller; the view itself has no tenant predicate"
                 },
                 {
                   "role": "reporter",
@@ -25771,8 +26941,11 @@
                         }
                       ]
                     },
-                    "allow_aggregations": true
-                  }
+                    "allow_aggregations": true,
+                    "query_root_fields": [],
+                    "subscription_root_fields": []
+                  },
+                  "comment": "reachable only through rulebase.get_rules_for_owner, which binds the owner to the caller; the view itself has no tenant predicate"
                 },
                 {
                   "role": "reporter-viewall",
@@ -26146,7 +27319,22 @@
                     "computed_fields": [
                       "rule_from_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "rule": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "rule_from_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -26592,9 +27780,14 @@
                       "rule_metadata_id",
                       "rule_uid"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "recertifier",
@@ -26609,9 +27802,14 @@
                       "rule_metadata_id",
                       "rule_uid"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "reporter",
@@ -26626,9 +27824,14 @@
                       "rule_metadata_id",
                       "rule_uid"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    },
                     "allow_aggregations": true
-                  }
+                  },
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "reporter-viewall",
@@ -27021,42 +28224,6 @@
                   "comment": ""
                 },
                 {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "created",
-                      "mgm_id",
-                      "obj_id",
-                      "removed",
-                      "rule_id"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "x-hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "created",
-                      "mgm_id",
-                      "obj_id",
-                      "removed",
-                      "rule_id"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "X-Hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
                   "role": "reporter-viewall",
                   "permission": {
                     "columns": [
@@ -27263,10 +28430,25 @@
                       "rule_id",
                       "rule_metadata_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "planner",
@@ -27296,10 +28478,25 @@
                       "rule_id",
                       "rule_metadata_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter",
@@ -27313,10 +28510,25 @@
                       "rule_id",
                       "rule_metadata_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "owner": {
+                        "_or": [
+                          {
+                            "tenant_id": {
+                              "_is_null": true
+                            }
+                          },
+                          {
+                            "tenant_id": {
+                              "_eq": "x-hasura-tenant-id"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "allow_aggregations": true
                   },
-                  "comment": ""
+                  "comment": "rows of owners the role may read (owner select filter: no tenant or the own tenant)"
                 },
                 {
                   "role": "reporter-viewall",
@@ -27666,42 +28878,6 @@
                     "allow_aggregations": true
                   },
                   "comment": ""
-                },
-                {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "mgm_id",
-                      "rule_id",
-                      "svc_id",
-                      "created",
-                      "removed"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "x-hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "mgm_id",
-                      "created",
-                      "removed",
-                      "rule_id",
-                      "svc_id"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "X-Hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
                 },
                 {
                   "role": "reporter-viewall",
@@ -28076,7 +29252,22 @@
                     "computed_fields": [
                       "rule_to_relevant_for_tenant"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "_and": [
+                        {
+                          "rule": {
+                            "mgm_id": {
+                              "_in": "x-hasura-visible-managements"
+                            }
+                          }
+                        },
+                        {
+                          "rule_to_relevant_for_tenant": {
+                            "_eq": "true"
+                          }
+                        }
+                      ]
+                    },
                     "allow_aggregations": true
                   }
                 },
@@ -28443,42 +29634,6 @@
                   "comment": ""
                 },
                 {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "mgm_id",
-                      "created",
-                      "removed",
-                      "rule_id",
-                      "user_id"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "x-hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "mgm_id",
-                      "rule_id",
-                      "user_id",
-                      "created",
-                      "removed"
-                    ],
-                    "filter": {
-                      "mgm_id": {
-                        "_in": "X-Hasura-visible-managements"
-                      }
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
                   "role": "reporter-viewall",
                   "permission": {
                     "columns": [
@@ -28578,7 +29733,8 @@
                     "function": {
                       "name": "get_rulebase_for_owner",
                       "schema": "public"
-                    }
+                    },
+                    "session_argument": "hasura_session"
                   }
                 }
               ],
@@ -28663,9 +29819,13 @@
                       "id",
                       "mgm_id"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "recertifier",
@@ -28679,9 +29839,13 @@
                       "id",
                       "mgm_id"
                     ],
-                    "filter": {}
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    }
                   },
-                  "comment": ""
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "reporter",
@@ -28695,10 +29859,14 @@
                       "id",
                       "mgm_id"
                     ],
-                    "filter": {},
+                    "filter": {
+                      "mgm_id": {
+                        "_in": "x-hasura-visible-managements"
+                      }
+                    },
                     "allow_aggregations": true
                   },
-                  "comment": ""
+                  "comment": "rows of the visible managements only"
                 },
                 {
                   "role": "reporter-viewall",
@@ -35373,86 +36541,6 @@
                   }
                 },
                 {
-                  "role": "recertifier",
-                  "permission": {
-                    "columns": [
-                      "rule_id",
-                      "xlate_rule",
-                      "access_rule",
-                      "nat_rule",
-                      "rule_disabled",
-                      "rule_dst_neg",
-                      "rule_src_neg",
-                      "rule_svc_neg",
-                      "owner_name",
-                      "rule_name",
-                      "action_id",
-                      "mgm_id",
-                      "owner_id",
-                      "recert_interval",
-                      "track_id",
-                      "rule_num_numeric",
-                      "matches",
-                      "rule_action",
-                      "rule_comment",
-                      "rule_head_text",
-                      "rule_track",
-                      "rule_uid",
-                      "rule_last_certified"
-                    ],
-                    "filter": {
-                      "_and": [
-                        {
-                          "mgm_id": {
-                            "_in": "x-hasura-visible-managements"
-                          }
-                        }
-                      ]
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
-                  "role": "reporter",
-                  "permission": {
-                    "columns": [
-                      "rule_id",
-                      "xlate_rule",
-                      "access_rule",
-                      "nat_rule",
-                      "rule_disabled",
-                      "rule_dst_neg",
-                      "rule_src_neg",
-                      "rule_svc_neg",
-                      "owner_name",
-                      "rule_name",
-                      "action_id",
-                      "mgm_id",
-                      "owner_id",
-                      "recert_interval",
-                      "track_id",
-                      "rule_num_numeric",
-                      "matches",
-                      "rule_action",
-                      "rule_comment",
-                      "rule_head_text",
-                      "rule_track",
-                      "rule_uid",
-                      "rule_last_certified"
-                    ],
-                    "filter": {
-                      "_and": [
-                        {
-                          "mgm_id": {
-                            "_in": "x-hasura-visible-managements"
-                          }
-                        }
-                      ]
-                    },
-                    "allow_aggregations": true
-                  }
-                },
-                {
                   "role": "reporter-viewall",
                   "permission": {
                     "columns": [
@@ -40155,6 +41243,21 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "workflow_configuration_phases",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "task_type": "task_type"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "workflow_configuration_phase",
+                        "schema": "request"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -40183,6 +41286,46 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
                           }
                         }
                       ]
@@ -40841,6 +41984,51 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "_not": {
+                            "impltasks": {}
                           }
                         }
                       ]

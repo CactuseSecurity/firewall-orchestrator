@@ -218,7 +218,7 @@
     # only known inside the include, and a Jinja literal broken across lines inside a
     # folded scalar would keep its newline and indentation in the operator's message.
     single_host_remedy: >-
-      Set fwo_endpoint_hostname in {{ fworch_conf_dir }}/fwo-install-settings.yml to a name
+      Set fwo_endpoint_hostname in {{ fwo_install_settings_file }} to a name
       the certificate covers, or have the certificate reissued for the names listed above.
     # fwo_endpoint_hostname names all three endpoints at once, but roles/common refuses it
     # on an inventory holding more than one host - which is exactly where the endpoints were
@@ -228,7 +228,7 @@
       This inventory spreads {{ product_name }} over {{ fworch_inventory_hosts | length }}
       hosts, so fwo_endpoint_hostname is refused here. Set
       api_network_listening_ip_address, middleware_hostname and ui_hostname individually in
-      {{ fworch_conf_dir }}/fwo-install-settings.yml to names the certificate covers, or have
+      {{ fwo_install_settings_file }} to names the certificate covers, or have
       the certificate reissued for the names listed above.
     retained_certificate_remedy: >-
       {{ single_host_remedy if fworch_inventory_hosts | default([]) | length <= 1 else multi_host_remedy }}

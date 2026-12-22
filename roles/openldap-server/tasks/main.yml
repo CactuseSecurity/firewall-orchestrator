@@ -250,8 +250,8 @@
             content: "{{ openldap_server_random_rootpw }}"
             dest: "{{ ldap_manager_pwd_file }}"
             mode: "0600"
-            owner: "{{ fworch_user }}"
-            group: "{{ fworch_group }}"
+            owner: root
+            group: root
         when: not is_manger_pw_present_flag.stat.exists
         tags: ["test"]
 
@@ -340,6 +340,24 @@
 - name: include upgrade script
   import_tasks: run-upgrades.yml
   when: "installation_mode == 'upgrade'"
+
+# the Manager password also opens cn=config; only the installer (as root) needs it, not the fworch services.
+# Older versions wrote it owned by fworch, so the owner is corrected on every run.
+- name: check the ldap manager password file
+  stat:
+    path: "{{ ldap_manager_pwd_file }}"
+  register: ldap_manager_pwd_file_state
+  become: true
+
+- name: restrict the ldap manager password file to root
+  file:
+    path: "{{ ldap_manager_pwd_file }}"
+    state: file
+    owner: root
+    group: root
+    mode: "0600"
+  when: ldap_manager_pwd_file_state.stat.exists
+  become: true
 
 # after the upgrade scripts, which may change cn=config offline as well
 - name: reconcile the hybrid post-quantum TLS key exchange of slapd

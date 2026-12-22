@@ -20,6 +20,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string addPolicy;
         public static readonly string disablePolicy;
         public static readonly string getPolicies;
+        public static readonly string getPolicyIdsPage;
         public static readonly string getPolicyById;
         public static readonly string getPoliciesByIds;
 
@@ -52,6 +53,7 @@ namespace FWO.Api.Client.Queries
                 addPolicy = GetQueryText("compliance/addPolicy.graphql");
                 disablePolicy = GetQueryText("compliance/disablePolicy.graphql");
                 getPolicies = GetQueryText("compliance/getPolicies.graphql");
+                getPolicyIdsPage = GetQueryText("compliance/getPolicyIdsPage.graphql");
                 getPolicyById = GetQueryText("compliance/getPolicyById.graphql");
                 getPoliciesByIds = GetQueryText("compliance/getPoliciesByIds.graphql");
 

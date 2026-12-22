@@ -1,0 +1,12 @@
+# GraphQL query for a refresh token that was already consumed by a rotation
+
+query getRotatedRefreshToken($tokenHash: String!) {
+  refresh_token(where: {token_hash: {_eq: $tokenHash}, rotated_at: {_is_null: false}}) {
+    user_id
+    expires_at
+    created_at
+    revoked_at
+    session_started_at
+    rotated_at
+  }
+}

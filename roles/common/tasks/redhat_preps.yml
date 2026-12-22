@@ -61,10 +61,20 @@
 
     - name: install EPEL release package from Fedora RPM fallback
       block:
+        # a fresh root-only directory: a predictable path in /tmp could be pre-created or swapped by another
+        # user between the signature check and the installation
+        - name: create a private directory for the EPEL release package
+          tempfile:
+            state: directory
+            suffix: epel
+          register: epel_download_dir
+
         - name: fetch EPEL release package
           get_url:
             url: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
-            dest: "/tmp/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
+            dest: "{{ epel_release_package }}"
+            mode: "0600"
+            force: true
           environment: "{{ proxy_env }}"
 
         - name: require a pinned EPEL signing key fingerprint
@@ -87,20 +97,24 @@
             argv:
               - rpmkeys
               - --checksig
-              - "/tmp/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
+              - "{{ epel_release_package }}"
           register: epel_release_signature
           changed_when: false
           failed_when: epel_release_signature.rc != 0 or 'signatures OK' not in epel_release_signature.stdout
 
         - name: add EPEL repos
           yum:
-            name: "/tmp/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
+            name: "{{ epel_release_package }}"
             state: present
 
-        - name: remove file EPEL repo
+      always:
+        - name: remove the EPEL release package download directory
           file:
-            name: "/tmp/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
+            path: "{{ epel_download_dir.path }}"
             state: absent
+          when: epel_download_dir.path is defined
+      vars:
+        epel_release_package: "{{ epel_download_dir.path }}/epel-release-latest-{{ redhat_major_version }}.noarch.rpm"
       become: true
       when:
         - epel_release_check.rc != 0

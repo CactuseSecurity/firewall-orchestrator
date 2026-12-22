@@ -154,6 +154,11 @@ namespace FWO.Test
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = ClaimStateChangeExecution(variables) });
                 }
 
+                if (query == RequestQueries.getStateChangeExecution)
+                {
+                    return Task.FromResult((T)(object)RecordedStateChanges(variables));
+                }
+
                 if (query == RequestQueries.recordStateChangeExecution)
                 {
                     RecordStateChangeExecution(variables);
@@ -208,6 +213,26 @@ namespace FWO.Test
                 claimedTransitions[key] = comparedTransition;
                 return 1;
             }
+
+            /// <summary>
+            /// The recorded state change of an object: from the emulated table, else <see cref="RecordedToStateId"/>.
+            /// </summary>
+            private List<WfStateChangeExecution> RecordedStateChanges(object? variables)
+            {
+                if (EmulateStateChangeExecutionTable && variables != null)
+                {
+                    string key = $"{ReadVariable(variables, "objectScope")}:{ReadVariable(variables, "objectId")}";
+                    return claimedTransitions.TryGetValue(key, out string? transition)
+                        ? [new WfStateChangeExecution { ToStateId = int.Parse(transition.Split("->")[^1]) }]
+                        : [];
+                }
+                return RecordedToStateId == null ? [] : [new WfStateChangeExecution { ToStateId = RecordedToStateId.Value }];
+            }
+
+            /// <summary>
+            /// The state recorded for the object when the table is not emulated; null for an object without record.
+            /// </summary>
+            public int? RecordedToStateId { get; set; }
 
             /// <summary>
             /// Writes the row the way recordStateChangeExecution does: unguarded, so the record keeps up
@@ -1205,6 +1230,58 @@ namespace FWO.Test
                 Assert.That(ReadVariable(variables, "objectScope"), Is.EqualTo(WfObjectScopes.Ticket.ToString()));
                 Assert.That(ReadVariable(variables, "fromStateId"), Is.EqualTo(5));
                 Assert.That(ReadVariable(variables, "toStateId"), Is.EqualTo(8));
+            });
+        }
+
+        /// <summary>
+        /// For a caller other than admin, the OnLeave actions run only for the state the server recorded for the
+        /// object: a request naming another state, or one for an object without record, leaves no state.
+        /// </summary>
+        [TestCase(5, 5)]
+        [TestCase(6, -1)]
+        [TestCase(null, -1)]
+        public async Task WorkflowController_TryClaimStateChangeExecution_BindsOriginStateToRecordForNonAdmin(int? recordedStateId, int expectedOrigin)
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Requester));
+            WorkflowExecutionApiConn apiConnection = new() { RecordedToStateId = recordedStateId };
+            WfTicket ticket = new() { Id = 42, StateId = 8 };
+            WorkflowActionParameters parameters = new() { Scope = WfObjectScopes.Ticket.ToString(), OldStateId = 5, NewStateId = 8 };
+
+            bool claimed = await InvokePrivateAsync<bool>(controller, "TryClaimStateChangeExecution",
+                apiConnection, new UserConfig(), parameters, WfObjectScopes.Ticket, ticket, new WorkflowActionResult());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(claimed, Is.True);
+                Assert.That(parameters.OldStateId, Is.EqualTo(expectedOrigin));
+                Assert.That(ReadVariable(apiConnection.LastStateChangeClaimVariables!, "fromStateId"), Is.EqualTo(expectedOrigin));
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_TryClaimStateChangeExecution_KeepsOriginStateOfAdminAndCreation()
+        {
+            WorkflowExecutionApiConn apiConnection = new() { RecordedToStateId = 6 };
+            WfTicket ticket = new() { Id = 42, StateId = 8 };
+            WorkflowActionParameters adminParameters = new() { Scope = WfObjectScopes.Ticket.ToString(), OldStateId = 5, NewStateId = 8 };
+            WorkflowActionParameters creationParameters = new()
+            {
+                Scope = WfObjectScopes.Ticket.ToString(),
+                OldStateId = 0,
+                NewStateId = 8,
+                StateChangedByCreation = true
+            };
+
+            await InvokePrivateAsync<bool>(CreateWorkflowController(PrincipalWithRoles(Roles.Admin)), "TryClaimStateChangeExecution",
+                apiConnection, new UserConfig(), adminParameters, WfObjectScopes.Ticket, ticket, new WorkflowActionResult());
+            await InvokePrivateAsync<bool>(CreateWorkflowController(PrincipalWithRoles(Roles.Requester)), "TryClaimStateChangeExecution",
+                apiConnection, new UserConfig(), creationParameters, WfObjectScopes.Ticket, ticket, new WorkflowActionResult());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(adminParameters.OldStateId, Is.EqualTo(5));
+                Assert.That(creationParameters.OldStateId, Is.EqualTo(0));
+                Assert.That(apiConnection.Queries, Has.None.EqualTo(RequestQueries.getStateChangeExecution));
             });
         }
 

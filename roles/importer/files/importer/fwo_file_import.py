@@ -26,6 +26,7 @@ from fwo_const import (
 )
 from fwo_exceptions import ConfigFileNotFoundError, ConfigFileRejectedError, FwoImporterError
 from fwo_log import FWOLogger
+from fwo_redaction import redact_url_credentials
 from model_controllers.fwconfigmanagerlist_controller import (
     FwConfigManagerListController,
 )
@@ -83,37 +84,42 @@ def read_json_config_from_file(fwo_api_call: FwoApiCall, import_state: ImportSta
         manager_list = FwConfigManagerListController(**config_json)  # TYPING: use model load
         if len(manager_list.ManagerSet) == 0:
             FWOLogger.warning(
-                f"read a config file without manager sets from {import_state.import_file_name}, trying native config"
+                f"read a config file without manager sets from {redact_url_credentials(import_state.import_file_name)}, "
+                "trying native config"
             )
             manager_list.native_config = config_json
         return manager_list
     except Exception:  # legacy stuff from here
         FWOLogger.info(f"could not serialize config {traceback.format_exc()!s}")
-        raise FwoImporterError(f"could not serialize config {import_state.import_file_name}")
+        raise FwoImporterError(f"could not serialize config {redact_url_credentials(import_state.import_file_name)}")
 
 
 def read_file(fwo_api_call: FwoApiCall, import_state: ImportState) -> dict[str, Any]:
     if import_state.import_file_name == "":
         return {}
+    # the url may carry credentials (https://user:password@host/...); they must not reach logs, alerts or data issues
+    file_name = redact_url_credentials(import_state.import_file_name)
+    reported_error: Exception
     try:
-        if import_state.import_file_name.startswith("http://") or import_state.import_file_name.startswith(
-            "https://"
-        ):  # get conf file via http(s)
-            return json.loads(download_config_file(import_state.import_file_name))
-        # reading from local file, without the file uri identifier if given
-        return read_local_config_file(import_state.import_file_name.removeprefix("file://"))
+        return _read_config_file(import_state.import_file_name)
     except ConfigFileRejectedError as e:
-        FWOLogger.error(f"rejected config file {import_state.import_file_name}: {e.message}")
-        fwo_api_call.complete_import(import_state, e)
-        raise ConfigFileNotFoundError(e.message) from None
+        reported_error = ConfigFileRejectedError(redact_url_credentials(e.message))
+        FWOLogger.error(f"rejected config file {file_name}: {reported_error}")
     except requests.exceptions.RequestException as e:
-        FWOLogger.error(f"got error while trying to read config file from URL {import_state.import_file_name}: {e!s}")
-        fwo_api_call.complete_import(import_state, e)
-        raise ConfigFileNotFoundError(str(e)) from None
-    except Exception as e:
-        FWOLogger.error("unspecified error while reading config file: " + str(traceback.format_exc()))
-        fwo_api_call.complete_import(import_state, e)
-        raise ConfigFileNotFoundError(f"unspecified error while reading config file {import_state.import_file_name}")
+        reported_error = ConfigFileNotFoundError(redact_url_credentials(str(e)))
+        FWOLogger.error(f"got error while trying to read config file from URL {file_name}: {reported_error}")
+    except Exception:
+        reported_error = ConfigFileNotFoundError(f"unspecified error while reading config file {file_name}")
+        FWOLogger.error(f"{reported_error}: {redact_url_credentials(traceback.format_exc())}")
+    fwo_api_call.complete_import(import_state, reported_error)
+    raise ConfigFileNotFoundError(str(reported_error))
+
+
+def _read_config_file(file_name: str) -> dict[str, Any]:
+    if file_name.startswith(("http://", "https://")):  # get conf file via http(s)
+        return json.loads(download_config_file(file_name))
+    # reading from local file, without the file uri identifier if given
+    return read_local_config_file(file_name.removeprefix("file://"))
 
 
 def download_config_file(url: str, total_timeout: float = CONFIG_FILE_TOTAL_TIMEOUT) -> bytes:

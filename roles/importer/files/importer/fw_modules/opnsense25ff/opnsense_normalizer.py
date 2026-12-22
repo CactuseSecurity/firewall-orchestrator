@@ -82,13 +82,18 @@ def _create_network_object_from_net_definition(net: OPNsenseNetwork) -> NetworkO
 
 
 def _create_network_object_from_string(s: str) -> NetworkObject:
+    """
+    Create the object for a name whose addresses cannot be resolved from the config (country, url, asn, mac, ...).
+
+    It is a dynamic object, not a member-less group, so rules that use it do not look as if they match nothing.
+    """
     return NetworkObject(
         obj_uid=fwo_base_generate_hash_from_dict({"net_obj": s}),
         obj_name=s,
         obj_ip=None,
         obj_ip_end=None,
         obj_color="",
-        obj_typ="group",
+        obj_typ="dynamic_net_obj",
         obj_member_refs=None,
         obj_member_names=None,
         obj_comment=s,
@@ -281,7 +286,7 @@ def _create_network_objects_from_geoip_alias(alias: OPNsenseAlias, nw_objs: dict
                 obj_ip=None,
                 obj_ip_end=None,
                 obj_color="",
-                obj_typ="group",
+                obj_typ="dynamic_net_obj",
                 obj_member_refs=None,
                 obj_member_names=None,
                 obj_comment=f"{cc} country code: special network object created during normalization",
@@ -303,13 +308,14 @@ def _create_network_objects_from_geoip_alias(alias: OPNsenseAlias, nw_objs: dict
 
 
 def _create_network_objects_from_urltable_alias(alias: OPNsenseAlias) -> NetworkObject:
+    # the addresses are loaded from the url at runtime
     return NetworkObject(
         obj_uid=alias.uuid,
         obj_name=alias.name,
         obj_ip=None,
         obj_ip_end=None,
         obj_color="",
-        obj_typ="group",
+        obj_typ="dynamic_net_obj",
         obj_member_refs=None,
         obj_member_names=None,
         obj_comment=f"{alias.description}: {alias.value}",
@@ -509,7 +515,7 @@ def _update_network_objects_from_access_rules(os_config: OPNsenseConfig, nw_objs
             obj = _create_network_object_from_rule_target(target, os_config, nw_objs)
             if obj is None:
                 FWOLogger.warning(
-                    f"[*] detected unknown network object {target} in rule {rule.uuid} - creating placeholder group"
+                    f"[*] detected unknown network object {target} in rule {rule.uuid} - creating dynamic placeholder object"
                 )
                 obj = _create_network_object_from_string(target)
             nw_objs[target] = obj

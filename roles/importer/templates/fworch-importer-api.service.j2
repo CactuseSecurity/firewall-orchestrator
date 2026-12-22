@@ -38,6 +38,12 @@ RestartSec={{ fworch_systemd_restart_sec }}
 # oom-killing the whole cgroup at once keeps a restart after an out of memory kill immediate.
 MemoryMax={{ fworch_importer_memory_max }}
 OOMPolicy=kill
+# only the middleware signs tokens; "-" skips the path if it does not exist
+InaccessiblePaths=-{{ jwt_private_key_file }}
+# shared hardening, see fworch_systemd_hardening in inventory/group_vars/all.yml
+{% for directive in fworch_systemd_hardening %}
+{{ directive }}
+{% endfor %}
 
 [Install]
 WantedBy=multi-user.target

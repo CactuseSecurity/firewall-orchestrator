@@ -1263,6 +1263,100 @@ namespace FWO.Test
         }
 
         [Test]
+        public void CanDeleteReqTaskInCurrentPhase_RequiresPhaseWindowAndNoImplementationTasks()
+        {
+            WfHandler handler = new();
+            string taskType = WfTaskType.object_create.ToString();
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 10, LowestEndState = 20 });
+            WfReqTask taskWithImplTask = new() { TaskType = taskType, StateId = 15, ImplementationTasks = [new WfImplTask { Id = 3 }] };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.CanDeleteReqTaskInCurrentPhase(new WfReqTask { TaskType = taskType, StateId = 15 }), Is.True);
+                Assert.That(handler.CanDeleteReqTaskInCurrentPhase(taskWithImplTask), Is.False);
+                Assert.That(handler.CanDeleteReqTaskInCurrentPhase(new WfReqTask { TaskType = taskType, StateId = 9 }), Is.False);
+                Assert.That(handler.CanDeleteReqTaskInCurrentPhase(new WfReqTask { TaskType = taskType, StateId = 20 }), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task ReloadReqTaskChangeableInCurrentPhase_WhenTicketNotReloadable_ChecksTaskInMemory()
+        {
+            WfHandler handler = new();
+            List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+            string taskType = WfTaskType.object_create.ToString();
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 10, LowestEndState = 20 });
+            WfReqTask changeableTask = new() { Id = 11, TaskType = taskType, StateId = 10 };
+            WfReqTask promotedTask = new() { Id = 12, TaskType = taskType, StateId = 20 };
+            handler.ActTicket = new WfTicket { Tasks = { changeableTask, promotedTask } };
+
+            WfReqTask? changeable = await handler.ReloadReqTaskChangeableInCurrentPhase(11, forDeletion: false);
+            WfReqTask? promoted = await handler.ReloadReqTaskChangeableInCurrentPhase(12, forDeletion: false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changeable, Is.SameAs(changeableTask));
+                Assert.That(promoted, Is.Null);
+                Assert.That(messages, Has.Count.EqualTo(1));
+                Assert.That(messages[0], Does.EndWith(handler.userConfig.GetText("E8022")));
+            });
+        }
+
+        [Test]
+        public async Task ReloadReqTaskChangeableInCurrentPhase_WhenTaskWasPromotedMeanwhile_ReturnsNullAndReports()
+        {
+            string taskType = WfTaskType.object_create.ToString();
+            WfTicket refreshedTicket = new() { Id = 7, Tasks = { new WfReqTask { Id = 11, TicketId = 7, TaskType = taskType, StateId = 20 } } };
+            WfHandler handler = CreateReloadHandler(refreshedTicket);
+            List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 10, LowestEndState = 20 });
+            handler.ActTicket = new WfTicket { Id = 7, Tasks = { new WfReqTask { Id = 11, TicketId = 7, TaskType = taskType, StateId = 10 } } };
+
+            WfReqTask? reloadedTask = await handler.ReloadReqTaskChangeableInCurrentPhase(11, forDeletion: false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reloadedTask, Is.Null);
+                Assert.That(handler.ActTicket, Is.SameAs(refreshedTicket));
+                Assert.That(messages, Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task ReloadReqTaskChangeableInCurrentPhase_ReturnsReloadedTaskOnlyWhenChangeable()
+        {
+            string taskType = WfTaskType.object_create.ToString();
+            WfReqTask reloadedTaskInWindow = new() { Id = 11, TicketId = 7, TaskType = taskType, StateId = 15 };
+            WfReqTask reloadedTaskWithImplTask = new()
+            {
+                Id = 12,
+                TicketId = 7,
+                TaskType = taskType,
+                StateId = 15,
+                ImplementationTasks = [new WfImplTask { Id = 3 }]
+            };
+            WfTicket refreshedTicket = new() { Id = 7, Tasks = { reloadedTaskInWindow, reloadedTaskWithImplTask } };
+            WfHandler handler = CreateReloadHandler(refreshedTicket);
+            List<string> messages = WfHandlerTestAccess.CaptureMessages(handler);
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 10, LowestEndState = 20 });
+            handler.ActTicket = new WfTicket { Id = 7 };
+
+            WfReqTask? deletable = await handler.ReloadReqTaskChangeableInCurrentPhase(11, forDeletion: true);
+            WfReqTask? editableWithImplTask = await handler.ReloadReqTaskChangeableInCurrentPhase(12, forDeletion: false);
+            WfReqTask? deletableWithImplTask = await handler.ReloadReqTaskChangeableInCurrentPhase(12, forDeletion: true);
+            WfReqTask? removedTask = await handler.ReloadReqTaskChangeableInCurrentPhase(13, forDeletion: false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(deletable, Is.SameAs(reloadedTaskInWindow));
+                Assert.That(editableWithImplTask, Is.SameAs(reloadedTaskWithImplTask));
+                Assert.That(deletableWithImplTask, Is.Null);
+                Assert.That(removedTask, Is.Null);
+                Assert.That(messages, Has.Count.EqualTo(2));
+            });
+        }
+
+        [Test]
         public async Task HandlePathAnalysisAction_DisplayFoundDevicesShowsPathAnalysisPopup()
         {
             WfHandler handler = new();

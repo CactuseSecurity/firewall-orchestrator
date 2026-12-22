@@ -155,15 +155,17 @@ namespace FWO.NetworkTopology
         }
 
         /// <summary>
-        /// Forms the cross product of all source and destination ranges
-        /// and returns an ordered path for each combination.
+        /// Forms the cross product of the source and destination ranges and returns an ordered path for each
+        /// combination. Ranges whose paths are identical lead to identical segments, so only the first range of
+        /// each path is combined: a request for a wide range then costs the number of distinct paths squared,
+        /// not the number of zone ranges squared.
         /// </summary>
         private List<PathSegment> CalculatePaths(
             List<NetworkZoneIpRange> sourceRanges, List<NetworkZoneIpRange> destinationRanges)
         {
             List<PathSegment> segments = [];
-            List<PathEndpoint> destinationEndpoints = [.. destinationRanges.Select(ToEndpoint)];
-            List<PathEndpoint> sourceEndpoints = [.. sourceRanges.Select(ToEndpoint)];
+            List<PathEndpoint> destinationEndpoints = DistinctByPath(destinationRanges.Select(ToEndpoint));
+            List<PathEndpoint> sourceEndpoints = DistinctByPath(sourceRanges.Select(ToEndpoint));
 
             foreach (PathEndpoint source in sourceEndpoints)
             {
@@ -178,6 +180,24 @@ namespace FWO.NetworkTopology
                 }
             }
             return segments;
+        }
+
+        /// <summary>
+        /// Keeps the first endpoint of every combination of zone kind, path to the root and path to the internet.
+        /// </summary>
+        private List<PathEndpoint> DistinctByPath(IEnumerable<PathEndpoint> endpoints)
+        {
+            return [.. endpoints.DistinctBy(PathKey)];
+        }
+
+        /// <summary>
+        /// Describes everything <see cref="FindDevices"/> reads about an endpoint.
+        /// </summary>
+        private string PathKey(PathEndpoint endpoint)
+        {
+            string rootPath = string.Join(",", (rootPathByIpRangeId.GetValueOrDefault(endpoint.IpRangeId) ?? []).Select(device => device.Id));
+            string internetPath = string.Join(",", (internetPathByIpRangeId.GetValueOrDefault(endpoint.IpRangeId) ?? []).Select(device => device.Id));
+            return $"{endpoint.ZoneKind}|{rootPath}|{internetPath}";
         }
 
         /// <summary>

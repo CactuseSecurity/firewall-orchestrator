@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 using System.Security.Claims;
 
 namespace FWO.Test
@@ -33,6 +34,7 @@ namespace FWO.Test
         private const int kAppId = 1;
         private const string kRecertText = "Recertify all connections of " + Placeholder.APPNAME;
         private const string kImplementedRuleName = "xxxFWOC2yyy";
+        private const string kNonModelledRuleName = "NonModelledRule";
 
         private sealed record UiMessage(string Title, string Text, bool Error);
 
@@ -62,6 +64,9 @@ namespace FWO.Test
 
             /// <summary>Modelled app zones of the application; null keeps the one of the base data.</summary>
             public List<ModellingAppZone>? AppZones { get; set; }
+
+            /// <summary>App servers of the application, which decide the unmodelled rules that concern it.</summary>
+            public List<ModellingAppServer> AppServersOfOwner { get; set; } = [kUnchangedServer];
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 QueryChunkingOptions? chunkingOptions = null)
@@ -102,6 +107,7 @@ namespace FWO.Test
                     },
                     _ when query == ModellingQueries.getDeletedConnections && DeletedConnections != null => DeletedConnections,
                     _ when query == ModellingQueries.getAppZonesByAppId && AppZones != null => AppZones,
+                    _ when query == ModellingQueries.getAppServersForOwner => AppServersOfOwner,
                     _ => null
                 };
             }
@@ -306,6 +312,30 @@ namespace FWO.Test
                 Assert.That(apiConn.Queries, Does.Contain(ModellingQueries.getAppZonesByAppId));
                 Assert.That(popup.FindComponent<FWO.Ui.Shared.InProgress>().Instance.Display, Is.False);
             });
+        }
+
+        private static List<string> UnmodelledRuleNames(IRenderedComponent<RequestRecertPopup> popup)
+        {
+            FieldInfo field = typeof(RequestRecertPopup).GetField("UnmodelledRules", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("UnmodelledRules field not found");
+            return [.. ((List<Rule>)field.GetValue(popup.Instance)!).Select(rule => rule.Name ?? "")];
+        }
+
+        [TestCase("1.2.3.4/32", true)]
+        [TestCase("9.9.9.9/32", false)]
+        public async Task OnlyUnmodelledRulesTouchingTheAppServersAreShown(string appServerIp, bool expectShown)
+        {
+            RecertApiConn apiConn = CreateCleanApiConn();
+            apiConn.RuleFilter = rule => rule.Name == kImplementedRuleName || rule.Name == kNonModelledRuleName;
+            apiConn.AppServersOfOwner = [new ModellingAppServer { Id = 13, Name = "AppServer", Ip = appServerIp, IpEnd = appServerIp }];
+            await using RecertTestContext test = CreateRecertContext(apiConn, [Roles.Recertifier]);
+            test.UserConfig.ModRecertExpectAllModelled = true;
+
+            IRenderedComponent<RequestRecertPopup> popup = RenderPopup(test, apiConn, [ImplementedConnection()]);
+            WaitForAnalysis(popup, apiConn);
+
+            // the rule of a foreign app on the same management is none of this app's business
+            Assert.That(UnmodelledRuleNames(popup).Contains(kNonModelledRuleName), Is.EqualTo(expectShown));
         }
 
         [Test]

@@ -1,5 +1,6 @@
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Report;
 using FWO.Test.Mocks;
 using FWO.Api.Client.Queries;
 using NUnit.Framework;
@@ -337,6 +338,27 @@ namespace FWO.Test
                 Assert.That(initialViolationsFilter["_eq"], Is.EqualTo(false));
                 Assert.That(apiConnection.PreviousViolationsWhere!.ContainsKey("is_initial"), Is.False);
                 Assert.That(report.Rules, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Generate_DiffReportFiltersInitialViolationsByReportOptionOnly()
+        {
+            SimulatedGlobalConfig globalConfig = new() { ComplianceFilterOutInitialViolations = false };
+            UserConfig userConfig = UserConfig.ForTextOnly(globalConfig);
+            ReportParams reportParams = new() { ComplianceFilter = new ComplianceFilter { DiffReferenceInDays = 7, FilterOutInitialViolations = true } };
+            MockReportComplianceDiff report = new(new(""), userConfig, Basics.ReportType.ComplianceDiffReport, reportParams);
+            DiffPipelineApiConnection apiConnection = new([CreateDiffViolation(1, 101, "rule-a")], []);
+
+            await report.Generate(100, apiConnection, _ => Task.CompletedTask, CancellationToken.None);
+
+            Dictionary<string, object> initialViolationsFilter =
+                (Dictionary<string, object>)apiConnection.IntervalViolationsWhere!["is_initial"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(initialViolationsFilter["_eq"], Is.EqualTo(false));
+                Assert.That(globalConfig.ComplianceFilterOutInitialViolations, Is.False);
+                Assert.That(new ComplianceFilter(reportParams.ComplianceFilter).FilterOutInitialViolations, Is.True);
             });
         }
 

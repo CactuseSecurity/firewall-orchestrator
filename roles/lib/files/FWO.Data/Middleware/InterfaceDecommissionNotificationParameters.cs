@@ -5,6 +5,12 @@ namespace FWO.Data.Middleware
     /// </summary>
     public class InterfaceDecommissionNotificationParameters
     {
+        /// <summary>Maximum length of the decommission reason.</summary>
+        public const int kMaxReasonLength = 4000;
+
+        /// <summary>Maximum size of a notification request body in bytes.</summary>
+        public const long kMaxRequestBodyBytes = 64 * 1024;
+
         /// <summary>
         /// Database ID of the decommissioned modelling connection.
         /// </summary>
@@ -16,7 +22,7 @@ namespace FWO.Data.Middleware
         public int? ReplacementConnectionId { get; set; }
 
         /// <summary>
-        /// Reason supplied by the user for the decommission.
+        /// Reason supplied by the user for the decommission, required, at most <see cref="kMaxReasonLength"/> characters.
         /// </summary>
         public string Reason { get; set; } = "";
     }

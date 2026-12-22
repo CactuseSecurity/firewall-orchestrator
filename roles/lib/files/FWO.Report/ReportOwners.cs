@@ -7,6 +7,7 @@ using FWO.Data.Report;
 using FWO.Report.Filter;
 using FWO.Ui.Display;
 using System.Text;
+using FWO.Encoders;
 
 namespace FWO.Report
 {
@@ -44,7 +45,7 @@ namespace FWO.Report
             report.AppendLine($"# report generation date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssK}");
             if (!string.IsNullOrWhiteSpace(Query.RawFilter))
             {
-                report.AppendLine($"# filter: {Query.RawFilter}");
+                report.AppendLine($"# filter: {CsvOutputEncoder.EncodeCommentText(Query.RawFilter)}");
             }
             AppendOwnerDataHeadlineCsv(ref report);
             foreach (FwoOwner owner in OrderedOwners)

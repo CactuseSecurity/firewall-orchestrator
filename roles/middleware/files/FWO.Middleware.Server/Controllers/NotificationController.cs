@@ -6,6 +6,7 @@ using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
+using FWO.Encoders;
 using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using FWO.Services;
@@ -23,14 +24,38 @@ namespace FWO.Middleware.Server.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/notification")]
-public class NotificationController(ApiConnection apiConnection, GlobalConfig globalConfig) : ControllerBase
+public class NotificationController(ApiConnection apiConnection, GlobalConfig globalConfig,
+    NotificationController.ReplayGates? replayGates = null) : ControllerBase
 {
+    /// <summary>
+    /// Replay gates of the immediate notification endpoints, one per endpoint.
+    /// </summary>
+    public sealed class ReplayGates
+    {
+        /// <summary>Gates shared by all requests of the middleware server.</summary>
+        public static readonly ReplayGates Shared = new();
+
+        /// <summary>Gate of the interface decommission notification.</summary>
+        public NotificationReplayGate Decommission { get; } = new(NotificationReplayGate.kDefaultWindow);
+
+        /// <summary>Gate of the interface request notification.</summary>
+        public NotificationReplayGate InterfaceRequest { get; } = new(NotificationReplayGate.kDefaultWindow);
+    }
+
+    private readonly ReplayGates gates = replayGates ?? ReplayGates.Shared;
+
     /// <summary>
     /// Processes immediate notifications for applications using a decommissioned interface.
     /// Notification data and recipients are resolved from persisted middleware data.
     /// </summary>
+    /// <remarks>
+    /// The reason is required and may have at most <see cref="InterfaceDecommissionNotificationParameters.kMaxReasonLength"/>
+    /// characters. The notification about an interface is sent only once within an hour; a repeated request is answered
+    /// with <see cref="NotificationDeliveryResult.Suppressed"/>.
+    /// </remarks>
     [HttpPost("interface-decommission")]
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Modeller}")]
+    [RequestSizeLimit(InterfaceDecommissionNotificationParameters.kMaxRequestBodyBytes)]
     [ProducesResponseType(typeof(NotificationDeliveryResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -38,11 +63,16 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
     public async Task<ActionResult<NotificationDeliveryResult>> SendInterfaceDecommission(
         [FromBody] InterfaceDecommissionNotificationParameters parameters)
     {
+        int? claimedConnectionId = null;
         try
         {
             if (parameters is null || parameters.ConnectionId <= 0 || string.IsNullOrWhiteSpace(parameters.Reason))
             {
                 return BadRequest("A connection ID and decommission reason are required.");
+            }
+            if (parameters.Reason.Length > InterfaceDecommissionNotificationParameters.kMaxReasonLength)
+            {
+                return BadRequest($"The decommission reason must not be longer than {InterfaceDecommissionNotificationParameters.kMaxReasonLength} characters.");
             }
 
             ModellingConnection? connection = await LoadConnection(parameters.ConnectionId);
@@ -68,6 +98,11 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
                 ModellingQueries.getInterfaceUsers, new { id = connection.Id });
             List<FwoOwner> usingOwners = await LoadUsingOwners(usingConnections, connection.AppId);
 
+            if (!TryClaimNotification(gates.Decommission, connection.Id, "Interface Decommission Notification"))
+            {
+                return Ok(NotificationDeliveryResult.Suppressed);
+            }
+            claimedConnectionId = connection.Id;
             NotificationService notificationService = await NotificationService.CreateAsync(
                 NotificationClient.InterfaceDecomm, globalConfig, apiConnection);
             List<FwoNotification> notifications = notificationService.Notifications
@@ -80,6 +115,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         }
         catch (Exception exception)
         {
+            ReleaseClaim(gates.Decommission, claimedConnectionId);
             Log.WriteError("Interface Decommission Notification", "Could not process interface decommission notification.", exception);
             return StatusCode(StatusCodes.Status500InternalServerError, "Internal server error");
         }
@@ -89,8 +125,13 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
     /// Processes the configured immediate notification for an existing interface request.
     /// All message data is resolved from the persisted connection and ticket in middleware.
     /// </summary>
+    /// <remarks>
+    /// The notification about an interface request is sent only once within an hour; a repeated request is answered with
+    /// <see cref="NotificationDeliveryResult.Suppressed"/>.
+    /// </remarks>
     [HttpPost("interface-request")]
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Modeller}")]
+    [RequestSizeLimit(InterfaceDecommissionNotificationParameters.kMaxRequestBodyBytes)]
     [ProducesResponseType(typeof(NotificationDeliveryResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -98,6 +139,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
     public async Task<ActionResult<NotificationDeliveryResult>> SendInterfaceRequest(
         [FromBody] InterfaceRequestNotificationParameters parameters)
     {
+        int? claimedConnectionId = null;
         try
         {
             if (parameters is null || parameters.ConnectionId <= 0)
@@ -152,14 +194,44 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
                 return Ok(NotificationDeliveryResult.Suppressed);
             }
 
+            if (!TryClaimNotification(gates.InterfaceRequest, connection.Id, "Interface Request Notification"))
+            {
+                return Ok(NotificationDeliveryResult.Suppressed);
+            }
+            claimedConnectionId = connection.Id;
             NotificationDeliveryResult result = await SendNotifications(notificationService, notifications, owner, placeholderValues);
             await notificationService.UpdateNotificationsLastSent();
             return Ok(result);
         }
         catch (Exception exception)
         {
+            ReleaseClaim(gates.InterfaceRequest, claimedConnectionId);
             Log.WriteError("Interface Request Notification", "Could not process interface request notification.", exception);
             return StatusCode(StatusCodes.Status500InternalServerError, "Internal server error");
+        }
+    }
+
+    /// <summary>
+    /// Claims the notification about a connection and logs a refused repetition.
+    /// </summary>
+    private static bool TryClaimNotification(NotificationReplayGate gate, int connectionId, string logTitle)
+    {
+        if (gate.TryClaim(connectionId, DateTime.UtcNow))
+        {
+            return true;
+        }
+        Log.WriteWarning(logTitle, $"The notification about connection {connectionId} was already sent recently, the repetition is suppressed.");
+        return false;
+    }
+
+    /// <summary>
+    /// Releases the claim of a notification that could not be processed, so that it can be retried.
+    /// </summary>
+    private static void ReleaseClaim(NotificationReplayGate gate, int? connectionId)
+    {
+        if (connectionId != null)
+        {
+            gate.Release(connectionId.Value);
         }
     }
 
@@ -380,6 +452,19 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         return CombineDeliveryResults(delivered, failed, noRecipients);
     }
 
+    /// <summary>
+    /// Lists the names of the owner's connections that use the decommissioned interface, one per line.
+    /// For an HTML mail body the names are HTML-encoded, because modellers choose them freely.
+    /// </summary>
+    internal static string BuildUsingConnectionList(List<ModellingConnection> usingConnections, int ownerId, NotificationLayout layout)
+    {
+        bool isHtmlBody = layout == NotificationLayout.HtmlInBody;
+        string separator = isHtmlBody ? "<br>" : Environment.NewLine;
+        IEnumerable<string?> names = usingConnections.Where(usingConnection => usingConnection.AppId == ownerId)
+            .Select(usingConnection => isHtmlBody ? HtmlOutputEncoder.EncodeText(usingConnection.Name) : usingConnection.Name);
+        return string.Join(separator, names);
+    }
+
     private async Task<NotificationDeliveryResult> SendInterfaceDecommissionNotifications(NotificationService service,
         List<FwoNotification> notifications, ModellingConnection connection, ModellingConnection? replacement,
         List<ModellingConnection> usingConnections, List<FwoOwner> usingOwners, string reason)
@@ -397,9 +482,7 @@ public class NotificationController(ApiConnection apiConnection, GlobalConfig gl
         {
             foreach (FwoNotification notification in notifications.Where(notification => notification.OwnerId == null || notification.OwnerId == owner.Id))
             {
-                string separator = notification.Layout == NotificationLayout.HtmlInBody ? "<br>" : Environment.NewLine;
-                string connectionList = string.Join(separator, usingConnections.Where(usingConnection => usingConnection.AppId == owner.Id)
-                    .Select(usingConnection => usingConnection.Name));
+                string connectionList = BuildUsingConnectionList(usingConnections, owner.Id, notification.Layout);
                 NotificationPlaceholderResolver.NotificationPlaceholderValues values = BuildInterfaceDecommissionPlaceholderValues(
                     connection, replacement, interfaceOwner, reason);
                 NotificationDeliveryResult result = await service.SendNotificationWithResult(notification, owner, connectionList,

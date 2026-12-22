@@ -27,12 +27,21 @@
 	# Both sides end in a slash: with "/api" against ".../" a request for /api/v1/graphql reaches
 	# hasura as //v1/graphql, which plain http tolerates but the subscription websocket does not -
 	# and the UI waits for its first config subscription message before it starts listening.
+{% if api_hasura_console | bool %}
 	ProxyPass /api/ http://{{ api_local_listening_ip_address }}:{{ api_port }}/ upgrade=websocket
 	ProxyPassReverse /api/ http://{{ api_local_listening_ip_address }}:{{ api_port }}/
-	# keep the documented bare /api entry point (hasura root) reachable
+	# keep the documented bare /api entry point (hasura console) reachable
 	<IfModule mod_alias.c>
 		RedirectMatch "^/api$" "/api/"
 	</IfModule>
+{% else %}
+	# without the console only the GraphQL endpoint and the version and health checks are forwarded;
+	# the metadata, query and config apis stay on the loopback interface
+	ProxyPass /api/v1/graphql http://{{ api_local_listening_ip_address }}:{{ api_port }}/v1/graphql upgrade=websocket
+	ProxyPassReverse /api/v1/graphql http://{{ api_local_listening_ip_address }}:{{ api_port }}/v1/graphql
+	ProxyPass /api/v1/version http://{{ api_local_listening_ip_address }}:{{ api_port }}/v1/version
+	ProxyPass /api/healthz http://{{ api_local_listening_ip_address }}:{{ api_port }}/healthz
+{% endif %}
 
 	ErrorLog /var/log/{{ webserver_package_name }}/error.log
 	TransferLog /var/log/{{ webserver_package_name }}/access.log

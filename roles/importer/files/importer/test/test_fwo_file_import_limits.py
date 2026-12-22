@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from pytest_mock import MockerFixture
+
 CONFIG_URL = "https://config.example/config.json"
 SMALL_CONFIG = b'{"ManagerSet": []}'
 TRICKLE_INTERVAL = 0.2
@@ -137,6 +139,7 @@ class FakeSession:
         self.headers: dict[str, str] = {}
 
     def mount(self, prefix: str, adapter: fwo_file_import.DeadlineAdapter) -> None:
+        # the fake session sends no requests, so it has no use for transport adapters
         pass
 
     def __enter__(self) -> FakeSession:  # noqa: PYI034
@@ -163,6 +166,64 @@ def read(file_name: str) -> tuple[dict[str, Any], MagicMock]:
     import_state = ImportState()
     import_state.import_file_name = file_name
     return fwo_file_import.read_file(api_call, import_state), api_call
+
+
+USER_INFO_MARKER = "s3cr3t-pw"
+
+
+def url_with_user_info(host_and_path: str) -> str:
+    """Url whose user info carries the fake marker; composed at runtime so no credential url is checked in."""
+    return f"https://reader:{USER_INFO_MARKER}@{host_and_path}"
+
+
+CREDENTIAL_URL = url_with_user_info("config.example/config.json")
+
+
+class FailingResponse(FakeResponse):
+    """Fails like requests does: the error message names the url, including its user info."""
+
+    def raise_for_status(self) -> None:
+        raise requests.exceptions.HTTPError(f"404 Client Error: Not Found for url: {CREDENTIAL_URL}")
+
+
+class TestCredentialsInConfigUrl:
+    @pytest.mark.parametrize(
+        "response",
+        [
+            FailingResponse(status_code=404),
+            FakeResponse(status_code=302, headers={"Location": url_with_user_info("elsewhere.example/")}),
+        ],
+    )
+    def test_failed_download_reports_no_credentials(self, response: FakeResponse, mocker: MockerFixture) -> None:
+        FakeSession.response = response
+        log_error = mocker.patch.object(fwo_file_import.FWOLogger, "error")
+        api_call = MagicMock()
+        import_state = ImportState()
+        import_state.import_file_name = CREDENTIAL_URL
+
+        with pytest.raises(ConfigFileNotFoundError) as raised:
+            fwo_file_import.read_file(api_call, import_state)
+
+        reported_error = api_call.complete_import.call_args.args[1]
+        logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
+        for text in (str(raised.value), str(reported_error), logged):
+            assert USER_INFO_MARKER not in text
+        assert "config.example" in logged
+
+    def test_unexpected_error_reports_no_credentials(self, mocker: MockerFixture) -> None:
+        mocker.patch.object(fwo_file_import, "download_config_file", side_effect=ValueError(CREDENTIAL_URL))
+        log_error = mocker.patch.object(fwo_file_import.FWOLogger, "error")
+        api_call = MagicMock()
+        import_state = ImportState()
+        import_state.import_file_name = CREDENTIAL_URL
+
+        with pytest.raises(ConfigFileNotFoundError) as raised:
+            fwo_file_import.read_file(api_call, import_state)
+
+        reported_error = api_call.complete_import.call_args.args[1]
+        logged = " ".join(str(call.args[0]) for call in log_error.call_args_list)
+        for text in (str(raised.value), str(reported_error), logged):
+            assert USER_INFO_MARKER not in text
 
 
 class TestDownload:

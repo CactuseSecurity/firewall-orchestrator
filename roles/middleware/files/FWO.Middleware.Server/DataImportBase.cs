@@ -1,6 +1,7 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Config.Api;
 using FWO.Config.File;
@@ -73,7 +74,8 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Read the Import Data File
+        /// Read the Import Data File. A file larger than <see cref="GlobalConst.kMaxImportFileBytes"/> is refused, as it is
+        /// held in memory completely, in the process that also serves the logins.
         /// </summary>
         protected void ReadFile(string filepath, bool validateImportFile = true)
         {
@@ -82,6 +84,14 @@ namespace FWO.Middleware.Server
                 if (validateImportFile)
                 {
                     ImportPathPolicy.ValidateExistingImportFile(filepath, ConfigFile.AllowedCustomizationRoots);
+                }
+                long fileBytes = new FileInfo(filepath).Length;
+                if (fileBytes > GlobalConst.kMaxImportFileBytes)
+                {
+                    throw new SizeLimitExceededException(GlobalConst.kMaxImportFileBytes);
+                }
+                if (validateImportFile)
+                {
                     LogFileHash("Read Import File", filepath);
                 }
                 importFile = File.ReadAllText(filepath).Trim();

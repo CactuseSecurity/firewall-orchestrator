@@ -147,7 +147,8 @@ namespace FWO.Services
         /// <param name="errorMessage">Detail of the failed extraction.</param>
         private void LogUnreadableRule(NameFieldExtractionStatus status, long ruleId, string? errorMessage)
         {
-            if (status == NameFieldExtractionStatus.InvalidConnectionId || status == NameFieldExtractionStatus.Error)
+            if (status == NameFieldExtractionStatus.InvalidConnectionId || status == NameFieldExtractionStatus.AmbiguousMarker
+                || status == NameFieldExtractionStatus.Error)
             {
                 // the marker is there but unusable, so the rule was modelled and still stays unmapped
                 MappingLog.Warning($"Rule {ruleId}: {errorMessage}");
@@ -189,13 +190,21 @@ namespace FWO.Services
 
             try
             {
-                Match match = GetNameFieldRegex(modelledMarker).Match(rule.Name);
-                if (!match.Success)
+                MatchCollection matches = GetNameFieldRegex(modelledMarker).Matches(rule.Name);
+                if (matches.Count == 0)
                 {
                     status = NameFieldExtractionStatus.NoMarker;
                     errorMessage = $"No match for marker '{modelledMarker}' in '{rule.Name}'";
                     return null;
                 }
+                // names are partly chosen by users, so a second marker may be another app's: the rule is not mapped then
+                if (matches.Count > 1)
+                {
+                    status = NameFieldExtractionStatus.AmbiguousMarker;
+                    errorMessage = $"Marker '{modelledMarker}' occurs more than once in '{rule.Name}'";
+                    return null;
+                }
+                Match match = matches[0];
 
                 if (!int.TryParse(match.Groups[1].Value, out int connectionId))
                 {
@@ -221,6 +230,7 @@ namespace FWO.Services
             InvalidRule,
             EmptyMarker,
             InvalidConnectionId,
+            AmbiguousMarker,
             Error
         }
 

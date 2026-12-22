@@ -10,6 +10,28 @@ namespace FWO.Middleware.Server.Services
     {
         private readonly ConcurrentDictionary<string, ComplianceCheckJobStatus> jobStatuses = new();
         private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, TerminalStatusWaiter>> terminalWaiters = new();
+        private readonly Lock startLock = new();
+
+        /// <summary>
+        /// Creates a new queued job unless another job is queued or running, as one check step: two callers cannot both
+        /// start a check.
+        /// </summary>
+        /// <param name="jobStatus">The new job, or the active job if one exists.</param>
+        /// <returns>True if a new job was created.</returns>
+        public bool TryCreateQueuedJob(out ComplianceCheckJobStatus jobStatus)
+        {
+            lock (startLock)
+            {
+                ComplianceCheckJobStatus? activeJob = GetActiveJob();
+                if (activeJob is not null)
+                {
+                    jobStatus = activeJob;
+                    return false;
+                }
+                jobStatus = CreateQueuedJob();
+                return true;
+            }
+        }
 
         /// <summary>
         /// Creates a new queued compliance check status entry.

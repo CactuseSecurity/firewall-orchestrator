@@ -1,0 +1,10 @@
+# GraphQL mutation to end one session of a user: revokes all live refresh tokens that share its login time
+
+mutation revokeRefreshTokenFamily($userId: Int!, $sessionStartedAt: timestamptz!, $revokedAt: timestamptz!) {
+    update_refresh_token(
+        where: {user_id: {_eq: $userId}, session_started_at: {_eq: $sessionStartedAt}, revoked_at: {_is_null: true}},
+        _set: {revoked_at: $revokedAt}
+    ) {
+        affected_rows
+    }
+}

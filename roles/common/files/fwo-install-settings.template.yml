@@ -3,7 +3,7 @@
 # ways: the installer only ever reads fwo-install-settings.yml in this directory, never
 # this template, and the single active setting below is its own default. To put it to use:
 #
-#     cd /etc/fworch          # a symlink to /usr/local/fworch/etc; either path works
+#     cd /etc/fworch-installer
 #     sudo cp fwo-install-settings.template.yml fwo-install-settings.yml
 #     sudo chmod 644 fwo-install-settings.yml
 #     sudo editor fwo-install-settings.yml
@@ -25,8 +25,11 @@
 # TWO THINGS TO KNOW
 #   - Put no secrets in here. This directory is world-readable by design, so that every
 #     administrator who may run the installer can read the file.
-#   - "installation_mode=uninstall" deletes this directory along with the rest of the
-#     installation. Copy the file out first if the reinstall has to keep the same names.
+#   - The installer runs as root, so it applies the file only while it and every directory
+#     above it belong to root and are not writable by group or others. Keep it that way:
+#     a file the service account could change would hand it root at the next upgrade.
+#   - "installation_mode=uninstall" leaves this directory in place, so a reinstall keeps
+#     the same names.
 #
 # Do not move this file into the repository's inventory/ directory: everything there is
 # parsed as an inventory source, and a settings file would warn on every single run.

@@ -223,6 +223,8 @@ public class FlowCatalogController : ControllerBase
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Modeller}, {Roles.Recertifier}, {Roles.WorkflowRolesList}")]
     [HttpPost("resolveGroupMembers")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<FlowGroupResolutionResult>> ResolveGroupMembers([FromBody] ResolveFlowGroupsRequest? request)
     {
         request ??= new ResolveFlowGroupsRequest();
@@ -244,6 +246,10 @@ public class FlowCatalogController : ControllerBase
             || request.ServiceGroupNames.Any(string.IsNullOrWhiteSpace))
         {
             return BadRequest("Group names must not be empty.");
+        }
+        if (request.NetworkGroupNames.Concat(request.ServiceGroupNames).Any(name => name.Length > FlowGroupResolutionParameters.MaxNameLength))
+        {
+            return BadRequest($"Group names must not be longer than {FlowGroupResolutionParameters.MaxNameLength} characters.");
         }
 
         return Ok(await flowCatalogService.ResolveFlowGroupMembersAsync(new FlowGroupResolutionParameters
@@ -285,6 +291,8 @@ public class FlowCatalogController : ControllerBase
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getServiceObjectId")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     [ProducesResponseType(typeof(ServiceObjectIdResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(AmbiguousServiceObjectIdResponse), StatusCodes.Status409Conflict)]
@@ -331,6 +339,8 @@ public class FlowCatalogController : ControllerBase
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getTimeObjectId")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<TimeObjectIdResponse>> GetTimeObjectId([FromBody] GetTimeObjectIdRequest request)
     {
         if (!TryValidateVisibleInRequestRequest(request, TimeObjectIdRootSchema, TimeObjectIdFilterSchema, out ActionResult? errorResult))
@@ -360,6 +370,8 @@ public class FlowCatalogController : ControllerBase
     /// </summary>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
     [HttpPost("getAddressObjectId")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
     public async Task<ActionResult<AddressObjectIdResponse>> GetAddressObjectId([FromBody] GetAddressObjectIdRequest request)
     {
         if (!TryValidateVisibleInRequestRequest(request, AddressObjectIdRootSchema, AddressObjectIdFilterSchema, out ActionResult? errorResult))

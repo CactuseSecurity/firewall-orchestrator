@@ -1,3 +1,4 @@
+using FWO.Middleware.Server.Services;
 using FWO.Middleware.Server.Responses;
 using System.Diagnostics.CodeAnalysis;
 
@@ -10,12 +11,13 @@ namespace FWO.Middleware.Server.Requests;
 public static class FlowComplianceRequestValidator
 {
     /// <summary>
-    /// Validates a policy id request, which accepts no keys.
+    /// Validates a policy id request, which accepts only the paging keys 'limit' and 'offset'.
     /// </summary>
     /// <param name="request">Request to validate, or null when no body was supplied.</param>
+    /// <param name="maxLimit">Maximum page size.</param>
     /// <returns>All detected errors; empty when the request is valid.</returns>
-    /// <remarks>A missing body is accepted, because the endpoint takes no input.</remarks>
-    public static RequestValidationErrorResponse ValidatePolicyIds(GetPolicyIdsRequest? request)
+    /// <remarks>A missing body is accepted and selects the first page of the maximum size.</remarks>
+    public static RequestValidationErrorResponse ValidatePolicyIds(GetPolicyIdsRequest? request, int maxLimit = int.MaxValue)
     {
         RequestValidationErrorResponse result = new();
         if (request == null)
@@ -25,7 +27,15 @@ public static class FlowComplianceRequestValidator
         foreach (string key in (request.AdditionalData ?? []).Keys.Order(StringComparer.Ordinal))
         {
             result.Errors.Add(AggregatedRequestKeyValidation.BuildError(key,
-                $"'{key}' is not supported. {FlowComplianceRequestValidationSchema.kPolicyIdsEndpointName} accepts an empty object only."));
+                $"'{key}' is not supported. {FlowComplianceRequestValidationSchema.kPolicyIdsEndpointName} accepts only 'limit' and 'offset'."));
+        }
+        if (!ListPaging.IsValidLimit(request.Limit, maxLimit))
+        {
+            result.Errors.Add(AggregatedRequestKeyValidation.BuildError("limit", ListPaging.BuildLimitError("limit", maxLimit)));
+        }
+        if (!ListPaging.IsValidOffset(request.Offset))
+        {
+            result.Errors.Add(AggregatedRequestKeyValidation.BuildError("offset", ListPaging.BuildOffsetError("offset")));
         }
         return result;
     }

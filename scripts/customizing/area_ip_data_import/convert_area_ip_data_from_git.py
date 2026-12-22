@@ -11,7 +11,7 @@ from asyncio.log import logger
 from pathlib import Path
 from typing import Any
 
-from scripts.customizing.fwo_custom_lib.basic_helpers import get_logger, read_custom_config
+from scripts.customizing.fwo_custom_lib.basic_helpers import get_logger, read_custom_config, resolve_path_inside
 from scripts.customizing.fwo_custom_lib.git_helpers import parse_git_depth_arg, update_git_repo
 
 DEFAULT_CONFIG_FILENAME: str = "/usr/local/fworch/etc/secrets/customizingConfig.json"
@@ -105,9 +105,7 @@ if __name__ == "__main__":  # pragma: no cover
     logger: logging.Logger = get_logger(debug_level_in=2)
 
     # read config
-    subnet_data_filename: str = (
-        IPAM_GIT_REPO_TARGET_DIR + "/" + read_custom_config(args.config, "subnetData", logger=logger)
-    )
+    subnet_data_relative_name: str = read_custom_config(args.config, "subnetData", logger=logger)
     ipam_git_repo: str = read_custom_config(args.config, "ipamGitRepo", logger=logger)
     ipam_git_user: str = read_custom_config(args.config, "ipamGitUser", logger=logger)
     ipam_git_password: str = read_custom_config(args.config, "ipamGitPassword", logger=logger)
@@ -124,11 +122,12 @@ if __name__ == "__main__":  # pragma: no cover
     subnet_ar: list[list[str]] = []
 
     try:
-        with open(subnet_data_filename, newline="", encoding="utf-8") as csv_file:
+        subnet_data_filename: Path = resolve_path_inside(IPAM_GIT_REPO_TARGET_DIR, subnet_data_relative_name)
+        with subnet_data_filename.open(newline="", encoding="utf-8") as csv_file:
             reader = csv.reader(csv_file)
             subnet_ar += list(reader)
     except Exception:
-        logger.exception("error while trying to read csv file %s", subnet_data_filename)
+        logger.exception("error while trying to read csv file %s", subnet_data_relative_name)
         sys.exit(1)
 
     norm_subnet_data: dict[str, dict[str, Any]] = {"subnets": {}, "zones": {}, "areas": {}}
@@ -144,7 +143,10 @@ if __name__ == "__main__":  # pragma: no cover
         line += 1
         # ignore all "reserved" subnets whose name starts with "RES"
         if len(subnet) < max_column + 1:
-            logger.warning("line %s: ignoring malformed subnet %s", line, subnet)
+            # the row itself is not logged: the file comes from a repository maintained elsewhere
+            logger.warning(
+                "line %s: ignoring malformed subnet with %s of %s columns", line, len(subnet), max_column + 1
+            )
         elif not subnet[name_column].startswith("RES"):
             na_id: str = subnet[name_column][2:4]
             subnet_ip: str = subnet[ip_column]

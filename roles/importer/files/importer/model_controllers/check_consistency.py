@@ -8,7 +8,7 @@ from fwo_log import FWOLogger
 from models.networkobject import NETWORK_OBJECT_TYPES_WITHOUT_STATIC_IP
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
     from models.fwconfig_normalized import FwConfigNormalized
@@ -835,36 +835,79 @@ class FwConfigImportCheckConsistency:
                     filtered_rulebase_links.append(rulebase_link)
             gw.RulebaseLinks = filtered_rulebase_links
 
-    def _detect_circular_reference(
-        self, all_groups: dict[str, Any], get_members_fn: Callable[[Any], str], current_group_id: str, path: set[str]
-    ) -> bool:
+    @staticmethod
+    def _member_group_ids(all_groups: dict[str, Any], get_members_fn: Callable[[Any], str], group_id: str) -> list[str]:
         """
-        Helper function to detect circular references using DFS.
+        Return the members of a group that are groups themselves.
 
         :param all_groups: Dictionary of all group objects
         :param get_members_fn: Function to get member references from a group object
-        :param current_group_id: The current group ID being checked
-        :param path: Set of group IDs in the current DFS path
-        :return: True if a circular reference is detected, False otherwise
+        :param group_id: The group whose members are returned
+        :return: The member IDs that refer to groups
         """
-        if current_group_id in path:
-            return True  # Circular reference detected
+        group = all_groups.get(group_id)
+        raw_refs = get_members_fn(group) if group else None
+        if not raw_refs:
+            return []
+        return [member_id for member_id in raw_refs.split(fwo_const.LIST_DELIMITER) if member_id in all_groups]
 
-        path.add(current_group_id)
-        current_group = all_groups.get(current_group_id)
+    @staticmethod
+    def _find_groups_reaching_cycle(all_groups: dict[str, Any], get_members_fn: Callable[[Any], str]) -> set[str]:
+        """
+        Find every group from which a circular reference can be reached.
 
-        raw_refs = get_members_fn(current_group) if current_group else None
+        Iterative depth-first search that remembers the result of every fully explored group, so each group and
+        each membership is looked at only once and nested groups cannot make the check exponential.
 
-        if raw_refs:
-            member_ids = raw_refs.split(fwo_const.LIST_DELIMITER)
-            for member_id in member_ids:
-                if member_id in all_groups and self._detect_circular_reference(
-                    all_groups, get_members_fn, member_id, path
-                ):
-                    return True
+        :param all_groups: Dictionary of all group objects
+        :param get_members_fn: Function to get member references from a group object
+        :return: The IDs of the groups that are part of a cycle or contain one
+        """
+        reaches_cycle: dict[str, bool] = {}  # fully explored groups
+        for root_id in all_groups:
+            if root_id not in reaches_cycle:
+                FwConfigImportCheckConsistency._explore_groups_from(all_groups, get_members_fn, root_id, reaches_cycle)
+        return {group_id for group_id, has_cycle in reaches_cycle.items() if has_cycle}
 
-        path.remove(current_group_id)
-        return False
+    @staticmethod
+    def _explore_groups_from(
+        all_groups: dict[str, Any],
+        get_members_fn: Callable[[Any], str],
+        root_id: str,
+        reaches_cycle: dict[str, bool],
+    ) -> None:
+        """
+        Explore all groups reachable from one group that are not explored yet, depth first and without recursion.
+
+        :param all_groups: Dictionary of all group objects
+        :param get_members_fn: Function to get member references from a group object
+        :param root_id: The group the search starts at
+        :param reaches_cycle: Results of the fully explored groups, extended by the groups explored here
+        """
+        found_cycle: dict[str, bool] = {root_id: False}
+        in_progress: set[str] = {root_id}  # groups on the current search path
+        stack: list[tuple[str, Iterator[str]]] = [
+            (root_id, iter(FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, root_id)))
+        ]
+        while stack:
+            group_id, members = stack[-1]
+            member_id = next(members, None)
+            if member_id is None:
+                stack.pop()
+                in_progress.discard(group_id)
+                reaches_cycle[group_id] = found_cycle.pop(group_id)
+                if stack:
+                    parent_id = stack[-1][0]
+                    found_cycle[parent_id] = found_cycle[parent_id] or reaches_cycle[group_id]
+            elif member_id in in_progress:
+                found_cycle[group_id] = True  # a member on the current path closes a cycle
+            elif member_id in reaches_cycle:
+                found_cycle[group_id] = found_cycle[group_id] or reaches_cycle[member_id]
+            else:
+                in_progress.add(member_id)
+                found_cycle[member_id] = False
+                member_ids = FwConfigImportCheckConsistency._member_group_ids(all_groups, get_members_fn, member_id)
+                stack.append((member_id, iter(member_ids)))
 
     def _find_cycles(
         self,
@@ -884,14 +927,7 @@ class FwConfigImportCheckConsistency:
         # 1. Filter only groups using the provided lambda
         all_groups = {obj_id: obj for obj_id, obj in objects.items() if is_group_fn(obj)}
 
-        visited: set[str] = set()
-        circular_references: set[str] = set()
-
-        for group_id in all_groups:
-            if group_id not in visited:
-                if self._detect_circular_reference(all_groups, get_members_fn, group_id, set()):
-                    circular_references.add(group_id)
-                visited.add(group_id)
+        circular_references = self._find_groups_reaching_cycle(all_groups, get_members_fn)
 
         if circular_references:
             self.issues.update({issue_key: list(circular_references)})

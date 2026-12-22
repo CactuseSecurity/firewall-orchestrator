@@ -16,6 +16,11 @@ IPV6_OBJECT_TYPE_SUFFIXES = (
     "firewall/ippool6",
     "firewall/vipgrp6",
 )
+# address types whose members cannot be expressed as one continuous ip range (wildcard masks may be
+# non-contiguous); they are imported as dynamic objects without ip, as the FortiOS importer does
+DYNAMIC_ADDRESS_TYPES = frozenset({"dynamic", "geography", "interface-subnet", "mac", "template", "wildcard"})
+# fields that only a dynamic address type fills; used when FortiManager reports the type as a number
+DYNAMIC_ADDRESS_FIELDS = ("country", "macaddr", "sdn")
 
 
 def normalize_network_objects(
@@ -107,7 +112,9 @@ def normalize_network_object(
     obj.update({"obj_name": obj_orig["name"]})
     # Retain this only while rules are normalized. FwConfigNormalized discards unknown fields before persistence.
     obj.update({"_ip_version": 6 if current_obj_type.endswith(IPV6_OBJECT_TYPE_SUFFIXES) else 4})
-    if "subnet" in obj_orig:  # ipv4 object
+    if is_dynamic_address(obj_orig):
+        _set_dynamic_object(obj)
+    elif "subnet" in obj_orig:  # ipv4 object
         _parse_subnet(obj, obj_orig)
     elif "ip6" in obj_orig:  # ipv6 object
         normalize_network_object_ipv6(obj_orig, obj)
@@ -135,13 +142,12 @@ def normalize_network_object(
         obj.update({"obj_ip": None})
         obj.update({"obj_ip_end": None})
     elif "q_origin_key" in obj_orig:
-        obj.update({"obj_typ": "dynamic_net_obj"})
-        obj.update({"obj_ip": None})
-        obj.update({"obj_ip_end": None})
-    else:  # unknown types
-        obj.update({"obj_typ": "network"})
-        obj.update({"obj_ip": ANY_IP_START})
-        obj.update({"obj_ip_end": ANY_IP_END})
+        _set_dynamic_object(obj)
+    else:  # unknown types must not match addresses the firewall does not match
+        FWOLogger.warning(
+            f"network object {obj_orig['name']} of unknown type {obj_orig.get('type')} imported as dynamic object"
+        )
+        _set_dynamic_object(obj)
 
     # if obj_ip_end is not define, set it to obj_ip (assuming host)
     if obj.get("obj_ip_end") is None and obj.get("obj_typ") == "host":
@@ -164,6 +170,24 @@ def normalize_network_object(
     obj.update({"obj_native_type": get_native_obj_type(current_obj_type)})
 
     nw_objects.append(obj)
+
+
+def is_dynamic_address(obj_orig: dict[str, Any]) -> bool:
+    """
+    Tell whether a FortiManager address has no fixed ip range (geography, wildcard, dynamic/SDN, MAC, interface subnet).
+
+    Such objects also carry a default subnet, so they must be recognized before the subnet is read.
+    """
+    address_type = obj_orig.get("type")
+    if isinstance(address_type, str):
+        return address_type in DYNAMIC_ADDRESS_TYPES
+    return any(obj_orig.get(field) for field in DYNAMIC_ADDRESS_FIELDS)
+
+
+def _set_dynamic_object(obj: dict[str, Any]) -> None:
+    obj.update({"obj_typ": "dynamic_net_obj"})
+    obj.update({"obj_ip": None})
+    obj.update({"obj_ip_end": None})
 
 
 def _parse_subnet(obj: dict[str, Any], obj_orig: dict[str, Any]) -> None:

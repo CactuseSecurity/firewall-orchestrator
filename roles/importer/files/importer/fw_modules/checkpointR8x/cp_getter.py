@@ -206,11 +206,12 @@ def get_policy_structure(
 
     current = 0
     total = current + 1
-
-    show_params_policy_structure.update({"offset": current})
+    pages_read = 0
 
     while current < total:
-        packages, current, total = get_show_packages_via_api(api_v_url, sid, show_params_policy_structure)
+        show_params_policy_structure.update({"offset": current})
+        packages, reported_to, total = get_show_packages_via_api(api_v_url, sid, show_params_policy_structure)
+        pages_read += 1
 
         for package in packages["packages"]:
             current_package, already_fetched_package = parse_package(package, manager_details)
@@ -221,7 +222,28 @@ def get_policy_structure(
             # in future threat-layers may be fetched analog to add_access_layers_to_current_package
             policy_structure.append(current_package)
 
+        if total == 0:
+            break
+        current = next_page_offset("show-packages", current, reported_to, total, pages_read)
+
     return 0
+
+
+def next_page_offset(command: str, previous_offset: int, reported_to: int, total: int, pages_read: int) -> int:
+    """
+    Return the offset of the next page of a paginated Check Point API listing.
+
+    Refuses a page that does not advance past the previous offset and stops a listing that
+    needs more than fwo_const.MAX_PAGINATION_PAGES pages, so a misbehaving API cannot keep
+    the importer fetching forever.
+    """
+    if reported_to <= previous_offset:
+        raise FwApiError(
+            f"pagination of '{command}' did not advance: 'to'={reported_to} did not exceed previous offset={previous_offset}"
+        )
+    if reported_to < total and pages_read >= fwo_const.MAX_PAGINATION_PAGES:
+        raise FwApiError(f"pagination of '{command}' exceeded {fwo_const.MAX_PAGINATION_PAGES} pages")
+    return reported_to
 
 
 def get_show_packages_via_api(
@@ -366,16 +388,22 @@ def parse_global_assignment(assignment: dict[str, Any]) -> dict[str, Any]:
 def get_global_assignments(api_v_url: str, sid: str, show_params_policy_structure: dict[str, Any]) -> list[Any]:
     current = 0
     total = current + 1
-    show_params_policy_structure.update({"offset": current})
+    pages_read = 0
     global_assignments: list[dict[str, Any]] = []
 
     while current < total:
-        assignments, current, total = fetch_global_assignments_chunk(api_v_url, sid, show_params_policy_structure)
+        show_params_policy_structure.update({"offset": current})
+        assignments, reported_to, total = fetch_global_assignments_chunk(api_v_url, sid, show_params_policy_structure)
+        pages_read += 1
 
         # parse global assignments
         for assignment in assignments["objects"]:
             global_assignment = parse_global_assignment(assignment)
             global_assignments.append(global_assignment)
+
+        if total == 0:
+            break
+        current = next_page_offset("show-global-assignments", current, reported_to, total, pages_read)
 
     return global_assignments
 
@@ -481,12 +509,14 @@ def get_rulebases_in_chunks(
     show_params_rules.update({"uid": rulebase_uid})
     current = 0
     total = current + 1
+    pages_read = 0
+    command = "show-" + access_type + "-rulebase"
 
     while current < total:
         show_params_rules.update({"offset": current})
 
         try:
-            rulebase = cp_api_call(api_v_url, "show-" + access_type + "-rulebase", show_params_rules, sid)
+            rulebase = cp_api_call(api_v_url, command, show_params_rules, sid)
             if current_rulebase["name"] == "" and "name" in rulebase:
                 current_rulebase.update({"name": rulebase["name"]})
         except Exception:
@@ -501,9 +531,13 @@ def get_rulebases_in_chunks(
         resolve_checkpoint_uids_via_object_dict(
             rulebase, native_config_domain, current_rulebase, rulebase_uid, show_params_rules
         )
-        total, current = control_while_loop_in_get_rulebases_in_chunks(
+        total, reported_to = control_while_loop_in_get_rulebases_in_chunks(
             current_rulebase, rulebase, sid, api_v_url, show_params_rules
         )
+        pages_read += 1
+        if total == 0:
+            break
+        current = next_page_offset(command, current, reported_to, total, pages_read)
 
     return current_rulebase
 
@@ -779,6 +813,7 @@ def get_nat_rules_from_api_as_dict(
     nat_rules: dict[str, list[Any]] = {"nat_rule_chunks": []}
     current = 0
     total = current + 1
+    pages_read = 0
     while current < total:
         show_params_rules["offset"] = current
         FWOLogger.debug("params: " + str(show_params_rules))
@@ -806,15 +841,15 @@ def get_nat_rules_from_api_as_dict(
                 "get_nat_rules_from_api - rulebase does not contain total field, get_rulebase_chunk_from_api found garbled json "
                 + str(nat_rules)
             )
+        pages_read += 1
         if total == 0:
-            current = 0
-        elif "to" in rulebase:
-            current = rulebase["to"]
-        else:
+            break
+        if "to" not in rulebase:
             raise FwApiError(
                 "get_nat_rules_from_api - rulebase does not contain to field, get_rulebase_chunk_from_api found garbled json "
                 + str(nat_rules)
             )
+        current = next_page_offset("show-nat-rulebase", current, rulebase["to"], total, pages_read)
     return nat_rules
 
 

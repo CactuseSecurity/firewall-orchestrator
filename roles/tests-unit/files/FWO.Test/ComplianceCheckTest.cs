@@ -434,6 +434,39 @@ namespace FWO.Test
             Assert.That(violations.Single().Details, Does.Contain("Forbidden Legacy Service"));
         }
 
+        [TestCase("inform")]
+        [TestCase("ask")]
+        [TestCase("client auth")]
+        [TestCase("permit")]
+        [TestCase(RuleActions.Accept)]
+        public async Task CheckRuleCompliance_EveryPermittingActionIsChecked(string action)
+        {
+            Rule rule = CreateRuleWithService("forbidden-service-uid", "Forbidden Legacy Service", 6, "TCP", 443);
+            rule.Action = action;
+            ComplianceCriterion criterion = new() { Id = 1, CriterionType = nameof(CriterionType.ForbiddenService), Content = "forbidden-service-uid" };
+
+            bool ruleIsCompliant = await ComplianceCheck.CheckRuleCompliance(rule, [criterion]);
+
+            Assert.That(ruleIsCompliant, Is.False);
+            Assert.That(GetCurrentViolations(), Has.Count.EqualTo(1));
+        }
+
+        [TestCase(RuleActions.Drop)]
+        [TestCase(RuleActions.Deny)]
+        [TestCase(RuleActions.Reject)]
+        [TestCase(RuleActions.InnerLayer)]
+        public async Task CheckRuleCompliance_ActionsThatDoNotPermitTrafficStayCompliant(string action)
+        {
+            Rule rule = CreateRuleWithService("forbidden-service-uid", "Forbidden Legacy Service", 6, "TCP", 443);
+            rule.Action = action;
+            ComplianceCriterion criterion = new() { Id = 1, CriterionType = nameof(CriterionType.ForbiddenService), Content = "forbidden-service-uid" };
+
+            bool ruleIsCompliant = await ComplianceCheck.CheckRuleCompliance(rule, [criterion]);
+
+            Assert.That(ruleIsCompliant, Is.True);
+            Assert.That(GetCurrentViolations(), Is.Empty);
+        }
+
         [Test]
         public async Task CheckRuleCompliance_ForbiddenServiceProtocolPortCriterion_MatchesExactService()
         {

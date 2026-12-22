@@ -63,10 +63,15 @@ fworch_inventory_hosts: >-
 # extra variables, so it outranks everything in this file. Shared by every clone on the
 # host on purpose: two administrators upgrading the same installation from their own
 # repositories would otherwise write different endpoints into fworch.json and have
-# certificates reissued for different names. The path is also hard coded in that script,
-# which cannot read Ansible variables - keep the two in step, and see the script for the
-# FWORCH_LOCAL_SETTINGS override that a relocated fworch_home needs.
-fwo_install_settings_file: "{{ fworch_conf_dir }}/fwo-install-settings.yml"
+# certificates reissued for different names. The paths are also hard coded in that script,
+# which cannot read Ansible variables - keep them in step.
+# The installer runs as root, so the file lives in a root-owned directory of its own and is
+# applied only when it and every directory above it belong to root and are not writable by
+# group or others. Earlier versions read it below fworch_conf_dir, which belongs to the
+# service account; a file left there is refused until an administrator has moved it.
+fwo_install_settings_dir: "/etc/{{ product_name }}-installer"
+fwo_install_settings_file: "{{ fwo_install_settings_dir }}/fwo-install-settings.yml"
+fwo_legacy_install_settings_file: "{{ fworch_conf_dir }}/fwo-install-settings.yml"
 ui_hostname: "{{ fwo_endpoint_hostname or groups['frontends'].0 }}"
 syslog_host: "{{ groups['logserver'].0 }}"
 # Not derived from fwo_endpoint_hostname: this is the inventory host the database tasks
@@ -163,6 +168,17 @@ fworch_systemd_unit_names: >-
 # restart delay for all fworch services - long enough to keep a service that waits for a
 # dependency from running into the default systemd start rate limit
 fworch_systemd_restart_sec: 10
+# hardening shared by all fworch services: no privilege gain (setuid, file capabilities), no new setuid
+# files, and no access to kernel tunables, modules, logs, cgroups, personality or realtime scheduling
+fworch_systemd_hardening:
+  - NoNewPrivileges=true
+  - RestrictSUIDSGID=true
+  - ProtectKernelTunables=true
+  - ProtectKernelModules=true
+  - ProtectKernelLogs=true
+  - ProtectControlGroups=true
+  - LockPersonality=true
+  - RestrictRealtime=true
 
 # The unit states in which systemd knows a unit name but cannot stop or restart it. A unit name is
 # not a unit: systemd lists every name a loaded unit merely references - the ui and importer units
@@ -535,8 +551,11 @@ openldap_server_enable_ssl: true
 # there would only test that two copies of the same expression agree.
 #
 # slapd treats a failed bind as fatal (-h takes the whole list), so [::1] is listed
-# only where it can actually be bound. A single-host installation stays on loopback;
-# a distributed one keeps the wildcard ldaps:/// form.
+# only where it can actually be bound. A single-host installation stays on loopback.
+# A distributed one listens only on openldap_server, the address the middleware (the
+# only LDAP client) connects to: slapd has no bind throttling of its own, so a
+# wildcard listener would let other hosts guess passwords past the middleware's
+# login throttle.
 openldap_loopback_listeners: >-
   {{
     (['ldap://' ~ ipv4_loopback_address ~ '/']
@@ -548,7 +567,7 @@ openldap_loopback_listeners: >-
   }}
 openldap_server_services: >-
   {{
-    ("ldap://" ~ openldap_server ~ "/ ldaps:///"
+    ("ldap://" ~ openldap_server ~ "/ ldaps://" ~ openldap_server ~ "/"
       if openldap_server_enable_ssl else "ldap://" ~ openldap_server ~ "/")
     if distributed_install | default(false) | bool
     else openldap_loopback_listeners
@@ -699,6 +718,9 @@ ui_admin_testonly_password: "fworch.1"
 importer_password_file: "{{ fworch_secrets_dir }}/importer_pwd"
 # only used when installing with testkeys=true - never reaches a production installation
 importer_testonly_password: "not4production"
+# hasura admin secret (and with it the main key) of testkeys installations; defined for all hosts, as every host
+# checks on upgrade that no test secret survived a switch to testkeys=false (roles/common/tasks/check-test-secrets.yml)
+api_hasura_admin_test_password: "not4production"  # NOSONAR - test-only value, refused on production installations
 
 ### dotnet
 dotnet_deb_name: "packages-microsoft-prod.deb"

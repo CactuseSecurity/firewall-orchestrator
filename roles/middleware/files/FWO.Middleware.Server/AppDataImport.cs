@@ -459,6 +459,11 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved distinguished name if found; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedResponsibleIdentifierToDn(string identifier)
         {
+            if (identifier.Contains('*'))
+            {
+                Log.WriteWarning(LogMessageTitle, $"Imported user id \"{identifier}\" contains a wildcard and is not resolved.");
+                return null;
+            }
             string? userDn = await ResolveImportedUserIdentifierToDn(identifier);
             if (!string.IsNullOrWhiteSpace(userDn))
             {
@@ -474,21 +479,12 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved user distinguished name if found in any connected LDAP; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedUserIdentifierToDn(string userIdentifier)
         {
-            UiUser userToResolve = new() { Name = userIdentifier };
-            foreach (Ldap ldap in connectedLdaps)
+            List<string> matches = [];
+            foreach (Ldap ldap in connectedLdaps.Where(ldap => !string.IsNullOrWhiteSpace(ldap.UserSearchPath)))
             {
-                if (string.IsNullOrWhiteSpace(ldap.UserSearchPath))
-                {
-                    continue;
-                }
-
-                LdapEntry? ldapUser = await ldap.GetLdapEntry(userToResolve, false);
-                if (!string.IsNullOrWhiteSpace(ldapUser?.Dn))
-                {
-                    return ldapUser.Dn;
-                }
+                matches.AddRange(await ldap.GetUserDnsByExactName(userIdentifier));
             }
-            return null;
+            return SingleDirectoryMatch(userIdentifier, matches, "user");
         }
 
         /// <summary>
@@ -498,15 +494,28 @@ namespace FWO.Middleware.Server
         /// <returns>Resolved group distinguished name if found; otherwise null.</returns>
         protected virtual async Task<string?> ResolveImportedGroupIdentifierToDn(string groupIdentifier)
         {
-            foreach (Ldap ldap in connectedLdaps)
+            List<string> matches = [];
+            foreach (Ldap ldap in connectedLdaps.Where(ldap => !string.IsNullOrWhiteSpace(ldap.GroupSearchPath)))
             {
-                List<string> matches = await ldap.GetAllGroups(groupIdentifier);
-                if (matches.Count > 0)
-                {
-                    return matches[0];
-                }
+                matches.AddRange(await ldap.GetGroupDnsByExactName(groupIdentifier));
             }
-            return null;
+            return SingleDirectoryMatch(groupIdentifier, matches, "group");
+        }
+
+        /// <summary>
+        /// Takes the one directory entry an imported identifier names exactly. An identifier matching several entries
+        /// is ambiguous: granting the owner rights and roles to whichever comes first would depend on the directory
+        /// order, so it is not resolved.
+        /// </summary>
+        private static string? SingleDirectoryMatch(string identifier, List<string> matches, string entryKind)
+        {
+            List<string> distinctMatches = [.. matches.Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (distinctMatches.Count > 1)
+            {
+                Log.WriteWarning(LogMessageTitle, $"Imported id \"{identifier}\" matches {distinctMatches.Count} {entryKind} entries and is not resolved.");
+                return null;
+            }
+            return distinctMatches.FirstOrDefault();
         }
 
         /// <summary>
@@ -652,7 +661,26 @@ namespace FWO.Middleware.Server
             return rolesToSetByType.TryGetValue(typeId, out List<string>? roles) ? roles : [];
         }
 
-        private static Dictionary<int, List<string>> ParseRolesWithImport(string rolesJson)
+        /// <summary>
+        /// Reads the roles the import grants per responsible type, without the roles an import must never grant
+        /// (see <see cref="OwnerResponsibleRoleHelper.IsImportAssignableRole"/>); such roles are neither granted nor removed.
+        /// </summary>
+        internal static Dictionary<int, List<string>> ParseRolesWithImport(string rolesJson)
+        {
+            Dictionary<int, List<string>> rolesByType = ParseConfiguredRolesWithImport(rolesJson);
+            foreach (int typeId in rolesByType.Keys.ToList())
+            {
+                List<string> refusedRoles = [.. rolesByType[typeId].Where(role => !OwnerResponsibleRoleHelper.IsImportAssignableRole(role))];
+                if (refusedRoles.Count > 0)
+                {
+                    Log.WriteWarning("Import App Data", $"Roles {string.Join(", ", refusedRoles)} configured for responsible type {typeId} are not granted by the import.");
+                    rolesByType[typeId] = [.. rolesByType[typeId].Where(OwnerResponsibleRoleHelper.IsImportAssignableRole)];
+                }
+            }
+            return rolesByType;
+        }
+
+        private static Dictionary<int, List<string>> ParseConfiguredRolesWithImport(string rolesJson)
         {
             Dictionary<int, List<string>> rolesByType = [];
             if (string.IsNullOrWhiteSpace(rolesJson))

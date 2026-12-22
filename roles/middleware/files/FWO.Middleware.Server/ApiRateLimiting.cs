@@ -3,6 +3,7 @@ using FWO.Config.File;
 using FWO.Logging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 
@@ -15,12 +16,20 @@ namespace FWO.Middleware.Server
     {
         internal const int kDefaultRequestsPerMinute = 600;
         internal const int kDefaultConcurrentExpensiveRequests = 2;
+        internal const int kDefaultAnonymousRequestsPerMinute = 120;
 
         /// <summary>Requests per minute one user may send to any endpoint; a burst of up to one minute's budget is allowed.</summary>
         public int RequestsPerMinute { get; init; } = kDefaultRequestsPerMinute;
 
         /// <summary>Requests one user may run at the same time on endpoints with the expensive policy.</summary>
         public int ConcurrentExpensiveRequests { get; init; } = kDefaultConcurrentExpensiveRequests;
+
+        /// <summary>
+        /// Requests per minute one client address may send to the endpoints with the anonymous-client policy (login,
+        /// token refresh and revocation); a burst of up to one minute's budget is allowed. Trusted frontends (this host
+        /// and the configured UI hosts) are not limited by it.
+        /// </summary>
+        public int AnonymousRequestsPerMinute { get; init; } = kDefaultAnonymousRequestsPerMinute;
 
         /// <summary>
         /// Reads the limits from the config file; missing or non-positive values fall back to the defaults.
@@ -30,7 +39,8 @@ namespace FWO.Middleware.Server
             return new ApiRateLimitSettings
             {
                 RequestsPerMinute = PositiveOrDefault(ConfigFile.RateLimitRequestsPerMinute, kDefaultRequestsPerMinute),
-                ConcurrentExpensiveRequests = PositiveOrDefault(ConfigFile.RateLimitConcurrentExpensiveRequests, kDefaultConcurrentExpensiveRequests)
+                ConcurrentExpensiveRequests = PositiveOrDefault(ConfigFile.RateLimitConcurrentExpensiveRequests, kDefaultConcurrentExpensiveRequests),
+                AnonymousRequestsPerMinute = PositiveOrDefault(ConfigFile.RateLimitAnonymousRequestsPerMinute, kDefaultAnonymousRequestsPerMinute)
             };
         }
 
@@ -43,8 +53,8 @@ namespace FWO.Middleware.Server
     /// <summary>
     /// Rate limiting of the middleware REST API: a global per-user request budget for every endpoint and named
     /// policies for endpoints whose single requests are expensive. Requests are partitioned by the authenticated
-    /// user; service identities and unauthenticated requests are not limited here (logins are limited by the
-    /// <see cref="LoginThrottle"/>).
+    /// user; service identities and unauthenticated requests are not limited by the global budget. The endpoints they use
+    /// carry the per-client <see cref="kAnonymousClientPolicy"/>, and logins are also limited by the <see cref="LoginThrottle"/>.
     /// </summary>
     public static class ApiRateLimiting
     {
@@ -57,6 +67,16 @@ namespace FWO.Middleware.Server
         /// <summary>Maximum request body size of the endpoints with the expensive policy; larger bodies get 413.</summary>
         public const long kMaxExpensiveRequestBodyBytes = 1024 * 1024;
 
+        /// <summary>
+        /// Policy for endpoints that callers use without a user token (login, token refresh and revocation): the global
+        /// budget does not limit them, so this policy limits the requests per client address instead. Trusted frontends
+        /// (this host and the configured UI hosts, see <see cref="LoginThrottle.IsTrustedClient"/>) are not limited by it.
+        /// </summary>
+        public const string kAnonymousClientPolicy = "anonymous-client";
+
+        /// <summary>Maximum request body size of the endpoints that callers use without a user token; larger bodies get 413.</summary>
+        public const long kMaxAnonymousRequestBodyBytes = 16 * 1024;
+
         /// <summary>Retry hint for rejected requests.</summary>
         public const int kRetryAfterSeconds = 60;
 
@@ -67,8 +87,9 @@ namespace FWO.Middleware.Server
         /// <summary>Longest refill period; shorter periods keep bursts close to one minute's budget.</summary>
         internal const int kMaxRefillPeriodSeconds = 10;
         private const string kUserPartitionPrefix = "user:";
+        private const string kClientPartitionPrefix = "client:";
         private const string kUnlimitedPartition = "";
-        private static readonly List<string> kExemptRoles = [Roles.Anonymous, Roles.Importer, Roles.MiddlewareServer];
+        private static readonly List<string> kExemptRoles = [Roles.Importer, Roles.MiddlewareServer];
 
         /// <summary>
         /// Registers the rate limiter with the global budget and the named policies.
@@ -86,6 +107,7 @@ namespace FWO.Middleware.Server
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.GlobalLimiter = CreateGlobalLimiter(settings);
             options.AddPolicy(kExpensivePolicy, context => CreateExpensivePartition(context, settings));
+            options.AddPolicy(kAnonymousClientPolicy, context => CreateAnonymousClientPartition(context, settings));
             options.OnRejected = (context, _) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = kRetryAfterSeconds.ToString();
@@ -188,8 +210,33 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Creates the per-client token bucket of the anonymous-client policy. The client is the caller's address after
+        /// forwarded-header processing; trusted frontends get no limit, as they act for many users whose logins the
+        /// <see cref="LoginThrottle"/> limits per end-user address.
+        /// </summary>
+        internal static RateLimitPartition<string> CreateAnonymousClientPartition(HttpContext context, ApiRateLimitSettings settings)
+        {
+            IPAddress? caller = context.Connection.RemoteIpAddress;
+            LoginThrottle? loginThrottle = context.RequestServices?.GetService<LoginThrottle>();
+            if (loginThrottle?.IsTrustedClient(caller) == true)
+            {
+                return RateLimitPartition.GetNoLimiter(kUnlimitedPartition);
+            }
+            (int tokensPerPeriod, TimeSpan replenishmentPeriod) = GetRefill(settings.AnonymousRequestsPerMinute);
+            return RateLimitPartition.GetTokenBucketLimiter(kClientPartitionPrefix + ClientAddressFormat.Describe(caller == null ? null : ClientAddressFormat.Normalize(caller)), _ => new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = settings.AnonymousRequestsPerMinute,
+                TokensPerPeriod = tokensPerPeriod,
+                ReplenishmentPeriod = replenishmentPeriod,
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        }
+
+        /// <summary>
         /// Returns the partition of a caller: the user's directory identity, or null for callers that are not limited
-        /// here (unauthenticated requests, anonymous login tokens and service identities without a user identity).
+        /// here (unauthenticated requests, the anonymous login token and service identities). A directory user without
+        /// FWO roles also gets the anonymous role, but has a real identity and is limited like every other user.
         /// </summary>
         internal static string? GetPartitionKey(ClaimsPrincipal user)
         {
@@ -199,7 +246,8 @@ namespace FWO.Middleware.Server
             }
 
             string? userDn = user.FindFirstValue("x-hasura-uuid");
-            return string.IsNullOrWhiteSpace(userDn) ? null : kUserPartitionPrefix + userDn;
+            bool isAnonymousLoginToken = userDn == Roles.Anonymous;
+            return string.IsNullOrWhiteSpace(userDn) || isAnonymousLoginToken ? null : kUserPartitionPrefix + userDn;
         }
     }
 }

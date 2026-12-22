@@ -7,6 +7,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
 using System.Text.Json;
@@ -33,7 +34,7 @@ internal class FlowComplianceServiceTest
 
         FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
 
-        List<PolicyIdResponse> result = await service.GetPolicyIdsAsync();
+        List<PolicyIdResponse> result = (await service.GetPolicyIdsAsync(10, null)).Items;
 
         Assert.Multiple(() =>
         {
@@ -339,6 +340,55 @@ internal class FlowComplianceServiceTest
         Assert.That(response, Has.Count.EqualTo(1));
     }
 
+    [Test]
+    public async Task GetPolicyIds_PagesThePoliciesAndSignalsFurtherPages()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        apiConnection.Policies =
+        [
+            new CompliancePolicy { Id = 3, Name = "Gamma" },
+            new CompliancePolicy { Id = 2, Name = "Beta" },
+            new CompliancePolicy { Id = 1, Name = "Alpha" }
+        ];
+        FlowComplianceController firstController = CreatePolicyIdController(apiConnection);
+        FlowComplianceController lastController = CreatePolicyIdController(apiConnection);
+
+        ActionResult<GetPolicyIdsResponse> first = await firstController.GetPolicyIds(new GetPolicyIdsRequest { Limit = 2 });
+        ActionResult<GetPolicyIdsResponse> last = await lastController.GetPolicyIds(new GetPolicyIdsRequest { Limit = 2, Offset = 2 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(((GetPolicyIdsResponse)((OkObjectResult)first.Result!).Value!).Policies.Select(policy => policy.Id), Is.EqualTo((List<int>)[1, 2]));
+            Assert.That(firstController.HttpContext.Response.Headers[ListPaging.kHasMoreHeader].ToString(), Is.EqualTo("true"));
+            Assert.That(((GetPolicyIdsResponse)((OkObjectResult)last.Result!).Value!).Policies.Select(policy => policy.Id), Is.EqualTo((List<int>)[3]));
+            Assert.That(lastController.HttpContext.Response.Headers[ListPaging.kHasMoreHeader].ToString(), Is.EqualTo("false"));
+        });
+    }
+
+    [Test]
+    public async Task GetPolicyIds_RejectsInvalidPagingTogether()
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        FlowComplianceController controller = CreatePolicyIdController(apiConnection);
+
+        ActionResult<GetPolicyIdsResponse> result = await controller.GetPolicyIds(new GetPolicyIdsRequest { Limit = 0, Offset = -1 });
+
+        RequestValidationErrorResponse errors = (RequestValidationErrorResponse)((BadRequestObjectResult)result.Result!).Value!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(errors.Errors.Select(error => error.Path), Is.EquivalentTo((List<string>)["limit", "offset"]));
+            Assert.That(apiConnection.SentQueries, Is.Empty);
+        });
+    }
+
+    private static FlowComplianceController CreatePolicyIdController(FlowComplianceServiceApiConn apiConnection)
+    {
+        return new(new FlowComplianceService(apiConnection, new SimulatedGlobalConfig()))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+    }
+
     /// <summary>
     /// Verifies an unknown key in the policy id request is rejected with the aggregated error contract.
     /// </summary>
@@ -347,7 +397,7 @@ internal class FlowComplianceServiceTest
     {
         FlowComplianceServiceApiConn apiConnection = new();
         FlowComplianceController controller = new(new FlowComplianceService(apiConnection, new SimulatedGlobalConfig()));
-        GetPolicyIdsRequest request = JsonSerializer.Deserialize<GetPolicyIdsRequest>("""{"limit":10}""")!;
+        GetPolicyIdsRequest request = JsonSerializer.Deserialize<GetPolicyIdsRequest>("""{"unknown":10}""")!;
 
         ActionResult<GetPolicyIdsResponse> result = await controller.GetPolicyIds(request);
 
@@ -356,7 +406,7 @@ internal class FlowComplianceServiceTest
         Assert.Multiple(() =>
         {
             Assert.That(errors, Is.Not.Null);
-            Assert.That(errors!.Errors.Single().Path, Is.EqualTo("limit"));
+            Assert.That(errors!.Errors.Single().Path, Is.EqualTo("unknown"));
             Assert.That(apiConnection.SentQueries, Is.Empty);
         });
     }
@@ -850,6 +900,17 @@ internal class FlowComplianceServiceTest
             if (typeof(QueryResponseType) == typeof(List<CompliancePolicy>) && query == ComplianceQueries.getPolicies)
             {
                 return Task.FromResult((QueryResponseType)(object)Policies);
+            }
+
+            if (typeof(QueryResponseType) == typeof(List<CompliancePolicy>) && query == ComplianceQueries.getPolicyIdsPage)
+            {
+                Dictionary<string, object> paging = (Dictionary<string, object>)variables!;
+                return Task.FromResult((QueryResponseType)(object)Policies
+                    .OrderBy(policy => policy.Name, StringComparer.Ordinal)
+                    .ThenBy(policy => policy.Id)
+                    .Skip((int)paging["offset"])
+                    .Take((int)paging["limit"])
+                    .ToList());
             }
 
             if (typeof(QueryResponseType) == typeof(List<CompliancePolicy>) && query == ComplianceQueries.getPoliciesByIds)

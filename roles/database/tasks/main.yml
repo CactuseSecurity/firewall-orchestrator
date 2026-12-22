@@ -187,6 +187,34 @@
   import_tasks: install-database.yml
   when: installation_mode == "new"
 
+# the database superuser and fworch role passwords are not used by any fworch service; older versions wrote them
+# owned by fworch, so the owner is corrected on every run
+- name: check the database password files
+  stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ dbadmin_password_file }}"
+    - "{{ fworch_db_password_file }}"
+  register: database_password_file_states
+  become: true
+
+- name: restrict the database password files to root
+  file:
+    path: "{{ item.item }}"
+    state: file
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ database_password_file_states.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+  become: true
+
+- name: check the Hasura database user for objects the upgrade SQL could run
+  import_tasks: check-api-user-objects.yml
+  when: installation_mode == "upgrade"
+
 - name: initialize installation time zone on fresh installs
   community.postgresql.postgresql_query:
     db: "{{ fworch_db_name }}"

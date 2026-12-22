@@ -47,8 +47,8 @@ None
 
 - The role writes `SLAPD_SERVICES` to the OS-specific service defaults file.
 - With `distributed_install: false`, LDAP and LDAPS listen only on `127.0.0.1`
-  and `::1`. Setting it to `true` preserves the distributed-install listener
-  behavior.
+  and `::1`. With `true`, they listen only on the `openldap_server` address,
+  which the middleware connects to.
 - The systemd drop-in consumes that value so the listener configuration is
   defined in one place.
 - The systemd drop-in starts `slapd` with `-d0` only for systemd `Type=notify`
@@ -56,7 +56,7 @@ None
   signal. Generated SysV `Type=forking` units continue to let `slapd`
   daemonize.
 - When `openldap_server_enable_ssl` is `false`, the role starts `slapd`
-  without `ldaps:///`.
+  without an `ldaps://` listener.
 
 ## License
 

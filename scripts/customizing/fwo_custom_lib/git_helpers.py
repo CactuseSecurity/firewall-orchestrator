@@ -10,6 +10,8 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 import git
 
+from scripts.customizing.fwo_custom_lib.basic_helpers import resolve_path_inside
+
 if TYPE_CHECKING:
     import logging
 
@@ -296,8 +298,8 @@ def read_file_from_git_repo(
         repo_updated = update_git_repo(repo_url, git_repo_target_dir, logger, branch=branch, depth=depth)
         if repo_updated:
             try:
-                with open(absolute_target_file_name, encoding="utf-8") as f:
-                    file_as_text = f.read()
+                target_file: Path = resolve_path_inside(git_repo_target_dir, relative_file_name)
+                file_as_text = target_file.read_text(encoding="utf-8")
             except Exception:
                 logger.exception("could not read file %s", absolute_target_file_name)
     finally:

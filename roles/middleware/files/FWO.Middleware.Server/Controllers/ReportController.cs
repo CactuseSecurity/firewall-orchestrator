@@ -30,6 +30,7 @@ namespace FWO.Middleware.Server.Controllers
         private readonly ApiConnection apiConnection = apiConnection;
         private readonly JwtWriter jwtWriter = jwtWriter;
         private readonly List<Ldap> ldaps = ldaps;
+        private const int kNoOwnerId = -1;
 
         /// <summary>
         /// Get Report
@@ -57,6 +58,7 @@ namespace FWO.Middleware.Server.Controllers
             try
             {
                 ReportTemplate template = await ConvertParameters(parameters);
+                BindRecertOwnersToCaller(template, User);
                 ValidationProblemDetails? filterError = ValidateFilter(template);
                 if (filterError != null)
                 {
@@ -79,7 +81,9 @@ namespace FWO.Middleware.Server.Controllers
                 using UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, targetUser.DbId);
                 apiConnectionUserContext.SetBestRoleForReport(User, reportType, userConfig.GetExplicitlyDeniedRoles(reportType));
 
-                ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, apiConnectionUserContext, userConfig, DefaultInit.DoNothing);
+                // generation stops when the caller disconnects
+                ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, apiConnectionUserContext, userConfig, DefaultInit.DoNothing,
+                    HttpContext?.RequestAborted ?? CancellationToken.None);
 
                 return report?.ExportToJson() ?? "";
             }
@@ -110,6 +114,39 @@ namespace FWO.Middleware.Server.Controllers
             {
                 return BuildFilterError($"'rule-filter' together with 'action' and 'active' results in an invalid report filter: {exception.Message}");
             }
+        }
+
+        /// <summary>
+        /// Limits a recertification report to the owners of the caller, unless the caller may read all owners. An
+        /// empty owner list selects all owners in the report query, so a caller without owners gets an id no owner has.
+        /// </summary>
+        internal static void BindRecertOwnersToCaller(ReportTemplate template, ClaimsPrincipal caller)
+        {
+            if ((ReportType)template.ReportParams.ReportType != ReportType.Recertification
+                || caller.IsInRole(Roles.Admin) || caller.IsInRole(Roles.Auditor) || caller.IsInRole(Roles.ReporterViewAll))
+            {
+                return;
+            }
+            List<int> callerOwners = [.. ParseOwnerClaim(caller.FindFirstValue("x-hasura-editable-owners"))
+                .Concat(ParseOwnerClaim(caller.FindFirstValue("x-hasura-recertifiable-owners")))
+                .Distinct()];
+            template.ReportParams.RecertFilter.RecertOwnerList = callerOwners.Count > 0 ? callerOwners : [kNoOwnerId];
+        }
+
+        /// <summary>
+        /// Reads the owner ids of an owner claim of the form "{ 1,2,3 }".
+        /// </summary>
+        internal static List<int> ParseOwnerClaim(string? claimValue)
+        {
+            List<int> ownerIds = [];
+            foreach (string part in (claimValue ?? "").Trim().Trim('{', '}').Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(part, out int ownerId))
+                {
+                    ownerIds.Add(ownerId);
+                }
+            }
+            return ownerIds;
         }
 
         private static ValidationProblemDetails BuildFilterError(string message)

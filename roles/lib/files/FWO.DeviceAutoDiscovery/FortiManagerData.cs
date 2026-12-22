@@ -95,6 +95,24 @@ namespace FWO.DeviceAutoDiscovery
         public string Name { get; set; } = "";
     }
 
+    /// <summary>
+    /// Answer of FortiManager to a logout.
+    /// </summary>
+    public class FmApiLogoutResponse
+    {
+        [JsonProperty("result"), JsonPropertyName("result")]
+        public List<FmApiLogoutResult> Result { get; set; } = [];
+    }
+
+    /// <summary>
+    /// One result of a FortiManager json rpc answer that only carries a status.
+    /// </summary>
+    public class FmApiLogoutResult
+    {
+        [JsonProperty("status"), JsonPropertyName("status")]
+        public FmApiStatus Status { get; set; } = new() { Code = -1 };
+    }
+
     public class SessionAuthInfo
     {
         [JsonProperty("session"), JsonPropertyName("session")]

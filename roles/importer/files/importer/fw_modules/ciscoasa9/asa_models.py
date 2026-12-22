@@ -56,7 +56,8 @@ class AsaNetworkObjectGroupMember(BaseModel):
 
 class AsaServiceObject(BaseModel):
     name: str
-    protocol: Literal["tcp", "udp", "ip", "tcp-udp", "icmp", "gre"]
+    protocol: Literal["tcp", "udp", "ip", "tcp-udp", "icmp", "icmp6", "gre"]
+    icmp_type: str | None = None  # icmp type (and code) as written; the normalized model cannot keep it
     dst_port_eq: str | None = None
     dst_port_range: tuple[str, str] | None = None
     description: str | None = None

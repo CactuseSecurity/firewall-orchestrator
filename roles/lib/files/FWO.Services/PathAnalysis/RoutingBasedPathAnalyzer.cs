@@ -20,6 +20,11 @@ namespace FWO.Services.PathAnalysis
     public static class RoutingBasedPathAnalyzer
     {
         /// <summary>
+        /// Maximum number of source and destination pairs of one analysis; each pair costs one path query.
+        /// </summary>
+        public const int kMaxPathPairs = 1000;
+
+        /// <summary>
         /// Analyzes one path and returns the names of the devices on it.
         /// </summary>
         /// <param name="source">Source address, network or range; only its first address is analyzed.</param>
@@ -44,14 +49,21 @@ namespace FWO.Services.PathAnalysis
         /// </summary>
         /// <param name="elements">Elements of the request task; only source and destination elements with an IP address are used.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or the elements form more
+        /// than <see cref="kMaxPathPairs"/> distinct pairs.</returns>
         public static async Task<List<Device>> GetAllDevices(List<WfReqElement> elements, ApiConnection apiConnection)
         {
             List<Device> DevList = [];
 
             try
             {
-                foreach (var elemPair in AnalyseElements(elements))
+                List<KeyValuePair<string, string>> elementPairs = AnalyseElements(elements);
+                if (elementPairs.Count > kMaxPathPairs)
+                {
+                    Log.WriteWarning("Path Analysis", $"{elementPairs.Count} source and destination pairs exceed the maximum of {kMaxPathPairs}, the paths are not analysed.");
+                    return DevList;
+                }
+                foreach (var elemPair in elementPairs)
                 {
                     List<Device> actDevList = await AnalyzeSinglePath(elemPair.Key, elemPair.Value, apiConnection);
                     foreach (var dev in actDevList)
@@ -71,13 +83,13 @@ namespace FWO.Services.PathAnalysis
         }
 
         /// <summary>
-        /// Pairs every source address of the elements with every destination address.
+        /// Pairs every distinct source address of the elements with every distinct destination address.
         /// </summary>
-        private static List<KeyValuePair<string, string>> AnalyseElements(List<WfReqElement> elements)
+        internal static List<KeyValuePair<string, string>> AnalyseElements(List<WfReqElement> elements)
         {
             List<KeyValuePair<string, string>> elementPairs = [];
-            List<string> sources = [];
-            List<string> destinations = [];
+            HashSet<string> sources = [];
+            HashSet<string> destinations = [];
 
             foreach (var elem in elements)
             {

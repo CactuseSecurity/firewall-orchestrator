@@ -54,6 +54,10 @@ namespace FWO.Api.Client.Queries
         public static readonly string revokeRefreshToken;
         public static readonly string revokeRefreshTokensOfUser;
         public static readonly string revokeRefreshTokensOfUsers;
+        public static readonly string revokeOtherRefreshTokensOfUser;
+        public static readonly string rotateRefreshToken;
+        public static readonly string getRotatedRefreshToken;
+        public static readonly string revokeRefreshTokenFamily;
 
         static AuthQueries()
         {
@@ -107,6 +111,10 @@ namespace FWO.Api.Client.Queries
                 revokeRefreshToken = GetQueryText(Path.Combine("auth", "revokeRefreshToken.graphql"));
                 revokeRefreshTokensOfUser = GetQueryText(Path.Combine("auth", "revokeRefreshTokensOfUser.graphql"));
                 revokeRefreshTokensOfUsers = GetQueryText(Path.Combine("auth", "revokeRefreshTokensOfUsers.graphql"));
+                revokeOtherRefreshTokensOfUser = GetQueryText(Path.Combine("auth", "revokeOtherRefreshTokensOfUser.graphql"));
+                rotateRefreshToken = GetQueryText(Path.Combine("auth", "rotateRefreshToken.graphql"));
+                getRotatedRefreshToken = GetQueryText(Path.Combine("auth", "getRotatedRefreshToken.graphql"));
+                revokeRefreshTokenFamily = GetQueryText(Path.Combine("auth", "revokeRefreshTokenFamily.graphql"));
             }
             catch (Exception exception)
             {

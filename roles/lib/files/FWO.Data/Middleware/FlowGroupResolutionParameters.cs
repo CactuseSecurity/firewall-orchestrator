@@ -6,6 +6,9 @@ namespace FWO.Data.Middleware
         /// <summary>Maximum number of group selectors accepted by the resolver endpoint.</summary>
         public const int MaxSelectors = 100;
 
+        /// <summary>Maximum length of a requested group name.</summary>
+        public const int MaxNameLength = 1024;
+
         /// <summary>Gets or sets requested network group IDs.</summary>
         public List<long> NetworkGroupIds { get; set; } = [];
         /// <summary>Gets or sets requested network group names.</summary>

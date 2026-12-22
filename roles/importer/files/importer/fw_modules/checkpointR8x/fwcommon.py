@@ -846,6 +846,7 @@ def get_objects_per_type(
     object_table: dict[str, Any] = {"type": obj_type, "chunks": []}
     current = 0
     total = current + 1
+    pages_read = 0
     show_cmd = "show-" + obj_type
     FWOLogger.debug("obj_type: " + obj_type, 6)
 
@@ -856,9 +857,10 @@ def get_objects_per_type(
             raise ImportInterruptionError("Shutdown requested during object retrieval.")
 
         object_table["chunks"].append(objects)
-        if "total" in objects and "to" in objects:
+        pages_read += 1
+        if "total" in objects and "to" in objects and objects["total"] > 0:
             total = objects["total"]
-            current = objects["to"]
+            current = cp_getter.next_page_offset(show_cmd, current, objects["to"], total, pages_read)
             FWOLogger.debug(obj_type + " current:" + str(current) + " of a total " + str(total), 6)
         else:
             current = total

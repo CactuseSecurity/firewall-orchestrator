@@ -33,11 +33,11 @@ namespace FWO.Report
             string addInfoFilterSummary = BuildOwnerAddInfoFilterSummary(ownerAddInfoFilter);
             if (!string.IsNullOrWhiteSpace(addInfoFilterSummary))
             {
-                report.AppendLine($"# {userConfig.GetText("add_info")}: {addInfoFilterSummary}");
+                report.AppendLine($"# {userConfig.GetText("add_info")}: {CsvOutputEncoder.EncodeCommentText(addInfoFilterSummary)}");
             }
             if (!string.IsNullOrWhiteSpace(Query.RawFilter))
             {
-                report.AppendLine($"# {userConfig.GetText("other_filters")}: {Query.RawFilter}");
+                report.AppendLine($"# {userConfig.GetText("other_filters")}: {CsvOutputEncoder.EncodeCommentText(Query.RawFilter)}");
             }
             if (displayedOwnerData.Count == 0)
             {

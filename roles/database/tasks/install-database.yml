@@ -15,8 +15,8 @@
     content: "{{ dbadmin_password }}\n"
     dest: "{{ dbadmin_password_file }}"
     mode: '0600'
-    owner: "{{ fworch_user }}"
-    group: "{{ fworch_group }}"
+    owner: root
+    group: root
   become: true
   no_log: true
 
@@ -30,8 +30,8 @@
     content: "{{ fworch_db_password }}\n"
     dest: "{{ fworch_db_password_file }}"
     mode: '0600'
-    owner: "{{ fworch_user }}"
-    group: "{{ fworch_group }}"
+    owner: root
+    group: root
   become: true
   no_log: true
 

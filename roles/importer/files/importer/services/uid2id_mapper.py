@@ -27,10 +27,10 @@ class Uid2IdMap:
 
     def get(self, uid: str, before_update: bool = False, local_only: bool = False) -> int | None:
         if before_update:
-            outdated_id = self.outdated_local.get(uid) or self.outdated_global.get(uid)
-            if outdated_id is not None:
-                return outdated_id
-            return self.local.get(uid) or self.global_map.get(uid)  # was not updated, use current
+            # the management's own entry wins over a global one, also when only the global one was updated
+            if uid in self.outdated_local or uid in self.local:
+                return self.outdated_local.get(uid, self.local.get(uid))
+            return self.outdated_global.get(uid, self.global_map.get(uid))
         if local_only:
             return self.local.get(uid)
         return self.local.get(uid) or self.global_map.get(uid)

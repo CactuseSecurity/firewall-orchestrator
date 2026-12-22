@@ -27,6 +27,12 @@ The script installs `python3-venv` if needed, installs the supported Ansible ver
 
 Enter your sudo password if prompted. At the end of the installation, record the generated UI administrator password and sign in at <https://localhost/> as `admin`.
 
+By default, the installer ends with its unit and integration tests. While they run, they add test tenants, users (with random passwords) and sample data to the installation, and remove them again at the end. On a production system you can leave them out:
+
+```console
+./scripts/run-playbook-with-sudo.sh site.yml --skip-tags unittests,integrationtests
+```
+
 When finished, leave the installer virtual environment:
 
 ```console

@@ -3,6 +3,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Encryption;
 using FWO.Config.Api.Data;
 using FWO.Mail;
 using FWO.Middleware.Client;
@@ -85,7 +86,8 @@ namespace FWO.Test
                 Assert.That(actEmailConnection.Port, Is.EqualTo(587));
                 Assert.That(actEmailConnection.Encryption, Is.EqualTo(EmailEncryptionMethod.StartTls));
                 Assert.That(actEmailConnection.User, Is.EqualTo("smtp-user"));
-                Assert.That(actEmailConnection.Password, Is.EqualTo("stored-password"));
+                Assert.That(actEmailConnection.Password, Is.Empty);
+                Assert.That(GetMember<string>(component, "storedEmailPassword"), Is.EqualTo("stored-password"));
                 Assert.That(actEmailConnection.SenderEmailAddress, Is.EqualTo("noreply@example.test"));
                 Assert.That(actEmailConnection.CheckCertificates, Is.False);
             });
@@ -112,6 +114,35 @@ namespace FWO.Test
             await InvokePrivateTask(component, "Save");
 
             Assert.That(GetMember<ConfigData>(component, "editableConfig").EmailCheckCertificates, Is.False);
+        }
+
+        [TestCase("", "stored-password")]
+        [TestCase("new-password", null)]
+        public async Task Save_KeepsStoredPasswordUnlessANewOneIsEntered(string enteredPassword, string? expectedStored)
+        {
+            using TestMainKeyScope mainKeyScope = new("0123456789abcdef0123456789abcdef");
+            RecordingSettingsApiConn apiConnection = new();
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.EmailServerAddress = "smtp.example.test";
+            globalConfig.EmailPassword = "stored-password";
+            SettingsEmail component = CreateComponent(apiConnection, globalConfig, CreateUserConfig());
+
+            await InvokePrivateTask(component, "OnInitializedAsync");
+            EmailConnection actEmailConnection = GetMember<EmailConnection>(component, "actEmailConnection");
+            actEmailConnection.Port = 587;
+            actEmailConnection.SenderEmailAddress = "sender@example.test";
+            actEmailConnection.Password = enteredPassword;
+            await InvokePrivateTask(component, "Save");
+
+            string written = GetMember<ConfigData>(component, "editableConfig").EmailPassword;
+            if (expectedStored != null)
+            {
+                Assert.That(written, Is.EqualTo(expectedStored));
+            }
+            else
+            {
+                Assert.That(AesEnc.TryDecrypt(written), Is.EqualTo(enteredPassword));
+            }
         }
 
         [Test]

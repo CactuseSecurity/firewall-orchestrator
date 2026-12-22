@@ -1,4 +1,33 @@
 ---
+# The CA directory lies inside the secrets directory of the service account, which may rename
+# entries there and put its own directory (with its own CA key) in place. An existing CA
+# directory and key are therefore only used when root owns them and they are no links.
+- name: Check the existing internal CA directory and key
+  stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ internalca_ca_dir }}"
+    - "{{ internalca_ca_private_key }}"
+  register: internalca_ca_ownership
+  become: true
+
+- name: Refuse an internal CA directory or key not owned by root
+  assert:
+    that:
+      - foreign_ca_paths | length == 0
+    fail_msg: >-
+      {{ foreign_ca_paths | join(', ') }} must be owned by root and must not be links; the internal CA
+      is not used. Check who replaced it, then remove it or restore it from a backup.
+  vars:
+    foreign_ca_paths: >-
+      {{
+        internalca_ca_ownership.results | selectattr('stat.exists')
+        | selectattr('stat.islnk') | map(attribute='item') | list
+        + (internalca_ca_ownership.results | selectattr('stat.exists')
+           | rejectattr('stat.pw_name', 'equalto', 'root') | map(attribute='item') | list)
+      }}
+
 - name: Create internal CA directories
   file:
     path: "{{ item }}"

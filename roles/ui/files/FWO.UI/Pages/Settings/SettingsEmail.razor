@@ -50,7 +50,7 @@
         <input id="emailAuthUser" type="text" class="form-control form-control-sm settings-input-lg" @bind="actEmailConnection.User" />
     </SettingsRow>
     <SettingsRow LabelKey="email_auth_pwd" TooltipKey="H5491d" LabelFor="emailAuthUserPwd">
-        <input id="emailAuthUserPwd" type="password" class="form-control form-control-sm settings-input-lg" @bind="actEmailConnection.Password" />
+        <input id="emailAuthUserPwd" type="password" class="form-control form-control-sm settings-input-lg" placeholder="@(storedEmailPassword != "" ? userConfig.GetText("pwd_unchanged") : "")" @bind="actEmailConnection.Password" />
     </SettingsRow>
     <SettingsRow LabelKey="email_sender" TooltipKey="H5491e" LabelFor="emailSenderAddress">
         <input id="emailSenderAddress" type="email" class="form-control form-control-sm settings-input-lg" @bind="actEmailConnection.SenderEmailAddress" />
@@ -90,12 +90,15 @@
     private readonly EmailForm emailForm = new EmailForm() {  };
     private ConfigData? editableConfig;
     private EmailConnection actEmailConnection = new ();
+    // the stored (encrypted) password stays on the server: the form field only takes a new one
+    private string storedEmailPassword = "";
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
             editableConfig = await globalConfig.GetEditableConfig();
+            storedEmailPassword = editableConfig.EmailPassword;
             if (editableConfig.EmailServerAddress != "")
             {
                 actEmailConnection = new EmailConnection(
@@ -103,7 +106,7 @@
                     editableConfig.EmailPort, 
                     editableConfig.EmailTls, 
                     editableConfig.EmailUser,
-                    editableConfig.EmailPassword,
+                    "",
                     editableConfig.EmailSenderAddress
                 )
                 {
@@ -127,7 +130,7 @@
                 editableConfig.EmailPort = actEmailConnection.Port;
                 editableConfig.EmailTls = actEmailConnection.Encryption;
                 editableConfig.EmailUser = actEmailConnection.User ?? "";
-                editableConfig.EmailPassword = actEmailConnection.Password != null ? AesEnc.TryEncrypt(actEmailConnection.Password) : "";
+                editableConfig.EmailPassword = string.IsNullOrEmpty(actEmailConnection.Password) ? storedEmailPassword : AesEnc.TryEncrypt(actEmailConnection.Password);
                 editableConfig.EmailSenderAddress = actEmailConnection.SenderEmailAddress ?? "";
                 editableConfig.EmailCheckCertificates = actEmailConnection.CheckCertificates;
                 await globalConfig.WriteToDatabase(editableConfig, apiConnection);
@@ -160,6 +163,19 @@
         return true;
     }
 
+    /// <summary>
+    /// The connection of the form, with the stored password unless a new one was entered.
+    /// </summary>
+    private EmailConnection ConnectionForTest()
+    {
+        return new EmailConnection(actEmailConnection.ServerAddress, actEmailConnection.Port, actEmailConnection.Encryption,
+            actEmailConnection.User ?? "", string.IsNullOrEmpty(actEmailConnection.Password) ? storedEmailPassword : actEmailConnection.Password,
+            actEmailConnection.SenderEmailAddress ?? "")
+        {
+            CheckCertificates = actEmailConnection.CheckCertificates
+        };
+    }
+
     private async Task TestConnection()
     {
         try
@@ -172,7 +188,7 @@
             {
                 MailData mailData = new MailData([ userConfig.User.Email ], "Test mail from Firewall Orchestrator"){ Body = "... this is the body - just testing ..."};
 
-                if (await MailKitMailer.SendAsync(mailData, actEmailConnection, false, new()))
+                if (await MailKitMailer.SendAsync(mailData, ConnectionForTest(), false, new()))
                 {
                     DisplayMessageInUi(null, userConfig.GetText("test_email_connection"), userConfig.GetText("U5402"), false);
                 } 

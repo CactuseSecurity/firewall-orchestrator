@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -191,7 +192,7 @@ def test_fetch_existing_guardicore_labels_reads_paginated_list(monkeypatch: Monk
 
     assert pairs == {("AppRole", "Role A"), ("AppZone", "Zone B"), ("AppRole", "Role C")}
     assert len(fake_session.calls) == EXPECTED_FETCH_CALLS, "paged until the documented total"
-    assert "expand" not in fake_session.calls[0][1]
+    assert all("expand" not in params for _, params, _ in fake_session.calls)
 
 
 def test_label_paging_reads_the_documented_and_the_older_total():
@@ -617,3 +618,59 @@ def test_build_label_from_group_includes_networkarea_without_criteria_by_default
     assert label is not None
     assert label.key == "NetworkArea"
     assert label.criteria == []
+
+
+def test_label_queries_leave_out_deleted_groups_and_app_servers():
+    module = load_module()
+    owner_query = " ".join(module.build_graphql_query(include_common_services=False, filter_by_app_ids=False).split())
+    ownerless_query = " ".join(module.build_ownerless_areas_graphql_query().split())
+
+    assert "nwgroups(where: { is_deleted: { _eq: false } })" in owner_query
+    owner_network_filter = "nwobject_nwgroups(where: { owner_network: { is_deleted: { _eq: false } } })"
+    assert owner_network_filter in owner_query
+    assert owner_network_filter in ownerless_query
+
+
+def test_parse_existing_label_criteria_reads_top_level_and_nested_labels():
+    module = load_module()
+    payload: dict[str, Any] = {
+        "objects": [
+            {
+                "key": "AppRole",
+                "value": "Role A",
+                "dynamic_criteria": [{"field": "numeric_ip_addresses", "op": "SUBNET", "argument": "10.0.0.1/32"}],
+            },
+            {"label": {"key": "AppZone", "value": "Zone B", "dynamic_criteria": []}},
+            {"key": "AppRole", "value": "No criteria"},
+            {"key": "AppRole", "value": "Odd criteria", "dynamic_criteria": [{"field": 1}]},
+        ]
+    }
+
+    criteria = module.parse_existing_label_criteria(payload)
+
+    assert criteria == {
+        ("AppRole", "Role A"): frozenset({module.Criteria("numeric_ip_addresses", "SUBNET", "10.0.0.1/32")}),
+        ("AppZone", "Zone B"): frozenset(),
+    }
+
+
+def test_labels_with_changed_criteria_are_reported(caplog: pytest.LogCaptureFixture):
+    module = load_module()
+    old_ip = module.Criteria("numeric_ip_addresses", "SUBNET", "10.0.0.1/32")
+    new_ip = module.Criteria("numeric_ip_addresses", "SUBNET", "10.0.0.2/32")
+    labels = [
+        module.LabelItem(key="AppRole", value="Changed", criteria=[new_ip]),
+        module.LabelItem(key="AppRole", value="Same", criteria=[old_ip]),
+        module.LabelItem(key="AppRole", value="New", criteria=[new_ip]),
+    ]
+    existing = {
+        ("AppRole", "Changed"): frozenset({old_ip}),
+        ("AppRole", "Same"): frozenset({old_ip}),
+    }
+
+    assert module.find_labels_with_changed_criteria(labels, existing) == [labels[0]]
+    with caplog.at_level("WARNING"):
+        module.log_labels_with_changed_criteria(logging.getLogger("labels-test"), labels, existing)
+
+    assert "AppRole=Changed differs from FWO: 1 criteria only in Guardicore, 1 only in FWO" in caplog.text
+    assert "1 Guardicore label(s) have other criteria than FWO" in caplog.text

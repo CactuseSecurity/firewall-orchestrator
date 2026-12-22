@@ -1,11 +1,18 @@
-# sample trees are rendered in memory by apply_ldap_entries.yml, so their passwords are not written to disk
-- name: copy the integration test user ldif templates to system
+# sample trees are rendered in memory by apply_ldap_entries.yml, so their passwords are not written to disk.
+# The same holds for the integration test user itself; only its password-less parent entries are copied.
+- name: copy the integration test user parent ldif templates to system
   template:
     src: "{{ item }}"
     dest: "{{ middleware_ldif_dir }}/{{ item | basename | regex_replace('\\.j2$', '') }}"
     force: true
   with_fileglob:
-    - "{{ role_path }}/templates/tree_integration_testuser_*.j2"
+    - "{{ role_path }}/templates/tree_integration_testuser_jwt_parent_*.j2"
+  become: true
+
+- name: remove the integration test user ldif that older versions wrote to disk
+  file:
+    path: "{{ middleware_ldif_dir }}/tree_integration_testuser_jwt.ldif"
+    state: absent
   become: true
 
 - name: build ldap command url
@@ -32,15 +39,32 @@
   changed_when: ldap_parent_result.rc == 0
   become: true
 
-- name: add or modify tree entries
-  command: "ldapmodify {{ fwo_ldap_tls_opts }} -H {{ ldap_cmd_url }} -D {{ openldap_superuser_dn }} -y {{ ldap_manager_pwd_file }} -x -f {{ middleware_ldif_dir }}/tree_{{ item }}.ldif"
-  loop:
-    - integration_testuser_jwt
+# integration_test_user_pw is random unless the caller passes a known one (the CI does)
+- name: add the integration test user
+  command: "ldapmodify {{ fwo_ldap_tls_opts }} -H {{ ldap_cmd_url }} -D {{ openldap_superuser_dn }} -y {{ ldap_manager_pwd_file }} -x"
+  args:
+    stdin: "{{ lookup('template', 'tree_integration_testuser_jwt.ldif.j2') }}"
   register: ldap_result
-  failed_when: 
+  failed_when:
     - ldap_result.rc != 0
     - "'Already exists' not in ldap_result.stderr"
   changed_when: ldap_result.rc == 0
+  no_log: true
+  become: true
+
+# An existing user may still carry the fixed password of older versions
+- name: reset the password of an existing integration test user
+  command: "ldapmodify {{ fwo_ldap_tls_opts }} -H {{ ldap_cmd_url }} -D {{ openldap_superuser_dn }} -y {{ ldap_manager_pwd_file }} -x"
+  args:
+    stdin: |
+      dn: uid={{ integration_test_user_name }},ou=tenant0,ou=operator,ou=user,{{ openldap_path }}
+      changetype: modify
+      replace: userPassword
+      userPassword: {{ integration_test_user_pw }}
+  when:
+    - ldap_result.rc != 0
+    - ldif_changetype != 'delete'
+  no_log: true
   become: true
 
 - name: ensure sample tree entries exist

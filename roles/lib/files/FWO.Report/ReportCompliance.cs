@@ -270,6 +270,7 @@ namespace FWO.Report
 
                     try
                     {
+                        ComplianceViolationScope.KeepViolationsOfOwnManagement(chunk, Managements);
                         foreach (Rule rule in chunk)
                         {
                             SetComplianceDataForRule(rule);
@@ -629,7 +630,7 @@ namespace FWO.Report
         {
             bool showRule = true;
 
-            if (rule.Compliance == ComplianceViolationType.None || rule.Action != RuleActions.Accept)
+            if (rule.Compliance == ComplianceViolationType.None || !RuleActions.IsPermittingAction(rule.Action))
             {
                 showRule = false;
             }

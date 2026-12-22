@@ -4,6 +4,26 @@ namespace FWO.Data.Middleware
 {
     public class AuthenticationTokenGetParameters
     {
+        /// <summary>
+        /// Longest accepted user name or distinguished name of a login.
+        /// </summary>
+        public const int kMaxUsernameLength = 1024;
+
+        /// <summary>
+        /// Longest accepted password of a login.
+        /// </summary>
+        public const int kMaxPasswordLength = 1024;
+
+        /// <summary>
+        /// Validation message of a user name or distinguished name that is too long.
+        /// </summary>
+        public static readonly string kUsernameTooLong = $"At most {kMaxUsernameLength} characters.";
+
+        /// <summary>
+        /// Validation message of a password that is too long.
+        /// </summary>
+        public static readonly string kPasswordTooLong = $"At most {kMaxPasswordLength} characters.";
+
         public string? Username { get; set; }
         public string? Password { get; set; }
 

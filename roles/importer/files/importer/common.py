@@ -19,6 +19,7 @@ from fw_modules.opnsense25ff.fwcommon import OPNsense25common
 from fw_modules.paloaltomanagement2023ff.fwcommon import PaloAltoManagement2023ffCommon
 from fwo_const import IMPORTER_BASE_DIR
 from fwo_log import FWOLogger
+from fwo_redaction import redact_url_credentials
 from model_controllers.fwconfig_import_rollback import FwConfigImportRollback
 from model_controllers.management_controller import ManagementController
 
@@ -316,7 +317,9 @@ def get_config_top_level(
 def import_from_file(
     import_state: ImportStateController, file_name: str = ""
 ) -> tuple[bool, FwConfigManagerListController]:
-    FWOLogger.debug(f"import_management - not getting config from API but from file: {file_name}")
+    FWOLogger.debug(
+        f"import_management - not getting config from API but from file: {redact_url_credentials(file_name)}"
+    )
 
     config_changed_since_last_import = True
 

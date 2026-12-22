@@ -23,5 +23,9 @@ RestartSec={{ fworch_systemd_restart_sec }}
 # bound a runaway inside this service's own cgroup, so the kernel does not get to pick the victim
 MemoryMax={{ fworch_ai_mcp_memory_max }}
 OOMPolicy=stop
+# shared hardening, see fworch_systemd_hardening in inventory/group_vars/all.yml
+{% for directive in fworch_systemd_hardening %}
+{{ directive }}
+{% endfor %}
 [Install]
 WantedBy=multi-user.target

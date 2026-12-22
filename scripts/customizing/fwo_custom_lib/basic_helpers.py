@@ -5,8 +5,10 @@ __version__ = "2025-11-20-01"
 # 2025-11-20-01, initial version
 
 
+import getpass
 import json
 import logging
+import os
 import ssl
 import sys
 from pathlib import Path
@@ -236,6 +238,54 @@ def resolve_requests_verify(check_certificates: bool, candidates: list[str] | No
         if path and Path(path).is_file():
             return path
     return True
+
+
+class PathOutsideBaseDirError(ValueError):
+    """Raised when a file named relative to a base directory, such as a cloned repository, resolves outside of it."""
+
+
+def resolve_path_inside(base_dir: str | Path, relative_path: str) -> Path:
+    """
+    Return base_dir/relative_path, refusing absolute paths and paths that resolve outside base_dir.
+
+    A cloned repository may contain symbolic links, so the check follows them: a link that points out of
+    the repository would otherwise let its committer have the scripts read (and log) any file on the host.
+    The returned path keeps base_dir as its prefix, it is not resolved.
+    """
+    base_path: Path = Path(base_dir)
+    if Path(relative_path).is_absolute():
+        raise PathOutsideBaseDirError(f"{relative_path} must be a path relative to {base_path}")
+    file_path: Path = base_path / relative_path
+    if not file_path.resolve().is_relative_to(base_path.resolve()):
+        raise PathOutsideBaseDirError(f"{relative_path} resolves to a file outside of {base_path}")
+    return file_path
+
+
+def read_secret(
+    cli_value: str | None,
+    secret_file: str | None,
+    env_var: str,
+    prompt: str | None,
+    logger: logging.Logger,
+) -> str | None:
+    """
+    Read a secret from the command line, a file, an environment variable or a prompt, in that order.
+
+    A secret on the command line is visible to every local user in the process list, so it only stays
+    for compatibility and is reported with a warning. The prompt is only shown on a terminal.
+    """
+    if cli_value:
+        logger.warning("a secret on the command line is visible in the process list, use a file or %s", env_var)
+        return cli_value
+    if secret_file:
+        lines: list[str] = Path(secret_file).read_text(encoding="utf-8").splitlines()
+        return lines[0].strip() if lines else ""
+    env_value: str | None = os.environ.get(env_var)
+    if env_value:
+        return env_value
+    if prompt is not None and sys.stdin.isatty():
+        return getpass.getpass(prompt)
+    return None
 
 
 def get_logger(debug_level_in: int = 0) -> FWOLogger:

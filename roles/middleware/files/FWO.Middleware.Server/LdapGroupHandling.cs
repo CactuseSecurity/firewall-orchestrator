@@ -13,6 +13,9 @@ namespace FWO.Middleware.Server
     /// </summary>
     public partial class Ldap : LdapConnectionBase
     {
+        /// <summary>Maximum number of groups expanded per directory when resolving user dns from group dns.</summary>
+        public const int kMaxResolvedGroups = 1000;
+
         /// <summary>
         /// Get the roles for the given DN list
         /// </summary>
@@ -212,6 +215,22 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
+        /// Finds the groups whose name equals the identifier. Wildcards are not allowed, so an identifier with '*' or an
+        /// empty one finds nothing.
+        /// </summary>
+        /// <param name="identifier">Group identifier, e.g. from an import.</param>
+        /// <returns>The distinct distinguished names of the matching groups.</returns>
+        public async Task<List<string>> GetGroupDnsByExactName(string identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier) || identifier.Contains('*'))
+            {
+                return [];
+            }
+            List<string> groups = await GetAllGroups(identifier.Trim());
+            return [.. groups.Distinct(StringComparer.OrdinalIgnoreCase)];
+        }
+
+        /// <summary>
         /// Search all groups with search pattern
         /// </summary>
         /// <returns>list of groups</returns>
@@ -359,7 +378,27 @@ namespace FWO.Middleware.Server
             try
             {
                 using ILdapClient connection = await GetBoundConnection(SearchUser, SearchUserPwd);
+                return await ReadGroupMembers(connection, groupDn);
+            }
+            catch (Exception ex)
+            {
+                Log.WriteError($"Non-LDAP exception {Host()}", $"Unexpected error while reading members of group {groupDn}", ex);
+            }
 
+            return allMembers;
+        }
+
+        /// <summary>
+        /// Reads the members of an ldap group over an already bound connection.
+        /// </summary>
+        /// <param name="connection">Connection bound with the search user.</param>
+        /// <param name="groupDn">Dn of the group.</param>
+        /// <returns>The member dns, empty if the group does not exist or cannot be read.</returns>
+        private async Task<List<string>> ReadGroupMembers(ILdapClient connection, string groupDn)
+        {
+            List<string> allMembers = [];
+            try
+            {
                 LdapEntry? entry = await connection.ReadAsync(groupDn);
                 if (entry == null)
                 {
@@ -403,29 +442,57 @@ namespace FWO.Middleware.Server
             }
 
             Queue<string> groupQueue = new();
-            HashSet<string> visitedGroups = new(DistName.DnComparer);
 
             foreach (string dn in dns)
             {
                 EnqueueGroupOrAddUser(dn, groupQueue, resolvedUsers);
             }
 
+            if (groupQueue.Count == 0)
+            {
+                return resolvedUsers.ToList();
+            }
+
+            try
+            {
+                using ILdapClient connection = await GetBoundConnection(SearchUser, SearchUserPwd);
+                await ExpandGroups(connection, groupQueue, resolvedUsers);
+            }
+            catch (Exception ex)
+            {
+                Log.WriteError($"Non-LDAP exception {Host()}", "Unexpected error while resolving group members", ex);
+            }
+
+            return resolvedUsers.ToList();
+        }
+
+        /// <summary>
+        /// Expands the queued groups and their nested groups over one connection. At most
+        /// <see cref="kMaxResolvedGroups"/> groups are read per request; further groups are skipped with a warning.
+        /// </summary>
+        private async Task ExpandGroups(ILdapClient connection, Queue<string> groupQueue, HashSet<string> resolvedUsers)
+        {
+            HashSet<string> visitedGroups = new(DistName.DnComparer);
             while (groupQueue.Count > 0)
             {
                 string groupDn = groupQueue.Dequeue();
-                if (!visitedGroups.Add(groupDn))
+                if (visitedGroups.Contains(groupDn))
                 {
                     continue;
                 }
+                if (visitedGroups.Count >= kMaxResolvedGroups)
+                {
+                    Log.WriteWarning("Resolve group members", $"More than {kMaxResolvedGroups} groups to expand in {Host()}, the remaining groups are skipped.");
+                    return;
+                }
+                visitedGroups.Add(groupDn);
 
-                List<string> members = await GetGroupMembers(groupDn);
+                List<string> members = await ReadGroupMembers(connection, groupDn);
                 foreach (string memberDn in members)
                 {
                     EnqueueGroupOrAddUser(memberDn, groupQueue, resolvedUsers);
                 }
             }
-
-            return resolvedUsers.ToList();
         }
 
         private void EnqueueGroupOrAddUser(string dn, Queue<string> groupQueue, HashSet<string> resolvedUsers)

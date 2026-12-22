@@ -15,6 +15,7 @@ namespace FWO.Config.File
         private const string kLoginUserFailuresPerMinuteKey = "login_user_failures_per_minute";
         private const string kRateLimitRequestsPerMinuteKey = "rate_limit_requests_per_minute";
         private const string kRateLimitConcurrentExpensiveRequestsKey = "rate_limit_concurrent_expensive_requests";
+        private const string kRateLimitAnonymousRequestsPerMinuteKey = "rate_limit_anonymous_requests_per_minute";
         private const string kLoginTrustedClientHostsKey = "login_trusted_client_hosts";
 
         /// <summary>
@@ -91,6 +92,9 @@ namespace FWO.Config.File
 
             [JsonPropertyName(kRateLimitConcurrentExpensiveRequestsKey)]
             public JsonElement? RateLimitConcurrentExpensiveRequestsSetting { get; set; }
+
+            [JsonPropertyName(kRateLimitAnonymousRequestsPerMinuteKey)]
+            public JsonElement? RateLimitAnonymousRequestsPerMinuteSetting { get; set; }
 
             [JsonPropertyName(kLoginTrustedClientHostsKey)]
             public JsonElement? LoginTrustedClientHostsSetting { get; set; }
@@ -247,6 +251,12 @@ namespace FWO.Config.File
         public static int? RateLimitConcurrentExpensiveRequests { get; private set; }
 
         /// <summary>
+        /// Optional limit of requests per minute and client address to the middleware endpoints that callers use without
+        /// a user token (login, token refresh and revocation); null if not configured or invalid.
+        /// </summary>
+        public static int? RateLimitAnonymousRequestsPerMinute { get; private set; }
+
+        /// <summary>
         /// Optional hosts (for example the UI servers) exempt from the per-client login limit; null if not configured
         /// or invalid. A comma separated string or a string holding a JSON list is accepted as well.
         /// </summary>
@@ -304,6 +314,7 @@ namespace FWO.Config.File
             LoginUserFailuresPerMinute = ConfigValueParser.ReadOptionalInt(Data.LoginUserFailuresPerMinuteSetting, kLoginUserFailuresPerMinuteKey);
             RateLimitRequestsPerMinute = ConfigValueParser.ReadOptionalInt(Data.RateLimitRequestsPerMinuteSetting, kRateLimitRequestsPerMinuteKey);
             RateLimitConcurrentExpensiveRequests = ConfigValueParser.ReadOptionalInt(Data.RateLimitConcurrentExpensiveRequestsSetting, kRateLimitConcurrentExpensiveRequestsKey);
+            RateLimitAnonymousRequestsPerMinute = ConfigValueParser.ReadOptionalInt(Data.RateLimitAnonymousRequestsPerMinuteSetting, kRateLimitAnonymousRequestsPerMinuteKey);
             LoginTrustedClientHosts = ConfigValueParser.ReadOptionalStringList(Data.LoginTrustedClientHostsSetting, kLoginTrustedClientHostsKey);
         }
 

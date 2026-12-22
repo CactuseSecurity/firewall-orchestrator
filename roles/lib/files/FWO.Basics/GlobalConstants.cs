@@ -30,6 +30,8 @@ namespace FWO.Basics
         public const int kDefaultLogTimeRangeInSeconds = kDaysPerWeek * (int)TimeSpan.SecondsPerDay;
         // an import script is waited for with a timeout in milliseconds which has to fit into an int
         public const int kMaxImportScriptTimeoutMinutes = int.MaxValue / kMinutesToMilliseconds;
+        // largest data import file (app, area, log data) read into the middleware: 256 MiB
+        public const long kMaxImportFileBytes = 256L * 1024 * 1024;
         // page size of the REST list endpoints, configurable as maxRestResponseObjectLimit
         public const int kDefaultMaxRestResponseObjectLimit = 10000;
         // lowest configurable page size, so clients reading a whole list (e.g. the UI) need few requests per list
@@ -101,7 +103,7 @@ namespace FWO.Basics
         /// stored value from being fetched - by the headless browser that renders the pdf, and by the
         /// browser of whoever opens the exported html afterwards.
         /// </summary>
-        public const string kExportContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'";
+        public const string kExportContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; img-src 'none'; script-src 'none'; frame-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'";
         public const string kStyleHighlightedGreen = "color: green;";
         public const string kStyleDeleted = "color: red; text-decoration: line-through red;";
         public const string kStyleAdded = "color: green; text-decoration: bold;";
@@ -283,11 +285,26 @@ namespace FWO.Basics
         public const string Drop = "drop";
 
         /// <summary>
+        /// Check Point parent rule that hands matching traffic to an inline layer; the rules of that layer decide.
+        /// </summary>
+        public const string InnerLayer = "inner layer";
+
+        /// <summary>
         /// Returns whether the normalized action name blocks traffic.
         /// </summary>
         public static bool IsDropAction(string? action)
         {
             return action == Drop || action == Reject || action == Deny;
+        }
+
+        /// <summary>
+        /// Returns whether a rule with this normalized action lets matching traffic pass, as accept does. Besides accept these
+        /// are e.g. inform, ask, client auth or permit. Drop actions do not, nor does an inner layer parent rule, whose
+        /// inline layer decides; a rule without action is not regarded as permitting either.
+        /// </summary>
+        public static bool IsPermittingAction(string? action)
+        {
+            return !string.IsNullOrEmpty(action) && !IsDropAction(action) && action != InnerLayer;
         }
     }
 

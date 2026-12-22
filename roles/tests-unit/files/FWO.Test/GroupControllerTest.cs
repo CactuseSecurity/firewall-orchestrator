@@ -120,6 +120,45 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task LookupEndpoints_RejectOversizedDnInputsWithoutAskingTheDirectory()
+        {
+            RecordingLdapClient client = CreateMembersClient();
+            GroupController controller = CreatePagingController(client, new SimulatedGlobalConfig());
+            string longDn = new('x', GroupLookupLimits.kMaxDnLength + 1);
+            List<string> tooManyDns = [.. Enumerable.Range(0, GroupLookupLimits.kMaxResolveDns + 1).Select(index => $"cn=u{index},{kUserSearchPathForLimits}")];
+
+            ActionResult<List<string>> members = await controller.GetMembers(new GroupMemberGetParameters { GroupDn = longDn });
+            ActionResult<List<string>> memberships = await controller.GetMemberships(new GroupMembershipGetParameters { UserDn = longDn, UserName = longDn, Limit = 0 });
+            ActionResult<List<string>> tooMany = await controller.ResolveMembers(new GroupResolveParameters { Dns = tooManyDns });
+            ActionResult<List<string>> tooLong = await controller.ResolveMembers(new GroupResolveParameters { Dns = [kDirectUserDn, longDn] });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Errors(members).Keys, Is.EquivalentTo((List<string>)["groupDn"]));
+                Assert.That(Errors(memberships).Keys, Is.EquivalentTo((List<string>)["userDn", "userName", "limit"]));
+                Assert.That(Errors(tooMany).Keys, Is.EquivalentTo((List<string>)["dns"]));
+                Assert.That(Errors(tooLong).Keys, Is.EquivalentTo((List<string>)["dns[1]"]));
+                Assert.That(client.ReadCalls, Is.Empty);
+                Assert.That(client.SearchCalls, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void ValidateResolveDns_AcceptsTheMaximum()
+        {
+            List<string> dns = [.. Enumerable.Range(0, GroupLookupLimits.kMaxResolveDns).Select(_ => new string('x', GroupLookupLimits.kMaxDnLength))];
+
+            Assert.That(GroupController.ValidateResolveDns(dns), Is.Empty);
+        }
+
+        private const string kUserSearchPathForLimits = "ou=users,dc=example,dc=com";
+
+        private static IDictionary<string, string[]> Errors(ActionResult<List<string>> result)
+        {
+            return ((ValidationProblemDetails)((BadRequestObjectResult)result.Result!).Value!).Errors;
+        }
+
+        [Test]
         public async Task SearchGroups_ReportsAnUnknownLdapAndAnInvalidLimitTogether()
         {
             GroupController controller = CreatePagingController(CreateMembersClient(), new SimulatedGlobalConfig());

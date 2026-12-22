@@ -18,6 +18,7 @@ from scripts.customizing.provisioning.guardicore import guardicore_lib
 from scripts.customizing.provisioning.guardicore.guardicore_lib import (
     FwoConfig,
     apply_fwo_ssl_settings,
+    build_policy_label_value,
     extract_label_items,
     load_fwo_ca_certificate,
     load_fwo_client_identity,
@@ -300,3 +301,80 @@ def test_read_fwo_tls_config_raises_on_a_corrupt_file(tmp_path: Any) -> None:
     # degrading to "no client identity" would surface as an opaque TLS failure instead
     with pytest.raises(json.JSONDecodeError):
         read_fwo_tls_config(str(corrupt))
+
+
+@pytest.mark.parametrize(
+    ("owner", "nwgroup", "expected"),
+    [
+        (
+            {"name": "Payments", "app_id_external": "APP-1001"},
+            {"name": "DB", "id_string": "AR1001-001"},
+            "Payments (APP-1001) - DB (AR1001-001)",
+        ),
+        (None, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": " ", "app_id_external": "APP-1"}, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": "Payments", "app_id_external": None}, {"name": "Area", "id_string": "NA-1"}, "Area (NA-1)"),
+        ({"name": "Payments", "app_id_external": "APP-1"}, {"name": "", "id_string": "AR-1"}, None),
+        ({"name": "Payments", "app_id_external": "APP-1"}, {"name": "DB", "id_string": None}, None),
+    ],
+)
+def test_build_policy_label_value(owner: Any, nwgroup: dict[str, Any], expected: str | None):
+    assert build_policy_label_value(owner, nwgroup) == expected
+
+
+def build_secret_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser()
+    guardicore_lib.add_secret_argument(parser, "--guardicore-password", "FWO_TEST_GC_PASSWORD", "Guardicore password")
+    return parser
+
+
+def test_add_secret_argument_adds_option_and_file_variant():
+    args = build_secret_parser().parse_args(["--guardicore-password-file", "/run/secret"])
+
+    assert args.guardicore_password is None
+    assert args.guardicore_password_file == "/run/secret"
+
+
+def test_resolve_secret_argument_keeps_command_line_value_with_warning(caplog: pytest.LogCaptureFixture):
+    args = build_secret_parser().parse_args(["--guardicore-password", "cli-secret"])
+
+    with caplog.at_level("WARNING"):
+        value = guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD")
+
+    assert value == "cli-secret"
+    assert "process list" in caplog.text
+    assert "cli-secret" not in caplog.text
+
+
+def test_resolve_secret_argument_reads_file_then_environment(tmp_path: Any, monkeypatch: MonkeyPatch):
+    secret_file = tmp_path / "secret"
+    secret_file.write_text("file-secret\n", encoding="utf-8")
+    args = build_secret_parser().parse_args(["--guardicore-password-file", str(secret_file)])
+
+    assert (
+        guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD") == "file-secret"
+    )
+    assert args.guardicore_password == "file-secret"
+
+    monkeypatch.setenv("FWO_TEST_GC_PASSWORD", "env-secret")
+    args = build_secret_parser().parse_args([])
+    assert guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD") == "env-secret"
+
+
+def test_resolve_secret_argument_prompts_only_on_terminal(monkeypatch: MonkeyPatch):
+    monkeypatch.delenv("FWO_TEST_GC_PASSWORD", raising=False)
+    monkeypatch.setattr(guardicore_lib.getpass, "getpass", fake_getpass)
+    args = build_secret_parser().parse_args([])
+
+    monkeypatch.setattr(guardicore_lib.sys.stdin, "isatty", lambda: False)
+    assert guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD", "pw: ") is None
+
+    monkeypatch.setattr(guardicore_lib.sys.stdin, "isatty", lambda: True)
+    assert (
+        guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD", "pw: ") == "typed"
+    )
+    assert guardicore_lib.resolve_secret_argument(args, "--guardicore-password", "FWO_TEST_GC_PASSWORD") == "typed"
+
+
+def fake_getpass(_prompt: str) -> str:
+    return "typed"

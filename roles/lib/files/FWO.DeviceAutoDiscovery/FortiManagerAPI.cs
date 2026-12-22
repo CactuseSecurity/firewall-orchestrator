@@ -34,20 +34,44 @@ namespace FWO.DeviceAutoDiscovery
             return await restClient.ExecuteAsync<SessionAuthInfo>(request);
         }
 
-        public async Task<RestResponse<SessionAuthInfo>> DeAuthenticateUser(string session)
+        /// <summary>
+        /// Ends a session. The session id belongs on the top level of the json rpc request, like in all other calls.
+        /// </summary>
+        /// <param name="session">The session to end.</param>
+        /// <returns>The response; use <see cref="IsSuccessfulLogout"/> to check it, as errors also come with http status 200.</returns>
+        public async Task<RestResponse<FmApiLogoutResponse>> DeAuthenticateUser(string session)
         {
-            List<object> paramList = [];
-            paramList.Add(new { session, url = "/sys/logout" });
+            RestRequest request = new("", Method.Post);
+            request.AddJsonBody(BuildLogoutBody(session));
+            return await restClient.ExecuteAsync<FmApiLogoutResponse>(request);
+        }
 
-            var body = new
+        /// <summary>
+        /// Builds the json rpc body of a logout.
+        /// </summary>
+        /// <param name="session">The session to end.</param>
+        /// <returns>The request body.</returns>
+        public static object BuildLogoutBody(string session)
+        {
+            List<object> paramList = [new { url = "/sys/logout" }];
+            return new
             {
                 method = "exec",
                 id = 1,
-                @params = paramList // because "params" is a c# keyword, we have to escape it here with @
+                @params = paramList, // because "params" is a c# keyword, we have to escape it here with @
+                session
             };
-            RestRequest request = new("", Method.Post);
-            request.AddJsonBody(body);
-            return await restClient.ExecuteAsync<SessionAuthInfo>(request);
+        }
+
+        /// <summary>
+        /// Checks the answer to a logout: FortiManager reports json rpc errors with http status 200, so the status code
+        /// of the first result must be 0.
+        /// </summary>
+        /// <param name="response">The logout response.</param>
+        /// <returns>True if the session was ended.</returns>
+        public static bool IsSuccessfulLogout(RestResponse<FmApiLogoutResponse> response)
+        {
+            return response.IsSuccessful && response.Data?.Result.FirstOrDefault()?.Status.Code == 0;
         }
 
         public async Task<string> GetFortiManagerDetails(string sessionId)

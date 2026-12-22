@@ -58,6 +58,9 @@ IMPORT_SKIP_UNSUPPORTED_RULES_KEY = "importSkipUnsupportedRules"
 # import_control.import_type_id (table stm_import): configuration import and rule hit import
 IMPORT_TYPE_RULE = 1
 IMPORT_TYPE_RULE_HIT = 5
+
+# stm_dev_typ ids up to this value are firewall device types, generic (non-firewall) device types use ids above it
+MAX_FIREWALL_DEV_TYP_ID = 1000
 # unique index allowing a single running import (stop_time null) per management: violating it means "locked"
 IMPORT_LOCK_INDEX_NAME = "uidx_import_control_only_one_null_stop_time_per_mgm_when_null"
 # alert code of an import error (AlertCode.ImportErrorUnspecific)

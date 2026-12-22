@@ -27,6 +27,11 @@ def import_state_controller(
     return controller
 
 
+def _is_firewall_device_type(_import_state: ImportState) -> bool:
+    """Treat every management as firewall management (the bare ImportState of these tests has no details)."""
+    return False
+
+
 class TestCommonConfigUri:
     def test_get_config_uri_prefers_hostname_uri(
         self,
@@ -86,6 +91,7 @@ class TestCommonModuleSelection:
             return package_name
 
         monkeypatch.setattr("common.get_module_package_name", fake_get_module_package_name)
+        monkeypatch.setattr("common.is_generic_device_type", _is_firewall_device_type)
         monkeypatch.setattr(f"common.{module_attribute}", lambda: selected_module)
 
         assert get_module(ImportState()) is selected_module
@@ -95,6 +101,7 @@ class TestCommonModuleSelection:
             return "unsupported"
 
         monkeypatch.setattr("common.get_module_package_name", fake_get_module_package_name)
+        monkeypatch.setattr("common.is_generic_device_type", _is_firewall_device_type)
 
         with pytest.raises(FwoImporterError, match="unsupported"):
             get_module(ImportState())

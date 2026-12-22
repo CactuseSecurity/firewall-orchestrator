@@ -1,0 +1,19 @@
+query getLatestGenericRecertifications($mgmIds: [Int!]!, $limit: Int!, $offset: Int!) {
+  generic_latest_recertification(
+    where: { mgm_id: { _in: $mgmIds } }
+    order_by: [{ mgm_id: asc }, { item_uid: asc }]
+    limit: $limit
+    offset: $offset
+  ) {
+    mgm_id
+    item_uid
+    id
+    config_item_id
+    owner_id
+    user_dn
+    recertified
+    recert_date
+    comment
+    owner_recert_id
+  }
+}

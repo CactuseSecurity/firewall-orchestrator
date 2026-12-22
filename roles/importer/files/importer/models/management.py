@@ -17,6 +17,7 @@ class Management(BaseModel):
     importer_hostname: str
     management_time_zone: str = "UTC"
     ssh_legacy_key_exchange: bool = False
+    device_type_id: int = 0
     device_type_name: str
     device_type_version: str
     port: int

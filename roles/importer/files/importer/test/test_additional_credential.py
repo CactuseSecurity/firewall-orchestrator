@@ -110,7 +110,7 @@ def test_from_json_preserves_additional_credential(additional: dict[str, Any] | 
         "id": 1,
         "uid": "manager",
         "name": "manager",
-        "deviceType": {"name": "CiscoASA", "version": "9"},
+        "deviceType": {"id": 28, "name": "CiscoASA", "version": "9"},
         "hostname": "asa.example.invalid",
         "port": 22,
         "import_credential": {"user": "importer", "secret": "primary", "additional_credential": additional},

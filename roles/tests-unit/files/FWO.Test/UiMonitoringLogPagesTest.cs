@@ -397,7 +397,7 @@ namespace FWO.Test
                 Assert.That(apiConn.ManagementQueryCount, Is.EqualTo(1));
                 Assert.That(apiConn.LastQueries, Does.Contain(MonitorQueries.getAlerts));
                 Assert.That(apiConn.LastQueries, Does.Contain(AuthQueries.getUsers));
-                Assert.That(apiConn.LastQueries, Does.Contain(DeviceQueries.getManagementNames));
+                Assert.That(apiConn.LastQueries, Does.Contain(DeviceQueries.getAllManagementNames));
                 Assert.That(GetPrivateField<List<Alert>>(setup.Component, "alertEntrys"), Has.Count.EqualTo(2));
                 Assert.That(GetPrivateField<List<UiUser>>(setup.Component, "uiUsers"), Has.Count.EqualTo(1));
                 Assert.That(GetPrivateField<List<Management>>(setup.Component, "managements"), Has.Count.EqualTo(1));
@@ -421,7 +421,7 @@ namespace FWO.Test
         public void MonitorAlerts_ShowsLoadingWhenManagementQueryFails()
         {
             MonitorTestApiConn apiConn = RenderApiConn();
-            apiConn.FailQuery = DeviceQueries.getManagementNames;
+            apiConn.FailQuery = DeviceQueries.getAllManagementNames;
 
             using TestSetup<MonitorAlerts> setup = RenderComponent<MonitorAlerts>(apiConn);
 
@@ -429,7 +429,7 @@ namespace FWO.Test
             {
                 Assert.That(apiConn.AlertQueryCount, Is.EqualTo(1));
                 Assert.That(apiConn.UserQueryCount, Is.EqualTo(1));
-                Assert.That(apiConn.LastQuery, Is.EqualTo(DeviceQueries.getManagementNames));
+                Assert.That(apiConn.LastQuery, Is.EqualTo(DeviceQueries.getAllManagementNames));
                 Assert.That(GetPrivateField<bool>(setup.Component, "InitComplete"), Is.False);
                 Assert.That(setup.Rendered.FindComponents<Loading>(), Has.Count.EqualTo(1));
             });
@@ -701,7 +701,7 @@ namespace FWO.Test
                 return Task.FromResult((QueryResponseType)(object)UiUsers);
             }
 
-            if (typeof(QueryResponseType) == typeof(List<Management>) && query == DeviceQueries.getManagementNames)
+            if (typeof(QueryResponseType) == typeof(List<Management>) && (query == DeviceQueries.getManagementNames || query == DeviceQueries.getAllManagementNames))
             {
                 ManagementQueryCount++;
                 return Task.FromResult((QueryResponseType)(object)Managements);

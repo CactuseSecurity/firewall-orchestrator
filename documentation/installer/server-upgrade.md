@@ -49,7 +49,7 @@ upgrade keeps your endpoint names and certificates. See *host-wide installer set
 in `install-advanced.md`. If you did edit a file under `inventory/`, commit it locally
 and upgrade with `git pull --rebase`, or the edit is lost or conflicts below.
 
-Upgrading from 10.2.0 or earlier: the settings file used to be
+Upgrading from a version before 10.5.0: the settings file used to be
 `/usr/local/fworch/etc/fwo-install-settings.yml`, a directory of the service account. It
 is no longer read, and the upgrade stops while it is there. Check its content, then move it
 with `sudo install -D -o root -g root -m 0644 /usr/local/fworch/etc/fwo-install-settings.yml /etc/fworch-installer/fwo-install-settings.yml`

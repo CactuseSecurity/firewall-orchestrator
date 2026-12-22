@@ -386,7 +386,7 @@ group or others (a directory with the sticky bit, such as `/tmp`, may be). Other
 installer stops and names the path to fix. The installer creates `/etc/fworch-installer`
 with these rights.
 
-Up to version 10.2.0 the file was read from `/usr/local/fworch/etc/fwo-install-settings.yml`
+Before version 10.5.0 the file was read from `/usr/local/fworch/etc/fwo-install-settings.yml`
 (also reachable as `/etc/fworch-installer/fwo-install-settings.yml`). That directory belongs to the
 service account `fworch`, which could change the file, so it is no longer read. If a file
 is still there, the installer stops: check its content, then move it:

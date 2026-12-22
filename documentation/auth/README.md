@@ -105,7 +105,7 @@ A session consists of a short-lived access token (JWT, `accessTokenLifetime`, de
 directories. Refreshing does not extend a session beyond `sessionMaxLifetime` (default 1 day, never shorter than
 `refreshTokenLifetime`), counted from the login: each refresh token carries the login time of its session
 (`refresh_token.session_started_at`), no token of a pair outlives the session end, and a refresh after it is refused
-and revokes the token, so the user has to log in again. Tokens issued before 10.3.1 count from their own creation.
+and revokes the token, so the user has to log in again. Tokens issued before 10.5.0 count from their own creation.
 Configure the lifetimes in Settings - Defaults.
 
 The changes below revoke the affected refresh tokens. Already issued access tokens remain usable for

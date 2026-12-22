@@ -5,10 +5,14 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.RulePositioning;
+using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using GraphQL;
 using GraphQL.Client.Serializer.Newtonsoft;
 using Newtonsoft.Json;
@@ -1484,6 +1488,148 @@ namespace FWO.Test
             await dbAccess.UpdateImplTaskInDb(changedTask, reqTask);
 
             Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+        }
+
+        [TestCase(22, 11, true)]
+        [TestCase(21, 12, true)]
+        [TestCase(21, 11, false)]
+        public async Task UpdateImplTaskInDb_RecalculatesTheRulePositionOnlyAfterAChangedTarget(int newGatewayId, int newManagementId,
+            bool recalculated)
+        {
+            WfReqTask previousReqTask = NewAccessRuleRequestTask();
+            previousReqTask.ImplementationTasks = [NewAccessRuleImplTask(21, 11)];
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket { Id = 101, Requester = new UiUser { DbId = 7 }, Tasks = [previousReqTask] }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            WfHandler wfHandler = new() { TicketList = [apiConn.Ticket] };
+            RecordingRulePositioningWorkflowCaller caller = new();
+            ActionHandler actionHandler = new(apiConn, wfHandler, null, true, null, null, caller);
+            await actionHandler.Init([]);
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, actionHandler, false, WorkflowPhases.planning);
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(newGatewayId, newManagementId));
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
+
+            // the edited copy of the task still holds the position of the previous gateway, which must not stop the calculation
+            Assert.Multiple(() =>
+            {
+                Assert.That(caller.CalculationCount, Is.EqualTo(recalculated ? 1 : 0));
+                Assert.That(changedTask.RulePosition, recalculated ? Is.Null : Is.Not.Null);
+            });
+        }
+
+        [Test]
+        public void NeedsRulePositionRecalculation_OnlyForAChangedTargetOfATaskWithPosition()
+        {
+            WfReqTask accessRequest = NewAccessRuleRequestTask();
+            WfImplTask previousTask = NewAccessRuleImplTask(21, 11);
+            WfReqTask modifyRequest = new() { Id = 100, TaskType = WfTaskType.access.ToString(), RequestAction = RequestAction.modify.ToString() };
+            WfImplTask previousModifyTask = new()
+            {
+                Id = 200,
+                DeviceId = 21,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.modify.ToString()
+            };
+            WfImplTask changedModifyTask = new(previousModifyTask) { DeviceId = 22 };
+            WfImplTask previousPositionedModifyTask = new(previousModifyTask) { RulePositioningStatus = RulePositioningTaskStatus.kStored };
+            WfImplTask previousObjectTask = new()
+            {
+                Id = 200,
+                ManagementId = 11,
+                TaskType = WfTaskType.group_create.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            };
+            WfReqTask objectRequest = new() { Id = 100, TaskType = WfTaskType.group_create.ToString(), RequestAction = RequestAction.create.ToString() };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(null, previousTask, accessRequest), Is.True, "unknown target");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(22, 11), accessRequest), Is.True, "gateway");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(21, 12), accessRequest), Is.True, "management");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousTask, NewAccessRuleImplTask(21, 11), accessRequest), Is.False, "unchanged");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousModifyTask, changedModifyTask, modifyRequest), Is.False, "modify rule");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousPositionedModifyTask, changedModifyTask, modifyRequest), Is.True,
+                    "a stored position is removed");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(previousObjectTask, new WfImplTask(previousObjectTask) { ManagementId = 12 },
+                    objectRequest), Is.False, "object task");
+                Assert.That(WfDbAccess.NeedsRulePositionRecalculation(null, previousObjectTask, objectRequest), Is.False, "unknown object task");
+            });
+        }
+
+        /// <summary>Gives a task the stored position of its gateway before the change, as the edited copy holds it.</summary>
+        private static WfImplTask WithPreviousPosition(WfImplTask implTask)
+        {
+            implTask.RulePosition = new CheckPointRulePosition("previous layer", CheckPointPositionAnchorKind.Bottom, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+            implTask.RulePositioningStatus = RulePositioningTaskStatus.kStored;
+            return implTask;
+        }
+
+        private static WfReqTask NewAccessRuleRequestTask() => new()
+        {
+            Id = 100,
+            TicketId = 101,
+            TaskType = WfTaskType.access.ToString(),
+            RequestAction = RequestAction.create.ToString()
+        };
+
+        private static WfImplTask NewAccessRuleImplTask(int gatewayId, int managementId) => new()
+        {
+            Id = 200,
+            TicketId = 101,
+            ReqTaskId = 100,
+            DeviceId = gatewayId,
+            ManagementId = managementId,
+            TaskType = WfTaskType.access.ToString(),
+            ImplAction = RequestAction.create.ToString()
+        };
+
+        [Test]
+        public async Task UpdateImplTaskInDb_FailedRecalculationRequestDoesNotStopTheSave()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket
+                {
+                    Id = 101,
+                    Requester = new UiUser { DbId = 7 },
+                    Tasks = [new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [NewAccessRuleImplTask(21, 11)] }]
+                }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            using TestMiddlewareClient middlewareClient = new();
+            List<string> displayedErrors = [];
+            WfHandler wfHandler = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, new SimulatedUserConfig(),
+                new System.Security.Claims.ClaimsPrincipal(), apiConn, middlewareClient, WorkflowPhases.planning);
+            ActionHandler actionHandler = new(apiConn, wfHandler);
+            await actionHandler.Init([]);
+            WfDbAccess dbAccess = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, userConfig, apiConn,
+                actionHandler, false, WorkflowPhases.planning);
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(22, 11));
+            changedTask.StateId = 4;
+            changedTask.ResetStateChanged();
+            changedTask.StateId = 5;
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
+
+            // the unreachable middleware refuses the recalculation and then the delegated state change actions,
+            // which are still attempted; the position of the previous gateway is gone nevertheless, as the database
+            // discards it with the change itself (probe test-rule-positioning-target-change.sql)
+            Assert.Multiple(() =>
+            {
+                Assert.That(displayedErrors, Has.Count.EqualTo(2));
+                Assert.That(apiConn.AddHistoryEntryCallCount, Is.EqualTo(1));
+                Assert.That(changedTask.RulePosition, Is.Null);
+                Assert.That(changedTask.HasRulePositioning(), Is.False);
+            });
         }
 
         [Test]

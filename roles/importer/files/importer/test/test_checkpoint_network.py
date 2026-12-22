@@ -2,7 +2,7 @@ from typing import Any
 
 import fwo_const
 from fw_modules.checkpointR8x import cp_const, cp_object_resolver
-from fw_modules.checkpointR8x.cp_network import normalize_network_objects
+from fw_modules.checkpointR8x.cp_network import UNRESOLVED_MEMBER_NAME, normalize_network_objects
 
 
 def normalize_checkpoint_object(table_type: str, object_type: str) -> dict[str, Any]:
@@ -173,3 +173,73 @@ def test_dictionary_only_types_are_not_fetched_via_type_specific_show_command():
     ]
 
     assert fetched_types == []
+
+
+def network_tables(hosts: list[dict[str, Any]], groups: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "objects": [
+            {"type": "hosts", "chunks": [{"objects": hosts}]},
+            {"type": "groups", "chunks": [{"objects": groups}]},
+        ]
+    }
+
+
+def native_host(uid: str, name: str) -> dict[str, Any]:
+    return {"uid": uid, "name": name, "type": "host", "ipv4-address": "10.0.0.1", "color": "black"}
+
+
+def native_group(uid: str, name: str, members: list[str]) -> dict[str, Any]:
+    return {"uid": uid, "name": name, "type": "group", "members": members, "color": "black"}
+
+
+def normalize_groups(
+    hosts: list[dict[str, Any]],
+    groups: list[dict[str, Any]],
+    global_nw_objects: list[dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    normalized_config: dict[str, Any] = {}
+    normalize_network_objects(
+        network_tables(hosts, groups), normalized_config, import_id=1, global_nw_objects=global_nw_objects
+    )
+    return {obj["obj_name"]: obj for obj in normalized_config["network_objects"]}
+
+
+def test_global_member_of_a_domain_group_is_named_from_the_super_manager():
+    global_objects = list(normalize_groups([native_host("global-host-uid", "global-host")], []).values())
+    hosts = [native_host("local-host-uid", "local-host")]
+    groups = [native_group("grp-uid", "mixed-group", ["local-host-uid", "global-host-uid"])]
+
+    normalized = normalize_groups(hosts, groups, global_nw_objects=global_objects)
+
+    expected_names = fwo_const.LIST_DELIMITER.join(["local-host", "global-host"])
+    assert normalized["mixed-group"]["obj_member_names"] == expected_names
+
+
+def test_network_object_of_the_domain_wins_over_a_global_one_with_the_same_uid():
+    global_objects = [{"obj_uid": "host-uid", "obj_name": "global-name"}]
+    groups = [native_group("grp-uid", "local-group", ["host-uid"])]
+
+    normalized = normalize_groups([native_host("host-uid", "local-name")], groups, global_nw_objects=global_objects)
+
+    assert normalized["local-group"]["obj_member_names"] == "local-name"
+
+
+def test_network_group_at_the_end_of_the_list_gets_its_member_names():
+    groups = [native_group("grp-uid", "last-group", ["host-uid"])]
+
+    normalized = normalize_groups([native_host("host-uid", "host")], groups)
+
+    assert normalized["last-group"]["obj_member_names"] == "host"
+
+
+def test_network_group_member_found_nowhere_is_marked():
+    normalized = normalize_groups([], [native_group("grp-uid", "broken-group", ["missing-uid"])], [])
+
+    assert normalized["broken-group"]["obj_member_names"] == UNRESOLVED_MEMBER_NAME.format(uid="missing-uid")
+
+
+def test_network_group_without_members_has_no_member_refs():
+    normalized = normalize_groups([], [native_group("grp-uid", "empty-group", [])])
+
+    assert normalized["empty-group"]["obj_member_refs"] is None
+    assert normalized["empty-group"]["obj_member_names"] is None

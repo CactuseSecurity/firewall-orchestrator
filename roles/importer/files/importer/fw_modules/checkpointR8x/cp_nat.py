@@ -52,7 +52,7 @@ def get_initial_nat_rulebase_link(gateway: dict[str, Any], normalized_config: di
     Finds the link pointing at the gateway's own (local) policy.
 
     On a super-manager, a gateway covered by a global policy has its "is_initial" flag on the
-    global link instead (see define_initial_rulebase_links in fwcommon.py), so this deliberately
+    global link instead (see define_initial_rulebase_links in cp_policy_layers.py), so this deliberately
     does not filter on is_initial - the local, non-global, policy-type link is unique per gateway
     regardless of which link is the RuleTreeBuilder traversal entry point.
     """

@@ -51,8 +51,10 @@ namespace FWO.DeviceAutoDiscovery
             try
             {
                 // when passing sessionId, we always need to use @ verbatim identifier for special chars in sessionId
-                if (string.IsNullOrEmpty(SuperManagement.Uid) ||
-                    (SuperManagement.DeviceType.CanBeSupermanager() && string.IsNullOrEmpty(SuperManagement.DomainUid)))  // pre v9 managements might not have a UID
+                // Only a missing UID triggers the lookup (pre v9 managements might not have one). An MDS keeps an empty
+                // domain UID by design, as the importer logs in to it without a domain, so an empty domain UID is no reason
+                // to look up and write back the same UID on every run.
+                if (string.IsNullOrEmpty(SuperManagement.Uid))
                 {
                     // update manager Uid in existing management; typically triggered in daily scheduler
                     await UpdateMgmUids(SuperManagement, restClientCP, @sessionId, cancellationToken);

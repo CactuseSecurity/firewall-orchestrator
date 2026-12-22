@@ -52,7 +52,8 @@ namespace FWO.Services.Workflow
             using IDisposable stateChangeCommentScope = BeginStateChangeComment(promotionComment);
             try
             {
-                if (!CheckActTicketChangeable() || !await PromoteTicket(ticket))
+                // all request tasks follow the ticket, so it is not moved if that would change what the user cannot see
+                if (!CheckActTicketChangeable() || await RefusesTicketWithTasksBeyondCaller(ticket) || !await PromoteTicket(ticket))
                 {
                     return false;
                 }
@@ -436,12 +437,7 @@ namespace FWO.Services.Workflow
         private async Task<bool> PromoteTicketAndFollowingTasks(WfStatefulObject ticket)
         {
             bool ticketBeingCreated = ticket.StateChangedByCreation();
-            if (!ticketBeingCreated && await RefusesTicketPromotionBeyondCaller(ticket.StateId))
-            {
-                RestoreActTicketReadState(ticket.StateChanged() ? ticket.ChangedFrom() : ticket.StateId);
-                return false;
-            }
-            if (!await PromoteTicket(ticket))
+            if (await RefusesTicketWithTasksBeyondCaller(ticket) || !await PromoteTicket(ticket))
             {
                 return false;
             }

@@ -278,8 +278,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Serves copies of the stored request tasks and records the states written for request tasks, implementation tasks
-        /// and approvals.
+        /// Serves copies of the stored request tasks and records the states written for the ticket, request tasks,
+        /// implementation tasks and approvals: the last state of each, and every write of a request task state in order.
         /// </summary>
         internal sealed class WriteRecordingApiConn(WfTicket liveTicket, List<WfReqTask> storedTasks) : SimulatedApiConnection
         {
@@ -290,6 +290,15 @@ namespace FWO.Test
             public Dictionary<long, int> WrittenImplTasks { get; } = [];
 
             public List<long> WrittenApprovals { get; } = [];
+
+            /// <summary>Every write of a request task state, in order, intermediate states included.</summary>
+            public List<(long Id, int State)> ReqTaskWriteHistory { get; } = [];
+
+            /// <summary>The states written for the ticket, by a state change or by saving the ticket.</summary>
+            public List<int> WrittenTicketStates { get; } = [];
+
+            /// <summary>Whether anything was written, the change history aside.</summary>
+            public bool WroteAnything => WrittenTicketStates.Count > 0 || WrittenReqTasks.Count > 0 || WrittenImplTasks.Count > 0 || WrittenApprovals.Count > 0;
 
             public override Task<T> SendQueryAsync<T>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -311,11 +320,18 @@ namespace FWO.Test
                 if (query == RequestQueries.updateTicketStateIfUnchanged)
                 {
                     storedTicketState = Convert.ToInt32(Variable(variables, "state"));
+                    WrittenTicketStates.Add(storedTicketState);
                     return Task.FromResult((T)(object)new ReturnId { AffectedRows = 1 });
                 }
-                if (query == RequestQueries.updateRequestTaskState)
+                if (query == RequestQueries.updateTicket)
+                {
+                    storedTicketState = Convert.ToInt32(Variable(variables, "state"));
+                    WrittenTicketStates.Add(storedTicketState);
+                }
+                else if (query == RequestQueries.updateRequestTaskState)
                 {
                     WrittenReqTasks[updatedId] = Convert.ToInt32(Variable(variables, "state"));
+                    ReqTaskWriteHistory.Add((updatedId, WrittenReqTasks[updatedId]));
                 }
                 else if (query == RequestQueries.updateImplementationTaskState)
                 {
@@ -339,7 +355,10 @@ namespace FWO.Test
 
             private static object? Variable(object? variables, string name)
             {
-                return variables?.GetType().GetProperty(name)?.GetValue(variables);
+                // saving a ticket passes its variables as a dictionary
+                return variables is IDictionary<string, object?> dictionary
+                    ? (dictionary.TryGetValue(name, out object? value) ? value : null)
+                    : variables?.GetType().GetProperty(name)?.GetValue(variables);
             }
         }
     }

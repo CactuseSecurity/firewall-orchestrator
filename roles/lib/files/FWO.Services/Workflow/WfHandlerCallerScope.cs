@@ -16,9 +16,10 @@ namespace FWO.Services.Workflow
     /// the decision of an approval that would write one is refused (see <see cref="UpgradesHiddenImplTasks"/>,
     /// <see cref="RefusesApprovalBeyondCaller"/>), and any other such write keeps them as they are (see
     /// <see cref="ImplTasksWritableForCaller"/>). A request task that follows promoted implementation tasks, and its bundle
-    /// with it, is checked in the state it ends up in, not in the target state, see <see cref="ImplTasksPromotionChangesBeyondCaller"/>.
-    /// In the request phase, where all request tasks follow the ticket, a promotion of the ticket that would change a request
-    /// task or an approval the person cannot see is refused, see <see cref="RefusesTicketPromotionBeyondCaller"/>. This holds
+    /// with it, is checked in every state it takes on the way, not in the target state, see <see cref="ImplTasksPromotionChangesBeyondCaller"/>.
+    /// In the request phase, where all request tasks follow the ticket, a promotion of an existing ticket that would change a
+    /// request task or an approval the person cannot see is refused, also when it is saved in the request editor, see
+    /// <see cref="RefusesTicketWithTasksBeyondCaller"/>. This holds
     /// in the UI and for configured buttons executed for the person in the middleware alike. Jobs and the actions of state
     /// events move all tasks.
     /// </summary>
@@ -425,45 +426,47 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Whether promoting the given implementation tasks of the request task into the target state would change something
         /// the person cannot see, see <see cref="ChangesBeyondCaller"/>. The request task does not take the target state but
-        /// follows its implementation tasks (see <see cref="ReqTaskStateAfterImplTasksPromotion"/>), and the request tasks of
-        /// its bundle follow it, see <see cref="UpdateReqTaskStatesFromActImplTask"/>: each is checked in the state it ends up
-        /// in, which may be above or below the target state.
+        /// follows its implementation tasks (see <see cref="ReqTaskStatesAfterImplTasksPromotion"/>), and the request tasks of
+        /// its bundle follow it, see <see cref="UpdateReqTaskStatesFromActImplTask"/>. As each implementation task is persisted
+        /// with this cascade before the next, every step is checked, in the state the request task reaches in it, which may
+        /// be above or below the target state: a request task of the bundle may follow an intermediate state it would not
+        /// follow the last one into, e.g. one below the finished states while the provisioning writes one of its tasks.
         /// </summary>
         /// <param name="reqTask">Loaded request task of the implementation tasks.</param>
         /// <param name="implTaskIds">Implementation tasks to promote, in the order they are promoted.</param>
         /// <param name="targetStateId">Target state of the implementation tasks.</param>
         /// <param name="storedTicket">Stored ticket with all tasks; null if not read, then the loaded tasks are complete.</param>
         /// <param name="exclusiveVisibilityGroupIds">Exclusive visibility groups of the workflow.</param>
-        private bool ImplTasksPromotionChangesBeyondCaller(WfReqTask reqTask, IReadOnlyCollection<long> implTaskIds, int targetStateId,
+        private bool ImplTasksPromotionChangesBeyondCaller(WfReqTask reqTask, List<long> implTaskIds, int targetStateId,
             WfTicket? storedTicket, HashSet<int> exclusiveVisibilityGroupIds)
         {
             if (!PromotesOnlyVisibleTasks || implTaskIds.Count == 0)
             {
                 return false;
             }
-            int reqTaskStateId = ReqTaskStateAfterImplTasksPromotion(reqTask, implTaskIds, targetStateId, storedTicket);
-            // a request task of the bundle follows below that state, unless it would pass a task the provisioning is writing
-            return ChangesBeyondCaller(reqTask, storedTicket, task => task.Id == reqTask.Id || !FinishesBeforeItsWrittenTask(task, reqTaskStateId, storedTicket)
-                ? reqTaskStateId : task.StateId, exclusiveVisibilityGroupIds);
+            // Request tasks of the bundle only move up, so one judged in its state before the promotion changes in a step if
+            // it is below the state of the step and does not pass a task the provisioning writes, or if it changed before.
+            return ReqTaskStatesAfterImplTasksPromotion(reqTask, implTaskIds, targetStateId, storedTicket).Distinct()
+                .Any(reqTaskStateId => ChangesBeyondCaller(reqTask, storedTicket, task => task.Id == reqTask.Id
+                    || !FinishesBeforeItsWrittenTask(task, reqTaskStateId, storedTicket) ? reqTaskStateId : task.StateId, exclusiveVisibilityGroupIds));
         }
 
         /// <summary>
-        /// The state the request task reaches when the given implementation tasks are promoted into the target state one after
-        /// the other: after each it takes the state derived from all its implementation tasks (see
-        /// <see cref="UpdateReqTaskStateFromImplTasks"/>), and the request tasks of its bundle and their pending approvals
-        /// follow it each time without going back, so the highest of these states counts. It derives with the state matrix
-        /// of the promoted implementation task, as the promotion does.
+        /// The states the request task takes when the given implementation tasks are promoted into the target state one after
+        /// the other, one per implementation task: after each it takes the state derived from all its implementation tasks
+        /// (see <see cref="UpdateReqTaskStateFromImplTasks"/>), and the request tasks of its bundle and their pending approvals
+        /// follow it. It derives with the state matrix of the promoted implementation task, as the promotion does.
         /// </summary>
         /// <param name="reqTask">Loaded request task of the implementation tasks.</param>
-        /// <param name="implTaskIds">Implementation tasks to promote, in the order they are promoted; at least one.</param>
+        /// <param name="implTaskIds">Implementation tasks to promote, in the order they are promoted.</param>
         /// <param name="targetStateId">Target state of the implementation tasks.</param>
         /// <param name="storedTicket">Stored ticket; null if not read.</param>
-        private int ReqTaskStateAfterImplTasksPromotion(WfReqTask reqTask, IEnumerable<long> implTaskIds, int targetStateId, WfTicket? storedTicket)
+        private List<int> ReqTaskStatesAfterImplTasksPromotion(WfReqTask reqTask, List<long> implTaskIds, int targetStateId, WfTicket? storedTicket)
         {
             List<WfImplTask> implTasks = AllImplTasksOf(reqTask, storedTicket);
             Dictionary<long, int> implTaskStates = implTasks.ToDictionary(implTask => implTask.Id, implTask => implTask.StateId);
             int reqTaskStateId = reqTask.StateId;
-            int highestStateId = int.MinValue;
+            List<int> reqTaskStateIds = [];
             foreach (long implTaskId in implTaskIds)
             {
                 implTaskStates[implTaskId] = targetStateId;
@@ -475,16 +478,37 @@ namespace FWO.Services.Workflow
                 {
                     reqTaskStateId = derivedStateId;
                 }
-                highestStateId = Math.Max(highestStateId, reqTaskStateId);
+                reqTaskStateIds.Add(reqTaskStateId);
             }
-            return highestStateId;
+            return reqTaskStateIds;
         }
 
         /// <summary>
-        /// Whether a person's promotion of the active ticket in the request phase may not move it into the target state: its
-        /// request tasks follow the ticket after it is stored (see <see cref="PromoteTicketAndFollowingTasks"/>), so none can
-        /// be left behind, and the promotion would change a request task the person cannot see, or decide a pending approval
-        /// the person cannot see. The person is told.
+        /// Whether a person may not move the active ticket into the state of the given object, as all its request tasks follow
+        /// the ticket and that would change something the person cannot see, see <see cref="RefusesTicketPromotionBeyondCaller"/>.
+        /// The one check of all entry points of the request phase that move an existing ticket with all its tasks: saving it
+        /// in the request editor (see <see cref="SaveTicket"/>), promoting it (see <see cref="PromoteTicketAndTasks"/>) and
+        /// its auto-forward (see <see cref="PromoteTicketAndFollowingTasks"/>). A ticket being created is not refused: its
+        /// creator enters all its request tasks. On refusal nothing is written, and the active ticket holds the state it was
+        /// read in.
+        /// </summary>
+        /// <param name="ticket">The ticket, holding the target state; usually the active ticket itself.</param>
+        /// <returns>True if the promotion is refused.</returns>
+        private async Task<bool> RefusesTicketWithTasksBeyondCaller(WfStatefulObject ticket)
+        {
+            if (AddTicketMode || ticket.StateChangedByCreation() || !await RefusesTicketPromotionBeyondCaller(ticket.StateId))
+            {
+                return false;
+            }
+            RestoreActTicketReadState(ActTicket.StateChanged() ? ActTicket.ChangedFrom() : ActTicket.StateId);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a person's promotion of the active ticket with all its request tasks may not move it into the target
+        /// state: its request tasks follow the ticket (see <see cref="UpdateRequestTasksFromTicket"/>), so none can be left
+        /// behind, and the promotion would change a request task the person cannot see, or decide a pending approval the
+        /// person cannot see. The person is told.
         /// </summary>
         /// <param name="targetStateId">Target state of the ticket.</param>
         /// <returns>True if the promotion is refused.</returns>

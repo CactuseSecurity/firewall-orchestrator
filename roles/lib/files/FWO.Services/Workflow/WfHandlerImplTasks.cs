@@ -212,7 +212,10 @@ namespace FWO.Services.Workflow
         /// Saves the implementation task a person added to the active request task. A task outside the management of
         /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
         /// </summary>
-        /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
+        /// <returns>
+        /// True if the task was saved; false if it may not be added, e.g. outside the request management, or if the
+        /// database did not store it (the error was shown).
+        /// </returns>
         /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task<bool> AddImplTask()
         {
@@ -228,10 +231,42 @@ namespace FWO.Services.Workflow
             if (dbAcc != null)
             {
                 ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask, ActReqTask);
+                if (ActImplTask.Id <= 0)
+                {
+                    return false;
+                }
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
             await RecordWorkOnReqTask(ActReqTask);
             return true;
+        }
+
+        /// <summary>
+        /// Saves the implementation tasks a person added to the active request task at once, e.g. one per selected
+        /// gateway; each gets the next task number. Saving stops at the first task that may not be added or that the
+        /// database did not store (see <see cref="AddImplTask"/>).
+        /// </summary>
+        /// <param name="newTasks">The new implementation tasks.</param>
+        /// <returns>The tasks saved, in their order; the others were not saved.</returns>
+        /// <exception cref="InvalidOperationException">A target is ignored in workflows; then no task is saved.</exception>
+        public async Task<List<WfImplTask>> AddImplTasks(IReadOnlyList<WfImplTask> newTasks)
+        {
+            if (newTasks.Any(newTask => IsNewImplTaskTargetIgnored(ActReqTask, newTask)))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
+            }
+            List<WfImplTask> savedTasks = [];
+            foreach (WfImplTask newTask in newTasks)
+            {
+                newTask.TaskNumber = ActReqTask.HighestImplTaskNumber() + 1;
+                ActImplTask = newTask;
+                if (!await AddImplTask())
+                {
+                    break;
+                }
+                savedTasks.Add(newTask);
+            }
+            return savedTasks;
         }
 
         /// <summary>
@@ -716,11 +751,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            if (dbAcc != null)
-            {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
-            }
-            reqTask.ImplementationTasks.Add(newImplTask);
+            await StoreCreatedImplTask(reqTask, newImplTask);
         }
 
         /// <summary>
@@ -762,9 +793,25 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
+            await StoreCreatedImplTask(reqTask, newImplTask, previousTicket);
+        }
+
+        /// <summary>
+        /// Stores an implementation task created by the workflow and adds it to its request task. A task the database did
+        /// not store (the error was shown) is left out, so that a later run creates it.
+        /// </summary>
+        /// <param name="reqTask">The request task the implementation task belongs to.</param>
+        /// <param name="newImplTask">The new implementation task.</param>
+        /// <param name="previousTicket">The stored ticket, if already loaded.</param>
+        private async Task StoreCreatedImplTask(WfReqTask reqTask, WfImplTask newImplTask, WfTicket? previousTicket = null)
+        {
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
+                if (newImplTask.Id <= 0)
+                {
+                    return;
+                }
             }
             reqTask.ImplementationTasks.Add(newImplTask);
         }

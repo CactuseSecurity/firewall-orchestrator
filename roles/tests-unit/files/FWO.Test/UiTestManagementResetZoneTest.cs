@@ -210,7 +210,7 @@ namespace FWO.Test
             component.WaitForElement("[data-testid='test-management-reset']", kRenderTimeout);
 
             Button(component, Icons.Display).Click();
-            component.WaitForAssertion(() => Assert.That(messages, Is.EqualTo((List<(string, bool)>)[("E5133", true)])), kRenderTimeout);
+            component.WaitForAssertion(() => Assert.That(messages, Is.EqualTo((List<(string, bool)>)[("E5135", true)])), kRenderTimeout);
 
             Assert.That(component.FindAll("#resetConfirmName"), Is.Empty);
         }

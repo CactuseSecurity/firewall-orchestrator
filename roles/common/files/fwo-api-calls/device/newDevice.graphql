@@ -9,6 +9,7 @@ mutation newDevice(
   $importDisabled: Boolean!
   $hideInUi: Boolean!
   $comment: String
+  $clusterDeviceId: Int
 ) {
   insert_device(
     objects: {
@@ -22,6 +23,7 @@ mutation newDevice(
       do_not_import: $importDisabled
       hide_in_gui: $hideInUi
       dev_comment: $comment
+      cluster_dev_id: $clusterDeviceId
     }
   ) {
     returning {

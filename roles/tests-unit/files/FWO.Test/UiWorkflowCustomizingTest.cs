@@ -260,6 +260,42 @@ namespace FWO.Test
             Assert.That(stateConfig.Value, Is.EqualTo("17"));
         }
 
+        [TestCase(" REQ- ", true, "REQ-")]
+        [TestCase("", true, "")]
+        [TestCase("FW OT", false, "")]
+        public async Task Save_ChecksAndTrimsTheTicketPrefix(string prefix, bool saved, string storedPrefix)
+        {
+            SettingsCustomizing component = new();
+            WorkflowCustomizingApiConn apiConnection = new() { States = [new() { Id = 0, Name = "draft" }] };
+            SimulatedGlobalConfig globalConfig = new() { ReqAvailableTaskTypes = "[]", ReqPriorities = "[]" };
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            editableConfig.ReqTicketPrefix = prefix;
+            List<string> messages = [];
+
+            SetMember(component, "apiConnection", apiConnection);
+            SetMember(component, "globalConfig", globalConfig);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetMember(component, "configData", editableConfig);
+            SetMember(component, "taskTypesActiveDict", Enum.GetValues<WfTaskType>().ToDictionary(type => type, _ => false));
+            SetMember(component, "prioList", new List<WfPriority>());
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            await (Task)GetPrivateMethod(typeof(SettingsCustomizing), "Save").Invoke(component, [])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(saved ? 1 : 0));
+                if (saved)
+                {
+                    Assert.That(FindConfigItem(apiConnection.LastConfigItems, "reqTicketPrefix").Value, Is.EqualTo(storedPrefix));
+                }
+                else
+                {
+                    Assert.That(messages, Is.EqualTo(new List<string> { new SimulatedUserConfig().GetText("E5509") }));
+                }
+            });
+        }
+
         [Test]
         public async Task SettingsCustomizing_RendersPathAnalysisAlgorithmOptions()
         {

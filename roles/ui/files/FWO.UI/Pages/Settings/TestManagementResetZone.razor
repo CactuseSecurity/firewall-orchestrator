@@ -14,7 +14,7 @@
         <Authorized>
             <div class="border border-danger rounded p-2 mt-3" data-testid="test-management-reset">
                 <h6><span class="@Icons.Warning text-danger pe-1"></span>@(userConfig.GetText("danger_zone"))</h6>
-                <p class="mb-2"><small>@(userConfig.GetText("U5124"))</small></p>
+                <p class="mb-2"><small>@(userConfig.GetText("U5129"))</small></p>
                 <div class="form-check form-check-inline" data-toggle="tooltip" title="@(userConfig.PureLine("H5125"))">
                     <input class="form-check-input" id="resetRemoveAppLabels" type="checkbox" checked="@removeAppLabels" @onchange="ChangeRemoveAppLabels" />
                     <label class="form-check-label" for="resetRemoveAppLabels"><small>@(userConfig.GetText("reset_remove_app_labels"))</small></label>
@@ -88,7 +88,7 @@
         catch (Exception exception)
         {
             allowed = false;
-            DisplayMessageInUi(exception, userConfig.GetText("E5133"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
         }
     }
 
@@ -127,7 +127,7 @@
                 RestResponse<List<TestResetObject>> response = await middlewareClient.PreviewTestManagementReset(parameters);
                 if (!response.IsSuccessful || response.Data == null)
                 {
-                    DisplayMessageInUi(null, userConfig.GetText("E5133"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
+                    DisplayMessageInUi(null, userConfig.GetText("E5135"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
                     return;
                 }
                 objects.AddRange(response.Data.Where(item => ids.Add(item.Id)));
@@ -139,7 +139,7 @@
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("E5133"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
         }
         finally
         {
@@ -166,7 +166,7 @@
             RestResponse<TestManagementResetResult> response = await middlewareClient.ExecuteTestManagementReset(parameters);
             if (!response.IsSuccessful || response.Data == null)
             {
-                DisplayMessageInUi(null, userConfig.GetText("E5133"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
+                DisplayMessageInUi(null, userConfig.GetText("E5135"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
                 return;
             }
             lastResult = response.Data;
@@ -175,7 +175,7 @@
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("E5133"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
         }
         finally
         {

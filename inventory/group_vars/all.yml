@@ -1,5 +1,5 @@
 ### general settings
-product_version: "10.3.3"
+product_version: "10.3.4"
 # IANA names. Empty historical zones inherit the installation zone on upgrade.
 installation_time_zone: ""
 historical_database_time_zone: ""

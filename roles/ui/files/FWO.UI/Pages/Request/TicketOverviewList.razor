@@ -104,7 +104,7 @@
         try
         {
             TicketOverviewSettings settings = new(ShowClosedTickets, WfHandler.MasterStateMatrix.MinTicketCompleted, StateNames(), PriorityNames(),
-                userConfig.DisplayZone(), WfHandler.TicketPagesNarrowRequestTasks);
+                userConfig.DisplayZone(), WfHandler.TicketPagesNarrowRequestTasks, userConfig.ReqTicketPrefix);
             return await loader.Load(request, settings, WfHandler.TicketPagesAreUnfiltered, cancellationToken);
         }
         catch (Exception exception)
@@ -149,7 +149,7 @@
                 Filterable = false,
                 CellTemplate = ActionsCell
             },
-            Column(TicketOverviewQueryBuilder.kId, "id", ticket => ticket.Id, new ColumnOptions(SortValue: ticket => ticket.Id, FilterOperators: kExactFilterOperators))
+            Column(TicketOverviewQueryBuilder.kId, "id", ticket => userConfig.FormatTicketId(ticket.Id), new ColumnOptions(SortValue: ticket => ticket.Id, FilterOperators: kExactFilterOperators))
         ];
         if (PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel))
         {

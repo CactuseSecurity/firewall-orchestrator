@@ -110,6 +110,7 @@ namespace FWO.Test
             WfDbAccessTicketPagesTest.TicketPageApiConnection apiConnection = new([ticket]);
             await using BunitContext context = CreateContext(Roles.Admin, out UiRequestCoverageTest.RequestCoverageUserConfig userConfig);
             userConfig.ReqPreWorkflowTicketReferenceLabel = "Old ticket";
+            userConfig.ReqTicketPrefix = "CHG";
             userConfig.ReqTicketFieldVisibility = new TicketFieldVisibilityConfig
             {
                 ShowRequester = true,
@@ -125,6 +126,7 @@ namespace FWO.Test
             list.WaitForAssertion(() => Assert.That(list.Markup, Does.Contain("firewall change")));
             Assert.Multiple(() =>
             {
+                Assert.That(list.FindAll("td").Select(cell => cell.TextContent.Trim()), Does.Contain("CHG7"));
                 Assert.That(list.Markup, Does.Contain("Old ticket"));
                 Assert.That(list.Markup, Does.Contain("INC-1"));
                 Assert.That(list.Markup, Does.Contain("alice"));

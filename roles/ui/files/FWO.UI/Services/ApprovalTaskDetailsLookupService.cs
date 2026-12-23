@@ -15,9 +15,6 @@ namespace FWO.Ui.Services;
 /// </summary>
 internal sealed class ApprovalTaskDetailsLookupService
 {
-    private static readonly IReadOnlyList<string> kZoneResolutionRoles =
-        [.. Roles.ZoneResolutionRolesList.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
-
     private readonly ApprovalTaskDetailsEditorContext context;
     private readonly ApprovalTaskDetailsEditorState state;
 
@@ -42,9 +39,10 @@ internal sealed class ApprovalTaskDetailsLookupService
                 ProtocolDisplayHelper.ParseProtocolNames(context.UserConfig.ReducedProtocolSetProtocols),
                 context.UserConfig.ReducedProtocolSet);
         }
-        catch
+        catch (Exception exception)
         {
             // The IDs remain useful as a fallback when the lookup data is unavailable.
+            Log.WriteWarning("Approval Lookup", $"Rule actions, trackings or protocols could not be loaded: {exception.Message}");
             state.RuleActions = [];
             state.Trackings = [];
             state.IpProtocols = [];
@@ -64,7 +62,7 @@ internal sealed class ApprovalTaskDetailsLookupService
     {
         MiddlewareClient? middlewareClient = context.WfHandler.MiddlewareClient;
         if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null
-            || !context.UserConfig.CanUseAnyRole(kZoneResolutionRoles))
+            || !context.UserConfig.CanUseAnyRole(ZoneMatrixHint.kZoneResolutionRoles))
         {
             return;
         }

@@ -68,8 +68,16 @@
         await InvokeAsync(StateHasChanged);
         try
         {
-            if (!await WfHandler.AddImplTask())
+            // one new task per selected gateway; the saved ones leave the dialog, so that saving again does not repeat them
+            List<WfImplTask> newTasks = implementationTasks.Count > 0 ? [.. implementationTasks] : [WfHandler.ActImplTask];
+            List<WfImplTask> savedTasks = await WfHandler.AddImplTasks(newTasks);
+            implementationTasks.RemoveAll(savedTasks.Contains);
+            if (implementationTasks.Count > 0)
             {
+                if (savedTasks.Count > 0)
+                {
+                    await ResetParent();
+                }
                 return;
             }
             Close();

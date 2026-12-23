@@ -125,6 +125,24 @@ namespace FWO.Test
             }));
         }
 
+        [TestCase("FWOT42")]
+        [TestCase(" fwot42 ")]
+        [TestCase("42")]
+        public void Build_TicketIdWithOrWithoutPrefix_MatchesTheId(string ticketId)
+        {
+            TicketOverviewSettings settings = new(true, kClosedFromState, kStateNames, kPriorityNames, kBerlin, TicketIdPrefix: "FWOT");
+
+            string search = Conditions(TicketOverviewQueryBuilder.Build(Request(search: ticketId), settings)).Single();
+            string filter = Conditions(TicketOverviewQueryBuilder.Build(
+                Request(filter: new FancyColumnFilter(TicketOverviewQueryBuilder.kId, FancyColumnFilterOperator.Equals, ticketId)), settings)).Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(search, Does.Contain("""{"id":{"_eq":42}}"""));
+                Assert.That(filter, Is.EqualTo("""{"id":{"_eq":42}}"""));
+            });
+        }
+
         [Test]
         public void Build_NumericSearchText_AlsoMatchesTheId()
         {

@@ -1,4 +1,4 @@
-using System.Globalization;
+using FWO.Basics;
 using static FWO.Ui.Services.HasuraFilterExpressions;
 
 namespace FWO.Ui.Services
@@ -28,8 +28,10 @@ namespace FWO.Ui.Services
     /// True if the user may see only some request tasks of a ticket (workflow visibility groups): the requester filter
     /// then compares only the requestor of these tasks.
     /// </param>
+    /// <param name="TicketIdPrefix">The configured ticket prefix: ids are accepted with and without it.</param>
     public sealed record TicketOverviewSettings(bool IncludeClosed, int ClosedFromState, IReadOnlyDictionary<int, string> StateNames,
-        IReadOnlyDictionary<int, string> PriorityNames, TimeZoneInfo DisplayZone, bool NarrowsRequestTasks = false);
+        IReadOnlyDictionary<int, string> PriorityNames, TimeZoneInfo DisplayZone, bool NarrowsRequestTasks = false,
+        string? TicketIdPrefix = null);
 
     /// <summary>
     /// Translates the state of the ticket overview list (search, column filters, sort) into the where and order_by expressions
@@ -181,7 +183,7 @@ namespace FWO.Ui.Services
             {
                 conditions.Add(Field(kStateIdField, Comparison(kLt, settings.ClosedFromState)));
             }
-            Dictionary<string, object>? searchCondition = SearchCondition(request.SearchText, taskScope);
+            Dictionary<string, object>? searchCondition = SearchCondition(request.SearchText, settings.TicketIdPrefix, taskScope);
             if (searchCondition != null)
             {
                 conditions.Add(searchCondition);
@@ -199,9 +201,9 @@ namespace FWO.Ui.Services
 
         /// <summary>
         /// The search matches the title, the requester (see <see cref="TicketRequesterFilter"/>) and the reference to a ticket
-        /// from before the workflow by "contains", and the id if the search text is a number.
+        /// from before the workflow by "contains", and the id if the search text is a ticket id with or without the ticket prefix.
         /// </summary>
-        private static Dictionary<string, object>? SearchCondition(string? searchText, RequestTaskScope taskScope)
+        private static Dictionary<string, object>? SearchCondition(string? searchText, string? ticketIdPrefix, RequestTaskScope taskScope)
         {
             string value = searchText?.Trim() ?? "";
             if (value.Length == 0)
@@ -215,7 +217,7 @@ namespace FWO.Ui.Services
                 TicketRequesterFilter.Condition(FancyColumnFilterOperator.Contains, value, taskScope.ComparedTasks(FancyColumnFilterOperator.Contains)),
                 Field(kPreWorkflowReference, contains)
             ];
-            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id))
+            if (TicketIdFormat.TryParse(value, ticketIdPrefix, out long id))
             {
                 alternatives.Add(Field(kIdField, Comparison(kEq, id)));
             }
@@ -241,7 +243,7 @@ namespace FWO.Ui.Services
             string value = filter.Value?.Trim() ?? "";
             Dictionary<string, object>? positiveCondition = filter.Key switch
             {
-                kId => IdCondition(positiveOperator, value),
+                kId => IdCondition(positiveOperator, value, settings.TicketIdPrefix),
                 kTitle or kPreWorkflowReference => Field(filter.Key, TextComparison(positiveOperator, value)),
                 kRequester => TicketRequesterFilter.Condition(positiveOperator, value, taskScope.ComparedTasks(filter.Operator)),
                 kState => Field(kStateIdField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.StateNames))),
@@ -258,15 +260,15 @@ namespace FWO.Ui.Services
 
         /// <summary>
         /// The id column offers "equals" and "does not equal" only; other operators are ignored like by the table itself,
-        /// non-numeric input matches no ticket.
+        /// the id is accepted with and without the ticket prefix, other input matches no ticket.
         /// </summary>
-        private static Dictionary<string, object>? IdCondition(FancyColumnFilterOperator positiveOperator, string value)
+        private static Dictionary<string, object>? IdCondition(FancyColumnFilterOperator positiveOperator, string value, string? ticketIdPrefix)
         {
             if (positiveOperator != FancyColumnFilterOperator.Equals)
             {
                 return null;
             }
-            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id)
+            return TicketIdFormat.TryParse(value, ticketIdPrefix, out long id)
                 ? Field(kIdField, Comparison(kEq, id))
                 : kNoMatchCondition;
         }

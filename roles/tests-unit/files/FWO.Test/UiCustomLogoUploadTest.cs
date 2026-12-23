@@ -7,7 +7,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator.Interfaces;
-using FWO.Test.Mocks;
 using FWO.Ui.Shared;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;

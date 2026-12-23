@@ -19,7 +19,6 @@ using NetTools;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography;
-using System.Threading;
 
 namespace FWO.Test
 {

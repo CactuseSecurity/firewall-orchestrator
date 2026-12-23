@@ -1,10 +1,8 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Recert;
 using NUnit.Framework;
-using System.Reflection;
 
 namespace FWO.Test
 {

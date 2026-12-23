@@ -4,7 +4,6 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
-using FWO.Data.Enums;
 using FWO.Services;
 using FWO.Ui.Pages.Monitoring;
 using FWO.Ui.Services;
@@ -12,11 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {

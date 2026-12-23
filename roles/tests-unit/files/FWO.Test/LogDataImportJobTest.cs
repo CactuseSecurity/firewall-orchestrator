@@ -6,7 +6,6 @@ using FWO.Data.Enums;
 using FWO.Middleware.Server.Jobs;
 using FWO.Ui.Data.Extensions;
 using NUnit.Framework;
-using Quartz;
 
 namespace FWO.Test
 {

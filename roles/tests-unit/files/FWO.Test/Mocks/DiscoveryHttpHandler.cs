@@ -2,7 +2,6 @@ using FWO.Data;
 using FWO.DeviceAutoDiscovery;
 using RestSharp;
 using System.Net;
-using System.Net.Http;
 using System.Text;
 
 namespace FWO.Test.Mocks

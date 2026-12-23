@@ -3,11 +3,8 @@ using FWO.Ui.Pages.Monitoring;
 using FWO.Ui.Pages.NetworkModelling;
 using FWO.Ui.Pages.Request;
 using NUnit.Framework;
-using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Reflection;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {

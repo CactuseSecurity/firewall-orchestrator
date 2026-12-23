@@ -1,18 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Bunit;
-using Bunit.TestDoubles;
 using FWO.Config.Api;
 using FWO.Data.Report;
 using FWO.Basics;
-using FWO.Report.Filter;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using Microsoft.JSInterop;
 
 namespace FWO.Test
 {

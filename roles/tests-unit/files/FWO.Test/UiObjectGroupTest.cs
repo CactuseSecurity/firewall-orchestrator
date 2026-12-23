@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using Bunit;
 using FWO.Config.Api;
 using FWO.Data;
@@ -8,7 +5,6 @@ using FWO.Data.Report;
 using FWO.Report;
 using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 using NUnit.Framework;
 
 namespace FWO.Test

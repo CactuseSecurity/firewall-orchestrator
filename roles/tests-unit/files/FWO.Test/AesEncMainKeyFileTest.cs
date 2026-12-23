@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using FWO.Encryption;
 using NUnit.Framework;
 

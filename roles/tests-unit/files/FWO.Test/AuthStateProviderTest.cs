@@ -21,14 +21,12 @@ using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using RestSharp;
 using System.IdentityModel.Tokens.Jwt;
-using System.Net.Http;
 using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Routing;
 using System.Runtime.CompilerServices;
 
 namespace FWO.Test

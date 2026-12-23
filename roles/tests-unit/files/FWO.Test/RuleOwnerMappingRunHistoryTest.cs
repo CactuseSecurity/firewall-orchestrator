@@ -2,8 +2,6 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Services;
 using NUnit.Framework;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace FWO.Test
 {

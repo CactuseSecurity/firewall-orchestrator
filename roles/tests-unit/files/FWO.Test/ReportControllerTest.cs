@@ -1,14 +1,12 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Report;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Requests;
-using FWO.Report;
 using FWO.Report.Filter;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;

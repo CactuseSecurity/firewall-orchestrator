@@ -1,7 +1,5 @@
-using FWO.Basics;
 using FWO.Data;
 using FWO.Report;
-using FWO.Report.Filter;
 using FWO.Ui.Display;
 using NUnit.Framework;
 

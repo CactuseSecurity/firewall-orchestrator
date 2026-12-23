@@ -1,11 +1,5 @@
 using FWO.Basics.TestDataGeneration;
-using System;
-using System.Diagnostics;
-using System.Linq;
-using System.Net;
-using System.Numerics;
 using NUnit.Framework;
-using NetTools;
 using FWO.Data.Modelling;
 
 namespace FWO.Test

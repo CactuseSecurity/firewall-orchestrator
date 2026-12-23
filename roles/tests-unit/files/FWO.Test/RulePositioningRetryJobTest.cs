@@ -5,7 +5,6 @@ using FWO.Config.Api.Data;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server.Jobs;
 using FWO.Middleware.Server.Services;
-using FWO.Services.RulePositioning;
 using NUnit.Framework;
 using Quartz;
 

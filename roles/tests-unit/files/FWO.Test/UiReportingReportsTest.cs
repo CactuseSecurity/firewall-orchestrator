@@ -10,8 +10,6 @@ using FWO.Ui.Pages.Reporting.Reports;
 using FWO.Ui.Services;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
 
 namespace FWO.Test
 {

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
@@ -13,7 +10,6 @@ using FWO.Services;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 using NUnit.Framework;
 
 namespace FWO.Test

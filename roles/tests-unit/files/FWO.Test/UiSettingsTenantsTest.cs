@@ -19,7 +19,6 @@ using Microsoft.Extensions.DependencyInjection;
 using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Net;
-using System.Net.Http;
 using System.Reflection;
 
 namespace FWO.Test

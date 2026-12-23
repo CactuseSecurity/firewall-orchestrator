@@ -11,7 +11,6 @@ using FWO.Ui.Pages.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using FWO.Test.Helpers;
 using NUnit.Framework;
-using System.Linq;
 using System.Reflection;
 
 namespace FWO.Test

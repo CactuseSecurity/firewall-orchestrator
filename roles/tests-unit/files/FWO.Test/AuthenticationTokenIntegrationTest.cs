@@ -4,7 +4,6 @@ using FWO.Data.Middleware;
 using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
 using System.Net;
 using FWO.Test.DataGenerators;
 using FWO.Test.Helpers;

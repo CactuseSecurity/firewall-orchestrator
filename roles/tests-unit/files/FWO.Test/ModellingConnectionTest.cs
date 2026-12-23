@@ -3,8 +3,6 @@ using NUnit.Framework.Legacy;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Modelling;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace FWO.Test
 {

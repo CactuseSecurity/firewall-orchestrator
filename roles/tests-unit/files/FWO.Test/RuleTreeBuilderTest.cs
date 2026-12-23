@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
-using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Services.RuleTreeBuilder;

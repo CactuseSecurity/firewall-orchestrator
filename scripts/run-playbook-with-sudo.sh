@@ -202,10 +202,12 @@ ensure_collections() {
     fi
 
     echo "Refreshing required Ansible collections from $requirements_file ..."
-    if ! ansible-galaxy collection install -r "$requirements_file" -p "$collections_root" --force; then
+    # --no-cache: with the response cache on, ansible-galaxy cannot retry a failed request and
+    # reports KeyError 'results' instead of the timeout or HTTP error that caused it.
+    if ! ansible-galaxy collection install -r "$requirements_file" -p "$collections_root" --force --no-cache; then
         echo "Failed to install the required Ansible collections." >&2
         echo "Install them manually before running the playbook:" >&2
-        echo "    ansible-galaxy collection install -r $requirements_file -p $collections_root --force" >&2
+        echo "    ansible-galaxy collection install -r $requirements_file -p $collections_root --force --no-cache" >&2
         exit 1
     fi
 }

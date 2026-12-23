@@ -1,6 +1,12 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.3 - Unreleased
+- middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)
+  - `resolvePathDevices` reads the path analysis algorithm and the designated zone matrix on every call; before, it kept the values of the middleware start and, e.g. after a switch from "for each device" to "network zone tree", answered "No default path analysis algorithm is configured" until a restart. The answer now names the configured algorithm that analyses no path
+  - `createTicket` reads the settings once per call, also for the actions of the initial state: "Create implementation tasks" there planned with the path analysis algorithm of the middleware start, e.g. one implementation task per gateway although "network zone tree" was configured. `getTicket` and `getTicketStatus` read whether the workflow is visibility based on every call
+  - the zone calls of the designated zone matrix (`designatedZoneMatrix/zones`, `designatedZoneMatrix/resolveAddressZones`, `resolveZonesForObjects`) read the designated zone matrix on every call
+
 ## 10.3.2 - Unreleased
 - workflow task list views: each user's column layout of the list views is saved per phase and table (#5993): the order set by drag and drop, the column widths and the hidden columns are restored when the view is opened again; stored in the new personal setting `reqTaskListUserColumnLayouts` (added to `config_user_key`, so every workflow role may write its own row). Columns the user has not arranged yet, e.g. new ones, appear at the position of the admin default
 
@@ -40,10 +46,6 @@
 - scheduled reports, the report template list and the schedule page work again after the upgrade to 10.3.0 (#6098)
   - report templates with a modelling filter and archived reports still held `next_recert_date` and `decomm_date` of owner and recertification copies as date-time readings, which the 10.3.0 calendar date type refused; one such template stopped all scheduled reports
   - the upgrade rewrites these copies in `report_template.report_parameters` and `report.report_json` to the calendar day of the reading, as 10.3.0 did for the columns; the recertification event report reads its archived recertification again
-- middleware: changed settings apply to REST calls without a restart of the middleware (#6129)
-  - `resolvePathDevices` reads the path analysis algorithm and the designated zone matrix on every call; before, it kept the values of the middleware start and, e.g. after a switch from "for each device" to "network zone tree", answered "No default path analysis algorithm is configured" until a restart. The answer now names the configured algorithm that analyses no path
-  - `createTicket` reads the settings once per call, also for the actions of the initial state: "Create implementation tasks" there planned with the path analysis algorithm of the middleware start, e.g. one implementation task per gateway although "network zone tree" was configured. `getTicket` and `getTicketStatus` read whether the workflow is visibility based on every call
-  - the zone calls of the designated zone matrix (`designatedZoneMatrix/zones`, `designatedZoneMatrix/resolveAddressZones`, `resolveZonesForObjects`) read the designated zone matrix on every call
 - dependencies: update NuGet packages (AngleSharp 1.11.2, Anthropic 13.23.0, MailKit 5.1.1, Markdig 1.8.0, Microsoft.Playwright 1.66.1, MimeKit 5.1.1, ModelContextProtocol.AspNetCore 2.5.0, ModelContextProtocol.Core 2.5.0, OllamaSharp 5.5.7, PuppeteerSharp 26.3.0, Scalar.AspNetCore 3.6.0, SoPro.FancyTable 1.8.1)
 - dependencies: update NUnit to 5.0.0 (major update, test projects only: async assertions are awaited, `TestDelegate` replaced by `Action`)
 - flow sync fix (naming): flow objects get their names in one step after all managements of a flow sync are synchronized, from the leading object of the highest-ranked management that has an object mapped to them; so far the management synchronized first named them, and a sub-management ranked above its super-management never named their shared global objects (#5924)

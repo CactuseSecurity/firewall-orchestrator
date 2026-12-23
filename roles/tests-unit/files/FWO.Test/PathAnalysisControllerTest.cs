@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Reflection;
 using System.Text.Json;
 using FWO.Api.Client;
@@ -401,13 +402,11 @@ internal class PathAnalysisControllerTest
     private sealed class PathAnalysisEndpointApiConnection(PathAnalysisMatrixApiConnection matrixConnection,
         GlobalConfig storedSettings, InMemoryDeviceSpecificSettingsApiConnection? settingsConnection = null) : SimulatedApiConnection
     {
-        private static readonly IReadOnlySet<string> kMatrixQueries = new HashSet<string>
-        {
+        private static readonly FrozenSet<string> kMatrixQueries = FrozenSet.Create(
             NetworkZoneQueries.getNetworkZonesForMatrix,
             NetworkZoneQueries.getIpRangesForMatrix,
             NetworkZoneQueries.getNetworkZoneDeviceIpRangeRoot,
-            NetworkZoneQueries.getNetworkZoneDeviceIpRangeInternet
-        };
+            NetworkZoneQueries.getNetworkZoneDeviceIpRangeInternet);
 
         private readonly InMemoryDeviceSpecificSettingsApiConnection settings = settingsConnection ?? new();
 

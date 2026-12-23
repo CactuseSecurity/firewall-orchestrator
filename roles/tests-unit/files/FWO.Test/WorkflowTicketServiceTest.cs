@@ -27,6 +27,7 @@ internal class WorkflowTicketServiceTest
     private const int kOtherCallerId = 78;
     private const int kRestrictedVisibilityGroupId = 5;
     private const int kRestrictedStateId = 21;
+    private const int kStoredZoneMatrixId = 7;
     private const string kAccessRequestsAvailable = "[0,1,2,3]";
     private static readonly List<string> kUnknownLoggingErrorPaths = ["rules[0].logging"];
     private static readonly List<string> kAllRuleErrorPaths =
@@ -1309,6 +1310,87 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(before.Status, Is.EqualTo("requested"));
             Assert.That(after.Status, Is.EqualTo("approval"));
+        });
+    }
+
+    /// <summary>
+    /// The actions of the initial state work with the settings read for the call: "Create implementation tasks" plans
+    /// an access task without gateways with the path analysis algorithm and the designated zone matrix stored now,
+    /// not with those of the middleware start (#6129), which here would analyse no path at all.
+    /// </summary>
+    [Test]
+    public async Task CreateTicket_InitialActionsPlanWithTheStoredPathAnalysisSettings()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [CreateImplTasksState(17), new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))]
+        };
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig
+        {
+            ReqApiTicketInitialStateId = 17,
+            PathAnalysisAlgorithm = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree,
+            DesignatedZoneMatrixId = kStoredZoneMatrixId
+        });
+
+        await service.CreateTicketAsync(CreateAccessRequest("Plan with the stored algorithm"), WorkflowTicketCallers.AdminCaller(kTrustedCallerId));
+
+        Assert.That(apiConnection.ReadZoneMatrixIds, Is.EqualTo(new List<int> { kStoredZoneMatrixId }));
+    }
+
+    /// <summary>
+    /// Creates a state that creates the implementation tasks of an access request task when it is set.
+    /// </summary>
+    private static WfState CreateImplTasksState(int stateId)
+    {
+        return new WfState
+        {
+            Id = stateId,
+            Name = "requested",
+            Actions =
+            [
+                new WfStateActionDataHelper
+                {
+                    SortOrder = 1,
+                    Action = new WfStateAction
+                    {
+                        Name = "create implementation tasks",
+                        ActionType = StateActionTypes.CreateImplTasks.ToString(),
+                        Scope = WfObjectScopes.RequestTask.ToString(),
+                        TaskType = WfTaskType.access.ToString(),
+                        Event = StateActionEvents.OnSet.ToString()
+                    }
+                }
+            ]
+        };
+    }
+
+    /// <summary>
+    /// If the settings cannot be read, a requester gets neither their ticket nor its status: both reads answer 500
+    /// without ticket data instead of deciding the visibility with settings that may be outdated.
+    /// </summary>
+    [Test]
+    public async Task TicketReads_AnswerInternalServerErrorToARequesterWhenTheSettingsCannotBeRead()
+    {
+        WorkflowTicketServiceApiConn apiConnection = CreateVisibilityApiConnection(CreateTicketWithTasksInStates(7, kRestrictedStateId));
+        apiConnection.ThrowOnConfigRead = true;
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig { ReqVisibilityBased = true }))
+        {
+            ControllerContext = WorkflowTicketCallers.Caller(kTrustedCallerId, Roles.Requester)
+        };
+
+        ActionResult<GetTicketResponse> ticket = await controller.GetTicket(new GetTicketRequest { TicketId = 42 });
+        ActionResult<GetTicketStatusResponse> status = await controller.GetTicketStatus(new GetTicketStatusRequest { TicketId = 42 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticket.Result, Is.TypeOf<ObjectResult>());
+            Assert.That(((ObjectResult)ticket.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+            Assert.That(((ObjectResult)ticket.Result!).Value, Is.EqualTo("Internal server error"));
+            Assert.That(status.Result, Is.TypeOf<ObjectResult>());
+            Assert.That(((ObjectResult)status.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+            Assert.That(((ObjectResult)status.Result!).Value, Is.EqualTo("Internal server error"));
         });
     }
 
@@ -3571,6 +3653,8 @@ internal class WorkflowTicketServiceTest
         public WfTicket? CreatedTicket { get; private set; }
         public ConfigItem[] StoredConfigItems { get; set; } = [];
         public bool ThrowOnConfigRead { get; set; }
+        /// <summary>Ids of the zone matrices whose zones a path analysis read, in the order of the reads.</summary>
+        public List<int> ReadZoneMatrixIds { get; } = [];
         private long nextId = 99;
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
@@ -3685,6 +3769,26 @@ internal class WorkflowTicketServiceTest
                 return Task.FromResult((QueryResponseType)(object)WorkflowConfigurations);
             }
 
+            // an empty zone matrix: the path analysis finds no gateway, so the actions go on with the fallback task
+            if (responseType == typeof(List<NetworkZone>))
+            {
+                if (query == NetworkZoneQueries.getNetworkZonesForMatrix)
+                {
+                    ReadZoneMatrixIds.Add(Convert.ToInt32(GetVariable(variables, "criterionId")));
+                }
+                return Task.FromResult((QueryResponseType)(object)new List<NetworkZone>());
+            }
+
+            if (responseType == typeof(List<NetworkZoneIpRange>))
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<NetworkZoneIpRange>());
+            }
+
+            if (responseType == typeof(List<NetworkZoneDeviceIpRange>))
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<NetworkZoneDeviceIpRange>());
+            }
+
             if (responseType == typeof(ReturnId))
             {
                 return Task.FromResult((QueryResponseType)(object)new ReturnId
@@ -3750,6 +3854,25 @@ internal class WorkflowTicketServiceTest
         {
         }
 
+        /// <summary>
+        /// Returns a written request element as a database read hands it out: address, port, protocol and field, which
+        /// the actions of the initial state work with, e.g. the path analysis of "Create implementation tasks".
+        /// </summary>
+        private static WfReqElement BuildStoredElement(WfReqElementWriter elementWriter)
+        {
+            return new WfReqElement
+            {
+                Field = elementWriter.Field,
+                RequestAction = elementWriter.RequestAction,
+                DeviceId = elementWriter.DeviceId,
+                IpString = elementWriter.IpString,
+                IpEnd = elementWriter.IpEnd,
+                Port = elementWriter.Port,
+                PortEnd = elementWriter.PortEnd,
+                ProtoId = elementWriter.ProtoId
+            };
+        }
+
         private static WfTicket BuildCreatedTicket(object? variables, long ticketId)
         {
             List<WfReqTask> tasks = [];
@@ -3774,7 +3897,7 @@ internal class WorkflowTicketServiceTest
                         Tracking = taskWriter.Tracking,
                         RuleAction = taskWriter.RuleAction,
                         ManagementId = taskWriter.ManagementId,
-                        Elements = [],
+                        Elements = [.. taskWriter.Elements.WfElementList.Select(BuildStoredElement)],
                         Approvals = [],
                         Owners = [.. taskWriter.Owners.WfOwnerList.Select(ownerWriter => new FwoOwnerDataHelper
                         {

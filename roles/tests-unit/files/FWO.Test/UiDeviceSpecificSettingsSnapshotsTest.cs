@@ -10,7 +10,9 @@ using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -144,7 +146,8 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
     }
 
     [Test]
-    public void SavingStoresTheCurrentSettingsAsNewSnapshot()
+    [NonParallelizable] // the log is captured by redirecting the process global console output
+    public async Task SavingStoresTheCurrentSettingsAsNewSnapshot()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
         using BunitContext context = new();
@@ -152,13 +155,14 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
 
         setup.Dialog.Find("#dss-snapshot-name").Change(kNewName);
         setup.Dialog.Find("#dss-snapshot-description").Change("described");
-        setup.Dialog.Find("button.btn-success").Click();
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.Find("button.btn-success").ClickAsync(new MouseEventArgs()));
 
         DeviceSpecificSettingsSnapshotData stored = api.Snapshots.Single();
         DeviceSpecificSettingsPackage package = DeviceSpecificSettingsPackageJson.FromStorage(stored.Content);
         Assert.Multiple(() =>
         {
             Assert.That(stored.Name, Is.EqualTo(kNewName));
+            Assert.That(log, Does.Contain($"Stored device specific settings snapshot '{kNewName}' (id {stored.Id}). by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(stored.Description, Is.EqualTo("described"));
             Assert.That(package.Nodes.Single().Values[DeviceSpecificSettingKeys.ScUrl.DatabaseKey].GetString(), Is.EqualTo(kScUrl));
             Assert.That(setup.Dialog.Find("#dss-snapshot-name").GetAttribute("value"), Is.Empty, "the input is cleared");
@@ -255,6 +259,7 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
     }
 
     [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
     public async Task DeletingAsksForConfirmationAndRemovesTheSnapshot()
     {
         InMemoryDeviceSpecificSettingsApiConnection api = await CreateApiWithSnapshot();
@@ -263,10 +268,12 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
 
         setup.Dialog.Find("table button.btn-danger").Click();
         string confirmMessage = setup.Dialog.Markup;
-        setup.Dialog.FindAll("button.btn-danger")[^1].Click();
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.FindAll("button.btn-danger")[^1].ClickAsync(new MouseEventArgs()));
 
         Assert.Multiple(() =>
         {
+            Assert.That(log, Does.Contain($"Deleted device specific settings snapshot '{kExistingName}'"));
+            Assert.That(log, Does.Contain("by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(confirmMessage, Does.Contain("U5123" + kExistingName + "?"));
             Assert.That(api.Snapshots, Is.Empty);
             Assert.That(setup.Dialog.Markup, Does.Contain("dss_no_snapshots"));
@@ -339,6 +346,8 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
         context.Services.AddSingleton<ApiConnection>(api);
         SimulatedUserConfig userConfig = new();
         userConfig.User.Roles = [role];
+        userConfig.User.Name = "admin1";
+        userConfig.User.Dn = "uid=admin1,dc=fworch";
         context.Services.AddSingleton<UserConfig>(userConfig);
         context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig { ProductVersion = "9.9.5" });
         context.Services.AddScoped<DomEventService>();

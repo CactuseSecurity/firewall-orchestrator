@@ -17,6 +17,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public class RoleController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly List<Ldap> ldaps;
         private readonly UserSessionRevocation sessionRevocation;
 
@@ -88,7 +91,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.AddUserToEntry(parameters.UserDn, parameters.Role))
                         {
                             userAdded = true;
-                            Log.WriteAudit("AddUserToRole", $"user {parameters.UserDn} successfully added to role {parameters.Role} in {currentLdap.Host()}");
+                            Log.WriteAudit("AddUserToRole", $"user {parameters.UserDn} successfully added to role {parameters.Role} in {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -129,7 +132,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.RemoveUserFromEntry(parameters.UserDn, parameters.Role))
                         {
                             userRemoved = true;
-                            Log.WriteAudit("RemoveUserFromRole", $"Removed user {parameters.UserDn} from {parameters.Role} in {currentLdap.Host()}");
+                            Log.WriteAudit("RemoveUserFromRole", $"Removed user {parameters.UserDn} from {parameters.Role} in {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -138,7 +141,7 @@ namespace FWO.Middleware.Server.Controllers
 
             if (userRemoved)
             {
-                await sessionRevocation.RevokeSessions(affectedUserIds, $"Removed {parameters.UserDn} from role {parameters.Role}");
+                await sessionRevocation.RevokeSessions(affectedUserIds, $"Removed {parameters.UserDn} from role {parameters.Role}", Caller);
             }
 
             // Return status and result

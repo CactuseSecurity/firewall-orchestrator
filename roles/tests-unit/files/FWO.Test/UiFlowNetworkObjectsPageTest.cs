@@ -7,6 +7,7 @@ using FWO.Data.Flow;
 using FWO.Services.Flow;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Linq;
 using System.Reflection;
@@ -93,7 +94,8 @@ namespace FWO.Test
             Assert.That(messages[^1].IsError, Is.True);
             FlowNwObject newCustomObject = (FlowNwObject)GetMember(component.Instance, "NewCustomFlowNwObject")!;
             newCustomObject.Name = "Custom network object";
-            await InvokePageMethod(component, "SaveCustomObject");
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePageMethod(component, "SaveCustomObject"));
+            Assert.That(log, Does.Match($"Mapped objects to flow object id=\\d+: id={candidate.Id} of management id="));
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.insertFlowNwObject));
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.upsertFlowNwObjectMapping));
             Assert.That(GetMember(component.Instance, "CreateCustomObjectMode"), Is.False);

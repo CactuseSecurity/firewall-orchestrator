@@ -4,6 +4,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Ai;
+using FWO.Logging;
 using FWO.Services;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
@@ -15,6 +16,7 @@ namespace FWO.Ui.Pages.Settings;
 /// <summary>Administrative editor for the external MCP servers attached to the chat.</summary>
 public partial class ExternalMcpSettings
 {
+    private const string kAuditTitle = "External MCP Server Settings";
     private static readonly string[] kAuthenticationMethods =
         [ExternalMcpServerSettings.kNoAuthentication, ExternalMcpServerSettings.kOAuthDiscovery];
     private static readonly string[] kTokenEndpointModes =
@@ -113,7 +115,12 @@ public partial class ExternalMcpSettings
     {
         MutationResult result = await apiConnection.SendQueryAsync<MutationResult>(AiQueries.updateExternalMcpServer,
             new { id = server.Id, expectedRevision = server.Revision, changes = new { revision = Guid.NewGuid(), enabled = !server.Enabled } });
-        return result.AffectedRows == 1;
+        bool toggled = result.AffectedRows == 1;
+        if (toggled)
+        {
+            Log.WriteAudit(kAuditTitle, $"{(server.Enabled ? "Disabled" : "Enabled")} external MCP server: {server.Name} (id={server.Id})", userConfig.User.Name, userConfig.User.Dn);
+        }
+        return toggled;
     });
 
     /// <summary>Stores edits to the selected server.</summary>
@@ -155,11 +162,30 @@ public partial class ExternalMcpSettings
         if (original.Id == Guid.Empty)
         {
             ExternalMcpServerSettings stored = await apiConnection.SendQueryAsync<ExternalMcpServerSettings>(AiQueries.insertExternalMcpServer, new { server = next });
-            return stored.Id == next.Id;
+            bool inserted = stored.Id == next.Id;
+            WriteServerAudit(inserted, "Added", next);
+            return inserted;
         }
         MutationResult result = await apiConnection.SendQueryAsync<MutationResult>(AiQueries.updateExternalMcpServer,
             new { id = original.Id, expectedRevision = original.Revision, changes = next });
-        return result.AffectedRows == 1;
+        bool updated = result.AffectedRows == 1;
+        WriteServerAudit(updated, "Updated", next);
+        return updated;
+    }
+
+    /// <summary>Writes a stored change of an external MCP server to the audit log, without any credential.</summary>
+    /// <param name="stored">True if the change was stored, otherwise nothing is written.</param>
+    /// <param name="change">What happened to the server, e.g. "Added".</param>
+    /// <param name="server">The stored settings of the server.</param>
+    private void WriteServerAudit(bool stored, string change, ExternalMcpServerSettings server)
+    {
+        if (stored)
+        {
+            // only the host of the endpoint: its path or query may carry a key
+            string endpointHost = Uri.TryCreate(server.Endpoint, UriKind.Absolute, out Uri? endpoint) ? endpoint.Authority : "";
+            Log.WriteAudit(kAuditTitle, $"{change} external MCP server: {server.Name} (id={server.Id}, endpoint host={endpointHost}, " +
+                $"authentication={server.AuthMode}, credential id={server.CredentialId?.ToString() ?? "none"})", userConfig.User.Name, userConfig.User.Dn);
+        }
     }
 
     /// <summary>Trims an optional field, treating blank text as absent.</summary>
@@ -175,7 +201,9 @@ public partial class ExternalMcpSettings
             {
                 MutationResult result = await apiConnection.SendQueryAsync<MutationResult>(AiQueries.deleteExternalMcpServer,
                     new { id = server.Id, expectedRevision = server.Revision });
-                return result.AffectedRows == 1;
+                bool deleted = result.AffectedRows == 1;
+                WriteServerAudit(deleted, "Deleted", server);
+                return deleted;
             });
         }
     }

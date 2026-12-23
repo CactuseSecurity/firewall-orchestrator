@@ -13,6 +13,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Linq;
 using System.Reflection;
@@ -202,10 +203,14 @@ namespace FWO.Test
             SetMember(component, "selectedLanguage", globalConfig.UiLanguages[0]);
             SetMember(component, "results", new List<SettingsCustomTexts.TextEntry>
             {
+                new() { Key = "A1000", CustomText = "", Delete = true },
                 new() { Key = "B1000", CustomText = "Beta custom updated", Delete = false }
             });
 
-            await InvokePrivateTask(component, "Save");
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePrivateTask(component, "Save"));
+
+            Assert.That(log, Does.Contain("Deleted custom texts in language English: A1000"), "the deletion is stored although the save failed");
+            Assert.That(log, Does.Not.Contain("Saved custom texts"));
 
             Assert.Multiple(() =>
             {

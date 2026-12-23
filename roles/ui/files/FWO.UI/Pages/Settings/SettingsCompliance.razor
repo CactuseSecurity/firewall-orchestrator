@@ -191,7 +191,7 @@ else
             {
                 configData.ComplianceCheckStartAt = complianceCheckStartDate.Date.Add(complianceCheckStartTime.TimeOfDay);
                 configData.ComplianceCheckPolicyId = actPolicy?.Id ?? 0;
-                await globalConfig.WriteToDatabase(configData, ApiConnection);
+                await globalConfig.WriteToDatabase(configData, ApiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else
@@ -222,7 +222,9 @@ else
 
         try
         {
-            await ApiConnection.SendQueryAsync<DeleteAllViolationsResult>(DeleteAllQuery);
+            DeleteAllViolationsResult result = await ApiConnection.SendQueryAsync<DeleteAllViolationsResult>(DeleteAllQuery);
+            Log.WriteAudit("Compliance Settings", $"Deleted all compliance violations ({result.AffectedRows} rows)",
+                userConfig.User.Name, userConfig.User.Dn);
             violationsDeleteStatus.Status = ComplianceCheckExecutionStatus.Succeeded;
         }
         catch (Exception ex)

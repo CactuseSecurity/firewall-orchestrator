@@ -159,7 +159,8 @@
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
     private PlanningImplTaskEditor? editor;
-    // the management scope of the gateway selection, fixed when the gateways of the new tasks are first selected
+    // the management scope of the gateway selection, fixed when the gateways of the new tasks are first selected and
+    // renewed when the planner changes the management of a new task
     private bool newTaskManagementFixed;
     private int? newTaskManagementId;
     private List<IpProtocol> ipProtocols = [];
@@ -191,7 +192,8 @@
         Refresh = () => InvokeAsync(StateHasChanged),
         NewTaskDeviceIds = () => [.. ImplementationTasks.Select(task => task.DeviceId).OfType<int>()],
         SaveNewTaskDevices = SelectsSeveralGateways ? ReplaceNewTasksByDevices : null,
-        NewTaskManagementId = NewTaskManagementId
+        NewTaskManagementId = NewTaskManagementId,
+        ManagementChanged = RefreshNewTaskManagement
     });
 
     /// <summary>
@@ -363,11 +365,30 @@
 
     /// <summary>
     /// The management the gateways of the new tasks are restricted to: the one set on the new task or its request task
-    /// when the gateways were first selected; null for gateways of any management.
+    /// when the gateways were first selected, or as changed by the planner since; null for gateways of any management.
     /// </summary>
     private int? NewTaskManagementId()
     {
         return newTaskManagementFixed ? newTaskManagementId : WfHandler.ActImplTask.ManagementId ?? RequestTask.ManagementId;
+    }
+
+    /// <summary>
+    /// Renews the management the gateways of the new tasks are restricted to, after the planner changed or cleared the
+    /// management of a new task: the chosen one, or that of the request task. If another new task has a gateway outside
+    /// of it, gateways of any management stay selectable, so that selecting again does not drop that task.
+    /// </summary>
+    private void RefreshNewTaskManagement()
+    {
+        if (!CreationMode)
+        {
+            return;
+        }
+        int? managementId = WfHandler.ActImplTask.ManagementId ?? RequestTask.ManagementId;
+        bool otherManagementsUsed = ImplementationTasks
+            .Select(task => ImplLogic.FindDevice(task.DeviceId)?.Management?.Id)
+            .Any(deviceManagementId => deviceManagementId.HasValue && deviceManagementId != managementId);
+        newTaskManagementId = otherManagementsUsed ? null : managementId;
+        newTaskManagementFixed = true;
     }
 
     /// <summary>

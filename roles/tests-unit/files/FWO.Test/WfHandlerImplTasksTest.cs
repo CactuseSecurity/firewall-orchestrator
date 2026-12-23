@@ -1,4 +1,5 @@
 using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -264,6 +265,92 @@ namespace FWO.Test
                 Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 21, 22, 23 }));
                 Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2, 3 }));
                 Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.Id), Has.All.GreaterThan(0));
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_StoresTheElementsWithTheirTask_AndAFailureLeavesNothingBehind()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket) { FailingInsert = 1 };
+            SetDbAccess(handler, api);
+            List<WfImplTask> newTasks = [NewTaskWithElements(21), NewTaskWithElements(22)];
+
+            // a rejected element fails the whole mutation
+            List<WfImplTask> savedFirst = await handler.AddImplTasks(newTasks);
+            int historyEntriesAfterFailure = CountHistoryEntries(api);
+            int tasksAfterFailure = handler.ActReqTask.ImplementationTasks.Count;
+            List<WfImplTask> savedRetry = await handler.AddImplTasks(newTasks);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedFirst, Is.Empty);
+                Assert.That(historyEntriesAfterFailure, Is.Zero, "an unsaved task is not written to the history");
+                Assert.That(tasksAfterFailure, Is.Zero);
+                Assert.That(savedRetry, Is.EqualTo(newTasks));
+                Assert.That(api.InsertCount, Is.EqualTo(3), "one failed insert and one per task");
+                Assert.That(CountHistoryEntries(api), Is.EqualTo(2));
+                Assert.That(api.QueryLog, Has.None.EqualTo(RequestQueries.newImplementationElement));
+                Assert.That(api.InsertedElements[2].Select(element => element["field"]), Is.EqualTo(new List<object?> { "source", "destination" }));
+                Assert.That(api.InsertedElements[2][0]["ip"], Is.EqualTo(new Cidr("10.0.0.1/32").CidrString));
+                Assert.That(api.InsertedElements[2][0], Does.Not.ContainKey("implementation_task_id"));
+                Assert.That(newTasks[0].ImplElements.Select(element => element.Id), Is.EqualTo(new List<long> { 501, 502 }));
+                Assert.That(newTasks[1].ImplElements.Select(element => element.Id), Is.EqualTo(new List<long> { 503, 504 }));
+                Assert.That(newTasks[1].ImplElements.Select(element => element.ImplTaskId), Has.All.EqualTo(newTasks[1].Id));
+            });
+
+            WfImplTask NewTaskWithElements(int deviceId) => new()
+            {
+                TaskType = taskType,
+                StateId = 1,
+                DeviceId = deviceId,
+                ImplElements =
+                [
+                    new() { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32"), CidrEnd = new Cidr("10.0.0.1/32") },
+                    new() { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.0.2/32"), CidrEnd = new Cidr("10.0.0.2/32") }
+                ]
+            };
+        }
+
+        private static int CountHistoryEntries(ImplTaskCreationApiConnection api)
+        {
+            return api.QueryLog.Count(query => query == ModellingQueries.addHistoryEntry || query == ModellingQueries.addHistoryEntryAsService);
+        }
+
+        [Test]
+        public async Task CreateNewInterfaceImplTask_LeavesATaskOutThatWasNotStored()
+        {
+            string taskType = WfTaskType.new_interface.ToString();
+            WfReqTask reqTask = new() { TaskType = taskType, StateId = 1 };
+            WfHandler handler = new() { userConfig = new SimulatedUserConfig(), ActReqTask = reqTask };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            SetDbAccess(handler, new ImplTaskCreationApiConnection(handler.ActTicket) { FailingInsert = 1 });
+
+            await handler.CreateNewInterfaceImplTask(reqTask);
+            int tasksAfterFailure = reqTask.ImplementationTasks.Count;
+            await handler.CreateNewInterfaceImplTask(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasksAfterFailure, Is.Zero);
+                Assert.That(reqTask.ImplementationTasks, Has.Count.EqualTo(1));
+                Assert.That(reqTask.ImplementationTasks[0].Id, Is.GreaterThan(0));
+            });
+        }
+
+        [Test]
+        public void NewImplementationTask_InsertsTheElementsNested()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(RequestQueries.newImplementationTask, Does.Contain("elements: { data: $elements }"));
+                Assert.That(RequestQueries.newImplementationTask, Does.Contain("nestedIds: elements(order_by: { id: asc })"));
             });
         }
 

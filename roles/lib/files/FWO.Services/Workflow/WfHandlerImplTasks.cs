@@ -751,11 +751,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            if (dbAcc != null)
-            {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
-            }
-            reqTask.ImplementationTasks.Add(newImplTask);
+            await StoreCreatedImplTask(reqTask, newImplTask);
         }
 
         /// <summary>
@@ -797,9 +793,25 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
+            await StoreCreatedImplTask(reqTask, newImplTask, previousTicket);
+        }
+
+        /// <summary>
+        /// Stores an implementation task created by the workflow and adds it to its request task. A task the database did
+        /// not store (the error was shown) is left out, so that a later run creates it.
+        /// </summary>
+        /// <param name="reqTask">The request task the implementation task belongs to.</param>
+        /// <param name="newImplTask">The new implementation task.</param>
+        /// <param name="previousTicket">The stored ticket, if already loaded.</param>
+        private async Task StoreCreatedImplTask(WfReqTask reqTask, WfImplTask newImplTask, WfTicket? previousTicket = null)
+        {
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
+                if (newImplTask.Id <= 0)
+                {
+                    return;
+                }
             }
             reqTask.ImplementationTasks.Add(newImplTask);
         }

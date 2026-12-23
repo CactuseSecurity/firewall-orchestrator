@@ -32,6 +32,11 @@ namespace FWO.Ui.Services
         /// management; used together with <see cref="SaveNewTaskDevices"/>.
         /// </summary>
         public Func<int?> NewTaskManagementId { get; init; } = () => null;
+        /// <summary>
+        /// Called after the management of the selected implementation task was changed or cleared in the management
+        /// editor, not when a task takes the management of its gateway.
+        /// </summary>
+        public Action ManagementChanged { get; init; } = () => { };
     }
 
     /// <summary>
@@ -152,8 +157,13 @@ namespace FWO.Ui.Services
         /// <param name="management">The selected management.</param>
         public async Task SaveManagement(Management? management)
         {
-            callbacks.DisplayLogic().ApplyManagement(callbacks.WfHandler().ActImplTask, RequestTask, management);
-            await Save();
+            WfImplTask implementationTask = callbacks.WfHandler().ActImplTask;
+            bool managementChanged = implementationTask.ManagementId != management?.Id;
+            callbacks.DisplayLogic().ApplyManagement(implementationTask, RequestTask, management);
+            if (await Save() && managementChanged)
+            {
+                callbacks.ManagementChanged();
+            }
         }
 
         /// <summary>Sets the device and saves the task; a device of another management is rejected.</summary>
@@ -215,20 +225,22 @@ namespace FWO.Ui.Services
         /// <summary>
         /// Saves the task selected by opening an editor, if it may still be changed and its device belongs to its management.
         /// </summary>
-        private async Task Save()
+        /// <returns>True if the task was handed to the host for saving.</returns>
+        private async Task<bool> Save()
         {
             if (!taskSelected)
             {
-                return;
+                return false;
             }
             WfImplTask implementationTask = callbacks.WfHandler().ActImplTask;
             Device? device = callbacks.DisplayLogic().FindDevice(implementationTask.DeviceId);
             if (!callbacks.CanEdit(implementationTask, RequestTask)
                 || !PlanningImplTaskDisplayLogic.IsDeviceCompatible(implementationTask, RequestTask, device))
             {
-                return;
+                return false;
             }
             await callbacks.Save();
+            return true;
         }
     }
 }

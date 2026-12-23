@@ -22,6 +22,8 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
     public TaskCompletionSource? ReleaseInsert { get; set; }
     /// <summary>The number of the insert (counted from 1) that fails, if any.</summary>
     public int? FailingInsert { get; set; }
+    /// <summary>The elements sent with each insert, including a failing one.</summary>
+    public List<List<Dictionary<string, object?>>> InsertedElements { get; } = [];
 
     public override async Task<T> SendQueryAsync<T>(
         string query,
@@ -37,6 +39,9 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
         if (query == RequestQueries.newImplementationTask)
         {
             InsertCount++;
+            List<Dictionary<string, object?>> elements =
+                (List<Dictionary<string, object?>>)((Dictionary<string, object?>)variables!)["elements"]!;
+            InsertedElements.Add(elements);
             if (InsertCount == FailingInsert)
             {
                 throw new InvalidOperationException("insert failed");
@@ -48,7 +53,11 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
             }
             return (T)(object)new ReturnIdWrapper
             {
-                ReturnIds = [new ReturnId { NewIdLong = ++nextImplementationTaskId }]
+                ReturnIds = [new ReturnId
+                {
+                    NewIdLong = ++nextImplementationTaskId,
+                    NestedIds = [.. elements.Select(_ => new ReturnId { NewIdLong = ++nextImplementationElementId })]
+                }]
             };
         }
         if (query == RequestQueries.updateRequestElementSnapshots)
@@ -62,13 +71,6 @@ internal sealed class ImplTaskCreationApiConnection(WfTicket storedTicket) : Sim
                 })
                 .ToList();
             return (T)(object)results;
-        }
-        if (query == RequestQueries.newImplementationElement)
-        {
-            return (T)(object)new ReturnIdWrapper
-            {
-                ReturnIds = [new ReturnId { NewIdLong = ++nextImplementationElementId }]
-            };
         }
         if (query == ModellingQueries.addHistoryEntry || query == ModellingQueries.addHistoryEntryAsService)
         {

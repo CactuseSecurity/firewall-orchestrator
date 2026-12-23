@@ -11,6 +11,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -71,6 +72,7 @@ namespace FWO.Test
             List<Claim> claims = [.. roles.Select(role => new Claim(ClaimTypes.Role, role))];
             claims.Add(new Claim(ApplicationAddressQueryBuilder.kEditableOwnersClaim, editableOwners));
             claims.Add(new Claim(JwtClaimTypes.kName, "tester"));
+            claims.Add(new Claim(JwtClaimTypes.kUserDn, "uid=tester,dc=fworch"));
             // the claims as the middleware has them: unmapped (unique_name) beside the default name claim type
             return new ClaimsPrincipal(new ClaimsIdentity(claims, "test", ClaimTypes.Name, ClaimTypes.Role));
         }
@@ -103,6 +105,19 @@ namespace FWO.Test
             ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Admin])).SetAppIsolation(Request(kOwnerId, true));
 
             Assert.That(result.Result, Is.InstanceOf<OkObjectResult>());
+        }
+
+        [TestCase(true, "isolated")]
+        [TestCase(false, "reverted to visibility only")]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Isolation_NamesTheCallerInTheAuditLog(bool isolate, string action)
+        {
+            Setup setup = new();
+            AppIsolationController controller = setup.Controller(User([Roles.Admin]));
+
+            string log = await ConsoleOutput.CaptureAsync(() => controller.SetAppIsolation(Request(kOwnerId, isolate)));
+
+            Assert.That(log, Does.Contain($"App 'App1' ({kAppId}) {action}: [Illumio: ok").And.Contain("by User: tester (DN: uid=tester,dc=fworch)"));
         }
 
         [TestCase(Roles.Modeller)]

@@ -31,6 +31,8 @@ public class TestManagementResetController(ApiConnection apiConnection, GlobalCo
     private const string kLogTitle = "Test Management Reset";
     private const string kNoMarker = "No connection marker is configured (modelling settings), so no rule can be told an FWO rule.";
 
+    private AuditActor Caller => AuditActor.FromClaims(User);
+
     /// <summary>Creates the vendor clients; replaced by tests.</summary>
     internal IFirewallWriteClientFactory? ClientFactory { get; init; }
 
@@ -177,8 +179,9 @@ public class TestManagementResetController(ApiConnection apiConnection, GlobalCo
     /// <summary>Writes the removal to the audit log and raises an alert for it.</summary>
     private async Task Report(Management management, string caller, TestManagementResetResult result)
     {
-        string description = $"{caller} removed the objects of FWO from the test management '{management.Name}' (id {management.Id}): {result.Message}";
-        Log.WriteAudit(kLogTitle, description);
+        string removal = $"the objects of FWO from the test management '{management.Name}' (id {management.Id}): {result.Message}";
+        Log.WriteAudit(kLogTitle, $"Removed {removal}", Caller.Name, Caller.Dn);
+        string description = $"{caller} removed {removal}";
         await AlertHelper.SetAlert(apiConnection, kLogTitle, description, GlobalConst.kTestManagementReset, AlertCode.TestManagementReset,
             new AlertHelper.AdditionalAlertData { MgmtId = management.Id, CompareDesc = true });
     }

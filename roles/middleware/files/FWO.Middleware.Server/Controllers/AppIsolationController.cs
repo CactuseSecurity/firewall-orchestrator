@@ -29,6 +29,8 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
 {
     private const string kAuditTitle = "App Isolation";
 
+    private AuditActor Caller => AuditActor.FromClaims(User);
+
     /// <summary>Creates the vendor clients; replaced by tests.</summary>
     internal IFirewallWriteClientFactory? ClientFactory { get; init; }
 
@@ -83,8 +85,9 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
             }
             DynamicIpLabel appLabel = new(globalConfig.AppLabelKey.Trim(), new LabelValueFormat(globalConfig.AppLabelValueFormat).Value(owner.Name, extAppId));
             List<AppIsolationResult> results = await new AppIsolation(apiConnection, ClientFactory).SetIsolation(appLabel, isolate);
-            Log.WriteAudit(kAuditTitle, $"{CallerName.Of(User)} {(isolate ? "isolated" : "reverted to visibility only")} the app " +
-                $"'{owner.Name}' ({extAppId}): " + (results.Count == 0 ? "no management allows isolation." : string.Join(" ", results.Select(Describe))));
+            string outcome = results.Count == 0 ? "no management allows isolation." : string.Join(" ", results.Select(Describe));
+            Log.WriteAudit(kAuditTitle, $"App '{owner.Name}' ({extAppId}) {(isolate ? "isolated" : "reverted to visibility only")}: {outcome}",
+                Caller.Name, Caller.Dn);
             return Ok(results);
         }
         catch (Exception exception)

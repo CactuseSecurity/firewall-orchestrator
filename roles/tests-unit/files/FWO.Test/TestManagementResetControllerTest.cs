@@ -12,6 +12,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -68,7 +69,8 @@ namespace FWO.Test
         }
 
         private static ClaimsPrincipal Admin() => new(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, Roles.Admin), new Claim(JwtClaimTypes.kName, "tester")], "test", ClaimTypes.Name, ClaimTypes.Role));
+            [new Claim(ClaimTypes.Role, Roles.Admin), new Claim(JwtClaimTypes.kName, "tester"), new Claim(JwtClaimTypes.kUserDn, "uid=tester,dc=fworch")],
+            "test", ClaimTypes.Name, ClaimTypes.Role));
 
         private static TestManagementResetPreviewRequest Preview(int? managementId, int? limit = TestManagementResetLimits.kMaxPreviewLimit, int? offset = null) =>
             new() { ManagementId = managementId, Options = new() { Limit = limit, Offset = offset } };
@@ -120,6 +122,19 @@ namespace FWO.Test
                 Assert.That(alertJson.GetProperty("description").GetString(), Does.StartWith("tester removed the objects of FWO from the test management 'Lab PCE' (id 1)"));
                 Assert.That((alertJson.GetProperty("alertCode").GetInt32(), alertJson.GetProperty("mgmId").GetInt32()), Is.EqualTo(((int)AlertCode.TestManagementReset, kManagementId)));
             }
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Execute_NamesTheCallerInTheAuditLog()
+        {
+            Setup setup = new();
+            TestManagementResetController controller = setup.Controller();
+
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Execute(Execute(kManagementId, kManagementName, [.. setup.Rules, setup.RuleSet])));
+
+            Assert.That(log, Does.Contain($"Removed the objects of FWO from the test management '{kManagementName}' (id {kManagementId})")
+                .And.Contain("by User: tester (DN: uid=tester,dc=fworch)"));
         }
 
         [TestCase("lab pce")]

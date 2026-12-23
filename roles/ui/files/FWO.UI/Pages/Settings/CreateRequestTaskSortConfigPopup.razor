@@ -93,7 +93,7 @@
             ApplyOrderToConfig();
             ConfigData editableConfig = await globalConfig.GetEditableConfig();
             editableConfig.ReqCreateRequestTaskSortConfig = actConfig.ToConfigValue();
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             await ConfigValueChanged.InvokeAsync(editableConfig.ReqCreateRequestTaskSortConfig);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             Close();

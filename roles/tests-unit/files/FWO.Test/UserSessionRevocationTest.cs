@@ -1,5 +1,6 @@
 using FWO.Data;
 using FWO.Middleware.Server;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Novell.Directory.Ldap;
 using MiddlewareLdap = FWO.Middleware.Server.Ldap;
@@ -89,6 +90,19 @@ namespace FWO.Test
 
             Assert.That(revoked, Is.EqualTo(4));
             Assert.That(apiConnection.RevokedUserIds, Is.EqualTo(new List<List<int>> { kUserIds }));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task RevokeSessions_NamesTheActingUserInTheAuditLog()
+        {
+            SessionRevocationApiConnection apiConnection = CreateApiConnection();
+            apiConnection.RevokedRows = 2;
+            UserSessionRevocation revocation = new(apiConnection, []);
+
+            string log = await ConsoleOutput.CaptureAsync(() => revocation.RevokeSessions(kUserIds, kReason, new AuditActor("jdoe", "uid=jdoe,ou=users,dc=fworch,dc=internal")));
+
+            Assert.That(log, Does.Contain($"{kReason}: ended 2 session(s)").And.Contain("by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
         }
 
         [Test]

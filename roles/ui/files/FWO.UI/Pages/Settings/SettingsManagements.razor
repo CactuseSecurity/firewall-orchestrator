@@ -392,6 +392,8 @@
                     ManagementId = actManagement.Id,
                     ManagementName = actManagement.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.UiSettings
                 });
                 managements.Remove(actManagement);
@@ -506,6 +508,8 @@
                     ManagementId = actManagement.Id,
                     ManagementName = actManagement.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.UiSettings
                 });
             }
@@ -551,6 +555,8 @@
                     ManagementId = actManagement.Id,
                     ManagementName = actManagement.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.UiSettings
                 });
             }

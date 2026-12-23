@@ -192,6 +192,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Flow Service Group Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -317,7 +319,7 @@ else
         try
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow group {mapping.FlowObjectId} not found.");
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.ServiceGroup, row, mapping);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.ServiceGroup, row, mapping, userConfig.User);
             if (leadingRename != null)
             {
                 await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
@@ -359,15 +361,24 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
+            List<long> updatedIds = [];
+            try
             {
-                NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcGroupMapping, new
+                foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
                 {
-                    svcId = candidate.Id,
-                    flowSvcgrpId = SelectedDuplicateGroup.FlowSvcGroupId,
-                    activeOnMgm = candidate.Id == selectedService.Id
-                });
-                UpdateCustomServiceInCatalog(updatedService);
+                    NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcGroupMapping, new
+                    {
+                        svcId = candidate.Id,
+                        flowSvcgrpId = SelectedDuplicateGroup.FlowSvcGroupId,
+                        activeOnMgm = candidate.Id == selectedService.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomServiceInCatalog(updatedService);
+                }
+            }
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow service group id={SelectedDuplicateGroup.FlowSvcGroupId}: leading group id={selectedService.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
             }
             await UpdateNameAfterDuplicateResolved();
 
@@ -403,6 +414,7 @@ else
                 name = EditFlowSvcGroup.Name.Trim(),
                 showInRequestModule = EditFlowSvcGroup.ShowInRequestModule
             });
+            Log.WriteAudit(kAuditTitle, $"Updated flow service group: {EditFlowSvcGroup.Name.Trim()} (id={EditFlowSvcGroup.Id}, show in request module={EditFlowSvcGroup.ShowInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
             EditMode = false;
             await Refresh();
@@ -438,6 +450,7 @@ else
                     name = svcGroup.Name,
                     showInRequestModule
                 });
+                Log.WriteAudit(kAuditTitle, $"Changed visibility of flow service group: {svcGroup.Name} (id={svcGroup.Id}, show in request module={showInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
                 ReplaceFlowSvcGroupInCatalog(updatedGroup);
             }
 

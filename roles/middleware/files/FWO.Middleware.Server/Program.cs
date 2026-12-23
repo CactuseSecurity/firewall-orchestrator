@@ -15,7 +15,6 @@ using FWO.Services;
 using FWO.Services.Flow;
 using FWO.Services.RuleTreeBuilder;
 using FWO.Services.Workflow;
-using FWO.Services.PathAnalysis;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
@@ -148,7 +147,6 @@ builder.Services.AddSingleton<ICreationRuleZoneResolver, CreationRuleZoneResolve
 builder.Services.AddSingleton<FlowComplianceService>();
 builder.Services.AddSingleton<WorkflowTicketService>();
 builder.Services.AddSingleton<WorkflowChangeHistoryService>();
-builder.Services.AddSingleton<PathAnalyzerFactory>();
 builder.Services.AddSingleton<PathAnalysisService>();
 builder.Services.AddSingleton<ImplTaskTargetService>();
 builder.Services.AddTransient<IRuleTreeBuilder, RuleTreeBuilder>();

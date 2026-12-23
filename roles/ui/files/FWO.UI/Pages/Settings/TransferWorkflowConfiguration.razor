@@ -269,9 +269,15 @@
             working = true;
             WorkflowConfigurationTransferService service = new(apiConnection);
             int configurationId = await service.Import(importPackage, importName, targetConfigurationId > 0 ? targetConfigurationId : null);
+            WorkflowConfigurationImportStatistics statistics = service.LastImportStatistics;
+            Log.WriteAudit("Import Workflow Configuration", $"Imported workflow configuration package '{importPackage.Configuration.Name}' "
+                + (targetConfigurationId > 0 ? "into configuration" : $"as new configuration '{importName}'") + $" (id {configurationId}): "
+                + $"{statistics.CreatedStates} state(s), {statistics.CreatedTransitionGroups} transition group(s), "
+                + $"{statistics.CreatedVisibilityGroups} visibility group(s) created, {statistics.AddedPhases} phase(s) added, "
+                + $"{statistics.MergedPhases} merged.", userConfig.User.Name, userConfig.User.Dn);
             await ConfigurationImported.InvokeAsync(configurationId);
             DisplayMessageInUi(null, userConfig.GetText("import_configuration"),
-                ImportStatisticsMessage(service.LastImportStatistics), false);
+                ImportStatisticsMessage(statistics), false);
             await Close();
         }
         catch (Exception exception)

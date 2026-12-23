@@ -85,6 +85,7 @@
 
 @code
 {
+    private const string kAuditTitle = "Device Specific Settings Snapshots";
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -158,7 +159,9 @@
         {
             DeviceSpecificSettingsTransferService transferService = new(apiConnection, new DeviceSpecificSettingsManager(apiConnection), globalConfig.ProductVersion);
             DeviceSpecificSettingsExportResult export = await transferService.ExportAsync();
-            await SnapshotService.AddSnapshotAsync(newName, newDescription, export.Package);
+            DeviceSpecificSettingsSnapshotSummary snapshot = await SnapshotService.AddSnapshotAsync(newName, newDescription, export.Package);
+            Log.WriteAudit(kAuditTitle, $"Stored device specific settings snapshot '{snapshot.Name}' (id {snapshot.Id}).",
+                userConfig.User.Name, userConfig.User.Dn);
             ReportExportWarnings(export.Warnings, "dss_snapshots");
             newName = "";
             newDescription = "";
@@ -238,6 +241,8 @@
         try
         {
             await SnapshotService.DeleteSnapshotAsync(snapshotToDelete.Id);
+            Log.WriteAudit(kAuditTitle, $"Deleted device specific settings snapshot '{snapshotToDelete.Name}' (id {snapshotToDelete.Id}).",
+                userConfig.User.Name, userConfig.User.Dn);
             deleteMode = false;
             snapshotToDelete = null;
             await LoadSnapshots();

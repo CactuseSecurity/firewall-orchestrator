@@ -13,6 +13,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System;
 using System.Net;
@@ -432,6 +433,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task RemoveSampleData_DeletesDemoEntriesAndBuildsSummary()
         {
             TestMiddlewareClient middlewareClient = new("http://localhost/");
@@ -447,6 +449,8 @@ namespace FWO.Test
 
             await using MonitoringMainTestSetup setup = RenderComponent(middlewareClient);
             setup.UserConfig.User.Roles.Add(Roles.Admin);
+            setup.UserConfig.User.Name = "admin1";
+            setup.UserConfig.User.Dn = "uid=admin1,dc=fworch";
             MonitoringMain monitoring = setup.Component;
             List<(Exception? Exception, string Title, string Message, bool ErrorFlag)> messages = [];
             SetPrivateProperty(monitoring, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((exception, title, message, errorFlag) =>
@@ -471,8 +475,12 @@ namespace FWO.Test
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 9, Name = "owner_demo" });
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 10, Name = "owner_regular" });
 
-            await InvokePrivateTask(monitoring, "RemoveSampleData");
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePrivateTask(monitoring, "RemoveSampleData"));
 
+            Assert.That(log, Does.Contain("Deleted sample management mgm_demo (id=1) by User: admin1 (DN: uid=admin1,dc=fworch)"));
+            Assert.That(log, Does.Contain("Deleted sample credential cred_demo (id=3) by User: admin1"));
+            Assert.That(log, Does.Contain("Deleted sample owner owner_demo (id=9) by User: admin1"));
+            Assert.That(log, Does.Not.Contain("mgm_regular"));
             Assert.That(setup.ApiConn.ManagementQueryCalls, Is.EqualTo(1));
             Assert.That(setup.ApiConn.CredentialQueryCalls, Is.EqualTo(1));
             Assert.That(setup.ApiConn.UserQueryCalls, Is.EqualTo(1));

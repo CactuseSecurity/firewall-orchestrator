@@ -179,6 +179,7 @@ namespace FWO.Test
             RecordingWorkflowApiConnection apiConnection = new();
             RecordingGlobalStateMatrix matrix = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", matrix);
             SetField(component, "workflowConfigurations", new List<WorkflowConfiguration>
             {
@@ -218,6 +219,7 @@ namespace FWO.Test
             SettingsStateMatrix component = new();
             RecordingWorkflowApiConnection apiConnection = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", new GlobalStateMatrix
             {
                 GlobalMatrix = new Dictionary<WorkflowPhases, StateMatrix>
@@ -259,6 +261,7 @@ namespace FWO.Test
             SettingsStateMatrix component = new();
             RecordingWorkflowApiConnection apiConnection = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", new GlobalStateMatrix
             {
                 GlobalMatrix = new Dictionary<WorkflowPhases, StateMatrix>

@@ -125,6 +125,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Workflow Action Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -181,7 +183,7 @@ else
             {
                 throw new ArgumentException("Data saved before loaded. This should be impossible.");
             }
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)
@@ -228,6 +230,7 @@ else
         {
             List<int> notificationIds = ActionNotificationIds(deleteActionTarget);
             await apiConnection.SendQueryAsync<object>(RequestQueries.deleteAction, new { id = deleteActionTarget.Id });
+            Log.WriteAudit(kAuditTitle, $"Deleted action: {deleteActionTarget.Name} (id={deleteActionTarget.Id})", userConfig.User.Name, userConfig.User.Dn);
             actions.Remove(deleteActionTarget);
             await DeleteActionNotifications(notificationIds);
         }

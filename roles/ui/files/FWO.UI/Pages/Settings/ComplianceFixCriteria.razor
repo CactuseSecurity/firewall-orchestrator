@@ -41,6 +41,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Compliance Criteria Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -100,6 +102,7 @@
             {
                 await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCriterion,
                     new { id = ActCrit.Id, removed = DateTime.UtcNow });
+                Log.WriteAudit(kAuditTitle, $"Removed compliance criterion: {ActCrit.Name} (id={ActCrit.Id})", userConfig.User.Name, userConfig.User.Dn);
                 FixCriteria.Remove(ActCrit);
                 ActCrit = new();
                 DeleteCritMode = false;

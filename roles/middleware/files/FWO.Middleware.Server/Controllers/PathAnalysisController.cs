@@ -23,17 +23,14 @@ namespace FWO.Middleware.Server.Controllers;
 public class PathAnalysisController : ControllerBase
 {
     private readonly PathAnalysisService pathAnalysisService;
-    private readonly GlobalConfig globalConfig;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PathAnalysisController"/> class.
     /// </summary>
-    /// <param name="pathAnalysisService">Runs the path analyses.</param>
-    /// <param name="globalConfig">Supplies the configured default algorithm and zone matrix for validation.</param>
-    public PathAnalysisController(PathAnalysisService pathAnalysisService, GlobalConfig globalConfig)
+    /// <param name="pathAnalysisService">Reads the configured default algorithm and zone matrix and runs the path analyses.</param>
+    public PathAnalysisController(PathAnalysisService pathAnalysisService)
     {
         this.pathAnalysisService = pathAnalysisService;
-        this.globalConfig = globalConfig;
     }
 
     /// <summary>
@@ -42,7 +39,7 @@ public class PathAnalysisController : ControllerBase
     /// <remarks>
     /// Every source is combined with every destination. The result lists each device once and in no particular
     /// order, together with the algorithm and zone matrix actually used. Omitted options fall back to the
-    /// configured defaults.
+    /// configured defaults, which are read on every call, so a changed setting applies at once.
     /// <para>
     /// 400 reports every invalid key at once, including a missing option whose configured default is known to
     /// be unusable. 404 reports a requested zone matrix that does not exist or holds no zones. A configured
@@ -62,16 +59,17 @@ public class PathAnalysisController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<ActionResult<ResolvePathDevicesResponse>> ResolvePathDevices([FromBody] ResolvePathDevicesRequest request)
     {
-        RequestValidationErrorResponse validationErrors = ResolvePathDevicesRequestValidator.Validate(
-            request, globalConfig.PathAnalysisAlgorithm, globalConfig.DesignatedZoneMatrixId);
-        if (validationErrors.Errors.Count > 0)
-        {
-            return BadRequest(validationErrors);
-        }
-
         try
         {
-            return Ok(await pathAnalysisService.ResolvePathDevicesAsync(request));
+            using GlobalConfig currentConfig = await pathAnalysisService.ReadCurrentConfigAsync();
+            RequestValidationErrorResponse validationErrors = ResolvePathDevicesRequestValidator.Validate(
+                request, currentConfig.PathAnalysisAlgorithm, currentConfig.DesignatedZoneMatrixId);
+            if (validationErrors.Errors.Count > 0)
+            {
+                return BadRequest(validationErrors);
+            }
+
+            return Ok(await pathAnalysisService.ResolvePathDevicesAsync(request, currentConfig));
         }
         catch (ZoneMatrixUnavailableException exception) when (request.Options.MatrixId != null)
         {

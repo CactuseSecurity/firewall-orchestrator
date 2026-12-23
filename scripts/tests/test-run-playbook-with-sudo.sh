@@ -13,7 +13,7 @@ pass=0
 fail=0
 
 # Stub `ansible` (prints "[core $1]", or nothing when $1=none) and `ansible-galaxy`
-# (touches marker $2 when called) on a fresh PATH dir.
+# (touches marker $2 when called, fails without --no-cache) on a fresh PATH dir.
 make_stub_bin() {
     local core_version="$1" galaxy_marker="$2" bin
     bin="$(mktemp -d)"
@@ -24,7 +24,7 @@ make_stub_bin() {
         printf '#!/usr/bin/env bash\necho "ansible [core %s]"\n' "$core_version" >"$bin/ansible"
     fi
 
-    printf '#!/usr/bin/env bash\ntouch %q\nexit 0\n' "$galaxy_marker" >"$bin/ansible-galaxy"
+    printf '#!/usr/bin/env bash\ntouch %q\n[[ " $* " == *" --no-cache "* ]]\n' "$galaxy_marker" >"$bin/ansible-galaxy"
 
     chmod +x "$bin/ansible" "$bin/ansible-galaxy"
     printf '%s' "$bin"

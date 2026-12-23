@@ -347,6 +347,32 @@ internal class DesignatedZoneMatrixServiceTest
         Assert.That(result.Select(zone => zone.Name), Is.EqualTo(["DMZ"]));
     }
 
+    /// <summary>
+    /// The designated zone matrix is read on every call: a matrix designated while the middleware runs is used by the
+    /// next call without a restart.
+    /// </summary>
+    [Test]
+    public async Task GetDesignatedZoneMatrixZonesAsync_FollowsAMatrixDesignatedAfterTheServiceStarted()
+    {
+        DesignatedZoneMatrixServiceApiConn apiConnection = new(
+            [],
+            [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
+            [new NetworkZone { Id = 10, Name = "DMZ", Description = "Demilitarized zone" }]);
+        DesignatedZoneMatrixService service = CreateService(apiConnection, new SimulatedGlobalConfig());
+
+        ListPage<ComplianceDesignatedZoneResponse> before = await service.GetDesignatedZoneMatrixZonesAsync(
+            GlobalConst.kDefaultMaxRestResponseObjectLimit, null);
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(new SimulatedGlobalConfig { DesignatedZoneMatrixId = 12 });
+        ListPage<ComplianceDesignatedZoneResponse> after = await service.GetDesignatedZoneMatrixZonesAsync(
+            GlobalConst.kDefaultMaxRestResponseObjectLimit, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(before.Items, Is.Empty);
+            Assert.That(after.Items.Select(zone => zone.Name), Is.EqualTo(new List<string> { "DMZ" }));
+        });
+    }
+
     [TestCase(DesignatedZoneMatrixReadFailureCategory.ConfigurationInvalid)]
     [TestCase(DesignatedZoneMatrixReadFailureCategory.MatrixUnavailable)]
     public async Task GetDesignatedZoneMatrixZonesAsync_ReturnsEmptyForUnavailableConfiguration(
@@ -354,7 +380,8 @@ internal class DesignatedZoneMatrixServiceTest
     {
         DesignatedZoneMatrixService service = new(
             new StubZoneMatrixReader(DesignatedZoneMatrixReadResult.Failure(category)),
-            new SimulatedGlobalConfig());
+            new SimulatedGlobalConfig(),
+            new DesignatedZoneMatrixServiceApiConn([], [], []));
 
         ListPage<ComplianceDesignatedZoneResponse> result = await service.GetDesignatedZoneMatrixZonesAsync(
             GlobalConst.kDefaultMaxRestResponseObjectLimit, null);
@@ -368,7 +395,8 @@ internal class DesignatedZoneMatrixServiceTest
         DesignatedZoneMatrixReadFailureCategory failure = DesignatedZoneMatrixReadFailureCategory.QueryFailed;
         DesignatedZoneMatrixService service = new(
             new StubZoneMatrixReader(DesignatedZoneMatrixReadResult.Failure(failure)),
-            new SimulatedGlobalConfig());
+            new SimulatedGlobalConfig(),
+            new DesignatedZoneMatrixServiceApiConn([], [], []));
 
         InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await service.GetDesignatedZoneMatrixZonesAsync(GlobalConst.kDefaultMaxRestResponseObjectLimit, null));
@@ -394,9 +422,15 @@ internal class DesignatedZoneMatrixServiceTest
             }));
     }
 
-    private static DesignatedZoneMatrixService CreateService(DesignatedZoneMatrixServiceApiConn apiConnection, SimulatedGlobalConfig globalConfig)
+    /// <summary>
+    /// Creates the service as the middleware does, with the config loaded at its start, which here holds only defaults,
+    /// while the database holds <paramref name="storedSettings"/>. So every test also shows that the service reads the
+    /// settings as they are stored now.
+    /// </summary>
+    private static DesignatedZoneMatrixService CreateService(DesignatedZoneMatrixServiceApiConn apiConnection, SimulatedGlobalConfig storedSettings)
     {
-        return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), globalConfig);
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(storedSettings);
+        return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), new SimulatedGlobalConfig(), apiConnection);
     }
 
     private sealed class StubZoneMatrixReader(DesignatedZoneMatrixReadResult result) : IDesignatedZoneMatrixReader
@@ -411,16 +445,16 @@ internal class DesignatedZoneMatrixServiceTest
 
     private sealed class DesignatedZoneMatrixServiceApiConn : SimulatedApiConnection
     {
-        private readonly ConfigItem[] configItems;
         private readonly List<ComplianceCriterion> matrices;
         private readonly List<NetworkZone> zones;
 
+        public ConfigItem[] StoredConfigItems { get; set; }
         public int MatrixQueryCount { get; private set; }
         public int NetworkZoneQueryCount { get; private set; }
 
         public DesignatedZoneMatrixServiceApiConn(ConfigItem[] configItems, List<ComplianceCriterion> matrices, List<NetworkZone> zones)
         {
-            this.configItems = configItems;
+            StoredConfigItems = configItems;
             this.matrices = matrices;
             this.zones = zones;
         }
@@ -429,7 +463,7 @@ internal class DesignatedZoneMatrixServiceTest
         {
             if (typeof(QueryResponseType) == typeof(ConfigItem[]) && query == ConfigQueries.getConfigItemsByUser)
             {
-                return Task.FromResult((QueryResponseType)(object)configItems);
+                return Task.FromResult((QueryResponseType)(object)StoredConfigItems);
             }
 
             if (typeof(QueryResponseType) == typeof(List<ComplianceCriterion>) && query == ComplianceQueries.getMatrixById)

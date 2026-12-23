@@ -9,6 +9,7 @@ using FWO.Data.Flow;
 using FWO.Services.Flow;
 using FWO.Ui.Pages.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Linq;
 using System.Reflection;
@@ -61,6 +62,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task FlowGeneralPage_RankingAndConfirmationActions_UpdateConfiguration()
         {
             await using BunitContext context = CreateNetworkObjectsContext(out FlowNetworkObjectsNamingApiConn apiConnection);
@@ -85,7 +87,8 @@ namespace FWO.Test
             await InvokePageMethod(component, "OpenResetFlowDbConfirm");
             component.Render();
             Assert.That(GetMember(component.Instance, "ResetFlowDbConfirmMode"), Is.True);
-            await InvokePageMethod(component, "ResetFlowDb");
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePageMethod(component, "ResetFlowDb"));
+            Assert.That(log, Does.Contain("Audit - Flow Settings").And.Contain("Reset the flow DB"));
             Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.resetFlowDB));
             Assert.That(GetMember(component.Instance, "ResetFlowDbConfirmMode"), Is.False);
         }

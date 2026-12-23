@@ -209,7 +209,7 @@ else
                 globalConfig.ReplaceExistingLogData, globalConfig.HideLogTimeColumn, globalConfig.DefaultLogTimeRangeInSeconds,
                 globalConfig.ResolveLogDataDns, globalConfig.ShowLogImportTimeInHeading);
             PrepareConfigData();
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             WriteSettingsAudit(oldPath, oldScriptArgs, oldInterval, oldIntervalUnit, oldMaxEntries, oldShowLogData, oldSettings);
             pathsToAdd = [];
             pathsToDelete = [];

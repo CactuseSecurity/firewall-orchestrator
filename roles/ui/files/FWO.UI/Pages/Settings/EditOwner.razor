@@ -285,6 +285,8 @@
 <SearchUser @bind-Display="SearchMode" AddUser="AddUser" AddGroup="AddGroup" UserSearchMode="UserSearchMode" GroupSearchMode="@(!UserSearchMode)" Title="@(ActOwner.Name)" OwnerGroupsOnly="true"/>
 
 @code {
+    private const string kOwnerAuditTitle = "Owners Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -823,6 +825,7 @@
                 ruleMetadataId = rule.Metadata.Id
             };
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(OwnerQueries.newRuleOwnership, variables);
+            Log.WriteAudit(kOwnerAuditTitle, $"Added rule (metadata id={rule.Metadata.Id}) to owner: {ActOwner.Name} (id={ActOwner.Id})", userConfig.User.Name, userConfig.User.Dn);
             ActRules.Add(rule);
         }
     }
@@ -837,6 +840,7 @@
                 ruleMetadataId = rule.Metadata.Id
             };
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(OwnerQueries.deleteRuleOwnership, variables);
+            Log.WriteAudit(kOwnerAuditTitle, $"Removed rule (metadata id={rule.Metadata.Id}) from owner: {ActOwner.Name} (id={ActOwner.Id})", userConfig.User.Name, userConfig.User.Dn);
             ActRules.Remove(rule);
         }
     }
@@ -856,6 +860,7 @@
                 name = AppServerHelper.ConstructOwnedIpName(ipAdd.Name, ip ?? "", ipEnd, namingConvention)
             };
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(OwnerQueries.newNetworkOwnership, variables);
+            Log.WriteAudit(kOwnerAuditTitle, $"Added network {ip} - {ipEnd} to owner: {ActOwner.Name} (id={ActOwner.Id})", userConfig.User.Name, userConfig.User.Dn);
             ActIpAddresses.Add(ipAdd);
         }
     }
@@ -870,6 +875,7 @@
                 id = ipDel.ElemId
             };
             await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.deleteNetworkOwnership, variables);
+            Log.WriteAudit(kOwnerAuditTitle, $"Removed network id={ipDel.ElemId} from owner: {ActOwner.Name} (id={ActOwner.Id})", userConfig.User.Name, userConfig.User.Dn);
             ActIpAddresses.Remove(ipDel);
         }
     }

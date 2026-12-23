@@ -129,7 +129,7 @@
         {
             ConfigData editableConfig = await globalConfig.GetEditableConfig();
             editableConfig.RuleRecognitionOption = JsonSerializer.Serialize(ConfigValue);
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             await ConfigValueChanged.InvokeAsync(ConfigValue);
             DisplayMessageInUi(null, userConfig.GetText("rule_recognition_options"), userConfig.GetText("U5301"), false);
             Close();

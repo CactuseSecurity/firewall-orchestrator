@@ -582,7 +582,7 @@ else
                 configData.ReqTicketFieldVisibility = ticketFieldVisibilityConfig.ToConfigValue();
                 configData.ReqPreWorkflowTicketReferenceLabel = configData.ReqPreWorkflowTicketReferenceLabel.Trim();
                 configData.ExternalRequestStartAt = extReqStartDate.Date.Add(extReqStartTime.TimeOfDay);
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else
@@ -640,7 +640,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqAllowedChangesByApprover = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqAllowedChangesByApprover = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
@@ -661,7 +661,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqFlowIntegration = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqFlowIntegration = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
@@ -682,7 +682,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqTimeObjectOriginSuffixes = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqTimeObjectOriginSuffixes = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }

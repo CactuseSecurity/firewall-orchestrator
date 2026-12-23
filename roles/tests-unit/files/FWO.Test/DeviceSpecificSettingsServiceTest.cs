@@ -2,6 +2,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Ui.Pages.Settings;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -132,6 +133,30 @@ internal class DeviceSpecificSettingsServiceTest
         Assert.That(api.ReadValue(kGatewayNodeId,
             DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate)?.ToObject<string>(),
             Is.EqualTo("fixed @@SOURCE_ZONE@@ fixed"));
+    }
+
+    [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
+    public async Task Save_WritesTheChangedKeysAndTheActingUserToTheAuditLog()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = PersistedCheckPointChain(includeGateway: true);
+        DeviceSpecificSettingsService service = Service(api);
+        DeviceSpecificNode root = await service.LoadHierarchyAsync(DeviceSpecificSettingsDataTest.SampleManagements());
+        DeviceSpecificLevelForm form = await service.LoadFormAsync(Node(root, DeviceSpecificScopeType.Gateway, "200"));
+        DeviceSpecificFieldState state = State(form, DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate);
+        state.Override();
+        state.LocalValue = "audited @@SOURCE_ZONE@@";
+        UiUser actingUser = new() { Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal" };
+
+        string log = await ConsoleOutput.CaptureAsync(() => service.SaveAsync(form, actingUser));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(log, Does.Contain("Audit - Device Specific Settings"));
+            Assert.That(log, Does.Contain($"set [{DeviceSpecificSettingKeys.CheckPointLayerGuardSectionNameTemplate.DatabaseKey}]"));
+            Assert.That(log, Does.Contain("by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+            Assert.That(log, Does.Not.Contain("audited @@SOURCE_ZONE@@"));
+        }
     }
 
     [Test]

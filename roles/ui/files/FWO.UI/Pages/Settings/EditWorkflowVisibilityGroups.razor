@@ -100,6 +100,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Workflow Visibility Group Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -168,6 +170,7 @@
         try
         {
             await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.deleteWorkflowVisibilityGroup, new { id = groupToDelete.Id });
+            Log.WriteAudit(kAuditTitle, $"Deleted visibility group: {groupToDelete.Name} (id={groupToDelete.Id})", userConfig.User.Name, userConfig.User.Dn);
             await RefreshGroups();
         }
         catch (Exception exception)
@@ -211,7 +214,8 @@
             editGroup.Name = editGroup.Name.Trim();
             editGroup.Description = NormalizeOptional(editGroup.Description);
             int groupId = editGroup.Id;
-            if (groupId == 0)
+            bool isNewGroup = groupId == 0;
+            if (isNewGroup)
             {
                 ReturnId result = await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.createWorkflowVisibilityGroup, new
                 {
@@ -229,6 +233,7 @@
                     description = editGroup.Description
                 });
             }
+            Log.WriteAudit(kAuditTitle, $"{(isNewGroup ? "Added" : "Updated")} visibility group: {editGroup.Name} (id={groupId})", userConfig.User.Name, userConfig.User.Dn);
             await SaveMembers(groupId);
             await RefreshGroups();
             CloseEditor();
@@ -243,13 +248,16 @@
     {
         HashSet<string> oldMembers = originalGroup.Members.Select(member => member.MemberDn).ToHashSet(StringComparer.OrdinalIgnoreCase);
         HashSet<string> newMembers = editGroup.Members.Select(member => member.MemberDn.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        List<object> removedMembers = oldMembers.Except(newMembers, StringComparer.OrdinalIgnoreCase)
+        List<string> removedMemberDns = [.. oldMembers.Except(newMembers, StringComparer.OrdinalIgnoreCase)];
+        List<string> addedMemberDns = [.. newMembers.Except(oldMembers, StringComparer.OrdinalIgnoreCase)];
+        List<object> removedMembers = removedMemberDns
             .Select(memberDn => (object)new { visibility_group_id = new { _eq = groupId }, member_dn = new { _eq = memberDn } }).ToList();
-        List<object> members = newMembers.Except(oldMembers, StringComparer.OrdinalIgnoreCase)
+        List<object> members = addedMemberDns
             .Select(memberDn => (object)new { visibility_group_id = groupId, member_dn = memberDn }).ToList();
         if (removedMembers.Count > 0 || members.Count > 0)
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.replaceWorkflowVisibilityGroupMembers, new { removedMembers, members });
+            Log.WriteAudit(kAuditTitle, $"Changed members of visibility group id={groupId}: added [{string.Join("; ", addedMemberDns)}], removed [{string.Join("; ", removedMemberDns)}]", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 

@@ -62,7 +62,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("importLogDataPath"), JsonPropertyName("importLogDataPath")]
         public string ImportLogDataPath { get; set; } = "[]";
 
-        [JsonProperty("importLogDataScriptArgs"), JsonPropertyName("importLogDataScriptArgs")]
+        [JsonProperty("importLogDataScriptArgs"), JsonPropertyName("importLogDataScriptArgs"), SensitiveConfigData]
         public string ImportLogDataScriptArgs { get; set; } = "";
 
         [JsonProperty("importLogDataSleepTime"), JsonPropertyName("importLogDataSleepTime")]

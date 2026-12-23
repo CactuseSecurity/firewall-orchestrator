@@ -97,7 +97,7 @@
             string configValue = ProtocolDisplayHelper.SerializeProtocolNames(orderedSelection);
             ConfigData editableConfig = await globalConfig.GetEditableConfig();
             editableConfig.ReducedProtocolSetProtocols = configValue;
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             await ConfigValueChanged.InvokeAsync(configValue);
             DisplayMessageInUi(null, userConfig.GetText("modelling_settings"), userConfig.GetText("U5301"), false);
             Close();

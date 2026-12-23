@@ -11,6 +11,19 @@ namespace FWO.Config.Api.Data
     [AttributeUsage(AttributeTargets.Property)]
     public class UserConfigDataAttribute : Attribute { }
 
+    /// <summary>
+    /// Marks a setting whose value must never be written to a log, e.g. a password or a header that may carry a secret.
+    /// Changes of such a setting are audited without the value.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    public class SensitiveConfigDataAttribute : Attribute
+    {
+        /// <summary>
+        /// True for a URL whose scheme, host and port may be logged. The rest is hidden, as its path or query may carry a key.
+        /// </summary>
+        public bool ShowUrlHost { get; init; }
+    }
+
     public partial class ConfigData : ICloneable
     {
         /// <summary>Config key of the certificate checking switch for firewall connections.</summary>
@@ -164,7 +177,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("emailUser"), JsonPropertyName("emailUser")]
         public string EmailUser { get; set; } = "";
 
-        [JsonProperty("emailPassword"), JsonPropertyName("emailPassword")]
+        [JsonProperty("emailPassword"), JsonPropertyName("emailPassword"), SensitiveConfigData]
         public string EmailPassword { get; set; } = "";
 
         [JsonProperty("emailSenderAddress"), JsonPropertyName("emailSenderAddress")]
@@ -232,7 +245,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("importAppDataPath"), JsonPropertyName("importAppDataPath")]
         public string ImportAppDataPath { get; set; } = "";
 
-        [JsonProperty("importAppDataScriptArgs"), JsonPropertyName("importAppDataScriptArgs")]
+        [JsonProperty("importAppDataScriptArgs"), JsonPropertyName("importAppDataScriptArgs"), SensitiveConfigData]
         public string ImportAppDataScriptArgs { get; set; } = "";
 
         [JsonProperty("importAppDataSleepTime"), JsonPropertyName("importAppDataSleepTime")]

@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api.Data;
+using FWO.Data;
 using FWO.Logging;
 using System.ComponentModel;
 using System.Reflection;
@@ -253,20 +254,27 @@ namespace FWO.Config.Api
         /// <param name="loadedData">Optional copy of the values <paramref name="editedData"/> was loaded with. If given,
         /// only values that differ from it are written, so a value that changed elsewhere while the copy was edited (e.g. a
         /// global value applied to a user config) is not written back. Otherwise the values are compared with this config.</param>
-        public async Task WriteToDatabase(ConfigData editedData, ApiConnection apiConnection, ConfigData? loadedData = null)
+        /// <param name="actingUser">User who made the changes, named in the audit log. Leave it out only where no user acts.</param>
+        /// <remarks>Changes of the global config are written to the audit log, personal settings are not.</remarks>
+        public async Task WriteToDatabase(ConfigData editedData, ApiConnection apiConnection, ConfigData? loadedData = null, UiUser? actingUser = null)
         {
             ThrowIfDisposed();
             ConfigItem[] changedItems = [];
             await semaphoreSlim.WaitAsync();
             try
             {
-                List<ConfigItem> configItemChanges = CollectChangedItems(editedData, loadedData ?? this);
+                List<ConfigChangeAuditEntry> auditEntries = [];
+                List<ConfigItem> configItemChanges = CollectChangedItems(editedData, loadedData ?? this, auditEntries);
                 // Update or insert all config item
                 if (configItemChanges.Count > 0)
                 {
                     await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertConfigItems, new { config_items = configItemChanges });
                     changedItems = [.. configItemChanges];
                     ApplyCommittedChanges(changedItems);
+                    if (UserId == 0)
+                    {
+                        ConfigChangeAudit.Write(auditEntries, actingUser);
+                    }
                 }
             }
             finally { semaphoreSlim.Release(); }
@@ -283,8 +291,9 @@ namespace FWO.Config.Api
         /// </summary>
         /// <param name="editedData">Editable copy holding the changed values.</param>
         /// <param name="comparisonData">Values the edited copy is compared with.</param>
+        /// <param name="auditEntries">Receives the old and new value of every collected item for the audit log.</param>
         /// <returns>The changed config items, stored for <see cref="UserId"/>.</returns>
-        private List<ConfigItem> CollectChangedItems(ConfigData editedData, ConfigData comparisonData)
+        private List<ConfigItem> CollectChangedItems(ConfigData editedData, ConfigData comparisonData, List<ConfigChangeAuditEntry> auditEntries)
         {
             List<ConfigItem> configItemChanges = [];
             foreach (PropertyInfo property in GetType().GetProperties())
@@ -302,6 +311,9 @@ namespace FWO.Config.Api
                                     ?? throw new ArgumentNullException($"Config value (with key: {key}) is null"))
                                     ?? throw new ArgumentException($"Config value (with key: {key}) is not convertible to {property.PropertyType}.");
                     configItemChanges.Add(new ConfigItem { Key = key!, Value = stringValue, User = UserId });
+                    string oldValue = converter.ConvertToString(property.GetValue(comparisonData)) ?? "";
+                    SensitiveConfigDataAttribute? sensitive = property.GetCustomAttribute<SensitiveConfigDataAttribute>();
+                    auditEntries.Add(new ConfigChangeAuditEntry(key!, oldValue, stringValue, sensitive != null, sensitive?.ShowUrlHost ?? false));
                 }
                 catch (Exception exception)
                 {

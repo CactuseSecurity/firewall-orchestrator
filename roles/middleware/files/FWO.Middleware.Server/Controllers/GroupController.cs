@@ -23,6 +23,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public class GroupController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly List<Ldap> ldaps;
         private readonly UserSessionRevocation sessionRevocation;
         private readonly GlobalConfig globalConfig;
@@ -126,7 +129,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (actDn != "")
                         {
                             groupDn = actDn;
-                            Log.WriteAudit("AddGroup", $"group {parameters.GroupName} successfully added to {currentLdap.Host()}");
+                            Log.WriteAudit("AddGroup", $"group {parameters.GroupName} successfully added to {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -166,7 +169,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.DeleteGroup(parameters.GroupName))
                         {
                             groupDeleted = true;
-                            Log.WriteAudit("DeleteGroup", $"Group {parameters.GroupName} deleted from {currentLdap.Host()}");
+                            Log.WriteAudit("DeleteGroup", $"Group {parameters.GroupName} deleted from {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -175,7 +178,7 @@ namespace FWO.Middleware.Server.Controllers
 
             if (groupDeleted)
             {
-                await sessionRevocation.RevokeSessions(affectedUserIds, $"Deleted group {parameters.GroupName}");
+                await sessionRevocation.RevokeSessions(affectedUserIds, $"Deleted group {parameters.GroupName}", Caller);
             }
 
             // Return status and result
@@ -220,7 +223,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (newDn != "")
                         {
                             groupUpdatedDn = newDn;
-                            Log.WriteAudit("UpdateGroup", $"Group {parameters.OldGroupName} updated to {parameters.NewGroupName} in {currentLdap.Host()}");
+                            Log.WriteAudit("UpdateGroup", $"Group {parameters.OldGroupName} updated to {parameters.NewGroupName} in {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -608,7 +611,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.AddUserToEntry(parameters.UserDn, parameters.GroupDn))
                         {
                             userAdded = true;
-                            Log.WriteAudit("AddUserToGroup", $"user {parameters.UserDn} successfully added to group {parameters.GroupDn} in {currentLdap.Host()}");
+                            Log.WriteAudit("AddUserToGroup", $"user {parameters.UserDn} successfully added to group {parameters.GroupDn} in {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -649,7 +652,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.RemoveUserFromEntry(parameters.UserDn, parameters.GroupDn))
                         {
                             userRemoved = true;
-                            Log.WriteAudit("RemoveUserFromGroup", $"Removed user {parameters.UserDn} from {parameters.GroupDn} in {currentLdap.Host()}");
+                            Log.WriteAudit("RemoveUserFromGroup", $"Removed user {parameters.UserDn} from {parameters.GroupDn} in {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     }));
                 }
@@ -658,7 +661,7 @@ namespace FWO.Middleware.Server.Controllers
 
             if (userRemoved)
             {
-                await sessionRevocation.RevokeSessions(affectedUserIds, $"Removed {parameters.UserDn} from group {parameters.GroupDn}");
+                await sessionRevocation.RevokeSessions(affectedUserIds, $"Removed {parameters.UserDn} from group {parameters.GroupDn}", Caller);
             }
 
             // Return status and result

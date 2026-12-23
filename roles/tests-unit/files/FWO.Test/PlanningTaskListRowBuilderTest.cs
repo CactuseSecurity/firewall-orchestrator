@@ -331,6 +331,25 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void Build_ImplementationTaskWrittenAutomatically_LabelsItsState()
+    {
+        WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7), AccessImplTask(72, 7)]);
+
+        List<PlanningTaskListRow> rows = CreateBuilder([requestTask], false, isImplementedAutomatically: task => task.Id == 71)
+            .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks);
+
+        TaskListCell automatic = rows.Single(row => row.ImplementationTask!.Id == 71).Cell(ApprovalTaskListRowBuilder.kState);
+        TaskListCell manual = rows.Single(row => row.ImplementationTask!.Id == 72).Cell(ApprovalTaskListRowBuilder.kState);
+        Assert.Multiple(() =>
+        {
+            Assert.That(automatic.Badge(0)?.Text, Is.EqualTo("implemented_automatically"));
+            Assert.That(automatic.Text, Is.EqualTo("Planning (implemented_automatically)"), "the label is searchable like the state");
+            Assert.That(automatic.CanEdit, Is.False);
+            Assert.That(manual.Badge(0), Is.Null);
+        });
+    }
+
+    [Test]
     public void Build_ImplementationTasksOnlyShowImplementationRowsWithRequestTask()
     {
         WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7)]);
@@ -613,7 +632,8 @@ internal sealed class PlanningTaskListRowBuilderTest
         };
     }
 
-    private PlanningTaskListRowBuilder CreateBuilder(List<WfReqTask> tasks, bool canEdit, AccessTaskFieldVisibilityConfig? visibility = null)
+    private PlanningTaskListRowBuilder CreateBuilder(List<WfReqTask> tasks, bool canEdit, AccessTaskFieldVisibilityConfig? visibility = null,
+        Func<WfImplTask, bool>? isImplementedAutomatically = null)
     {
         SimulatedUserConfig userConfig = new();
         Management management = new() { Id = 4, Name = "Management A" };
@@ -632,7 +652,8 @@ internal sealed class PlanningTaskListRowBuilderTest
             EditManagement = (task, _) => Record($"management:{task.Id}"),
             EditDevice = (task, _) => Record($"device:{task.Id}"),
             EditFreeText = (task, _) => Record($"free_text:{task.Id}"),
-            EditName = (task, _) => Record($"name:{task.Id}")
+            EditName = (task, _) => Record($"name:{task.Id}"),
+            IsImplementedAutomatically = isImplementedAutomatically ?? (_ => false)
         };
         PlanningImplTaskDisplayLogic implLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols);
         return new PlanningTaskListRowBuilder(context, userConfig, new WfStateDict { Name = { [2] = "Approval", [3] = "Planning" } },

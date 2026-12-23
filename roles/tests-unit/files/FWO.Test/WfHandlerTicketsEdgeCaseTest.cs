@@ -102,12 +102,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetOpenTickets_WithUnsupportedInterval_Throws()
+        public async Task GetOpenTickets_WithUnsupportedInterval_Throws()
         {
             WfHandler handler = CreateHandler(new EdgeCaseApiConn());
             SetMatrix(handler, kAccessTaskType, new StateMatrix());
 
-            Assert.ThrowsAsync<NotSupportedException>(async () => await handler.GetOpenTickets(kAccessTaskType, 1, SchedulerInterval.Hours));
+            await Assert.ThrowsAsync<NotSupportedException>(async () => await handler.GetOpenTickets(kAccessTaskType, 1, SchedulerInterval.Hours));
         }
 
         [Test]

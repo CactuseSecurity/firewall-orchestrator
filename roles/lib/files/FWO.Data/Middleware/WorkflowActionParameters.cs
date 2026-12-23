@@ -66,6 +66,12 @@ namespace FWO.Data.Middleware
         /// True when the request only sends the captured emails of a bundle and executes no action.
         /// </summary>
         public bool EmailBundleFlushOnly { get; set; }
+
+        /// <summary>
+        /// True when the request only calculates anew the rule position of the implementation task given by
+        /// <see cref="ObjectId"/>, because its gateway or management was changed, and executes no action.
+        /// </summary>
+        public bool RulePositionRecalculationOnly { get; set; }
     }
 
     public class WorkflowActionResult

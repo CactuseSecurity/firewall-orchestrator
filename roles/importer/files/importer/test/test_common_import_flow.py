@@ -337,11 +337,31 @@ class TestImportManagementInner:
         inner_mocks["config_importer"].import_management_set.assert_called_once()
 
     def test_unchanged_config_is_not_imported(self, inner_mocks: dict[str, MagicMock]) -> None:
-        inner_mocks["get_config"].return_value = (False, MagicMock())
+        config = MagicMock()
+        inner_mocks["get_config"].return_value = (False, config)
 
         self._run()
 
         inner_mocks["config_importer"].import_management_set.assert_not_called()
+        # the dump of the last fetched config is kept
+        config.store_full_normalized_config_to_file.assert_not_called()
+
+    def test_unchanged_config_keeps_the_normalized_config_dump(
+        self,
+        mocker: MockerFixture,
+        inner_mocks: dict[str, MagicMock],
+        import_state_controller: ImportStateController,
+        tmp_path: Path,
+    ) -> None:
+        mocker.patch("model_controllers.fwconfigmanagerlist_controller.IMPORT_TMP_PATH", str(tmp_path))
+        mocker.patch("model_controllers.fwconfigmanagerlist_controller.FWOLogger.is_debug_level", return_value=True)
+        dump = tmp_path / f"mgm_id_{import_state_controller.state.mgm_details.mgm_id}_config_normalized.json"
+        dump.write_text("last fetched config")
+        inner_mocks["get_config"].return_value = (False, FwConfigManagerListController.generate_empty_config())
+
+        self._run()
+
+        assert dump.read_text() == "last fetched config"
 
     def test_import_does_not_delete_old_imports(self, inner_mocks: dict[str, MagicMock]) -> None:
         """Deleting import_control rows cascades into rules and objects still in use, so no import may do it."""
@@ -509,7 +529,7 @@ class TestConfigRetrieval:
         import_state_controller.state.force_import = False
         fw_module = mocker.patch("common.get_module").return_value
         fw_module.has_config_changed.return_value = False
-        mocker.patch("common.write_native_config_to_file")
+        mock_write = mocker.patch("common.write_native_config_to_file")
 
         changed, config = get_config_from_api(
             import_state_controller, FwConfigManagerListController.generate_empty_config()
@@ -518,6 +538,22 @@ class TestConfigRetrieval:
         assert changed is False
         assert config.native_config_is_empty()
         fw_module.get_config.assert_not_called()
+        mock_write.assert_not_called()
+
+    def test_get_config_from_api_without_changes_keeps_the_native_config_dump(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController, tmp_path: Path
+    ) -> None:
+        import_state_controller.state.force_import = False
+        fw_module = mocker.patch("common.get_module").return_value
+        fw_module.has_config_changed.return_value = False
+        mocker.patch("fwo_base.IMPORT_TMP_PATH", str(tmp_path))
+        mocker.patch("fwo_base.FWOLogger.is_debug_level", return_value=True)
+        dump = tmp_path / f"mgm_id_{import_state_controller.state.mgm_details.mgm_id}_config_native.json"
+        dump.write_text("last fetched config")
+
+        get_config_from_api(import_state_controller, FwConfigManagerListController.generate_empty_config())
+
+        assert dump.read_text() == "last fetched config"
 
     def test_get_config_from_api_rejects_missing_native_config(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
@@ -553,6 +589,12 @@ class TestModulePackageName:
             ("FortiManager", "5ff", "fortiadom5ff"),
             ("Cisco Asa on FirePower", "9", "ciscoasa9"),
             ("OPNsense Standalone", "25ff", "opnsensestandalone25ff"),
+            ("Palo Alto Firewall", "2023ff", "paloaltomanagement2023ff"),
+            ("Palo Alto Panorama", "2023ff", "paloaltomanagement2023ff"),
+            ("Palo Alto Management", "2023ff", "paloaltomanagement2023ff"),
+            ("NSX", "REST", "nsx4ff"),
+            ("Cisco Firepower Management Center", "7ff", "ciscofirepowerdomain7ff"),
+            ("Cisco Firepower Domain", "7ff", "ciscofirepowerdomain7ff"),
         ],
     )
     def test_get_module_package_name(
@@ -576,6 +618,12 @@ class TestModulePackageName:
             ("Azure", "2022ff", True),
             ("Generic Firewall Management", "1.0", True),
             ("OPNsense standalone", "25ff", True),
+            ("Palo Alto Panorama", "2023ff", True),
+            ("Palo Alto Firewall", "2023ff", True),
+            ("NSX", "REST", True),
+            ("Cisco Firepower Management Center", "7ff", True),
+            ("Cisco Firepower Domain", "7ff", True),
+            ("Cisco Firepower Gateway", "7ff", False),
             (SUPPORTED_TYPE_NAME, SUPPORTED_TYPE_VERSION, True),
             (UNSUPPORTED_TYPE_NAME, UNSUPPORTED_TYPE_VERSION, False),
             ("DummyRouter Management", "1", False),

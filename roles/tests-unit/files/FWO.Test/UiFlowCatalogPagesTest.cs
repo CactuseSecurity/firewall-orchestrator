@@ -1,5 +1,6 @@
 using Bunit;
 using FWO.Api.Client.Queries;
+using FWO.Data.Flow;
 using FWO.Ui.Pages.Settings;
 using NUnit.Framework;
 using System.Linq;
@@ -89,50 +90,65 @@ namespace FWO.Test
         [TestCase("network-groups")]
         [TestCase("service-groups")]
         [TestCase("time-objects")]
-        public async Task FlowCatalogPage_BackfillsMissingNameAfterDuplicateSelection(string page)
+        public async Task FlowCatalogPage_NamesFlowObjectAfterDuplicateSelection(string page)
         {
             await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
 
             switch (page)
             {
                 case "network-groups":
-                    await ExerciseDuplicateNameBackfill<SettingsFlowNetworkGroups>(context, apiConnection,
-                        "flowNwGroups", "BackfillMissingFlowNwGroupName", FlowMutations.updateFlowNwGroup);
+                    await ExerciseNamingAfterDuplicateSelection<SettingsFlowNetworkGroups>(context, apiConnection,
+                        "flowNwGroups", FlowQueries.getFlowNwGroupNamingCandidates, FlowMutations.updateFlowNwGroups);
                     break;
                 case "service-groups":
-                    await ExerciseDuplicateNameBackfill<SettingsFlowServiceGroups>(context, apiConnection,
-                        "flowSvcGroups", "BackfillMissingFlowSvcGroupName", FlowMutations.updateFlowSvcGroup);
+                    await ExerciseNamingAfterDuplicateSelection<SettingsFlowServiceGroups>(context, apiConnection,
+                        "flowSvcGroups", FlowQueries.getFlowSvcGroupNamingCandidates, FlowMutations.updateFlowSvcGroups);
                     break;
                 case "time-objects":
-                    await ExerciseDuplicateNameBackfill<SettingsFlowTimeObjects>(context, apiConnection,
-                        "flowTimeObjects", "BackfillMissingFlowTimeObjectName", FlowMutations.updateFlowTimeObject);
+                    await ExerciseNamingAfterDuplicateSelection<SettingsFlowTimeObjects>(context, apiConnection,
+                        "flowTimeObjects", FlowQueries.getFlowTimeObjectNamingCandidates, FlowMutations.updateFlowTimeObjects);
                     break;
             }
         }
 
-        private static async Task ExerciseDuplicateNameBackfill<TComponent>(BunitContext context, FlowSettingsPagesTestApiConn apiConnection,
-            string catalogField, string backfillMethod, string updateMutation)
+        /// <summary>
+        /// The flow object of a resolved duplicate has no name: the shared naming gives it the name of the new leading
+        /// object, and the page shows it. Nothing is named while no duplicate is selected.
+        /// </summary>
+        private static async Task ExerciseNamingAfterDuplicateSelection<TComponent>(BunitContext context, FlowSettingsPagesTestApiConn apiConnection,
+            string catalogField, string namingQuery, string updateMutation)
             where TComponent : Microsoft.AspNetCore.Components.IComponent
         {
             IRenderedComponent<TComponent> component = RenderPage<TComponent>(context);
             object duplicateGroup = ((System.Collections.IEnumerable)GetMember(component.Instance, "duplicateGroups")!).Cast<object>().First();
+            int managementId = (int)GetMember(duplicateGroup, "ManagementId")!;
+            // an unnamed copy: the catalog objects of the simulated API are shared by all tests
             object original = ((System.Collections.IEnumerable)GetMember(component.Instance, catalogField)!).Cast<object>().First();
-            object unnamed = Activator.CreateInstance(original.GetType())!;
-            original.GetType().GetProperty("Id")!.SetValue(unnamed, original.GetType().GetProperty("Id")!.GetValue(original));
-            original.GetType().GetProperty("Name")!.SetValue(unnamed, "");
+            long flowObjectId = (long)original.GetType().GetProperty("Id")!.GetValue(original)!;
+            object flowObject = Activator.CreateInstance(original.GetType())!;
+            original.GetType().GetProperty("Id")!.SetValue(flowObject, flowObjectId);
+            original.GetType().GetProperty("Name")!.SetValue(flowObject, "");
             object catalog = Activator.CreateInstance(GetMember(component.Instance, catalogField)!.GetType())!;
-            ((System.Collections.IList)catalog).Add(unnamed);
+            ((System.Collections.IList)catalog).Add(flowObject);
             SetMember(component.Instance, catalogField, catalog);
+            apiConnection.NamingCandidatesByQuery[namingQuery] =
+            [
+                new FlowNamingCandidate
+                {
+                    Id = flowObjectId,
+                    Name = "",
+                    Mappings = [new() { ManagementId = managementId, Name = "Candidate name", FlowActive = true }]
+                }
+            ];
 
-            await InvokePageMethod(component, backfillMethod, "Candidate name");
-            Assert.That(apiConnection.Queries, Does.Not.Contain(updateMutation));
+            await InvokePageMethod(component, "UpdateNameAfterDuplicateResolved");
+            Assert.That(apiConnection.RenamedFlowObjects, Is.Empty);
             await InvokePageMethod(component, "OpenDuplicateResolver", duplicateGroup);
             component.Render();
-            await InvokePageMethod(component, backfillMethod, "Candidate name");
+            await InvokePageMethod(component, "UpdateNameAfterDuplicateResolved");
 
-            Assert.That(apiConnection.Queries, Does.Contain(updateMutation));
-            object updated = ((System.Collections.IEnumerable)GetMember(component.Instance, catalogField)!).Cast<object>().First();
-            Assert.That(updated.GetType().GetProperty("Name")!.GetValue(updated), Is.EqualTo("Candidate name"));
+            Assert.That(apiConnection.RenamedFlowObjects, Is.EqualTo(new List<(string, long, string)> { (updateMutation, flowObjectId, "Candidate name") }));
+            Assert.That(flowObject.GetType().GetProperty("Name")!.GetValue(flowObject), Is.EqualTo("Candidate name"));
             await InvokePageMethod(component, "CloseDuplicateResolver");
             Assert.That(GetMember(component.Instance, "SelectedDuplicateGroup"), Is.Null);
         }

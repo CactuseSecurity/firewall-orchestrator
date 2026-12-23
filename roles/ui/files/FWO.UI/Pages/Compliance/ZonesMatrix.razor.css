@@ -72,8 +72,3 @@
 .disallowed-in-edit {
     background-color: color-mix(in srgb, var(--fwo-danger) 55%, var(--fwo-surface));
 }
-
-.readonly{
-    background-color: color-mix(in srgb, var(--fwo-danger) 50%, transparent);
-}
-

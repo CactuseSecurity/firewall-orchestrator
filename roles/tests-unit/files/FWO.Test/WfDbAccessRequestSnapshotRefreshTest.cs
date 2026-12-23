@@ -61,12 +61,12 @@ internal sealed class WfDbAccessRequestSnapshotRefreshTest
     [TestCase(BatchResultShape.NullEntry)]
     [TestCase(BatchResultShape.ZeroRows)]
     [TestCase(BatchResultShape.MultipleRows)]
-    public void RefreshTicketRequestSnapshots_InvalidBatchProofLeavesMemoryUnchanged(BatchResultShape resultShape)
+    public async Task RefreshTicketRequestSnapshots_InvalidBatchProofLeavesMemoryUnchanged(BatchResultShape resultShape)
     {
         WfTicket ticket = CreateTicket();
         RecordingApiConnection apiConnection = new() { ResultShape = resultShape };
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket));
 
         Assert.Multiple(() =>
@@ -78,13 +78,13 @@ internal sealed class WfDbAccessRequestSnapshotRefreshTest
     }
 
     [Test]
-    public void RefreshTicketRequestSnapshots_TransportFailureLeavesMemoryUnchanged()
+    public async Task RefreshTicketRequestSnapshots_TransportFailureLeavesMemoryUnchanged()
     {
         WfTicket ticket = CreateTicket();
         RecordingApiConnection apiConnection = new() { ThrowBatchFailure = true };
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket)))!;
 
         Assert.Multiple(() =>
         {
@@ -95,26 +95,26 @@ internal sealed class WfDbAccessRequestSnapshotRefreshTest
     }
 
     [Test]
-    public void RefreshTicketRequestSnapshots_ZeroRowProofIdentifiesEveryPlannedElement()
+    public async Task RefreshTicketRequestSnapshots_ZeroRowProofIdentifiesEveryPlannedElement()
     {
         WfTicket ticket = CreateTicket();
         RecordingApiConnection apiConnection = new() { ResultShape = BatchResultShape.ZeroRows };
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket)))!;
 
         Assert.That(exception.Message, Does.Contain("201=0").And.Contain("301=1"));
     }
 
     [TestCase(BatchResultShape.NullResponse)]
     [TestCase(BatchResultShape.ZeroRows)]
-    public void RefreshTicketRequestSnapshots_InvalidProofErrorDescribesRefreshOnly(BatchResultShape resultShape)
+    public async Task RefreshTicketRequestSnapshots_InvalidProofErrorDescribesRefreshOnly(BatchResultShape resultShape)
     {
         WfTicket ticket = CreateTicket();
         RecordingApiConnection apiConnection = new() { ResultShape = resultShape };
 
-        InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket))!;
+        InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await CreateDbAccess(apiConnection).RefreshTicketRequestSnapshots(ticket)))!;
 
         Assert.That(exception.Message,
             Does.Contain("Request snapshots were not refreshed completely.")

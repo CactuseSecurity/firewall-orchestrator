@@ -179,3 +179,58 @@ def test_checkpoint_module_supports_rule_hits(
     assert module.supports_rule_hits() is True
     assert module.get_rule_hits(import_state_controller) == []
     get_rule_hits.assert_called_once_with(import_state_controller.state)
+
+
+def _policy_with_global_layer(*_args: Any, policy_structure: list[dict[str, Any]], **_kwargs: Any) -> None:
+    policy_structure.append(
+        {
+            "name": POLICY_NAME,
+            "uid": "policy-uid",
+            "targets": [{"uid": "all"}],
+            "access-layers": [
+                {"uid": "global-layer", "domain": "global-uid", "domain-type": "global domain"},
+                {"uid": LAYER_UID, "domain": "mock-domain-uid", "domain-type": "domain"},
+            ],
+        }
+    )
+
+
+def test_domain_imported_on_its_own_reads_the_hits_of_its_global_layers(
+    cp_manager: ManagementController, cp_api: dict[str, Any]
+) -> None:
+    cp_api["policy"].side_effect = _policy_with_global_layer
+
+    cp_rule_hits.get_rule_hits(_import_state(cp_manager))
+
+    # its global rules are part of its own config, so their hits are read like those of its own layers
+    assert cp_api["layers"].call_args.args[0] == ["policy-uid", "global-layer", LAYER_UID]
+
+
+def test_domain_of_an_imported_mds_reads_no_hits_of_global_layers(
+    cp_manager: ManagementController, cp_api: dict[str, Any]
+) -> None:
+    cp_api["policy"].side_effect = _policy_with_global_layer
+    cp_manager.is_super_manager = True  # the MDS with its devices, its global rules belong to the MDS
+    cp_manager.sub_managers = []
+
+    cp_rule_hits.get_rule_hits(_import_state(cp_manager))
+
+    assert cp_api["layers"].call_args.args[0] == ["policy-uid", LAYER_UID]
+
+
+def test_policy_heading_the_layers_is_not_fetched_as_rulebase(
+    cp_manager: ManagementController, cp_api: dict[str, Any]
+) -> None:
+    containers: list[list[str]] = []
+
+    def record_container(*args: Any, **_kwargs: Any) -> list[str]:
+        native_rulebases: dict[str, Any] = args[4]
+        containers.append([rulebase["uid"] for rulebase in native_rulebases["rulebases"]])
+        return []
+
+    cp_api["layers"].side_effect = record_container
+
+    cp_rule_hits.get_rule_hits(_import_state(cp_manager))
+
+    # Check Point rejects the policy package as rulebase; an entry already in the container is not fetched
+    assert containers == [["policy-uid"]]

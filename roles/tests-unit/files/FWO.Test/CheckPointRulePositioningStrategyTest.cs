@@ -653,13 +653,13 @@ internal class CheckPointRulePositioningStrategyTest
     }
 
     [Test]
-    public void CalculateAsync_PropagatesPreCancellationBeforeDependencyWork()
+    public async Task CalculateAsync_PropagatesPreCancellationBeforeDependencyWork()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(fixture.Catalog.SupportCallCount, Is.Zero);
         Assert.That(fixture.Graph.CallCount, Is.Zero);
@@ -696,17 +696,17 @@ internal class CheckPointRulePositioningStrategyTest
 
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await calculation);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await calculation);
     }
 
     [Test]
-    public void CalculateAsync_ObservesCancellationTriggeredDuringSynchronousSelection()
+    public async Task CalculateAsync_ObservesCancellationTriggeredDuringSynchronousSelection()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         fixture.Catalog.SelectionAction = cancellation.Cancel;
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(fixture.RootExecutionCount, Is.Zero);
     }
@@ -723,13 +723,13 @@ internal class CheckPointRulePositioningStrategyTest
     }
 
     [Test]
-    public void CalculateAsync_PropagatesExceptionCarryingSameCancellableToken()
+    public async Task CalculateAsync_PropagatesExceptionCarryingSameCancellableToken()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         fixture.Graph.Exception = new OperationCanceledException(cancellation.Token);
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(cancellation.IsCancellationRequested, Is.False);
     }
@@ -783,16 +783,16 @@ internal class CheckPointRulePositioningStrategyTest
             Assert.That(strategies, Has.Length.EqualTo(2));
             Assert.That(strategies, Has.All.Property(nameof(ServiceDescriptor.Lifetime)).EqualTo(ServiceLifetime.Singleton));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(IRulebaseGraphSnapshotReader)
+                service is not null && service.ServiceType == typeof(IRulebaseGraphSnapshotReader)
                 && service.ImplementationType == typeof(RulebaseGraphSnapshotReader)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(ICheckPointPositioningRecipeCatalog)
+                service is not null && service.ServiceType == typeof(ICheckPointPositioningRecipeCatalog)
                 && service.ImplementationType == typeof(CheckPointPositioningRecipeCatalog)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(ICreationRuleServiceResolver)
+                service is not null && service.ServiceType == typeof(ICreationRuleServiceResolver)
                 && service.ImplementationType == typeof(CreationRuleServiceResolver)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(IRulePositioningWorkflowCaller)
+                service is not null && service.ServiceType == typeof(IRulePositioningWorkflowCaller)
                 && service.ImplementationType == typeof(RulePositioningWorkflowCaller)));
         });
     }

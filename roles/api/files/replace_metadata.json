@@ -1915,6 +1915,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "nwgrp_hash",
                       "removed_date",
                       "show_in_request_module",
@@ -2611,6 +2612,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "nwobj_hash",
                       "removed_date",
                       "state"
@@ -2911,6 +2913,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "show_in_request_module",
                       "state",
@@ -3611,6 +3614,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "state",
                       "svcobj_hash"
@@ -3903,6 +3907,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "state",
                       "timeobj_hash"
@@ -37644,6 +37649,17 @@
                   }
                 }
               ],
+              "computed_fields": [
+                {
+                  "name": "provisioning_running",
+                  "definition": {
+                    "function": {
+                      "name": "impltask_provisioning_running",
+                      "schema": "public"
+                    }
+                  }
+                }
+              ],
               "insert_permissions": [
                 {
                   "role": "approver",
@@ -37832,6 +37848,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37867,6 +37886,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37904,6 +37926,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -37939,6 +37964,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37977,6 +38005,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -38014,6 +38045,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -38049,6 +38083,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -38087,6 +38124,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -38124,6 +38164,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -38159,6 +38202,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }

@@ -37,12 +37,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Execute_ThrowsJobExecutionExceptionWhenRequestHandlingFails()
+        public async Task Execute_ThrowsJobExecutionExceptionWhenRequestHandlingFails()
         {
             ThrowingJobApiConnection apiConnection = new();
             ExternalRequestJob job = new(apiConnection, new SimulatedGlobalConfig());
 
-            JobExecutionException? exception = Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
+            JobExecutionException? exception = await Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
             Assert.That(exception, Is.Not.Null);
             Assert.That(apiConnection.Queries, Has.Count.GreaterThanOrEqualTo(1));
         }

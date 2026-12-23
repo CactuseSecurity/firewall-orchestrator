@@ -654,7 +654,7 @@ namespace FWO.Test
                     (11, 100, false),
                     (12, 100, true)
                 }));
-                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowSvcObject));
+                Assert.That(apiConnection.Queries, Does.Contain(FlowMutations.updateFlowSvcObjects));
                 Assert.That(apiConnection.UpdatedFlowObjectName, Is.EqualTo("Service B"));
             });
         }

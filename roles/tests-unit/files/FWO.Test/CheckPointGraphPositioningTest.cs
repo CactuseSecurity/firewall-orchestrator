@@ -212,7 +212,7 @@ internal class CheckPointGraphPositioningTest
     }
 
     [Test]
-    public void Strategy_PropagatesCallerCancellation()
+    public async Task Strategy_PropagatesCallerCancellation()
     {
         CheckPointGraphRulePositioningStrategy strategy = new(
             new RecordingGraphReader(Snapshot(false)),
@@ -220,7 +220,7 @@ internal class CheckPointGraphPositioningTest
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() =>
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
             strategy.CalculateAsync(Context(), cancellation.Token));
     }
 

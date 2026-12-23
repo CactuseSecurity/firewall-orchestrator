@@ -16,7 +16,6 @@ using PuppeteerSharp;
 using PuppeteerSharp.Media;
 using PuppeteerSharp.BrowserData;
 using HtmlAgilityPack;
-using System.Runtime.InteropServices;
 using System.Net;
 
 namespace FWO.Report

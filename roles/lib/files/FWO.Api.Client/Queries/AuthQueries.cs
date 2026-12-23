@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using FWO.Logging;
 
 namespace FWO.Api.Client.Queries

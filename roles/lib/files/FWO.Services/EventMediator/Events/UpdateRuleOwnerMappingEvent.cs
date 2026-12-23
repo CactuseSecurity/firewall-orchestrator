@@ -1,7 +1,4 @@
 using FWO.Services.EventMediator.Interfaces;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace FWO.Services.EventMediator.Events
 {

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using FWO.Data;
 using FWO.Data.Middleware;
-using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;

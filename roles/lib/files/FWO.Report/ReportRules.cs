@@ -14,7 +14,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
-using System.Globalization;
 using Rule = FWO.Data.Rule;
 
 namespace FWO.Report

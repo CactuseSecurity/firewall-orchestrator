@@ -1,6 +1,4 @@
 using System.Net;
-using NetTools;
-using FWO.Basics;
 
 namespace FWO.Basics.Comparer
 {

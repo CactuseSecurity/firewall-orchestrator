@@ -150,23 +150,6 @@ header {
     color: var(--fwo-table-head-fg);
 }
 
-/* BlazorTable renders the detail toggle as a black png: shift the image out of view and paint its shape with the theme color */
-.detail-icon-colored img[src$="BlazorTable/images/plus.png"],
-.detail-icon-colored img[src$="BlazorTable/images/minus.png"] {
-    object-position: -100vw;
-    background-color: var(--bs-primary);
-    -webkit-mask: var(--detail-icon) center / contain no-repeat;
-    mask: var(--detail-icon) center / contain no-repeat;
-}
-
-.detail-icon-colored img[src$="BlazorTable/images/plus.png"] {
-    --detail-icon: url("/_content/BlazorTable/images/plus.png");
-}
-
-.detail-icon-colored img[src$="BlazorTable/images/minus.png"] {
-    --detail-icon: url("/_content/BlazorTable/images/minus.png");
-}
-
 .navbar-nav .active {
     font-weight: bold;
     font-style: italic;

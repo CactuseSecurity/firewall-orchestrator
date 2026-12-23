@@ -291,6 +291,8 @@ namespace FWO.Test
         [TestCase(".form-select", "--bs-form-select-bg-img", "var(--fwo-form-select-bg-img)")]
         [TestCase(".bg-blue.navbar-dark", "--bs-navbar-toggler-border-color", "var(--fwo-nav-fg)")]
         [TestCase(".bg-blue.navbar-dark .navbar-toggler-icon", "background-color", "var(--fwo-nav-fg)")]
+        [TestCase(".table img[src*=BlazorTable]", "background-color", "var(--bs-primary)")]
+        [TestCase(".table th img[src*=BlazorTable]:not(.popover img)", "background-color", "var(--fwo-table-head-fg)")]
         public void BakedInStatesFollowTheTheme(string selector, string property, string expected)
         {
             Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True,

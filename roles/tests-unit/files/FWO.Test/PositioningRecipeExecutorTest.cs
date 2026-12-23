@@ -142,6 +142,22 @@ public class PositioningRecipeExecutorTest
         });
     }
 
+    [TestCase(null, null)]
+    [TestCase("   ", null)]
+    [TestCase("Searched for section \"A\".", "Searched for section \"A\".")]
+    public void FailureDetail_IsKeptSeparateFromTheFixedDiagnostic(string? detail, string? expectedDetail)
+    {
+        PositioningBlockFailure<int> withDetail = new(PositioningBlockFailureCategory.ScopeNotFound, "kind", detail);
+        PositioningBlockFailure<int> withoutDetail = new(PositioningBlockFailureCategory.ScopeNotFound, "kind");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(withDetail.Detail, Is.EqualTo(expectedDetail));
+            Assert.That(withDetail.Diagnostic, Is.EqualTo(withoutDetail.Diagnostic));
+            Assert.That(withoutDetail.Detail, Is.Null);
+        });
+    }
+
     [Test]
     public async Task ConcurrentEvaluations_KeepContextAndStateIndependent()
     {

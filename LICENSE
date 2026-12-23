@@ -206,42 +206,79 @@ This project includes the following third-party components. License names use SP
 
 Package/Library | Language | Version | License
 -- | -- | -- | --
-bunit | C# | 1.40.0 | MIT
+AGUI.Abstractions | C# | >=1.0.1 | MIT
+AGUI.Client | C# | >=1.0.1 | MIT
+AGUI.Formatting | C# | >=1.0.1 | MIT
+AngleSharp | C# | >=1.11.3 | MIT
+Anthropic | C# | >=13.25.0 | Apache-2.0
+BlazorTable | C# | >=1.17.0 | MIT
+bunit | C# | >=2.15.2 | MIT
+coverlet.collector | C# | >=10.1.1 | MIT
+DnsClient | C# | >=1.8.0 | Apache-2.0
+Google.GenAI | C# | >=1.28.0 | Apache-2.0
 GraphQL.Client | C# | >=6.1.0 | MIT
 GraphQL.Client.Serializer.Newtonsoft | C# | >=6.1.0 | MIT
 GraphQL.Client.Serializer.SystemTextJson | C# | >=6.1.0 | MIT
 HtmlAgilityPack | C# | >=1.12.2 | MIT
 IPAddressRange | C# | >=6.2.0 | MPL-2.0
-IPNetwork2 | C# | 3.4.832 | BSD 2-Clause "Simplified" License
-MailKit | C# | >=4.13.0 | Apache-2.0
-Microsoft.AspNetCore.Authentication.JwtBearer | C# | >=8.0.15 | Apache-2.0
-Microsoft.AspNetCore.Components | C# | >=8.0.15 | Apache-2.0
-Microsoft.AspNetCore.Components.Authorization | C# | >=8.0.15 | Apache-2.0
-Microsoft.AspNetCore.Http | C# | >=2.3.0 | Apache-2.0
-Microsoft.IdentityModel.Tokens | C# | >=6.7.1 | MIT
+IPNetwork2 | C# | >=5.0.2 | BSD-2-Clause
+MailKit | C# | >=4.13.0 | MIT
+Markdig | C# | >=1.8.0 | BSD-2-Clause
+Microsoft.Agents.AI | C# | >=1.29.0 | MIT
+Microsoft.Agents.AI.Hosting.AGUI.AspNetCore | C# | >=1.26.0-preview.261023.1 | MIT
+Microsoft.AspNetCore.Authentication.JwtBearer | C# | >=8.0.15 | MIT
+Microsoft.AspNetCore.Components | C# | >=8.0.15 | MIT
+Microsoft.AspNetCore.Components.Authorization | C# | >=8.0.15 | MIT
+Microsoft.AspNetCore.Mvc.Testing | C# | >=10.0.16 | MIT
+Microsoft.AspNetCore.OpenApi | C# | >=10.0.16 | MIT
+Microsoft.AspNetCore.TestHost | C# | >=10.0.16 | MIT
+Microsoft.Bcl.Cryptography | C# | >=10.0.16 | MIT
+Microsoft.Extensions.AI | C# | >=11.1.0 | MIT
+Microsoft.Extensions.AI.OpenAI | C# | >=11.1.0 | MIT
+Microsoft.Extensions.Validation | C# | >=10.0.16 | MIT
 Microsoft.IdentityModel.Tokens | C# | >=8.14.0 | MIT
 Microsoft.NET.Test.Sdk | C# | >=17.14.1 | MIT
-Microsoft.Rest.ClientRuntime | C# | >=2.3.24 | MIT
-MimeKit | C# | >=4.13.0 | Apache-2.0
+Microsoft.OpenApi | C# | >=2.13.1 | MIT
+Microsoft.Playwright | C# | >=1.66.1 | MIT
+MimeKit | C# | >=4.13.0 | MIT
+ModelContextProtocol.AspNetCore | C# | >=2.5.0 | Apache-2.0
+ModelContextProtocol.Core | C# | >=2.5.0 | Apache-2.0
+Moq | C# | >=4.21.0 | BSD-3-Clause
 Novell.Directory.Ldap.NETStandard | C# | >=4.0.0 | MIT
-NSubstitute | C# | >=5.3.0 | BSD-2-Clause
+NSubstitute | C# | >=5.3.0 | BSD-3-Clause
 NUnit | C# | >=4.4.0 | MIT
 NUnit3TestAdapter | C# | >=5.1.0 | MIT
+OllamaSharp | C# | >=5.5.7 | MIT
 PuppeteerSharp | C# | >=20.2.2 | MIT
+Quartz | C# | >=4.10.0 | Apache-2.0
 RestSharp | C# | >=112.1.0 | Apache-2.0
 RestSharp.Serializers.NewtonsoftJson | C# | >=112.1.0 | Apache-2.0
-Swashbuckle.AspNetCore | C# | >=8.1.1 | MIT
+Scalar.AspNetCore | C# | >=3.6.0 | MIT
+SonarAnalyzer.CSharp | C# | >=10.38.0.16364 | Sonar Source-Available License v1.0
+SoPro.FancyTable | C# | >=1.8.1 | MIT
 System.IdentityModel.Tokens.Jwt | C# | >=8.14.0 | MIT
-System.Text.Encodings.Web | C# | >=9.0.8 | MIT
+Bootstrap | CSS | >=5.3.9 | MIT
+Bootstrap Icons | CSS | >=1.13.2 | MIT
 Phosphor icons | CSS | >=2.1.0 | [MIT](https://raw.githubusercontent.com/phosphor-icons/homepage/master/LICENSE)
+ansible | python | >=10.7.0 | GPL-3.0-or-later
 cryptography | python | >=40.0 | Apache-2.0 OR BSD-3-Clause
-graphql-core | python | >=3.0 | BSD-3-Clause
+GitPython | python | >=3.2.1 | BSD-3-Clause
+graphql-core | python | >=3.0 | MIT
 jsonpickle | python | >=3.0 | BSD-3-Clause
-netaddr | python | >=1.0 | BSD-2-Clause
-netmiko | python | ? | MIT
-paramiko | python | ? | LGPL-2.1-only
+netaddr | python | >=1.0 | BSD-3-Clause
+pre-commit | python | >=4.6.2 | MIT
+psycopg2-binary | python | >=2.9.13 | LGPL-3.0-or-later with OpenSSL exception
 pydantic | python | >=2.0 | MIT
-PyJWT | python | ? | MIT
+pyright | python | >=1.1.414 | MIT
 pytest | python | >=7.0 | MIT
+pytest-cov | python | >=7.1.0 | MIT
+pytest-mock | python | >=3.17.0 | MIT
+python-ldap | python | >=3.4.8 | Python-style license (python-ldap)
+PyYAML | python | >=6.0.5 | MIT
 requests | python | >=2.0 | Apache-2.0
+ruff | python | >=0.17.6 | MIT
+scrapli | python | >=2026.2.20 | MIT
+scrapli-community | python | >=2025.1.30 | MIT
+tzdata | python | >=2026.6 | Apache-2.0
 urllib3 | python | >=2.0 | MIT
+xmltodict | python | >=1.0.6 | MIT

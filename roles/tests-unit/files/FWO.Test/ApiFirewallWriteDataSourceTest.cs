@@ -42,6 +42,19 @@ namespace FWO.Test
             }
         }
 
+        [Test]
+        public async Task TakesTheNormalizedTicketPrefix()
+        {
+            FirewallWriteContext prefixed = await new ApiFirewallWriteDataSource(Api(), ticketIdPrefix: " FWOT ").LoadContext(Task(WfTaskType.group_delete));
+            FirewallWriteContext plain = await new ApiFirewallWriteDataSource(Api()).LoadContext(Task(WfTaskType.group_delete));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(prefixed.TicketIdPrefix, Is.EqualTo("FWOT"));
+                Assert.That(plain.TicketIdPrefix, Is.Empty);
+            }
+        }
+
         /// <summary>
         /// A group task takes the object type its request task names for the group; other tasks and request tasks without
         /// a type have none, and other tasks do not ask for it.

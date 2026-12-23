@@ -325,8 +325,8 @@
     [Parameter]
     public WfHandler WfHandler { get; set; } = new ();
 
-    // gateways ignored in workflows are not offered; the one already stored in the task stays selectable
-    private List<Device> SelectableDevices => WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices,
+    // gateways ignored in workflows and cluster members are not offered; the one already stored in the task stays selectable
+    private List<Device> SelectableDevices => WfHandler.SelectableGateways(WfHandler.Devices,
         WfHandler.ActImplTask.DeviceId is int deviceId ? [deviceId] : []);
     
     [Parameter]

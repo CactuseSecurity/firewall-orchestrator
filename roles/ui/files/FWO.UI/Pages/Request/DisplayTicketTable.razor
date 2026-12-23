@@ -33,7 +33,12 @@ else
                 </div>
             </Template>
         </Column>
-        <Column TableItem="WfTicket" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
+        <Column TableItem="WfTicket" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true">
+            <CustomIFilters><TicketIdFilter TableItem="WfTicket" /></CustomIFilters>
+            <Template>
+                @userConfig.FormatTicketId(context.Id)
+            </Template>
+        </Column>
         @if (PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel))
         {
             <Column TableItem="WfTicket" Title="@userConfig.ReqPreWorkflowTicketReferenceLabel" Field="@(x => x.PreWorkflowTicketReference)" Sortable="true" Filterable="true">

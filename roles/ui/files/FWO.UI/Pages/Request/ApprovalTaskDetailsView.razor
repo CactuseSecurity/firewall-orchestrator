@@ -11,6 +11,10 @@
 
 <PopUp Title="@ApprovalTaskViewTitle" Show="@Display" Size="PopupSize.FullScreen" OnClose="ClosePopup">
     <Body>
+        @if (Display)
+        {
+            <ZoneMatrixHintAlert TaskGroups="GetTaskGroups()" />
+        }
         @if (Display && ListView)
         {
             List<List<WfReqTask>> listTaskGroups = GetTaskGroups().ToList();

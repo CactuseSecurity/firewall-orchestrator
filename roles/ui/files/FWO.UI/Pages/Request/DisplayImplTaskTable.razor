@@ -132,7 +132,7 @@
                 {
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("ticket_id"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="false" >
                         <Template>
-                            @(implTask.TicketId != 0 ? implTask.TicketId : "")
+                            @userConfig.FormatTicketId(implTask.TicketId)
                         </Template>
                     </Column>
                     <Column Context="implTask" TableItem="WfImplTask" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.TicketId)" Sortable="true" Filterable="false" >

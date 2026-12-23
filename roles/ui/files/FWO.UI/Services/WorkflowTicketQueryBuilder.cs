@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data.Workflow;
 using System.Globalization;
 
@@ -62,9 +63,10 @@ namespace FWO.Ui.Services
         /// <param name="taskTypes">Task types selected in the page dropdown.</param>
         /// <param name="stateIds">State ids selected in the page dropdown (all states if nothing is selected).</param>
         /// <param name="stateNames">Names of all states, used to resolve the state column filter.</param>
+        /// <param name="ticketIdPrefix">The configured ticket prefix; the id filter accepts ids with and without it.</param>
         /// <returns>The where, order_by, limit and offset variables. Limit is the page size plus one to detect a next page.</returns>
         public static WorkflowTicketQuery Build(FancyItemsRequest request, IReadOnlyCollection<WfTaskType> taskTypes,
-            IReadOnlyCollection<int> stateIds, IReadOnlyDictionary<int, string> stateNames)
+            IReadOnlyCollection<int> stateIds, IReadOnlyDictionary<int, string> stateNames, string? ticketIdPrefix = null)
         {
             List<object> conditions =
             [
@@ -74,7 +76,7 @@ namespace FWO.Ui.Services
 
             foreach (FancyColumnFilter filter in request.ColumnFilters)
             {
-                Dictionary<string, object>? filterCondition = FilterCondition(filter, stateNames);
+                Dictionary<string, object>? filterCondition = FilterCondition(filter, stateNames, ticketIdPrefix);
                 if (filterCondition != null)
                 {
                     conditions.Add(filterCondition);
@@ -112,14 +114,15 @@ namespace FWO.Ui.Services
             return request.SortColumnKey == "id" ? [order] : [order, kDefaultOrder];
         }
 
-        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, IReadOnlyDictionary<int, string> stateNames)
+        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, IReadOnlyDictionary<int, string> stateNames,
+            string? ticketIdPrefix)
         {
             FancyColumnFilterOperator positiveOperator = PositiveOperator(filter.Operator);
             string value = filter.Value?.Trim() ?? "";
             Dictionary<string, object>? positiveCondition = filter.Key switch
             {
                 "state" => StateCondition(MatchingStateIds(positiveOperator, value, stateNames)),
-                "id" => IdFilterCondition(positiveOperator, value),
+                "id" => IdFilterCondition(positiveOperator, value, ticketIdPrefix),
                 "requester" => RequesterCondition(TextComparison(positiveOperator, value)),
                 "name" => NameCondition(positiveOperator, value),
                 "start_time" => DateCondition(kStartFields, positiveOperator, value, filter.ValueTo),
@@ -192,16 +195,18 @@ namespace FWO.Ui.Services
 
         /// <summary>
         /// The id filter only compares for equality, so the id column offers "equals" and "does not equal" only.
-        /// Other operators are ignored like by the table itself instead of being reinterpreted; non-numeric input matches no ticket.
+        /// Other operators are ignored like by the table itself instead of being reinterpreted; the id is accepted with and
+        /// without the ticket prefix, other input matches no ticket.
         /// </summary>
-        private static Dictionary<string, object>? IdFilterCondition(FancyColumnFilterOperator positiveOperator, string value)
+        private static Dictionary<string, object>? IdFilterCondition(FancyColumnFilterOperator positiveOperator, string value,
+            string? ticketIdPrefix)
         {
             if (positiveOperator != FancyColumnFilterOperator.Equals)
             {
                 return null;
             }
 
-            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ? IdCondition(id) : kNoMatchCondition;
+            return TicketIdFormat.TryParse(value, ticketIdPrefix, out long id) ? IdCondition(id) : kNoMatchCondition;
         }
 
         private static Dictionary<string, object> StateCondition(IReadOnlyCollection<int> stateIds)

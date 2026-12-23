@@ -28,7 +28,7 @@
             {
                 <div class="form-group row">
                     <div class="col-sm-2">@(userConfig.GetText("ticket_id")): </div>
-                    <div class="col-sm-10">@(ActTicketId)</div>
+                    <div class="col-sm-10">@(userConfig.FormatTicketId(ActTicketId))</div>
                 </div>
             }
             @if (TaskList.Count == 0)
@@ -510,7 +510,7 @@
                     ChangeType = ModellingTypes.ChangeType.InitRequests,
                     ObjectType = ModellingTypes.ModObjectType.CommunicationProfile,
                     ObjectId = 0,
-                    Text = $"Initialized Rollout Requests (Ticket {intTicket.Id})",
+                    Text = $"Initialized Rollout Requests (Ticket {userConfig.FormatTicketId(intTicket.Id)})",
                     ApiConnection = apiConnection,
                     UserConfig = userConfig,
                     ApplicationId = intTicket.Tasks.FirstOrDefault()?.Owners.FirstOrDefault()?.Owner.Id,

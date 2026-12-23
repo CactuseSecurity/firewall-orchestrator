@@ -24,6 +24,24 @@ namespace FWO.Test
         }
 
         [Test]
+        public void TicketId_IsShownWithTheTicketPrefixOfTheFormat()
+        {
+            WfTicket ticket = CreateTicket();
+            NotificationPlaceholderResolver.WorkflowPlaceholderFormat format = new(TicketIdPrefix: "FWOT");
+
+            string text = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(kTemplate, ticket, null, format: format,
+                triggeringObject: ticket.Tasks[1]);
+            string html = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders("@@TICKET_ID@@", ticket, null, isHtmlBody: true,
+                format: new(TicketIdPrefix: "<b>"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(text, Is.EqualTo("T=FWOT7|TT=Firewall change|R=102|RT=Open port 443|I=|IT="), "only the ticket id gets the prefix");
+                Assert.That(html, Is.EqualTo("b7"), "a prefix keeps only letters, digits, - and _");
+            });
+        }
+
+        [Test]
         public void RequestTaskAction_FillsTicketAndRequestTask()
         {
             WfTicket ticket = CreateTicket();

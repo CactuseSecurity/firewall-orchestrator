@@ -138,6 +138,79 @@ public class CheckPointStructuralBlocksTest
     }
 
     [Test]
+    public async Task SectionScopeFailure_NamesSearchedSectionAndLayer()
+    {
+        CheckPointPositioningContext context = Context(Snapshot(
+            [StructuralRulebase(1, "layer-1", "Network"), StructuralRulebase(2, "section-1", "Duplicate"),
+                StructuralRulebase(3, "section-2", "Duplicate")],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true), SectionLink(1, 2), SectionLink(2, 3)]));
+
+        PositioningBlockFailure<CheckPointBlockValue> ambiguous = (PositioningBlockFailure<CheckPointBlockValue>)
+            await Execute(new CheckPointSectionScopeBlock(
+                InitialLayer(), CheckPointSectionSelector.ByExactName("Duplicate")), context);
+        PositioningBlockFailure<CheckPointBlockValue> missing = (PositioningBlockFailure<CheckPointBlockValue>)
+            await Execute(new CheckPointSectionScopeBlock(
+                InitialLayer(), CheckPointSectionSelector.ByNormalizedName(" [dmz] < [lan] ")), context);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ambiguous.Detail, Is.EqualTo(
+                "Searched for section \"Duplicate\" (ExactName) in layer \"Network\" with 2 sections."));
+            Assert.That(missing.Detail, Is.EqualTo(
+                "Searched for section \"[DMZ] < [LAN]\" (NormalizedName) in layer \"Network\" with 2 sections."));
+            Assert.That(missing.Diagnostic, Does.Not.Contain("DMZ"));
+        });
+    }
+
+    [Test]
+    public async Task SectionScopeFailure_ShowsInvisibleCharactersAndShortensLongNames()
+    {
+        string longName = new('x', 130);
+        CheckPointPositioningContext context = Context(Snapshot(
+            [StructuralRulebase(1, "layer-1", longName), StructuralRulebase(2, "section-1", "Other")],
+            [Link(null, null, 1, RulebaseLinkTypes.Ordered, isInitial: true), SectionLink(1, 2)]));
+
+        PositioningBlockFailure<CheckPointBlockValue> failure = (PositioningBlockFailure<CheckPointBlockValue>)
+            await Execute(new CheckPointSectionScopeBlock(
+                InitialLayer(), CheckPointSectionSelector.ByExactName("A\u00A0B   C\n\"D\"")), context);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.Detail, Does.Contain(
+                "section \"A\\u00A0B \\u0020 C\\u000A\\\"D\\\"\" (ExactName)"));
+            Assert.That(failure.Detail, Does.Contain($"layer \"{new string('x', 120)}...\" with 1 sections."));
+        });
+    }
+
+    // the shortened text has at most 120 characters and never ends within an escape sequence
+    [TestCase('\u200B', 0, 20, "\\u200B", 20, false)]
+    [TestCase('\u200B', 0, 21, "\\u200B", 20, true)]
+    [TestCase('\u200B', 1, 20, "\\u200B", 19, true)]
+    [TestCase('"', 0, 60, "\\\"", 60, false)]
+    [TestCase('"', 1, 60, "\\\"", 59, true)]
+    [TestCase('\\', 1, 60, "\\\\", 59, true)]
+    public async Task SectionScopeFailure_ShortensEscapedNamesAtACompleteEscapeSequence(
+        char escapedCharacter,
+        int plainCharacters,
+        int escapedCharacters,
+        string escapeSequence,
+        int expectedSequences,
+        bool isShortened)
+    {
+        string plainText = new('x', plainCharacters);
+        string sectionName = plainText + new string(escapedCharacter, escapedCharacters);
+        string expectedName = plainText + string.Concat(Enumerable.Repeat(escapeSequence, expectedSequences)) +
+            (isShortened ? "..." : "");
+
+        PositioningBlockFailure<CheckPointBlockValue> failure = (PositioningBlockFailure<CheckPointBlockValue>)
+            await Execute(new CheckPointSectionScopeBlock(
+                InitialLayer(), CheckPointSectionSelector.ByUid(sectionName)), StandardContext());
+
+        Assert.That(failure.Detail, Is.EqualTo(
+            $"Searched for section \"{expectedName}\" (Uid) in layer \"Network\" with 1 sections."));
+    }
+
+    [Test]
     public async Task ParentFailure_PropagatesWithoutEvaluatingSection()
     {
         CheckPointSectionScopeBlock block = new(

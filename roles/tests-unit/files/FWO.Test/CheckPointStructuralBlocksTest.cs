@@ -182,6 +182,34 @@ public class CheckPointStructuralBlocksTest
         });
     }
 
+    // the shortened text has at most 120 characters and never ends within an escape sequence
+    [TestCase('\u200B', 0, 20, "\\u200B", 20, false)]
+    [TestCase('\u200B', 0, 21, "\\u200B", 20, true)]
+    [TestCase('\u200B', 1, 20, "\\u200B", 19, true)]
+    [TestCase('"', 0, 60, "\\\"", 60, false)]
+    [TestCase('"', 1, 60, "\\\"", 59, true)]
+    [TestCase('\\', 1, 60, "\\\\", 59, true)]
+    public async Task SectionScopeFailure_ShortensEscapedNamesAtACompleteEscapeSequence(
+        char escapedCharacter,
+        int plainCharacters,
+        int escapedCharacters,
+        string escapeSequence,
+        int expectedSequences,
+        bool isShortened)
+    {
+        string plainText = new('x', plainCharacters);
+        string sectionName = plainText + new string(escapedCharacter, escapedCharacters);
+        string expectedName = plainText + string.Concat(Enumerable.Repeat(escapeSequence, expectedSequences)) +
+            (isShortened ? "..." : "");
+
+        PositioningBlockFailure<CheckPointBlockValue> failure = (PositioningBlockFailure<CheckPointBlockValue>)
+            await Execute(new CheckPointSectionScopeBlock(
+                InitialLayer(), CheckPointSectionSelector.ByUid(sectionName)), StandardContext());
+
+        Assert.That(failure.Detail, Is.EqualTo(
+            $"Searched for section \"{expectedName}\" (Uid) in layer \"Network\" with 1 sections."));
+    }
+
     [Test]
     public async Task ParentFailure_PropagatesWithoutEvaluatingSection()
     {

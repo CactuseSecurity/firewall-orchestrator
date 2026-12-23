@@ -615,6 +615,34 @@ internal class CheckPointRulePositioningStrategyTest
         });
     }
 
+    [TestCase(' ')]
+    [TestCase('\n')]
+    [TestCase('\u00A0')]
+    [TestCase('"')]
+    [TestCase('\\')]
+    public async Task CalculateAsync_KeepsLayerAndSectionCountForHeavilyEscapedNames(char escapedCharacter)
+    {
+        string longName = "A" + new string(escapedCharacter, 110) + "B";
+        StrategyFixture fixture = new()
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-default", longName)
+        };
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(
+            new CheckPointSectionScopeBlock(
+                new CheckPointLayerScopeBlock(CheckPointLayerSelector.InitialLayer()),
+                CheckPointSectionSelector.ByNormalizedName(longName)));
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Has.Length.LessThanOrEqualTo(512));
+            Assert.That(failure.TechnicalDiagnostic, Does.Match(
+                "Searched for section \"A.+\\.\\.\\.\" \\(NormalizedName\\) in layer \"A.+\\.\\.\\.\" with 0 sections\\.$"));
+        });
+    }
+
     [TestCase(PositioningBlockFailureCategory.InvalidRecipe, RulePositioningFailureCategory.ConfigurationInvalid)]
     [TestCase(PositioningBlockFailureCategory.InvalidSnapshot, RulePositioningFailureCategory.CalculationFailed)]
     [TestCase(PositioningBlockFailureCategory.ScopeNotFound, RulePositioningFailureCategory.CalculationFailed)]
@@ -1015,14 +1043,15 @@ internal class CheckPointRulePositioningStrategyTest
             new RulePositioningConfiguration(kCriterionId, false, "Internet"));
     }
 
-    private static RulebaseGraphSnapshot Snapshot(int managementId, int gatewayId, string layerUid)
+    private static RulebaseGraphSnapshot Snapshot(
+        int managementId, int gatewayId, string layerUid, string layerName = "Layer")
     {
         Rulebase layer = new()
         {
             Id = gatewayId + 1000,
             MgmtId = managementId,
             Uid = layerUid,
-            Name = "Layer",
+            Name = layerName,
             Rules = []
         };
         RulebaseLink initial = new()

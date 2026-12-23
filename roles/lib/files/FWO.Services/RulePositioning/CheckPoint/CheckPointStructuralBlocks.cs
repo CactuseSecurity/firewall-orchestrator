@@ -766,7 +766,13 @@ internal static class CheckPointBlockRoles
 /// <summary>Shared validation and failure construction for Check Point blocks.</summary>
 internal static class CheckPointBlockValidation
 {
+    /// <summary>
+    /// Maximum escaped length of one name. Two names and the fixed text of a detail have to fit into the bounded
+    /// technical diagnostic (<see cref="RulePositioningFailure.TechnicalDiagnostic"/>).
+    /// </summary>
     private const int kMaxLoggedNameLength = 120;
+    private const int kUnicodeEscapeLength = 6;
+    private const int kCharacterEscapeLength = 2;
 
     /// <summary>
     /// Verifies snapshot identity and the Phase 1 calculation inputs used by every block.
@@ -833,13 +839,38 @@ internal static class CheckPointBlockValidation
 
     /// <summary>
     /// Quotes a policy name for the log, so that invisible characters (e.g. a non-breaking space) and repeated spaces,
-    /// which make a name differ from the expected one, are visible. Long names are shortened.
+    /// which make a name differ from the expected one, are visible. Names with a long escaped text are shortened.
     /// </summary>
     internal static string LogName(string? name)
     {
-        string value = name ?? "";
-        string shortened = value.Length <= kMaxLoggedNameLength ? value : value[..kMaxLoggedNameLength] + "...";
         // the technical log collapses repeated spaces, so all but the first are escaped
-        return Log.Quote(shortened).Replace("  ", @" \u0020", StringComparison.Ordinal);
+        string quoted = Log.Quote(name).Replace("  ", @" \u0020", StringComparison.Ordinal);
+        string escaped = quoted[1..^1];
+        return escaped.Length <= kMaxLoggedNameLength ? quoted : $"\"{ShortenEscaped(escaped)}...\"";
+    }
+
+    /// <summary>
+    /// Cuts an escaped text that exceeds the maximum length after its last escape sequence or character that still fits.
+    /// </summary>
+    private static string ShortenEscaped(string escaped)
+    {
+        int end = 0;
+        int next = 0;
+        while (next <= kMaxLoggedNameLength)
+        {
+            end = next;
+            next += EscapedCharacterLength(escaped, end);
+        }
+        return escaped[..end];
+    }
+
+    /// <summary>Gets the length of the escape sequence or plain character that starts at the index.</summary>
+    private static int EscapedCharacterLength(string escaped, int index)
+    {
+        if (escaped[index] != '\\')
+        {
+            return 1;
+        }
+        return escaped[index + 1] == 'u' ? kUnicodeEscapeLength : kCharacterEscapeLength;
     }
 }

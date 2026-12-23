@@ -40,7 +40,8 @@
 							</li>
 						</ExecutionModeAuthorizeView>
 					}
-					@if (availableModules.Contains(Module.Workflow))
+					@* without a workflow page the link would lead to the start page, so it is only shown with one *@
+					@if (availableModules.Contains(Module.Workflow) && !string.IsNullOrEmpty(firstWorkflowPage))
 					{
 						<ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")">
 							<li class="nav-item px-2">
@@ -151,7 +152,8 @@
     string NavPaddingCollapseClass => (collapseNavMenu ? "" : " px-3 py-1");
 
     string firstWorkflowPage = "";
-    private readonly StateMatrix stateMatrix = new();
+    private StateMatrix stateMatrix = new();
+    private Task? stateMatrixLoading;
     private static readonly string kReportSectionPath = GetSectionPath(PageName.ReportGeneration);
     private static readonly string kCertificationSectionPath = GetSectionPath(PageName.Certification);
     private static readonly string kModellingSectionPath = GetSectionPath(PageName.Modelling);
@@ -171,30 +173,12 @@
             availableModules = string.IsNullOrEmpty(userConfig.AvailableModules) ? [.. Enum.GetValues(typeof(Module)).Cast<Module>()]
                 : JsonSerializer.Deserialize<List<Module>>(userConfig.AvailableModules) ?? throw new JsonException("Config data could not be parsed.");
 
-            if (RequiresWorkflowStateInitialization())
-            {
-                if (authenticationStateTask == null)
-                {
-                    await stateMatrix.Init(WorkflowPhases.request, apiConnection);
-                }
-                else
-                {
-                    await apiConnection.RunWithWorkflowRole(authenticationStateTask.Result.User,
-                        async () => await stateMatrix.Init(WorkflowPhases.request, apiConnection));
-                }
-
-                if (disposed)
-                {
-                    return;
-                }
-
-                ConfigureFirstWorkflowPage();
-            }
-
+            await LoadWorkflowStateMatrixIfRequired();
             if (disposed)
             {
                 return;
             }
+            ConfigureFirstWorkflowPage();
         }
         catch (ObjectDisposedException)
         {
@@ -217,7 +201,7 @@
             return;
         }
 
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
             if (disposed)
             {
@@ -226,16 +210,94 @@
 
             displayedExecutionMode = executionMode;
             firstWorkflowPage = "";
-            if (stateMatrix.PhaseActive.Count > 0)
+            // a user with admin and other roles may start in a mode without workflow roles, so the state matrix
+            // is only loaded when a mode with workflow roles is selected
+            if (!await TryLoadWorkflowStateMatrix())
             {
-                ConfigureFirstWorkflowPage();
+                return;
             }
+            ConfigureFirstWorkflowPage();
             StateHasChanged();
         });
     }
 
+    /// <summary>
+    /// Loads the state matrix if required and shows a failure in the UI.
+    /// </summary>
+    /// <returns>False if the component was disposed in the meantime, true otherwise.</returns>
+    private async Task<bool> TryLoadWorkflowStateMatrix()
+    {
+        try
+        {
+            await LoadWorkflowStateMatrixIfRequired();
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            if (!disposed)
+            {
+                DisplayMessageInUi(exception, GetTextOrDefault("init_environment"), "", true);
+            }
+        }
+        return !disposed;
+    }
+
+    /// <summary>
+    /// Loads the state matrix of the request phase once, if the displayed execution mode has a workflow role. A load that
+    /// is still running, e.g. of the first rendering when the mode changes, is awaited instead of starting a second one;
+    /// a failed load is tried again at the next mode change.
+    /// </summary>
+    private async Task LoadWorkflowStateMatrixIfRequired()
+    {
+        if (!RequiresWorkflowStateInitialization())
+        {
+            return;
+        }
+        Task loading = stateMatrixLoading ??= LoadWorkflowStateMatrix();
+        try
+        {
+            await loading;
+        }
+        catch
+        {
+            // only the caller of the failed load forgets it, not a newer load started meanwhile
+            if (ReferenceEquals(stateMatrixLoading, loading))
+            {
+                stateMatrixLoading = null;
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Loads the state matrix of the request phase into a new instance, which replaces the displayed one only when it is
+    /// complete, so that a failed load leaves no partly filled matrix behind.
+    /// </summary>
+    private async Task LoadWorkflowStateMatrix()
+    {
+        StateMatrix loadedMatrix = new();
+        if (authenticationStateTask == null)
+        {
+            await loadedMatrix.Init(WorkflowPhases.request, apiConnection);
+        }
+        else
+        {
+            await apiConnection.RunWithWorkflowRole(authenticationStateTask.Result.User,
+                async () => await loadedMatrix.Init(WorkflowPhases.request, apiConnection));
+        }
+        stateMatrix = loadedMatrix;
+    }
+
+    /// <summary>
+    /// Selects the page the workflow link leads to: the ticket overview for admins and auditors, which needs no state
+    /// matrix, otherwise the first active phase the user has a role for; none if there is no such phase.
+    /// </summary>
     private void ConfigureFirstWorkflowPage()
     {
+        firstWorkflowPage = "";
         if (CanUseAnyRole(Roles.Admin, Roles.Auditor))
         {
             firstWorkflowPage = "/request/ticketsoverview";

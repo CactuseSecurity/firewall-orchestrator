@@ -22,7 +22,6 @@ namespace FWO.Api.Client.Queries
         public static readonly string subscribeWhileSetActionConfigChanges;
         public static readonly string subscribeRulePositioningConfigChanges;
         public static readonly string subscribeDailyCheckConfigChanges;
-        public static readonly string subscribeFlowRequestConfigChanges;
         public static readonly string subscribeImportAppDataConfigChanges;
         public static readonly string subscribeImportLogDataConfigChanges;
         public static readonly string subscribeImportRuleHitsConfigChanges;
@@ -58,7 +57,6 @@ namespace FWO.Api.Client.Queries
                 subscribeWhileSetActionConfigChanges = GetQueryText("config/subscribeWhileSetActionConfigChanges.graphql");
                 subscribeRulePositioningConfigChanges = GetQueryText("config/subscribeRulePositioningConfigChanges.graphql");
                 subscribeDailyCheckConfigChanges = GetQueryText("config/subscribeDailyCheckConfigChanges.graphql");
-                subscribeFlowRequestConfigChanges = GetQueryText("config/subscribeFlowRequestConfigChanges.graphql");
                 subscribeImportAppDataConfigChanges = GetQueryText("config/subscribeImportAppDataConfigChanges.graphql");
                 subscribeImportLogDataConfigChanges = GetQueryText("config/subscribeImportLogDataConfigChanges.graphql");
                 subscribeImportRuleHitsConfigChanges = GetQueryText("config/subscribeImportRuleHitsConfigChanges.graphql");

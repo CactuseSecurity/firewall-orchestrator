@@ -12,13 +12,14 @@ namespace FWO.Services.Workflow
     public partial class WfDbAccess
     {
         /// <summary>
-        /// Creates an implementation task and persists its nested implementation elements.
+        /// Creates an implementation task together with its implementation elements in one mutation, so that the database
+        /// stores either all of them or nothing.
         /// </summary>
         /// <param name="impltask">Implementation task to create.</param>
         /// <param name="creatingReqTask">Request task whose creation path produced the implementation task.</param>
         /// <param name="previousTicket">Already loaded stored ticket, so callers creating one task per
         /// device do not read the full ticket graph once per device.</param>
-        /// <returns>Id of the created implementation task, or 0 when the insert failed.</returns>
+        /// <returns>Id of the created implementation task, or 0 when the insert of the task or of an element failed.</returns>
         public async Task<long> AddImplTaskToDb(WfImplTask impltask, WfReqTask creatingReqTask, WfTicket? previousTicket = null)
         {
             long returnId = 0;
@@ -36,11 +37,7 @@ namespace FWO.Services.Workflow
                     int newStateId = impltask.StateId;
                     returnId = returnIds[0].NewIdLong;
                     impltask.Id = returnId;
-                    foreach (var element in impltask.ImplElements)
-                    {
-                        element.ImplTaskId = returnId;
-                        element.Id = await AddImplElementToDb(element);
-                    }
+                    SetCreatedElementIds(impltask, returnIds[0].NestedIds);
                     foreach (var comment in impltask.Comments)
                     {
                         comment.Comment.Id = await AddCommentToDb(comment.Comment);
@@ -226,7 +223,59 @@ namespace FWO.Services.Workflow
         {
             Dictionary<string, object?> variables = BuildImplTaskUpdateVariables(impltask);
             variables["taskType"] = impltask.TaskType;
+            variables["elements"] = impltask.ImplElements.Select(BuildNestedImplElement).ToList();
             return variables;
+        }
+
+        /// <summary>
+        /// Builds the row of an implementation element inserted together with its task; the database sets the task id.
+        /// </summary>
+        /// <param name="element">Implementation element to insert.</param>
+        private static Dictionary<string, object?> BuildNestedImplElement(WfImplElement element)
+        {
+            Dictionary<string, object?> variables = BuildImplElementVariables(element);
+            return new Dictionary<string, object?>
+            {
+                ["implementation_action"] = variables["implementationAction"],
+                ["ip"] = variables["ip"],
+                ["ip_end"] = variables["ipEnd"],
+                ["port"] = variables["port"],
+                ["port_end"] = variables["portEnd"],
+                ["ip_proto_id"] = variables["proto"],
+                ["network_object_id"] = variables["networkObjId"],
+                ["service_id"] = variables["serviceId"],
+                ["field"] = variables["field"],
+                ["user_id"] = variables["userId"],
+                ["original_nat_id"] = variables["originalNatId"],
+                ["rule_uid"] = variables["ruleUid"],
+                ["group_name"] = variables["groupName"],
+                ["name"] = variables["name"],
+                ["start_time"] = variables["startTime"],
+                ["end_time"] = variables["endTime"],
+                ["time_obj_id"] = variables["timeObjId"],
+                ["object_task_id"] = variables["objectTaskId"]
+            };
+        }
+
+        /// <summary>
+        /// Takes the ids of the elements stored together with a new implementation task over.
+        /// </summary>
+        /// <param name="impltask">Created implementation task with its id.</param>
+        /// <param name="elementIds">Ids of the stored elements in insert order.</param>
+        private static void SetCreatedElementIds(WfImplTask impltask, List<ReturnId>? elementIds)
+        {
+            int returnedCount = elementIds?.Count ?? 0;
+            if (returnedCount != impltask.ImplElements.Count)
+            {
+                Log.WriteWarning("Add implementation task",
+                    $"Implementation task {impltask.Id} was stored with {impltask.ImplElements.Count} elements, but {returnedCount} element ids were returned.");
+            }
+            for (int index = 0; index < impltask.ImplElements.Count; index++)
+            {
+                WfImplElement element = impltask.ImplElements[index];
+                element.ImplTaskId = impltask.Id;
+                element.Id = index < returnedCount ? elementIds![index].NewIdLong : 0;
+            }
         }
 
         private static Dictionary<string, object?> BuildImplTaskUpdateVariables(WfImplTask impltask)

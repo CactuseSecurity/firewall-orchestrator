@@ -197,7 +197,7 @@ internal class UiApprovalTaskDetailsRenderingTest : UiSharedEditorTestBase
 
         UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
         Assert.That(cut.Markup, Does.Contain(
-            $"Ticket: Remote administration (Id: 353, State: Approval, {userConfig.GetText("requester")}: alice)"));
+            $"Ticket: Remote administration (Id: FWOT353, State: Approval, {userConfig.GetText("requester")}: alice)"));
     }
 
     [Test]

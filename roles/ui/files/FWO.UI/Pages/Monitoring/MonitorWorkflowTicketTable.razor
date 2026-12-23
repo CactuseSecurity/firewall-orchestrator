@@ -207,7 +207,7 @@
                 Filterable = kDisplayColumn.Filterable,
                 CellTemplate = ActionsCellTemplate
             },
-            CreateColumn("id", userConfig.GetText("id"), row => row.Id.ToString(), kIdColumn, row => row.Id),
+            CreateColumn("id", userConfig.GetText("id"), DisplayId, kIdColumn, row => row.Id),
             CreateColumn("type", userConfig.GetText("type"), row => GetKindText(row.Kind), kDisplayColumn),
             CreateColumn("name", userConfig.GetText("name"), row => row.Name, kNameColumn),
             CreateColumn("tasks", userConfig.GetText("tasks"), row => row.TaskCount?.ToString() ?? "", kDisplayColumn, row => row.TaskCount),
@@ -223,6 +223,12 @@
     /// by the displayed value, unless a separate sort value selector is given. An optional cell template replaces the displayed value.
     /// Date columns return the date itself, as the date filter compares the value and not its text.
     /// </summary>
+    /// <summary>Returns the id of a row: tickets with the ticket prefix, tasks and approvals with their plain number.</summary>
+    private string DisplayId(WorkflowTreeRow row)
+    {
+        return row.Kind == WorkflowTreeRowKind.Ticket ? userConfig.FormatTicketId(row.Id) : row.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static FancyColumn<WorkflowTreeRow> CreateColumn(string key, string title, Func<WorkflowTreeRow, object?> valueSelector,
         ColumnBehavior behavior, Func<WorkflowTreeRow, IComparable?>? sortValueSelector = null, RenderFragment<WorkflowTreeRow>? cellTemplate = null)
     {

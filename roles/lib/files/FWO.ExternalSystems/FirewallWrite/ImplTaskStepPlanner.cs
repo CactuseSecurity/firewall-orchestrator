@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using System.Globalization;
@@ -86,7 +87,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetRequiredText(FirewallWritePlaceholders.ResourceGroup, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.SubscriptionId, context.Management.CloudSubscriptionId,
                     "the management has no cloud subscription id", FirewallWriteErrorKind.Configuration)
-                .SetText(FirewallWritePlaceholders.TicketId, implTask.TicketId.ToString(CultureInfo.InvariantCulture))
+                .SetText(FirewallWritePlaceholders.TicketId, TicketIdFormat.Format(implTask.TicketId, context.TicketIdPrefix))
                 .SetText(FirewallWritePlaceholders.TaskId, implTask.Id.ToString(CultureInfo.InvariantCulture))
                 .SetText(FirewallWritePlaceholders.TaskNumber, implTask.TaskNumber.ToString(CultureInfo.InvariantCulture))
                 .SetJson(FirewallWritePlaceholders.RulePosition, effectivePlacement.ToJson());

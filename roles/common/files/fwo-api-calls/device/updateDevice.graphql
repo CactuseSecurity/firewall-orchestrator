@@ -10,6 +10,7 @@ mutation updateDevice(
   $globalRulebase: String
   $package: String
   $comment: String
+  $clusterDeviceId: Int
 ) {
   update_device_by_pk(
     pk_columns: { dev_id: $id }
@@ -24,6 +25,7 @@ mutation updateDevice(
       do_not_import: $importDisabled
       hide_in_gui: $hideInUi
       dev_comment: $comment
+      cluster_dev_id: $clusterDeviceId
     }
   ) {
     updatedId: dev_id

@@ -192,9 +192,9 @@ namespace FWO.Test
             WfTicket ticket = new() { Id = 7, CreationDate = new DateTime(2026, 6, 30, 22, 30, 0, DateTimeKind.Utc) };
             TimeZoneInfo berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
-            string inBerlin = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, ticket, null, zone: berlin);
+            string inBerlin = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, ticket, null, format: new(berlin));
             string inUtc = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, ticket, null);
-            string withoutDate = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, new WfTicket(), null, zone: berlin);
+            string withoutDate = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(REQUESTDATE, new WfTicket(), null, format: new(berlin));
 
             Assert.Multiple(() =>
             {

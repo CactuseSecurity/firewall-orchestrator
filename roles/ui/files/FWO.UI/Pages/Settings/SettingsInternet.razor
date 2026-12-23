@@ -176,7 +176,7 @@ else
         {
             if (configData != null)
             {
-                await globalConfig.WriteToDatabase(configData, ApiConnection);
+                await globalConfig.WriteToDatabase(configData, ApiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else

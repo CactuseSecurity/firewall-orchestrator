@@ -99,6 +99,8 @@
         try
         {
             await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.disablePolicy, new{ id = SelectedPolicy.Id });
+            Log.WriteAudit("Compliance Policy Settings", $"Disabled policy {SelectedPolicy.Name} (id={SelectedPolicy.Id})",
+                userConfig.User.Name, userConfig.User.Dn);
             policies.Remove(SelectedPolicy);
             SelectedPolicy = new();
             DeleteMode = false;

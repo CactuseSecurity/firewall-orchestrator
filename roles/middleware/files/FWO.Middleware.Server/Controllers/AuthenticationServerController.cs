@@ -19,6 +19,9 @@ namespace FWO.Middleware.Server.Controllers
     [ApiController]
     public class AuthenticationServerController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly List<Ldap> ldaps;
         private readonly ApiConnection apiConnection;
         private const string kNamespaceErrorKey = "searchpathForUsers";
@@ -138,7 +141,7 @@ namespace FWO.Middleware.Server.Controllers
             {
                 ldapId = returnIds[0].NewId;
                 ldaps.Add(new Ldap(new LdapGetUpdateParameters(ldapData, ldapId) { }));
-                Log.WriteAudit("AddLdap", $"LDAP server(s) {LdapConnectionBase.FormatHosts(ldapData.Addresses, ldapData.Port)} successfully added");
+                Log.WriteAudit("AddLdap", $"LDAP server(s) {LdapConnectionBase.FormatHosts(ldapData.Addresses, ldapData.Port)} successfully added", Caller.Name, Caller.Dn);
             }
 
             // Return status and result
@@ -191,7 +194,7 @@ namespace FWO.Middleware.Server.Controllers
             if (ldapId == ldapData.Id)
             {
                 ldaps[ldaps.FindIndex(x => x.Id == ldapId)] = new Ldap(ldapData);
-                Log.WriteAudit("UpdateLdap", $"LDAP server(s) {LdapConnectionBase.FormatHosts(ldapData.Addresses, ldapData.Port)} successfully updated");
+                Log.WriteAudit("UpdateLdap", $"LDAP server(s) {LdapConnectionBase.FormatHosts(ldapData.Addresses, ldapData.Port)} successfully updated", Caller.Name, Caller.Dn);
             }
 
             // Return status and result
@@ -302,7 +305,7 @@ namespace FWO.Middleware.Server.Controllers
             if (delId == ldapData.Id)
             {
                 ldaps.RemoveAll(x => x.Id == delId);
-                Log.WriteAudit("DeleteLdap", $"LDAP server {ldapData.Id} successfully deleted");
+                Log.WriteAudit("DeleteLdap", $"LDAP server {ldapData.Id} successfully deleted", Caller.Name, Caller.Dn);
             }
 
             // Return status and result

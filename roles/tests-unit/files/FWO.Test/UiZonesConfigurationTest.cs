@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NetTools;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -271,6 +272,41 @@ namespace FWO.Test
         {
             MethodInfo method = typeof(ZonesConfiguration).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)!;
             await (Task)method.Invoke(component, null)!;
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ZoneChangesAreAuditedWithTheUser()
+        {
+            NetworkZone zone = new() { Id = 5, CriterionId = 1, Name = "Internal" };
+            NetworkZoneService service = new() { NetworkZones = [zone] };
+            await using BunitContext context = CreateContext(service, globalConfig: new SimulatedGlobalConfig { AutoCalculateInternetZone = true });
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.DestinationZonesToAdd.Add(new NetworkZone { Id = 6, Name = "DMZ" });
+            SetField(page.Instance, "addDel", changes);
+
+            string log = await ConsoleOutput.CaptureAsync(() => page.InvokeAsync(async () =>
+            {
+                SetField(page.Instance, "networkZoneInEdit", new NetworkZone { CriterionId = 1, Name = "New" });
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneAddition");
+                SetField(page.Instance, "networkZoneInEdit", zone);
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneUpdate");
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneDeletion");
+                await InvokeTask(page.Instance, "AddAutoCalculatedInternetZone");
+            }));
+
+            const string kSuffix = " in matrix matrix (id=1) by User: admin1 (DN: uid=admin1,dc=fworch)";
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Added zone New (allowed destinations [DMZ (id=6)])" + kSuffix));
+                Assert.That(log, Does.Contain("Updated zone Internal (id=5) (allowed destinations [DMZ (id=6)])" + kSuffix));
+                Assert.That(log, Does.Contain("Removed zone Internal (id=5)" + kSuffix));
+                Assert.That(log, Does.Contain("Added the auto-calculated Internet zone" + kSuffix));
+            });
         }
 
         [Test]

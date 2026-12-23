@@ -10,6 +10,7 @@ using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -137,7 +138,7 @@ namespace FWO.Test
             userConfig ??= new SimulatedUserConfig
             {
                 ModIconify = true,
-                User = { Roles = [Roles.Admin] }
+                User = { Roles = [Roles.Admin], Name = "admin1", Dn = "uid=admin1,dc=fworch" }
             };
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
@@ -267,6 +268,32 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task EditExtStates_DeletingAManualStateIsAuditedWithTheUser()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            Type groupType = typeof(EditExtStates).GetNestedType("ExtStateGroup", BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(nameof(EditExtStates), "ExtStateGroup");
+            object group = Activator.CreateInstance(groupType)!;
+            groupType.GetProperty("Name")!.SetValue(group, "Manual");
+            groupType.GetProperty("ExistingIds")!.SetValue(group, new List<int> { 4 });
+
+            string log = await ConsoleOutput.CaptureAsync(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "DeleteManualExtState").Invoke(component.Instance, [group])!));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
+                Assert.That(log, Does.Contain("Deleted external state Manual by User: admin1 (DN: uid=admin1,dc=fworch)"));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task EditExtStates_ChangingAssignmentRemovesOldMappingAddsNewMappingAndRefreshes()
         {
             SettingsStatesRenderApiConn apiConnection = new();
@@ -285,10 +312,12 @@ namespace FWO.Test
                 await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { new List<WfState> { kTestStates[1] } })!;
             });
 
-            await component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!);
+            string log = await ConsoleOutput.CaptureAsync(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Saved external state Done with internal state ids [1] by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
                 Assert.That(apiConnection.Queries.Count(query => query == RequestQueries.getExtStates), Is.GreaterThanOrEqualTo(2));
                 object addVariables = apiConnection.Variables.First(variables =>
@@ -967,6 +996,7 @@ namespace FWO.Test
                 ]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "states", new List<WfState> { new() { Id = 5, Name = "Later" } });
             SetPrivateField(component, "actState", addedState);
             SetPrivateField(component, "AddStateMode", true);
@@ -1297,6 +1327,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1405,6 +1436,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1438,6 +1470,7 @@ namespace FWO.Test
                 Actions = [first, second, third]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1480,6 +1513,7 @@ namespace FWO.Test
                 Actions = [first, second, fourth, third]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1513,6 +1547,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1), StateAction(20, 2), StateAction(30, 3), StateAction(40, 4)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", draggedState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1554,6 +1589,7 @@ namespace FWO.Test
                 Actions = [StateAction(20, 1), StateAction(30, 2), StateAction(10, 3)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", editedState);
             SetPrivateField(component, "AddStateMode", false);
 

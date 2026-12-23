@@ -12,6 +12,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -155,6 +156,7 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
     }
 
     [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
     public async Task CompliancePolicies_DeletePolicy_DisablesAndRemovesSelectedPolicy()
     {
         ComplianceUiApiConnection apiConnection = new();
@@ -167,8 +169,9 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
         CompliancePolicy selectedPolicy = policies.Single();
         SetPrivateField(page, "SelectedPolicy", selectedPolicy);
 
-        await rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy"));
+        string log = await ConsoleOutput.CaptureAsync(() => rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy")));
 
+        Assert.That(log, Does.Contain("Disabled policy Existing policy (id=7) by User: admin1 (DN: uid=admin1,dc=fworch)"));
         Assert.That(apiConnection.DisablePolicyCalls, Is.EqualTo(1));
         Assert.That(policies, Is.Empty);
         Assert.That(GetPrivateField<bool>(page, "DeleteMode"), Is.False);
@@ -232,6 +235,8 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
     {
         SimulatedUserConfig userConfig = new();
         userConfig.User.Roles = [role];
+        userConfig.User.Name = "admin1";
+        userConfig.User.Dn = "uid=admin1,dc=fworch";
         userConfig.SetExecutionMode(role);
 
         BunitContext context = new();

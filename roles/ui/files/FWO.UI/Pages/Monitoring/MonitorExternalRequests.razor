@@ -328,6 +328,8 @@ else
         try
         {
             await apiConnection.SendQueryAsync<ReturnId>(ExtRequestQueries.updateExternalRequestLock, new {id = request.Id, locked = false});
+            Log.WriteAudit("External Requests", $"Unlocked external request id={request.Id} (ticket id={request.TicketId}, task {request.TaskNumber})",
+                userConfig.User.Name, userConfig.User.Dn);
             await FetchData();
         }
         catch (System.Exception exception)

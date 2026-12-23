@@ -10,6 +10,12 @@ namespace FWO.Logging
 {
     public static class Log
     {
+        /// <summary>
+        /// Maximum number of characters of the text of one audit entry. rsyslog cuts messages at 8 KB by default; the limit
+        /// leaves room for title, user and DN, and for characters that take two bytes.
+        /// </summary>
+        public const int kMaxAuditTextLength = 3500;
+
         private const string lockDirEnvVar = "FWO_LOG_LOCK_DIR";
         private const string defaultLockDir = "/var/fworch/lock";
 
@@ -203,7 +209,8 @@ namespace FWO.Logging
 
         /// <summary>
         /// Writes an audit log entry with the specified title, text, user name, and user distinguished name (DN).
-        /// Optionally appends a separator line to the log entry.
+        /// Optionally appends a separator line to the log entry. A text longer than <see cref="kMaxAuditTextLength"/> is
+        /// written as several numbered entries that all name the user, because syslog cuts off the end of long messages.
         /// </summary>
         /// <param name="Title">The title of the audit log entry.</param>
         /// <param name="Text">The content of the audit log entry.</param>
@@ -214,22 +221,44 @@ namespace FWO.Logging
         /// <param name="callerLineNumber">The line number in the source file at which the method is called (automatically supplied).</param>
         public static void WriteAudit(string Title, string Text, string UserName, string UserDN, bool WithSeparatorLine = true, [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLineNumber = 0)
         {
-            if (!string.IsNullOrEmpty(UserName))
-            {
-                Text += $" by User: {UserName}";
-            }
-
+            string suffix = string.IsNullOrEmpty(UserName) ? "" : $" by User: {UserName}";
             if (!string.IsNullOrEmpty(UserDN))
             {
-                Text += $" (DN: {UserDN})";
+                suffix += $" (DN: {UserDN})";
             }
-
             if (WithSeparatorLine)
             {
-                Text += $"{Environment.NewLine}----{Environment.NewLine}";
+                suffix += $"{Environment.NewLine}----{Environment.NewLine}";
             }
 
-            WriteLog("Audit", Title, Text, callerFile, callerLineNumber, ConsoleColor.Yellow);
+            List<string> parts = SplitAuditText(Text);
+            for (int index = 0; index < parts.Count; index++)
+            {
+                string partNumber = parts.Count > 1 ? $"(part {index + 1}/{parts.Count}) " : "";
+                WriteLog("Audit", Title, $"{partNumber}{parts[index]}{suffix}", callerFile, callerLineNumber, ConsoleColor.Yellow);
+            }
+        }
+
+        /// <summary>
+        /// Splits a text into parts of at most <see cref="kMaxAuditTextLength"/> characters, after a space where possible.
+        /// </summary>
+        private static List<string> SplitAuditText(string text)
+        {
+            List<string> parts = [];
+            int start = 0;
+            while (text.Length - start > kMaxAuditTextLength)
+            {
+                int lastSpace = text.LastIndexOf(' ', start + kMaxAuditTextLength - 1, kMaxAuditTextLength);
+                int length = lastSpace > start ? lastSpace - start + 1 : kMaxAuditTextLength;
+                if (char.IsHighSurrogate(text[start + length - 1]))
+                {
+                    length--;
+                }
+                parts.Add(text.Substring(start, length));
+                start += length;
+            }
+            parts.Add(text[start..]);
+            return parts;
         }
 
         private static void WriteLog(string LogType, string Title, string Text, string Path, int Line, ConsoleColor? ForegroundColor = null, ConsoleColor? BackgroundColor = null)

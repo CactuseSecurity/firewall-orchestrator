@@ -1,6 +1,9 @@
 @page "/settings/gateways"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
+@using FWO.Data.Logging
+@using FWO.Services.Logging
+
 @inject ApiConnection apiConnection
 @inject UserConfig userConfig
 
@@ -295,6 +298,7 @@
             int delId = (await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.deleteDevice, Variables)).DeletedId;
             if (delId == actDevice.Id)
             {
+                await LogGatewayChange(ChangeLogOperation.Delete);
                 devices.Remove(actDevice);
                 // the database removes the cluster of its members
                 foreach (Device member in devices.Where(device => device.ClusterDeviceId == delId))
@@ -366,6 +370,7 @@
                     else
                     {
                         actDevice.Id = returnIds[0].NewId;
+                        await LogGatewayChange(ChangeLogOperation.Create);
                         devices.Add(actDevice);
                         await addDeviceToTenant0(actDevice.Id);
                         AddMode = false;
@@ -393,6 +398,7 @@
                     int udId = (await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.updateDevice, Variables)).UpdatedId;
                     if (udId == actDevice.Id)
                     {
+                        await LogGatewayChange(ChangeLogOperation.Update);
                         EditMode = false;
                         devices[devices.FindIndex(x => x.Id == actDevice.Id)] = actDevice;
                     }
@@ -407,6 +413,26 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("save_gateway"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Writes a change of the current gateway to the audit log.
+    /// </summary>
+    /// <param name="operation">Kind of the change.</param>
+    private async Task LogGatewayChange(ChangeLogOperation operation)
+    {
+        await ChangeLogHelper.LogGatewayChange(new GatewayChangeLogRequest
+        {
+            Family = ChangeLogFamily.Manual,
+            Operation = operation,
+            DeviceId = actDevice.Id,
+            DeviceName = actDevice.Name,
+            ManagementId = actDevice.Management.Id,
+            UserId = userConfig.User.DbId.ToString(),
+            UserName = userConfig.User.Name,
+            UserDn = userConfig.User.Dn,
+            Origin = ChangeLogOrigin.UiSettings
+        });
     }
 
     private bool CheckValues()

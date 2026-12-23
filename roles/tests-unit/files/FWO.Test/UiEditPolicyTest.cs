@@ -9,6 +9,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -65,6 +66,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task Save_AddMode_InsertsPolicyAndCriteria()
         {
             await using BunitContext context = new();
@@ -75,7 +77,7 @@ namespace FWO.Test
             EditPolicyTestApiConn apiConn = new();
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton<DomEventService>();
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateAdminConfig());
 
             CompliancePolicy policy = new() { Name = "Policy" };
             List<CompliancePolicy> policies = [];
@@ -91,9 +93,9 @@ namespace FWO.Test
 
             SetPrivateField(editPolicy, "CriteriaToAdd", new List<ComplianceCriterion> { criterion });
 
-            Task saveTask = (Task)GetPrivateMethod("Save").Invoke(editPolicy, null)!;
-            await saveTask;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("Save").Invoke(editPolicy, null)!);
 
+            Assert.That(log, Does.Contain("Added policy Policy (id=12) with criteria [Crit (id=5)] by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(apiConn.AddPolicyCalls, Is.EqualTo(1));
             Assert.That(apiConn.AddCritToPolicyCalls, Is.EqualTo(1));
             Assert.That(policies, Has.Count.EqualTo(1));
@@ -103,6 +105,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task Save_EditMode_RemovesCriteria()
         {
             await using BunitContext context = new();
@@ -113,7 +116,7 @@ namespace FWO.Test
             EditPolicyTestApiConn apiConn = new();
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton<DomEventService>();
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            context.Services.AddSingleton<UserConfig>(CreateAdminConfig());
 
             ComplianceCriterion criterion = new() { Id = 7, Name = "Crit" };
             CompliancePolicy policy = new()
@@ -133,9 +136,9 @@ namespace FWO.Test
 
             SetPrivateField(editPolicy, "CriteriaToDelete", new List<ComplianceCriterion> { criterion });
 
-            Task saveTask = (Task)GetPrivateMethod("Save").Invoke(editPolicy, null)!;
-            await saveTask;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("Save").Invoke(editPolicy, null)!);
 
+            Assert.That(log, Does.Contain("Changed criteria of policy Policy (id=42): added [], removed [Crit (id=7)] by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(apiConn.RemoveCritFromPolicyCalls, Is.EqualTo(1));
             Assert.That(policy.Criteria, Is.Empty);
         }
@@ -219,8 +222,31 @@ namespace FWO.Test
             Assert.That(rendered.Instance.Display, Is.True);
         }
 
+        [TestCase(true, "Added policy Draft (id=12) with criteria [First (id=5)]")]
+        [TestCase(false, "Changed criteria of policy Draft (id=42): added [First (id=5)], removed []")]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task SaveFailureAuditsTheCriteriaStoredBefore(bool addMode, string expectedEntry)
+        {
+            EditPolicyTestApiConn api = new() { FailingAddCritToPolicyCall = 2 };
+            await using BunitContext context = CreateEditorContext(api);
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, new CompliancePolicy { Id = 42, Name = "Draft" }, addMode);
+            SetPrivateField(rendered.Instance, "CriteriaToAdd", new List<ComplianceCriterion> { new() { Id = 5, Name = "First" }, new() { Id = 6, Name = "Second" } });
+
+            string log = await ConsoleOutput.CaptureAsync(() => rendered.InvokeAsync(async () => await (Task)GetPrivateMethod("Save").Invoke(rendered.Instance, null)!));
+
+            Assert.That(log, Does.Contain(expectedEntry));
+        }
+
         private static T GetPrivateField<T>(EditPolicy component, string name) =>
             (T)typeof(EditPolicy).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(component)!;
+
+        private static SimulatedUserConfig CreateAdminConfig()
+        {
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            return userConfig;
+        }
 
         private static BunitContext CreateEditorContext(EditPolicyTestApiConn api)
         {
@@ -257,6 +283,7 @@ namespace FWO.Test
         public List<ComplianceCriterion> Criteria { get; set; } = [];
         public bool ThrowOnGetCriteria { get; set; }
         public bool ThrowOnAddPolicy { get; set; }
+        public int FailingAddCritToPolicyCall { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
@@ -291,6 +318,10 @@ namespace FWO.Test
                 if (query == ComplianceQueries.addCritToPolicy)
                 {
                     AddCritToPolicyCalls++;
+                    if (AddCritToPolicyCalls == FailingAddCritToPolicyCall)
+                    {
+                        throw new InvalidOperationException("Adding the criterion failed");
+                    }
                 }
                 else if (query == ComplianceQueries.removeCritFromPolicy)
                 {

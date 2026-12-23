@@ -247,7 +247,7 @@ else
                 configData.RecDeleteRuleTicketPriority = selectedPriority?.NumPrio ?? 3;
                 configData.RecDeleteRuleInitState = selectedState?.Id ?? 0;
                 PrepareRecCheckParams();
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else

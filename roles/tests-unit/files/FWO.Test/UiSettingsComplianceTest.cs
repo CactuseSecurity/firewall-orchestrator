@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -159,6 +160,21 @@ namespace FWO.Test
                 Assert.That(page.FindAll(".text-success"), Has.Count.EqualTo(1));
                 Assert.That(page.FindComponents<Loading>(), Is.Empty);
             });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task DeleteAllViolations_IsAuditedWithTheUser()
+        {
+            ComplianceApiConn apiConn = new();
+            await using BunitContext context = CreateContext(Roles.Admin, apiConn, new SimulatedGlobalConfig(), new MockMiddlewareClient(), out SimulatedUserConfig userConfig);
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            IRenderedComponent<SettingsCompliance> page = RenderPage(context);
+
+            string log = await ConsoleOutput.CaptureAsync(() => page.InvokeAsync(() => InvokeTask(page.Instance, "DeleteAllViolations")));
+
+            Assert.That(log, Does.Contain("Deleted all compliance violations (3 rows) by User: admin1 (DN: uid=admin1,dc=fworch)"));
         }
 
         [Test]
@@ -669,7 +685,7 @@ namespace FWO.Test
                         throw new InvalidOperationException("violation deletion failed");
                     }
                     DeleteCalls++;
-                    return Task.FromResult(default(QueryResponseType)!);
+                    return Task.FromResult((QueryResponseType)(object)new DeleteAllViolationsResult { AffectedRows = 3 });
                 }
                 throw new NotImplementedException($"Unhandled query {query}");
             }

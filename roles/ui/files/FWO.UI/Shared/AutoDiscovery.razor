@@ -404,6 +404,8 @@
                         ManagementId = discMgmt.Id,
                         ManagementName = discMgmt.Name,
                         UserId = userConfig.User.DbId.ToString(),
+                        UserName = userConfig.User.Name,
+                        UserDn = userConfig.User.Dn,
                         Origin = ChangeLogOrigin.Autodiscovery
                     });
                     // As we now know the ManagementId we can activate the following device inserts
@@ -534,6 +536,8 @@
                         DeviceName = discoveredDevice.Name,
                         ManagementId = discoveredDevice.Management.Id,
                         UserId = userConfig.User.DbId.ToString(),
+                        UserName = userConfig.User.Name,
+                        UserDn = userConfig.User.Dn,
                         Origin = ChangeLogOrigin.Autodiscovery
                     });
                     existingDevices.Add(discoveredDevice);
@@ -628,6 +632,8 @@
                         ManagementId = actManagement.Id,
                         ManagementName = actManagement.Name,
                         UserId = userConfig.User.DbId.ToString(),
+                        UserName = userConfig.User.Name,
+                        UserDn = userConfig.User.Dn,
                         Origin = ChangeLogOrigin.Autodiscovery
                     });
                     existingManagements.Remove(actManagement);
@@ -672,6 +678,8 @@
                     ManagementId = management.Id,
                     ManagementName = management.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.Autodiscovery
                 });
                 if(disable)
@@ -717,6 +725,8 @@
                     DeviceName = actDevice.Name,
                     ManagementId = actDevice.Management.Id,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.Autodiscovery
                 });
                 // remove device from existing management
@@ -759,6 +769,8 @@
                     DeviceName = device.Name,
                     ManagementId = device.Management.Id,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.Autodiscovery
                 });
                 if(disable)

@@ -507,7 +507,7 @@ else
         saving = true;
         try
         {
-            await service.SaveAsync(formToSave);
+            await service.SaveAsync(formToSave, userConfig.User);
             form = await service.LoadFormAsync(nodeToReload);
             await RefreshAutoPlanCheck();
         }

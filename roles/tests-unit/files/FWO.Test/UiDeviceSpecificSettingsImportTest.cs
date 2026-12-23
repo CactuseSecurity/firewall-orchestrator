@@ -10,7 +10,9 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -73,6 +75,7 @@ internal class UiDeviceSpecificSettingsImportTest
     }
 
     [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
     public async Task ApplyingWritesTheChangesAndClosesTheDialog()
     {
         InMemoryDeviceSpecificSettingsApiConnection target = CreateTarget();
@@ -80,10 +83,14 @@ internal class UiDeviceSpecificSettingsImportTest
         ImportTestSetup setup = Render(context, target, Roles.Admin, await ExportSource());
 
         setup.Dialog.Find(kCheckButton).Click();
-        setup.Dialog.Find(kApplyButton).Click();
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.Find(kApplyButton).ClickAsync(new MouseEventArgs()));
 
         Assert.Multiple(() =>
         {
+            Assert.That(log, Does.Contain($"Imported device specific settings (Merge) from {kSnapshotName}: 1 change(s) on 1 level(s): "));
+            Assert.That(log, Does.Contain($"{DeviceSpecificSettingKeys.ScUrl.DatabaseKey} ("));
+            Assert.That(log, Does.Not.Contain(kScUrl), "values are not logged");
+            Assert.That(log, Does.Contain("by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(target.ReadValue(1, DeviceSpecificSettingKeys.ScUrl)?.ToString(), Is.EqualTo(kScUrl));
             Assert.That(setup.ImportedCount, Is.EqualTo(1));
             Assert.That(setup.DisplayChanges, Is.EqualTo(new List<bool> { false }));
@@ -258,6 +265,8 @@ internal class UiDeviceSpecificSettingsImportTest
         context.Services.AddSingleton<ApiConnection>(api);
         SimulatedUserConfig userConfig = new();
         userConfig.User.Roles = [role];
+        userConfig.User.Name = "admin1";
+        userConfig.User.Dn = "uid=admin1,dc=fworch";
         context.Services.AddSingleton<UserConfig>(userConfig);
         context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig { ProductVersion = "9.9.5" });
         context.Services.AddScoped<DomEventService>();

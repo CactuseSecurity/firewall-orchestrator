@@ -211,6 +211,9 @@
                 @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
             </button>
         </SettingsRow>
+        <SettingsRow LabelKey="reqTicketPrefix" TooltipKey="H5546b" LabelFor="txt_ticket_prefix">
+            <input id="txt_ticket_prefix" type="text" maxlength="@TicketIdFormat.kMaxPrefixLength" class="form-control form-control-sm settings-input-sm" @bind="configData!.ReqTicketPrefix" />
+        </SettingsRow>
         <SettingsRow LabelKey="reqPreWorkflowTicketReferenceLabel" TooltipKey="H5546a" LabelFor="txt_pre_workflow_ticket_reference_label">
             <input id="txt_pre_workflow_ticket_reference_label" type="text" class="form-control form-control-sm settings-input-md" @bind="configData!.ReqPreWorkflowTicketReferenceLabel" />
         </SettingsRow>
@@ -558,6 +561,12 @@ else
         {
             if (configData != null)
             {
+                if (!TicketIdFormat.IsValidPrefix(configData.ReqTicketPrefix))
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("E5509"), true);
+                    return;
+                }
+                configData.ReqTicketPrefix = configData.ReqTicketPrefix.Trim();
                 ValidateApiTicketInitialStateSelection();
                 configData.ReqApiTicketInitialStateId = selectedApiTicketInitialStateId ?? -1;
                 availableTaskTypes = [];

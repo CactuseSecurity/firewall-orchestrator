@@ -423,7 +423,7 @@ internal sealed class TaskListHelperTest
         Assert.Multiple(() =>
         {
             Assert.That(title, Does.Contain("Firewall change"));
-            Assert.That(title, Does.Contain(": 7"));
+            Assert.That(title, Does.Contain(": FWOT7,"));
             Assert.That(title, Does.Contain("Planning"));
             Assert.That(title, Does.Contain("alice"));
         });

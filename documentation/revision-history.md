@@ -1,6 +1,14 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.3 - Unreleased
+- workflow planning list view, remaining items (#5884)
+  - ticket prefix: new setting `reqTicketPrefix` (Settings > Customizing, default `FWOT`, up to 16 letters, digits, `-` or `_`; empty shows plain numbers). Ticket ids are shown with the prefix in the UI, in workflow emails (`@@TICKET_ID@@`) and in texts handed to the firewall or to external ticket systems; the id filters of the workflow monitor and of the ticket tables (tickets, reports, external requests, modelling requests, requested interfaces) and the ticket routes (`/request/tickets/FWOT123`) accept the id with and without prefix; a prefix of digits only is refused, as plain ids could not be told from prefixed ones. The stored id stays numeric, CSV exports stay numeric
+  - gateways: new column `device.cluster_dev_id` (the cluster a gateway is a member of, another gateway of the same management; no nesting), set in Settings > Gateways. Cluster members are no longer offered as gateways in request tasks, in implementation tasks and in the planning phase; a member already chosen stays selectable. Deleting a cluster makes its members stand-alone gateways; a cluster with members cannot be moved to another management. The importers do not fill the column yet (Check Point auto discovery already leaves cluster members out)
+  - planning: when creating the implementation tasks of an access request task, several gateways can be selected at once; one implementation task is created per gateway; without a management on the task or request task each task gets the management of its gateway, a management chosen by hand restricts the gateways offered next, a changed selection keeps the tasks of gateways still selected with their changes, and a task is stored together with its elements or not at all, and one the database did not store is not counted as saved
+  - planning and approval details show a hint when the zone columns stay empty because no designated zone matrix is set
+  - approval details: failing to load rule actions, trackings or protocols is logged as warning instead of being ignored
+
 ## 10.3.2 - Unreleased
 - workflow task list views: each user's column layout of the list views is saved per phase and table (#5993): the order set by drag and drop, the column widths and the hidden columns are restored when the view is opened again; stored in the new personal setting `reqTaskListUserColumnLayouts` (added to `config_user_key`, so every workflow role may write its own row). Columns the user has not arranged yet, e.g. new ones, appear at the position of the admin default
 

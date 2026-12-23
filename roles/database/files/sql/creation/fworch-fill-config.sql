@@ -161,6 +161,7 @@ insert into config (config_key, config_value, config_user) VALUES ('externalRequ
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestWaitCycles', '0', 0);
 insert into config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0);
 insert into config (config_key, config_value, config_user) VALUES ('rulePositioningTimeout', '60', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqTicketPrefix', 'FWOT', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modExtraConfigs', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modSpecUserAreas', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modUpdatableObjAreas', '[]', 0);

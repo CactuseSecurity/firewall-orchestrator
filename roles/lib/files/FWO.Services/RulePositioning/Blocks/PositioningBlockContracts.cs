@@ -98,6 +98,11 @@ public sealed class PositioningBlockFailure<TOutput> : PositioningBlockResult<TO
     public string OriginatingBlockKind { get; }
     /// <summary>Gets the fixed safe failure diagnostic.</summary>
     public string Diagnostic { get; }
+    /// <summary>
+    /// Gets an optional sentence naming the evaluated objects, e.g. the searched section and layer. It may contain
+    /// policy names and goes only into the technical log, never into <see cref="Diagnostic"/>.
+    /// </summary>
+    public string? Detail { get; }
 
     /// <summary>
     /// Creates a typed failure without accepting caller or exception content.
@@ -105,6 +110,16 @@ public sealed class PositioningBlockFailure<TOutput> : PositioningBlockResult<TO
     public PositioningBlockFailure(
         PositioningBlockFailureCategory category,
         string originatingBlockKind)
+        : this(category, originatingBlockKind, null)
+    { }
+
+    /// <summary>
+    /// Creates a typed failure with an optional detail for the technical log. Never pass exception messages as detail.
+    /// </summary>
+    public PositioningBlockFailure(
+        PositioningBlockFailureCategory category,
+        string originatingBlockKind,
+        string? detail)
     {
         if (string.IsNullOrWhiteSpace(originatingBlockKind))
         {
@@ -113,6 +128,7 @@ public sealed class PositioningBlockFailure<TOutput> : PositioningBlockResult<TO
         Category = category;
         OriginatingBlockKind = originatingBlockKind;
         Diagnostic = DiagnosticFor(category);
+        Detail = string.IsNullOrWhiteSpace(detail) ? null : detail;
     }
 
     /// <summary>

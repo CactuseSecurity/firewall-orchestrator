@@ -35,10 +35,8 @@ def azure_import_state(import_state_controller: ImportStateController) -> Import
 
 def test_normalized_config_is_passed_through(azure_import_state: ImportStateController) -> None:
     config = FwConfigManagerListController.generate_empty_config()
-    manager = config.get_first_manager()
-    assert manager is not None
     normalized = FwConfigNormalized()
-    manager.configs.append(normalized)
+    config.ensure_manager(azure_import_state.state.mgm_details).configs.append(normalized)
 
     status, result = Azure2022ffCommon().get_config(config, azure_import_state)
 

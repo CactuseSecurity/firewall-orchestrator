@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -31,6 +32,9 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 FIXTURE_CONFIG = Path(__file__).resolve().parents[1] / "fw_modules" / "ciscoasa9" / "test_asa.conf"
+ASA_MGM_DETAILS = SimpleNamespace(
+    uid="asa", name="asa", is_super_manager=False, sub_manager_ids=[], domain_name="", domain_uid=""
+)
 FIXTURE_ACL_LINES = 27
 PROTOCOL_GROUPS: list[AsaProtocolGroup] = [AsaProtocolGroup(name="PROTO_TCP", protocols=["tcp"])]
 SVC_OBJECTS: list[AsaServiceObject] = [
@@ -424,7 +428,7 @@ def normalize_fixture_with(extra_lines: str) -> FwConfigNormalized:
         FIXTURE_CONFIG.read_text().rstrip("\n") + "\n" + extra_lines
     ).model_dump()
     import_state = MagicMock()
-    import_state.mgm_details.uid = "asa"
+    import_state.mgm_details = ASA_MGM_DETAILS
     return normalize_config(config_in, import_state).ManagerSet[0].configs[0]
 
 
@@ -444,6 +448,20 @@ def test_time_range_is_imported_as_time_object_and_passes_the_consistency_check(
 
 def test_config_without_time_range_has_no_time_objects() -> None:
     assert normalize_fixture_with("").time_objects == {}
+
+
+def test_native_config_without_manager_gets_the_manager_of_the_management() -> None:
+    config_in = FwConfigManagerListController.generate_empty_config()
+    config_in.native_config = parse_asa_config(FIXTURE_CONFIG.read_text()).model_dump()
+    import_state = MagicMock()
+    import_state.mgm_details = ASA_MGM_DETAILS
+
+    [manager] = normalize_config(config_in, import_state).ManagerSet
+
+    assert manager.manager_uid == "asa"
+    assert manager.manager_name == "asa"
+    assert not manager.is_super_manager
+    assert len(manager.configs) == 1
 
 
 def test_consecutive_service_group_members_are_all_kept() -> None:

@@ -1,6 +1,11 @@
 # Firewall Orchestrator Revision History
 
 
+## 10.3.4 - Unreleased
+- dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
+- dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
+- dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+
 ## 10.3.3 - Unreleased
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)
   - `resolvePathDevices` reads the path analysis algorithm and the designated zone matrix on every call; before, it kept the values of the middleware start and, e.g. after a switch from "for each device" to "network zone tree", answered "No default path analysis algorithm is configured" until a restart. The answer now names the configured algorithm that analyses no path

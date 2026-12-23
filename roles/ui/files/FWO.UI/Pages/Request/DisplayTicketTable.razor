@@ -5,7 +5,7 @@
 @inject UserConfig userConfig
 
 @* read-only users can open the request dialog, only requesters and admins can save it *@
-@if(Phase == WorkflowPhases.request && CanOpenChangeDialogs())
+@if(Phase == WorkflowPhases.request)
 {
     <button type="button" class="btn btn-success m-2" @onclick="AddTicket">@(DisplayService.DisplayButton(userConfig, "add_new_request", Icons.Add))</button>
 }
@@ -99,13 +99,6 @@ else
             <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
             <Template>@userConfig.FormatTime(context.CreationDate)</Template>
         </Column>
-        @if (Overview)
-        {
-            <Column TableItem="WfTicket" Title="@(userConfig.GetText("closed"))" Field="@(x => x.CompletionDate)" Sortable="true" Filterable="true">
-                <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
-                <Template>@userConfig.FormatTime(context.CompletionDate)</Template>
-            </Column>
-        }
     </Table>
 </div>
 }
@@ -137,12 +130,6 @@ else
     [Parameter]
     public Func<WfImplTask, Task> StartImplPhase { get; set; } = DefaultInit.DoNothing;
 
-    /// <summary>
-    /// A ticket overview only displays tickets, also to users who could change them elsewhere.
-    /// </summary>
-    [Parameter]
-    public bool Overview { get; set; } = false;
-
     /// <summary>The tickets to display, e.g. those of a selected owner; the ticket list of the workflow handler if not given.</summary>
     [Parameter]
     public List<WfTicket>? Tickets { get; set; }
@@ -160,7 +147,7 @@ else
     /// </summary>
     protected override void OnInitialized()
     {
-        openApprovalTaskDetails = !Overview && UseTaskDetailsView && WfHandler.EditTicketMode;
+        openApprovalTaskDetails = UseTaskDetailsView && WfHandler.EditTicketMode;
     }
 
     private async Task Reset()
@@ -193,68 +180,7 @@ else
 
     private string DisplayHandlers(WfTicket ticket)
     {
-        IEnumerable<UiUser?> handlers = TicketFieldVisibility.HandlerDisplayMode == TicketHandlerDisplayMode.CurrentPhase
-            ? GetCurrentPhaseHandlers(ticket)
-            : GetAllActiveTaskHandlers(ticket);
-
-        return string.Join(", ", handlers
-            .Where(handler => handler != null)
-            .GroupBy(HandlerKey)
-            .Select(group => group.First()!.Name)
-            .Where(name => !string.IsNullOrWhiteSpace(name)));
-    }
-
-    private IEnumerable<UiUser?> GetCurrentPhaseHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(IsInCurrentPhase))
-        {
-            if (Phase < WorkflowPhases.implementation)
-            {
-                yield return task.CurrentHandler;
-            }
-            else
-            {
-                foreach (WfImplTask implTask in task.ImplementationTasks.Where(IsInCurrentPhase))
-                {
-                    yield return implTask.CurrentHandler;
-                }
-            }
-        }
-    }
-
-    private IEnumerable<UiUser?> GetAllActiveTaskHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(task => task.StateId < WfHandler.MasterStateMatrix.MinTicketCompleted))
-        {
-            yield return task.CurrentHandler;
-            foreach (WfImplTask implTask in task.ImplementationTasks)
-            {
-                yield return implTask.CurrentHandler;
-            }
-        }
-    }
-
-    private bool IsInCurrentPhase(WfStatefulObject statefulObject)
-    {
-        StateMatrix matrix = WfHandler.StateMatrix(
-            statefulObject is WfReqTask task ? task.TaskType : ((WfImplTask)statefulObject).TaskType);
-        return statefulObject.StateId >= matrix.LowestInputState && statefulObject.StateId < matrix.LowestEndState;
-    }
-
-    private static string HandlerKey(UiUser? handler)
-    {
-        return handler?.DbId > 0
-            ? $"id:{handler.DbId}"
-            : $"dn:{handler?.Dn ?? handler?.Name ?? ""}";
-    }
-
-    /// <summary>
-    /// Checks whether the dialogs for changing tickets are offered: on a phase page also to read-only users,
-    /// who only lack the right to save, but never on an overview.
-    /// </summary>
-    private bool CanOpenChangeDialogs()
-    {
-        return !Overview || !WfHandler.ReadOnlyMode;
+        return TicketHandlerDisplay.Names(ticket, Phase, TicketFieldVisibility.HandlerDisplayMode, WfHandler);
     }
 
     /// <summary>
@@ -264,8 +190,7 @@ else
     /// </summary>
     private bool CanEditTicketInPhase(WfTicket ticket)
     {
-        return CanOpenChangeDialogs()
-            && (Phase != WorkflowPhases.request || ticket.Editable || WfHandler.ReadOnlyMode)
+        return (Phase != WorkflowPhases.request || ticket.Editable || WfHandler.ReadOnlyMode)
             && ticket.StateId >= WfHandler.MasterStateMatrix.LowestInputState
             && ticket.StateId < WfHandler.MasterStateMatrix.LowestEndState;
     }

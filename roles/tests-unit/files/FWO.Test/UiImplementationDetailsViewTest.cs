@@ -230,13 +230,11 @@ internal sealed class UiImplementationDetailsViewTest
         });
     }
 
-    [TestCase(WorkflowPhases.implementation, true, false, true, TestName = "Linked implementation ticket")]
-    [TestCase(WorkflowPhases.review, true, false, true, TestName = "Linked review ticket")]
-    [TestCase(WorkflowPhases.planning, true, false, true, TestName = "Linked planning ticket")]
-    [TestCase(WorkflowPhases.implementation, false, false, false, TestName = "No linked ticket")]
-    [TestCase(WorkflowPhases.implementation, true, true, false, TestName = "Ticket overview")]
-    public void DisplayTicketTable_OpensATicketOfADirectLinkInTheTaskDetailsView(WorkflowPhases phase, bool editTicketMode, bool overview,
-        bool expected)
+    [TestCase(WorkflowPhases.implementation, true, true, TestName = "Linked implementation ticket")]
+    [TestCase(WorkflowPhases.review, true, true, TestName = "Linked review ticket")]
+    [TestCase(WorkflowPhases.planning, true, true, TestName = "Linked planning ticket")]
+    [TestCase(WorkflowPhases.implementation, false, false, TestName = "No linked ticket")]
+    public void DisplayTicketTable_OpensATicketOfADirectLinkInTheTaskDetailsView(WorkflowPhases phase, bool editTicketMode, bool expected)
     {
         DisplayTicketTable component = UiRequestWorkflowTest.CreateTicketTable(new WfHandler { EditTicketMode = editTicketMode }, phase);
         UiRequestWorkflowTest.SetMember(component, "userConfig", new UiRequestWorkflowTest.RequestWorkflowUserConfig
@@ -245,7 +243,6 @@ internal sealed class UiImplementationDetailsViewTest
             ReqImplementerEditMode = ImplementerEditMode.CardView,
             ReqReviewerEditMode = ReviewerEditMode.CardView
         });
-        UiRequestWorkflowTest.SetMember(component, nameof(DisplayTicketTable.Overview), overview);
 
         typeof(DisplayTicketTable).GetMethod("OnInitialized", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(component, null);
 

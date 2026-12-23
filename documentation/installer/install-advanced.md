@@ -189,6 +189,27 @@ enough, because the services roll forward to the highest installed patch.
   or .NET was installed manually or with `dotnet-install.sh`: the installation stops with a message naming the
   installed and the required versions. Update the host's .NET runtime and run the installer again.
 
+The installer checks this at the start, right after the preparation of the operating system: it simulates the upgrade
+of the dotnet packages and stops if the runtime would still be below the minimum. The installed FWO keeps running then,
+because the maintenance site is not up yet and no service, database or configuration was changed. Only where the
+installer may still get a newer runtime another way does it decide later, when it installs .NET: with
+`dotnet-install.sh` (Debian 13 and newer), with the Microsoft fallback repository on Ubuntu, or when no
+`dotnet-sdk-10.0` package is installed yet.
+
+If the installer stops although the distribution has published the runtime, check on the host why the package sources
+do not offer it, for example on Red Hat:
+
+```console
+sudo dnf --refresh list --showduplicates dotnet-runtime-10.0 aspnetcore-runtime-10.0 dotnet-sdk-10.0
+sudo dnf repoinfo '*appstream*'
+sudo subscription-manager release --show
+sudo dnf versionlock list
+grep -rn exclude /etc/dnf/dnf.conf /etc/yum.repos.d/
+```
+
+If the required version is not listed and no lock or exclude applies, the package source is out of date:
+`dnf repoinfo` shows its address (`Repo-baseurl`) and when it was last updated (`Repo-updated`).
+
 To never let the installer change the dotnet packages (for example on air-gapped hosts with a change process for
 OS packages), stop with that message instead of upgrading:
 

@@ -722,6 +722,11 @@ dotnet_runtime_package_names:
   - "dotnet-sdk-{{ dotnet_version }}"
   - "aspnetcore-runtime-{{ dotnet_version }}"
   - "dotnet-runtime-{{ dotnet_version }}"
+# Debian >= 13 and testing have no .NET packages, so roles/lib installs the latest patch with dotnet-install.sh there
+use_dotnet_install_script: >-
+  {{ ansible_facts['distribution'] | lower == 'debian'
+     and (ansible_facts['distribution_release'] | lower == debian_testing_release_name
+          or ansible_facts['distribution_major_version'] | int >= 13) }}
 # dotnet-install.sh (used on Debian >= 13/testing and as Ubuntu fallback) is pinned to a commit of
 # github.com/dotnet/install-scripts and verified by checksum before it is executed
 dotnet_install_script_commit: "5147e32300a8e908f5d737c8cff63a76b4b63531"

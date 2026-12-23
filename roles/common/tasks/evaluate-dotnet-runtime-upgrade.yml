@@ -1,0 +1,43 @@
+---
+# Reads a simulated upgrade of the .NET packages (apt or dnf in check mode) and tells which runtimes the
+# host would have after it, and whether that is all roles/lib can do for the runtime.
+#
+# Input:  dotnet_upgrade_listing             - stdout of `dotnet --list-runtimes` now (may be empty)
+#         dotnet_upgrade_transaction         - lines of the simulation: `results` of the dnf module or
+#                                              `stdout_lines` of the apt module (empty: nothing to upgrade)
+#         dotnet_upgrade_packages            - installed .NET packages the simulation covered
+#         dotnet_upgrade_architecture        - architecture of the host
+#         dotnet_upgrade_uses_install_script - whether roles/lib installs .NET with dotnet-install.sh
+#         dotnet_upgrade_changes_source      - whether roles/lib may switch the package source first
+#         dotnet_version                     - major.minor channel
+# Output: dotnet_listing_after_upgrade - the listing plus one line per runtime the upgrade would install,
+#                                        in the format of `dotnet --list-runtimes`
+#         dotnet_upgrade_outcome_known - false when roles/lib may get a newer runtime another way:
+#                                        with dotnet-install.sh, by moving the Microsoft fallback
+#                                        repository to this Ubuntu release, or by installing a missing SDK.
+#                                        It does that on x86_64 only, except for moving the repository.
+#
+# The runtime packages carry the version of the runtime they contain. Touches nothing on the host, so
+# roles/tests-integration drives it with literal transactions.
+- name: derive the dotnet runtimes after the simulated package upgrade
+  set_fact:
+    # double-quoted, because '\n' stays a literal backslash and n in a folded block
+    dotnet_listing_after_upgrade: "{{ ((dotnet_upgrade_listing | default('')).splitlines() + dotnet_upgraded_runtimes) | join('\n') }}"
+    dotnet_upgrade_outcome_known: >-
+      {{ not dotnet_upgrade_changes_source | bool
+         and (dotnet_upgrade_architecture != 'x86_64'
+              or (not dotnet_upgrade_uses_install_script | bool
+                  and 'dotnet-sdk-' ~ dotnet_version in dotnet_upgrade_packages)) }}
+  vars:
+    # dnf: Installed: dotnet-runtime-10.0-10.0.16-1.el9_9.x86_64
+    # apt: Inst dotnet-runtime-10.0 [10.0.15-0ubuntu1~24.04.1] (10.0.16-0ubuntu1~24.04.1 Ubuntu:24.04/noble-updates [amd64])
+    dotnet_upgraded_package_pattern: >-
+      {{ '^(?:Installed:|Inst) (aspnetcore|dotnet)-runtime-' ~ (dotnet_version | regex_escape)
+         ~ '(?:-|(?::\S+)? (?:\[[^\]]*\] )?\()(?:\d+:)?(\d[^-~+\s]*)' }}
+    dotnet_upgraded_runtimes: >-
+      {{ dotnet_upgrade_transaction
+         | select('search', dotnet_upgraded_package_pattern)
+         | map('regex_replace', dotnet_upgraded_package_pattern ~ '.*$', '\1 \2 [package upgrade]')
+         | map('regex_replace', '^aspnetcore ', 'Microsoft.AspNetCore.App ')
+         | map('regex_replace', '^dotnet ', 'Microsoft.NETCore.App ')
+         | list }}

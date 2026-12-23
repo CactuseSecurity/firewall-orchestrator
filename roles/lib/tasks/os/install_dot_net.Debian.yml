@@ -18,10 +18,6 @@
         dotnet_ms_repo_package_checksum: >-
           {{ dotnet_ms_repo_package_sha256[ansible_facts['distribution'] | lower ~ '/' ~ distribution_version] | default('') }}
 
-    - name: decide whether dotnet script fallback is required
-      set_fact:
-        use_dotnet_install_script: "{{ ansible_facts['distribution']|lower == 'debian' and (ansible_facts['distribution_release']|lower == debian_testing_release_name or ansible_facts['distribution_major_version'] | int >= 13) }}"
-
     # Ubuntu 22.04 and newer provide .NET packages through the distribution repositories.
     # Add the Microsoft repository only when installing those packages fails.
     - block:

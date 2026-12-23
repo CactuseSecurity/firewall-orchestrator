@@ -75,6 +75,42 @@ namespace FWO.Services
             return ipAddressRange.ToString();
         }
 
+        /// <summary>
+        /// Describes the changed ip ranges, subzones and allowed communication of a zone for the audit log.
+        /// </summary>
+        /// <param name="changes">The additions and deletions of the zone.</param>
+        /// <returns>The changes, or "no changed ranges, subzones or communication" if there are none.</returns>
+        public static string DescribeChanges(AdditionsDeletions changes)
+        {
+            List<string> descriptions = [];
+            AddDescription(descriptions, "added ip ranges", changes.IpRangesToAdd.Select(DisplayIpRange));
+            AddDescription(descriptions, "removed ip ranges", changes.IpRangesToDelete.Select(DisplayIpRange));
+            AddDescription(descriptions, "added subzones", changes.SubzonesToAdd.Select(DisplayZone));
+            AddDescription(descriptions, "removed subzones", changes.SubzonesToDelete.Select(DisplayZone));
+            AddDescription(descriptions, "allowed sources", changes.SourceZonesToAdd.Select(DisplayZone));
+            AddDescription(descriptions, "disallowed sources", changes.SourceZonesToDelete.Select(DisplayZone));
+            AddDescription(descriptions, "allowed destinations", changes.DestinationZonesToAdd.Select(DisplayZone));
+            AddDescription(descriptions, "disallowed destinations", changes.DestinationZonesToDelete.Select(DisplayZone));
+            return descriptions.Count > 0 ? string.Join("; ", descriptions) : "no changed ranges, subzones or communication";
+        }
+
+        /// <summary>
+        /// Names a zone with its id for the audit log.
+        /// </summary>
+        public static string DisplayZone(NetworkZone zone)
+        {
+            return $"{zone.Name} (id={zone.Id})";
+        }
+
+        private static void AddDescription(List<string> descriptions, string change, IEnumerable<string> items)
+        {
+            List<string> changedItems = [.. items];
+            if (changedItems.Count > 0)
+            {
+                descriptions.Add($"{change} [{string.Join(", ", changedItems)}]");
+            }
+        }
+
         public static async Task AddZone(NetworkZone networkZone, AdditionsDeletions addDel, ApiConnection apiConnection)
         {
             var variables = new

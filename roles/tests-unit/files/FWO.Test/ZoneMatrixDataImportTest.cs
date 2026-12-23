@@ -8,6 +8,7 @@ using FWO.Data;
 using FWO.Middleware.Server;
 using FWO.Services;
 using NetTools;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Net;
 
@@ -264,6 +265,48 @@ namespace FWO.Test
                 Assert.That(apiConnection.Count(MonitorQueries.addDataImportLogEntry), Is.EqualTo(1));
                 Assert.That(apiConnection.Count(ComplianceQueries.getMatrixByName), Is.EqualTo(0));
             });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Run_AuditsTheCreatedMatrixWithTheUser()
+        {
+            ZoneMatrixImportApiConnection apiConnection = new()
+            {
+                MatrixByNameResponse = []
+            };
+            apiConnection.MatrixZoneResponses.Add([]);
+            apiConnection.MatrixZoneResponses.Add([CreateExistingZone(101, "zone-a", "Zone A")]);
+            apiConnection.AddCriterionResponse = new ReturnIdWrapper
+            {
+                ReturnIds = [new ReturnId { InsertedId = 77 }]
+            };
+            ZoneMatrixDataImport import = new(apiConnection, CreateAutoCalcConfig());
+
+            string log = await ConsoleOutput.CaptureAsync(() => import.Run("zones.json",
+                CreateImportJson("Matrix A", CreateZone("zone-a", "Zone A", "192.0.2.0/24")), "jdoe", "uid=jdoe,dc=fworch"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Run import from zones.json by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+                Assert.That(log, Does.Contain("Created matrix Matrix A (id=77) from zones.json. Ok: Imported from zones.json"));
+                Assert.That(log, Does.Contain("by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Run_AuditsAFailedImportOnOneLine()
+        {
+            ZoneMatrixImportApiConnection apiConnection = new();
+            ZoneMatrixDataImport import = new(apiConnection, CreateNoAutoCalcConfig());
+
+            string log = await ConsoleOutput.CaptureAsync(() => import.Run("duplicate-names.json",
+                CreateImportJson("Matrix A", CreateZone("zone-a", "Zone A", "192.0.2.0/24"), CreateZone("zone-b", "Zone A", "198.51.100.10", "198.51.100.20")),
+                "jdoe", "uid=jdoe,dc=fworch"));
+
+            Assert.That(log, Does.Contain("Import from duplicate-names.json failed: File duplicate-names.json could not be processed: " +
+                "Errors during Matrix import; Duplicate Zone Names by User: jdoe (DN: uid=jdoe,dc=fworch)"));
         }
 
         [Test]

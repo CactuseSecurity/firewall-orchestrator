@@ -43,6 +43,13 @@ namespace FWO.Data
         [JsonProperty("comment"), JsonPropertyName("comment")]
         public string? Comment { get; set; }
 
+        /// <summary>The cluster this gateway is a member of; null for clusters and stand-alone gateways.</summary>
+        [JsonProperty("cluster_dev_id"), JsonPropertyName("cluster_dev_id")]
+        public int? ClusterDeviceId { get; set; }
+
+        /// <summary>Whether the gateway is a member of a cluster; workflows offer the cluster instead.</summary>
+        public bool IsClusterMember => ClusterDeviceId != null;
+
         [JsonProperty("rulebase_links"), JsonPropertyName("rulebase_links")]
         public RulebaseLink[] RulebaseLinks { get; set; } = [];
 
@@ -68,6 +75,7 @@ namespace FWO.Data
             ImportDisabled = device.ImportDisabled;
             HideInUi = device.HideInUi;
             Comment = device.Comment;
+            ClusterDeviceId = device.ClusterDeviceId;
             Relevant = device.Relevant;
             AwaitMgmt = device.AwaitMgmt;
             Delete = device.Delete;

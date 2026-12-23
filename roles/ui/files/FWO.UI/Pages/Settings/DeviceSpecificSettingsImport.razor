@@ -194,6 +194,7 @@
         DeviceSpecificSettingsImportPlan? applied = await RunImport(dryRun: false);
         if (applied is { HasErrors: false })
         {
+            WriteImportAudit(applied);
             DisplayMessageInUi(null, userConfig.GetText("dss_import_settings"), $"{userConfig.GetText("dss_import_done")} {ChangeSummary(applied)}", false);
             await Imported.InvokeAsync();
             await Close();
@@ -224,6 +225,23 @@
         {
             working = false;
         }
+    }
+
+    /// <summary>
+    /// Writes an audit entry for an applied import: the source, the mode and the changed keys per level. Values are
+    /// left out, since some settings hold credentials.
+    /// </summary>
+    private void WriteImportAudit(DeviceSpecificSettingsImportPlan applied)
+    {
+        if (!applied.HasChanges)
+        {
+            return;
+        }
+        IEnumerable<string> changedLevels = applied.Nodes.Where(node => node.Changes.Count > 0)
+            .Select(node => $"{node.Level} {node.Name}: {string.Join(", ", node.Changes.Select(change => $"{change.Key} ({change.Kind})"))}");
+        Log.WriteAudit("Import Device Specific Settings", $"Imported device specific settings ({mode}) from {sourceName}: "
+            + $"{applied.Nodes.Sum(node => node.Changes.Count)} change(s) on {applied.Nodes.Count(node => node.Changes.Count > 0)} level(s): "
+            + string.Join("; ", changedLevels), userConfig.User.Name, userConfig.User.Dn);
     }
 
     private string ChangeSummary(DeviceSpecificSettingsImportPlan importPlan) =>

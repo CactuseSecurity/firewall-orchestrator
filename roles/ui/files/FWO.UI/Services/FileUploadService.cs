@@ -41,6 +41,8 @@ namespace FWO.Ui.Services
         private readonly AppServerImportEvent AppServerImportEvent;
         private readonly FileUploadEvent MatrixImportEvent;
         private const int kFixedColumnCount = 4;
+        private const string kAppServerImportAuditTitle = "App Server Import";
+        private const int kMaxAuditedErrors = 10;
 
         public FileUploadService(ApiConnection apiConnection, UserConfig userConfig, MiddlewareClient middlewareClient, string allowedFileFormats, IEventMediator eventMediator)
         {
@@ -186,12 +188,13 @@ namespace FWO.Ui.Services
 
                 await StoreAppServer(line, importAppServer, error, success, errors, uploadedAppServers);
             }
-            await ImportLabels(uploadedAppServers, errors);
+            bool labelsChanged = await ImportLabels(uploadedAppServers, errors);
+            success = [.. success.Distinct()];
+            Log.WriteAudit(kAppServerImportAuditTitle, BuildAppServerImportAuditText(filename, success.Count, errors, labelsChanged),
+                UserConfig.User.Name, UserConfig.User.Dn);
 
             if (AppServerImportEvent.EventArgs is not null)
             {
-                success = [.. success.Distinct()];
-
                 AppServerImportEvent.EventArgs.Success = success.Count > 0;
                 AppServerImportEvent.EventArgs.Appserver = success;
                 AppServerImportEvent.EventArgs.Errors = errors;
@@ -286,19 +289,50 @@ namespace FWO.Ui.Services
         }
 
         /// <summary>
+        /// Describes an app server upload for the audit log: the file, how many lines were stored, the number of errors and warnings, whether
+        /// labels changed, and the distinct error messages, all on one line.
+        /// </summary>
+        private static string BuildAppServerImportAuditText(string filename, int storedCount, List<CSVFileUploadErrorModel> errors, bool labelsChanged)
+        {
+            List<string> errorMessages = [.. errors.Where(error => error.MessageType == MessageType.Error)
+                .Select(error => ToSingleLine(error.Message ?? "")).Distinct()];
+            int warningCount = errors.Count(error => error.MessageType == MessageType.Warning);
+            int errorCount = errors.Count - warningCount;
+            string text = $"Imported app servers from {ToSingleLine(filename)}: {storedCount} line(s) stored, {errorCount} error(s), "
+                + $"{warningCount} warning(s), labels {(labelsChanged ? "changed" : "unchanged")}.";
+            if (errorMessages.Count == 0)
+            {
+                return text;
+            }
+            string listedErrors = string.Join("; ", errorMessages.Take(kMaxAuditedErrors));
+            string moreErrors = errorMessages.Count > kMaxAuditedErrors ? $" (+{errorMessages.Count - kMaxAuditedErrors} more)" : "";
+            return $"{text} Errors: {listedErrors}{moreErrors}";
+        }
+
+        /// <summary>
+        /// Replaces line breaks and other control characters with spaces, so text from the upload cannot start a new log line.
+        /// </summary>
+        private static string ToSingleLine(string text)
+        {
+            return new string([.. text.Select(character => char.IsControl(character) ? ' ' : character)]).Trim();
+        }
+
+        /// <summary>
         /// Writes the labels of the uploaded app servers, see <see cref="WriteLabels"/>. The app servers are already saved
         /// then, so a failure is reported as an error of the upload, which still shows its result.
         /// </summary>
-        private async Task ImportLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        /// <returns>Whether any label was added or closed.</returns>
+        private async Task<bool> ImportLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
         {
             try
             {
-                await WriteLabels(uploadedAppServers, errors);
+                return await WriteLabels(uploadedAppServers, errors);
             }
             catch (Exception exception)
             {
                 Log.WriteError(UserConfig.GetText("E5425"), "The labels of the uploaded app servers could not be written.", exception);
                 errors.Add(new() { Message = UserConfig.GetText("E5425"), InternalException = exception, MessageType = MessageType.Error });
+                return false;
             }
         }
 
@@ -306,7 +340,8 @@ namespace FWO.Ui.Services
         /// Writes the labels of the uploaded app servers: the labels of the optional label columns and the App label of
         /// their owners, with one label change event for the whole upload. Rejected labels are reported as warnings.
         /// </summary>
-        private async Task WriteLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
+        /// <returns>Whether any label was added or closed.</returns>
+        private async Task<bool> WriteLabels(List<(long appServerId, int ownerId, CSVAppServerImportModel appServer)> uploadedAppServers, List<CSVFileUploadErrorModel> errors)
         {
             AppServerLabelImport labelImport = new(ApiConnection, () => Task.FromResult<long?>(null), true, (_, _, description) =>
             {
@@ -323,6 +358,7 @@ namespace FWO.Ui.Services
             {
                 await labelImport.SyncOwnerAppLabels(ownerId, appId);
             }
+            return labelImport.LabelsChanged;
         }
 
         /// <summary>

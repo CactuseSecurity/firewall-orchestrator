@@ -4,6 +4,7 @@ using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Services;
 using FWO.Services.Flow;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -445,6 +446,57 @@ namespace FWO.Test
             {
                 FlowQueries.getFlowTimeObjectMappingsOfManagement, FlowQueries.getFlowTimeObjectMappingDependents, FlowMutations.removeFlowTimeObjectMapping
             }));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task MappingChanges_AreWrittenToTheAuditLog()
+        {
+            MappingApiConn apiConn = new();
+            apiConn.CurrentMappings[(10, 5)] = Current(10, (11, true), (12, false));
+            FlowObjectMappingRow leading = Mapping(11, 10, true);
+            FlowObjectMappingRow additional = Mapping(12, 10, false);
+            FlowCustomObjectRow row = new() { FlowObjectId = 5, Name = "flow-web", Mappings = [leading, additional] };
+            UiUser actingUser = new() { Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal" };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+            {
+                await FlowCustomObjectMappings.AssignAsync(apiConn, FlowObjectMappingKind.NetworkObject, 13, 10, row, actingUser);
+                await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, additional, actingUser);
+                await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, leading);
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain($"Audit - {FlowCustomObjectMappings.kAuditTitle}"));
+                Assert.That(log, Does.Contain("Mapped NetworkObject id=13 of management id=10 to flow object flow-web (id=5) as additional object " +
+                    "by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+                Assert.That(log, Does.Contain("Made NetworkObject obj-12 (id=12) of management id=10 the leading object of flow object flow-web (id=5) " +
+                    "by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+                // without an acting user the entry is still written, without a user
+                string removeEntry = log.Split("Audit - ").Single(entry => entry.Contains("Removed mapping"));
+                Assert.That(removeEntry, Does.Contain("Removed mapping of NetworkObject obj-11 (id=11) of management id=10 to flow object flow-web (id=5)"));
+                Assert.That(removeEntry, Does.Not.Contain("by User:"));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task UnchangedMappings_AreNotWrittenToTheAuditLog()
+        {
+            MappingApiConn apiConn = new();
+            // another admin removed object 2 after the page was loaded
+            apiConn.CurrentMappings[(10, 5)] = Current(10, (1, true));
+            FlowObjectMappingRow stale = Mapping(2, 10, false);
+            FlowCustomObjectRow row = Row(Mapping(1, 10, true), stale);
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+            {
+                await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, stale);
+                await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, stale);
+            });
+
+            Assert.That(log, Does.Not.Contain(FlowCustomObjectMappings.kAuditTitle));
         }
     }
 }

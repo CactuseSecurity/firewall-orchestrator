@@ -12,6 +12,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -75,12 +76,54 @@ namespace FWO.Test
             context.Services.AddSingleton<AuthenticationStateProvider>(new MonitoringTestAuthStateProvider(Roles.Admin));
             context.Services.AddSingleton(apiConnection);
             context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
-            context.Services.AddSingleton<UserConfig>(new SimulatedUserConfig());
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddScoped<DomEventService>();
 
             IRenderedComponent<CascadingAuthenticationState> component = context.Render<CascadingAuthenticationState>(parameters =>
                 parameters.AddChildContent<MonitorModelling>());
             return component.FindComponent<MonitorModelling>().Instance;
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task RemovingOrphanedObjects_IsAuditedPerObjectWithTheUser()
+        {
+            MonitorModellingTestApiConn apiConn = new();
+            await using BunitContext context = new();
+            MonitorModelling component = RenderComponent(context, apiConn);
+            SetPrivateField(component, "SelectedOwner", new FwoOwner { Id = 3, Name = "App3" });
+            ModellingConnection connection = new()
+            {
+                Id = 21,
+                Name = "Conn21",
+                SourceAppRoles = [new ModellingAppRoleWrapper { Content = new ModellingAppRole { Id = 501, Name = "AR501" } }],
+                DestinationAppServers = [new ModellingAppServerWrapper { Content = new ModellingAppServer { Id = 502, Name = "AS502" } }],
+                SourceAreas = [new ModellingNetworkAreaWrapper { Content = new ModellingNetworkArea { Id = 503, Name = "NA503" } }],
+                ServiceGroups = [new ModellingServiceGroupWrapper { Content = new ModellingServiceGroup { Id = 504, Name = "SG504" } }],
+                Services = [new ModellingServiceWrapper { Content = new ModellingService { Id = 505, Name = "SVC505" } }]
+            };
+            List<string> removeMethods = ["RemoveOrphanedAppRole", "RemoveOrphanedAppServer", "RemoveOrphanedNetworkArea",
+                "RemoveOrphanedServiceGroup", "RemoveOrphanedService"];
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+            {
+                foreach (string method in removeMethods)
+                {
+                    await (Task<int>)GetPrivateMethod(method, typeof(ModellingConnection), typeof(bool)).Invoke(component, [connection, false])!;
+                }
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Removed orphaned app role AR501 (id=501) from connection Conn21 (id=21) of owner App3 (id=3) by User: admin1 (DN: uid=admin1,dc=fworch)"));
+                Assert.That(log, Does.Contain("Removed orphaned app server AS502 (id=502) from connection Conn21"));
+                Assert.That(log, Does.Contain("Removed orphaned network area NA503 (id=503) from connection Conn21"));
+                Assert.That(log, Does.Contain("Removed orphaned service group SG504 (id=504) from connection Conn21"));
+                Assert.That(log, Does.Contain("Removed orphaned service SVC505 (id=505) from connection Conn21"));
+            });
         }
 
         [Test]

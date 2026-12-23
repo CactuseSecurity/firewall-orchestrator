@@ -222,6 +222,8 @@
         SelectStateMode = true;
     }
 
+    private const string kAuditTitle = "External State Settings";
+
     private async Task DeleteManualExtState(ExtStateGroup group)
     {
         try
@@ -231,6 +233,7 @@
                 deleteIds = group.ExistingIds,
                 objects = new List<object>()
             });
+            Log.WriteAudit(kAuditTitle, $"Deleted external state {group.Name}", userConfig.User.Name, userConfig.User.Dn);
 
             await RefreshExtStates();
         }
@@ -326,6 +329,9 @@
             deleteIds,
             objects = BuildReplacementObjects(trimmedName, insertStateIds)
         });
+        string renamed = nameChanged ? $" (renamed from {originalName})" : "";
+        Log.WriteAudit(kAuditTitle, $"Saved external state {trimmedName}{renamed} with internal state ids [{string.Join(", ", desiredStateIds)}]",
+            userConfig.User.Name, userConfig.User.Dn);
         await RefreshExtStates();
     }
 

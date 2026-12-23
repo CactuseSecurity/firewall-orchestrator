@@ -320,7 +320,7 @@
         bool rankingChanged = NamingManagementRankingChanged;
         List<int> newRanking = GetNamingManagementRankingIds();
         configData.FlowNamingSourceManagementRanking = FlowNamingHelper.SerializeManagementRanking(newRanking);
-        await globalConfig.WriteToDatabase(configData, apiConnection);
+        await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
         savedNamingManagementRanking = newRanking;
         renamePreviewPending |= rankingChanged;
     }
@@ -521,7 +521,7 @@
             StateHasChanged();
 
             configData.FlowZoneGroupNamePatterns = FlowZoneGroupMatcher.SerializePatterns(zoneGroupPatterns);
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             InitializeZoneGroupPatterns();
 
             DisplayMessageInUi(null, userConfig.GetText("flow_zone_groups"), userConfig.GetText("U5301"), false);
@@ -550,6 +550,7 @@
             StateHasChanged();
 
             await apiConnection.SendQueryAsync<MutationResult>(FlowMutations.resetFlowDB);
+            Log.WriteAudit("Flow Settings", "Reset the flow DB", userConfig.User.Name, userConfig.User.Dn);
 
             workInProgress = false;
             await Refresh();

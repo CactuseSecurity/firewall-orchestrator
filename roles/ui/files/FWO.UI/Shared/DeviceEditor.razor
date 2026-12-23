@@ -5,7 +5,16 @@
 
 <PopUp Title="@(userConfig.GetText("edit") + ": " + userConfig.GetText("device"))" Show="@Display" Size="PopupSize.Small" OnClose="Close">
     <Body>
-        @if (Display)
+        @if (Display && Multiselect)
+        {
+            <Dropdown ElementType="Device" SelectedElements="selectedDevices" SelectedElementsChanged="DevicesChanged"
+                ElementToString="@(device => device.Name ?? string.Empty)" Elements="Devices" Multiselect="true">
+                <ElementTemplate Context="device">
+                    @device.Name
+                </ElementTemplate>
+            </Dropdown>
+        }
+        else if (Display)
         {
             <Dropdown ElementType="Device" SelectedElement="selectedDevice" SelectedElementChanged="DeviceChanged"
                 ElementToString="@(device => device.Name ?? string.Empty)" Elements="Devices" Nullable="true">
@@ -32,8 +41,15 @@
     [Parameter] public Device? SelectedDevice { get; set; }
     [Parameter] public List<Device> Devices { get; set; } = [];
     [Parameter] public EventCallback<Device?> Saved { get; set; }
+    /// <summary>Selects several devices instead of one; then <see cref="SavedDevices"/> receives the selection.</summary>
+    [Parameter] public bool Multiselect { get; set; }
+    /// <summary>The devices preselected when several devices are selected.</summary>
+    [Parameter] public List<Device> SelectedDevices { get; set; } = [];
+    /// <summary>Receives the selected devices when several devices are selected.</summary>
+    [Parameter] public EventCallback<List<Device>> SavedDevices { get; set; }
 
     private Device? selectedDevice;
+    private List<Device> selectedDevices = [];
     private bool initialized;
 
     protected override void OnParametersSet()
@@ -44,6 +60,8 @@
         }
 
         selectedDevice = Devices.FirstOrDefault(device => device.Id == SelectedDevice?.Id);
+        HashSet<int> selectedIds = [.. SelectedDevices.Select(device => device.Id)];
+        selectedDevices = [.. Devices.Where(device => selectedIds.Contains(device.Id))];
         initialized = true;
     }
 
@@ -53,9 +71,22 @@
         return Task.CompletedTask;
     }
 
+    private Task DevicesChanged(IEnumerable<Device> devices)
+    {
+        selectedDevices = [.. devices];
+        return Task.CompletedTask;
+    }
+
     private async Task Save()
     {
-        await Saved.InvokeAsync(selectedDevice);
+        if (Multiselect)
+        {
+            await SavedDevices.InvokeAsync(selectedDevices);
+        }
+        else
+        {
+            await Saved.InvokeAsync(selectedDevice);
+        }
         Close();
     }
 

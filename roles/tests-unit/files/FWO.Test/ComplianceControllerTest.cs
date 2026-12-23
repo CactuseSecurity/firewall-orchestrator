@@ -10,6 +10,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -166,6 +167,63 @@ namespace FWO.Test
             });
 
             Assert.That(result, Is.Not.Empty);
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task StartInitialComplianceCheck_NamesTheCallerInTheAuditLog()
+        {
+            ComplianceCheckStatusTracker tracker = new();
+            DefaultHttpContext httpContext = new()
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                    new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+                ], "jwt"))
+            };
+            ComplianceCheckController controller = new(new DummyApiConnection(), tracker)
+            {
+                ControllerContext = new ControllerContext { HttpContext = httpContext }
+            };
+            ActionResult<ComplianceCheckStartResult> result = null!;
+
+            string log = await ConsoleOutput.CaptureAsync(() =>
+            {
+                result = controller.StartInitialComplianceCheck();
+                return Task.CompletedTask;
+            });
+
+            ComplianceCheckStartResult startResult = (ComplianceCheckStartResult)((AcceptedResult)result.Result!).Value!;
+            using CancellationTokenSource cancellationTokenSource = new(TimeSpan.FromSeconds(5));
+            await tracker.WaitForTerminalStatusAsync(startResult.JobId, cancellationTokenSource.Token);
+            Assert.That(log, Does.Contain($"Started initial compliance check (job id {startResult.JobId}) by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Post_NamesTheCallerOfTheJwtNotTheUserOfTheRequestBody()
+        {
+            ComplianceController controller = CreateComplianceControllerWithHttpContext(out DefaultHttpContext httpContext);
+            httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+            ], "jwt"));
+
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Post(new ImportMatrixParameters
+            {
+                FileName = "matrix.json",
+                Data = "not json",
+                UserName = "someone-else",
+                UserDn = "uid=someone-else,dc=fworch"
+            }));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Run import from matrix.json by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+                Assert.That(log, Does.Not.Contain("someone-else"));
+            });
         }
 
         [Test]

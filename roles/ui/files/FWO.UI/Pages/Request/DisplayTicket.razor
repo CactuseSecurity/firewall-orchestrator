@@ -23,7 +23,7 @@
                         <div class="form-group row">
                             <label for="ticketId" class="col-sm-6 col-form-label col-form-label-sm">@(userConfig.GetText("id")):</label>
                             <div class="col-sm-6">
-                                <label class="col-sm-12 border bg-secondary">@WfHandler.ActTicket.Id</label>
+                                <label class="col-sm-12 border bg-secondary">@userConfig.FormatTicketId(WfHandler.ActTicket.Id)</label>
                             </div>
                         </div>
                     </div>

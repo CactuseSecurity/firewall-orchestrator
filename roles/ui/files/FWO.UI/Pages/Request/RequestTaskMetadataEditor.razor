@@ -266,11 +266,11 @@
     public bool NeedsManualDeviceSelection => userConfig.ReqDeviceInput != ReqDeviceInputOptions.never;
     public IEnumerable<Device> SelectableDevices => selectableDevices;
 
-    // Managements and gateways ignored in workflows are not offered; those already stored in the task stay selectable,
+    // Managements and gateways ignored in workflows and cluster members are not offered; those already stored in the task stay selectable,
     // so that editing an open task does not drop them.
     private List<Management> SelectableManagements => WfHandler.IgnoredInWorkflows.WithoutIgnoredManagements(Managements,
         WfHandler.ActReqTask.ManagementId is int managementId ? [managementId] : []);
-    private List<Device> SelectableRuleDevices => WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices,
+    private List<Device> SelectableRuleDevices => WfHandler.SelectableGateways(WfHandler.Devices,
         [WfHandler.ActReqTask.GetRuleDeviceId()]);
 
     private WfReqElement? SelectedTimeObjectElement => TimeObjectElementHelper.Find(WfHandler.ActReqTask.Elements);
@@ -418,7 +418,7 @@
         allDevicesOption.Name = userConfig.GetText("all");
         selectableDevices.Clear();
         selectableDevices.Add(allDevicesOption);
-        selectableDevices.AddRange(WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(WfHandler.Devices, WfHandler.ActReqTask.GetDeviceList()));
+        selectableDevices.AddRange(WfHandler.SelectableGateways(WfHandler.Devices, WfHandler.ActReqTask.GetDeviceList()));
     }
 
     private Task OnTaskTypeChanged(WfTaskType value)

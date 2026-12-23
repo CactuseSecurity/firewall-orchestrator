@@ -23,6 +23,16 @@ namespace FWO.Test;
 [TestFixture]
 internal sealed class UiEditorComponentsTest
 {
+    private static T GetField<T>(object instance, string name)
+    {
+        return (T)instance.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(instance)!;
+    }
+
+    private static Task InvokePrivate(object instance, string name, params object[] args)
+    {
+        return (Task)instance.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(instance, args)!;
+    }
+
     private static BunitContext CreateContext()
     {
         BunitContext context = new();
@@ -117,6 +127,43 @@ internal sealed class UiEditorComponentsTest
         {
             Assert.That(saved, Is.Null);
             Assert.That(displayChanged, Is.False);
+        });
+    }
+
+    [Test]
+    public static async Task DeviceEditor_SelectsSeveralDevicesAndSavesThem()
+    {
+        Device first = new() { Id = 1, Name = "Firewall A" };
+        Device second = new() { Id = 2, Name = "Firewall B" };
+        List<Device>? savedDevices = null;
+        bool singleSaved = false;
+
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<DeviceEditor> cut = context.Render<DeviceEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Multiselect, true)
+            .Add(parameter => parameter.Devices, [first, second])
+            .Add(parameter => parameter.SelectedDevices, [new Device { Id = 2, Name = "Firewall B" }])
+            .Add(parameter => parameter.Saved, _ =>
+            {
+                singleSaved = true;
+                return Task.CompletedTask;
+            })
+            .Add(parameter => parameter.SavedDevices, devices =>
+            {
+                savedDevices = devices;
+                return Task.CompletedTask;
+            }));
+
+        List<Device> preselected = GetField<List<Device>>(cut.Instance, "selectedDevices");
+        await cut.InvokeAsync(() => InvokePrivate(cut.Instance, "DevicesChanged", new List<Device> { first, second }));
+        await cut.FindAll("button.btn-primary").Single().ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(preselected, Is.EqualTo(new List<Device> { second }), "the preselection maps to the offered devices");
+            Assert.That(savedDevices, Is.EqualTo(new List<Device> { first, second }));
+            Assert.That(singleSaved, Is.False);
         });
     }
 

@@ -1,0 +1,14 @@
+@using FWO.Ui.Services
+
+@inject UserConfig userConfig
+
+@* explains the empty zone columns while no designated zone matrix is configured *@
+@if (ZoneMatrixHint.IsShown(userConfig, TaskGroups))
+{
+    <div class="alert alert-info zone-matrix-hint" role="alert">@(userConfig.GetText(ZoneMatrixHint.kTextKey))</div>
+}
+
+@code {
+    /// <summary>The displayed request tasks, grouped into single tasks and bundles.</summary>
+    [Parameter] public IEnumerable<List<WfReqTask>> TaskGroups { get; set; } = [];
+}

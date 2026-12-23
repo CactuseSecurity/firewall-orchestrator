@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -154,7 +155,7 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
 
         setup.Dialog.Find("#dss-snapshot-name").Change(kNewName);
         setup.Dialog.Find("#dss-snapshot-description").Change("described");
-        string log = await AuditLogCapture.Capture(() => setup.Dialog.Find("button.btn-success").ClickAsync(new MouseEventArgs()));
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.Find("button.btn-success").ClickAsync(new MouseEventArgs()));
 
         DeviceSpecificSettingsSnapshotData stored = api.Snapshots.Single();
         DeviceSpecificSettingsPackage package = DeviceSpecificSettingsPackageJson.FromStorage(stored.Content);
@@ -267,7 +268,7 @@ internal class UiDeviceSpecificSettingsSnapshotsTest
 
         setup.Dialog.Find("table button.btn-danger").Click();
         string confirmMessage = setup.Dialog.Markup;
-        string log = await AuditLogCapture.Capture(() => setup.Dialog.FindAll("button.btn-danger")[^1].ClickAsync(new MouseEventArgs()));
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.FindAll("button.btn-danger")[^1].ClickAsync(new MouseEventArgs()));
 
         Assert.Multiple(() =>
         {

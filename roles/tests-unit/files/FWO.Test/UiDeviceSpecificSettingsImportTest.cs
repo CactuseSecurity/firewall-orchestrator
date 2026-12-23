@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -82,7 +83,7 @@ internal class UiDeviceSpecificSettingsImportTest
         ImportTestSetup setup = Render(context, target, Roles.Admin, await ExportSource());
 
         setup.Dialog.Find(kCheckButton).Click();
-        string log = await AuditLogCapture.Capture(() => setup.Dialog.Find(kApplyButton).ClickAsync(new MouseEventArgs()));
+        string log = await ConsoleOutput.CaptureAsync(() => setup.Dialog.Find(kApplyButton).ClickAsync(new MouseEventArgs()));
 
         Assert.Multiple(() =>
         {

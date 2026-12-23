@@ -613,18 +613,22 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
+            List<long> updatedIds = [];
+            try
             {
-                NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping, new
+                foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
                 {
-                    svcId = candidate.Id,
-                    flowSvcobjId = SelectedDuplicateGroup.FlowSvcObjectId,
-                    activeOnMgm = candidate.Id == selectedService.Id
-                });
-                UpdateCustomServiceInCatalog(updatedService);
+                    NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping,
+                        new { svcId = candidate.Id, flowSvcobjId = SelectedDuplicateGroup.FlowSvcObjectId, activeOnMgm = candidate.Id == selectedService.Id });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomServiceInCatalog(updatedService);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow service object id={SelectedDuplicateGroup.FlowSvcObjectId} " +
-                $"in management id={SelectedDuplicateGroup.ManagementId}: leading service id={selectedService.Id}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow service object id={SelectedDuplicateGroup.FlowSvcObjectId} " +
+                    $"in management id={SelectedDuplicateGroup.ManagementId}: leading service id={selectedService.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
             await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
@@ -709,20 +713,24 @@ else
             FlowSvcObject targetObject = await GetOrCreateCustomFlowSvcObject(firstSignature);
             Log.WriteAudit(kAuditTitle, $"Using custom flow service object: {targetObject.Name} (id={targetObject.Id})", userConfig.User.Name, userConfig.User.Dn);
 
-            foreach (FlowCustomObjectSelection<NetworkService> selection in selectedManagements)
+            List<string> mappedObjects = [];
+            try
             {
-                // only one service per management is leading for a flow object; further ones are mapped in addition
-                bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.Service,
-                    selection.Management.Id, targetObject.Id, selection.Selected!.Id);
-                NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping, new
+                foreach (FlowCustomObjectSelection<NetworkService> selection in selectedManagements)
                 {
-                    svcId = selection.Selected.Id,
-                    flowSvcobjId = targetObject.Id,
-                    activeOnMgm = !hasOtherLeading
-                });
-                UpdateCustomServiceInCatalog(updatedService);
+                    // only one service per management is leading for a flow object; further ones are mapped in addition
+                    bool hasOtherLeading = await FlowCustomObjectMappings.HasOtherLeadingAsync(apiConnection, FlowObjectMappingKind.Service,
+                        selection.Management.Id, targetObject.Id, selection.Selected!.Id);
+                    NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcObjectMapping,
+                        new { svcId = selection.Selected.Id, flowSvcobjId = targetObject.Id, activeOnMgm = !hasOtherLeading });
+                    mappedObjects.Add($"id={selection.Selected.Id} of management id={selection.Management.Id}");
+                    UpdateCustomServiceInCatalog(updatedService);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetObject.Id}: {string.Join(", ", selectedManagements.Select(selection => $"id={selection.Selected!.Id} of management id={selection.Management.Id}"))}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetObject.Id}: {(mappedObjects.Count > 0 ? string.Join(", ", mappedObjects) : "none")}", userConfig.User.Name, userConfig.User.Dn);
+            }
             await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;

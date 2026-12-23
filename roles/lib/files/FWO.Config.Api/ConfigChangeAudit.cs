@@ -11,7 +11,8 @@ namespace FWO.Config.Api
     /// <param name="OldValue">Stored value before the change.</param>
     /// <param name="NewValue">Stored value after the change.</param>
     /// <param name="Sensitive">True if the values must not be logged, see <see cref="Data.SensitiveConfigDataAttribute"/>.</param>
-    public record ConfigChangeAuditEntry(string Key, string OldValue, string NewValue, bool Sensitive);
+    /// <param name="ShowUrlHost">True if the host of a sensitive URL may be logged.</param>
+    public record ConfigChangeAuditEntry(string Key, string OldValue, string NewValue, bool Sensitive, bool ShowUrlHost = false);
 
     /// <summary>
     /// Writes changes of global settings to the audit log.
@@ -27,6 +28,7 @@ namespace FWO.Config.Api
         /// <summary>Shown instead of the values of a sensitive setting.</summary>
         public const string kHiddenValue = "(value hidden)";
 
+        private const string kHiddenUrlParts = "(path and query hidden)";
         private const string kTruncationMarker = "...";
 
         /// <summary>
@@ -70,8 +72,25 @@ namespace FWO.Config.Api
             return $"\"{singleLine}\"";
         }
 
+        /// <summary>
+        /// Reduces a URL to its scheme, host and port. A value that is no absolute URL with a host is hidden.
+        /// </summary>
+        private static string FormatUrlHost(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return FormatValue("");
+            }
+            bool hasHost = Uri.TryCreate(value.Trim(), UriKind.Absolute, out Uri? url) && url.Host != "";
+            return hasHost ? FormatValue($"{url!.Scheme}://{url.Authority}") : kHiddenValue;
+        }
+
         private static string FormatEntry(ConfigChangeAuditEntry entry)
         {
+            if (entry.Sensitive && entry.ShowUrlHost)
+            {
+                return $"{entry.Key}: {FormatUrlHost(entry.OldValue)} -> {FormatUrlHost(entry.NewValue)} {kHiddenUrlParts}";
+            }
             if (entry.Sensitive)
             {
                 return $"{entry.Key}: {kHiddenValue}";

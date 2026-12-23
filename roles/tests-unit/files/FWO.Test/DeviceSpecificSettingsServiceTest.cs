@@ -2,6 +2,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Ui.Pages.Settings;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -147,19 +148,8 @@ internal class DeviceSpecificSettingsServiceTest
         state.LocalValue = "audited @@SOURCE_ZONE@@";
         UiUser actingUser = new() { Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal" };
 
-        TextWriter originalOut = Console.Out;
-        using StringWriter capturedOut = new();
-        Console.SetOut(capturedOut);
-        try
-        {
-            await service.SaveAsync(form, actingUser);
-        }
-        finally
-        {
-            Console.SetOut(originalOut);
-        }
+        string log = await ConsoleOutput.CaptureAsync(() => service.SaveAsync(form, actingUser));
 
-        string log = capturedOut.ToString();
         using (Assert.EnterMultipleScope())
         {
             Assert.That(log, Does.Contain("Audit - Device Specific Settings"));

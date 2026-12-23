@@ -13,6 +13,7 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Collections;
 using System.Reflection;
@@ -991,7 +992,7 @@ namespace FWO.Test
             SetPrivateField(component, "SelectedTicketStateId", 8);
             SetAuthenticationState(component, Roles.Admin);
 
-            string log = await AuditLogCapture.Capture(() => (Task)GetPrivateMethod("SetTicketState").Invoke(component, null)!);
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("SetTicketState").Invoke(component, null)!);
 
             object updateVars = apiConn.Calls.Single(call => call.Query == RequestQueries.updateTicketStateIfUnchanged).Variables!;
             Assert.Multiple(() =>
@@ -1029,7 +1030,7 @@ namespace FWO.Test
             SetPrivateField(component, "SelectedImplementationStatus", "Implemented");
             SetPrivateProperty(component, "ChangeImplementationStatusMode", true);
 
-            string log = await AuditLogCapture.Capture(() => (Task)GetPrivateMethod("SetRequestImplementationStatus").Invoke(component, null)!);
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("SetRequestImplementationStatus").Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {
@@ -1038,6 +1039,24 @@ namespace FWO.Test
                 Assert.That(api.Queries, Does.Contain(ModellingQueries.getWorkflowConnectionsByTicketId));
                 Assert.That(GetPrivateProperty<bool>(component, "ChangeImplementationStatusMode"), Is.False);
             });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ResetOwnerRequestStatus_AuditsAFailure()
+        {
+            MonitorModellingRequests component = new();
+            FwoOwner owner = new() { Id = 7, Name = "App" };
+            MonitorModellingRequestsApiConn api = new() { Owners = [owner], FailQuery = MonitorQueries.deleteOwnerTickets };
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+            SetPrivateField(component, "ResetRow", CreateRequestStatusRow(owner, 77, "Requested"));
+            SetAuthenticationState(component, Roles.Admin);
+
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!);
+
+            Assert.That(log, Does.Contain("Reset the modelling request state of owner App (id=7) and deleted its tickets "
+                + "(failed, some of the changes may already be stored) by User: admin1"));
         }
 
         [Test]
@@ -1055,7 +1074,7 @@ namespace FWO.Test
             SetPrivateField(component, "Rows", CreateRequestStatusList(row));
             SetPrivateProperty(component, "ResetMode", true);
 
-            string log = await AuditLogCapture.Capture(() => (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!);
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {

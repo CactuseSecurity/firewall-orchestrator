@@ -8,6 +8,7 @@ using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components.Forms;
 using NSubstitute;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -186,7 +187,7 @@ namespace FWO.Test
             FileUploadService service = CreateService(mediator, middlewareClient);
             await service.ReadFileToBytes(CreateInputFileChangeEventArgs("apps.csv", "text/csv", Encoding.UTF8.GetBytes(kValidImportCsv), kValidImportCsv.Length));
 
-            string log = await CaptureLog(() => service.ImportAppServersFromCSV("apps.csv"));
+            string log = await ConsoleOutput.CaptureAsync(() => service.ImportAppServersFromCSV("apps.csv"));
 
             Assert.That(log, Does.Contain("Imported app servers from apps.csv: 0 line(s) stored, 3 error(s), 0 warning(s), labels unchanged. "
                 + "Errors: E5423; owner_appservertype_notfound At: Server2/App2; E5422 by User: tester (DN: uid=tester,ou=people,dc=example,dc=com)"));
@@ -204,7 +205,7 @@ namespace FWO.Test
             FileUploadService service = CreateService(mediator, middlewareClient);
             await service.ReadFileToBytes(CreateInputFileChangeEventArgs("apps.csv", "text/csv", csvBytes, csvBytes.Length));
 
-            string log = await CaptureLog(() => service.ImportAppServersFromCSV("apps\nforged line.csv"));
+            string log = await ConsoleOutput.CaptureAsync(() => service.ImportAppServersFromCSV("apps\nforged line.csv"));
 
             Assert.Multiple(() =>
             {
@@ -353,25 +354,6 @@ namespace FWO.Test
 
             MockApiConnection apiConnection = new();
             return new FileUploadService(apiConnection.AsSub(), userConfig, middlewareClient, kAllowedFileFormats, mediator);
-        }
-
-        /// <summary>
-        /// Runs the action and returns everything written to the console meanwhile, which includes the log.
-        /// </summary>
-        private static async Task<string> CaptureLog(Func<Task> action)
-        {
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
-            {
-                await action();
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
-            return capturedOut.ToString();
         }
 
         private static ReadOnlyMemory<byte> GetLogoBytes()

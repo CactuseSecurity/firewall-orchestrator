@@ -312,8 +312,8 @@ namespace FWO.Config.Api
                                     ?? throw new ArgumentException($"Config value (with key: {key}) is not convertible to {property.PropertyType}.");
                     configItemChanges.Add(new ConfigItem { Key = key!, Value = stringValue, User = UserId });
                     string oldValue = converter.ConvertToString(property.GetValue(comparisonData)) ?? "";
-                    bool sensitive = property.GetCustomAttribute<SensitiveConfigDataAttribute>() != null;
-                    auditEntries.Add(new ConfigChangeAuditEntry(key!, oldValue, stringValue, sensitive));
+                    SensitiveConfigDataAttribute? sensitive = property.GetCustomAttribute<SensitiveConfigDataAttribute>();
+                    auditEntries.Add(new ConfigChangeAuditEntry(key!, oldValue, stringValue, sensitive != null, sensitive?.ShowUrlHost ?? false));
                 }
                 catch (Exception exception)
                 {

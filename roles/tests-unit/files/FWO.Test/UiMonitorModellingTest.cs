@@ -12,6 +12,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -107,7 +108,7 @@ namespace FWO.Test
             List<string> removeMethods = ["RemoveOrphanedAppRole", "RemoveOrphanedAppServer", "RemoveOrphanedNetworkArea",
                 "RemoveOrphanedServiceGroup", "RemoveOrphanedService"];
 
-            string log = await AuditLogCapture.Capture(async () =>
+            string log = await ConsoleOutput.CaptureAsync(async () =>
             {
                 foreach (string method in removeMethods)
                 {

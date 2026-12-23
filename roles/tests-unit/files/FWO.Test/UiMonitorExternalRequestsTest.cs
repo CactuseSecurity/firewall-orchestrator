@@ -13,6 +13,7 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
@@ -284,7 +285,7 @@ namespace FWO.Test
             MonitorExternalRequests component = RenderPage(apiConn, userConfig).FindComponent<MonitorExternalRequests>().Instance;
             ExternalRequest request = CreateRequest(44, ExtStates.ExtReqInProgress, true);
 
-            string log = await AuditLogCapture.Capture(() => (Task)GetPrivateMethod("Unlock", typeof(ExternalRequest)).Invoke(component, new object[] { request })!);
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("Unlock", typeof(ExternalRequest)).Invoke(component, new object[] { request })!);
 
             Assert.Multiple(() =>
             {

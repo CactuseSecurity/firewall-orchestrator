@@ -401,18 +401,26 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (TimeObject candidate in SelectedDuplicateGroup.TimeObjects)
+            List<long> updatedIds = [];
+            try
             {
-                TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                foreach (TimeObject candidate in SelectedDuplicateGroup.TimeObjects)
                 {
-                    timeObjId = candidate.Id,
-                    flowTimeobjId = SelectedDuplicateGroup.FlowTimeObjectId,
-                    activeOnMgm = candidate.Id == selectedTimeObject.Id
-                });
-                UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                    TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                    {
+                        timeObjId = candidate.Id,
+                        flowTimeobjId = SelectedDuplicateGroup.FlowTimeObjectId,
+                        activeOnMgm = candidate.Id == selectedTimeObject.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow time object id={SelectedDuplicateGroup.FlowTimeObjectId} " +
-                $"in management id={SelectedDuplicateGroup.ManagementId}: leading time object id={selectedTimeObject.Id}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow time object id={SelectedDuplicateGroup.FlowTimeObjectId} " +
+                    $"in management id={SelectedDuplicateGroup.ManagementId}: leading time object id={selectedTimeObject.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
             await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
@@ -763,17 +771,25 @@ else
 
             long targetId = await InsertCustomFlowTimeObject();
             Log.WriteAudit(kAuditTitle, $"Added custom flow time object: {newCustomObjectName.Trim()} (id={targetId})", userConfig.User.Name, userConfig.User.Dn);
-            foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
+            List<string> mappedObjects = [];
+            try
             {
-                TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
                 {
-                    timeObjId = selection.Selected!.Id,
-                    flowTimeobjId = targetId,
-                    activeOnMgm = true
-                });
-                UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                    TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                    {
+                        timeObjId = selection.Selected!.Id,
+                        flowTimeobjId = targetId,
+                        activeOnMgm = true
+                    });
+                    mappedObjects.Add($"id={selection.Selected.Id} of management id={selection.Management.Id}");
+                    UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetId}: {string.Join(", ", selectedManagements.Select(selection => $"id={selection.Selected!.Id} of management id={selection.Management.Id}"))}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetId}: {(mappedObjects.Count > 0 ? string.Join(", ", mappedObjects) : "none")}", userConfig.User.Name, userConfig.User.Dn);
+            }
             await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 
             CreateCustomObjectMode = false;

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Text;
@@ -512,7 +513,7 @@ namespace FWO.Test
             SetField(component, "importName", "Imported");
             SetProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, text, _) => message = text));
 
-            string log = await AuditLogCapture.Capture(() => InvokeAsync(component, "Import"));
+            string log = await ConsoleOutput.CaptureAsync(() => InvokeAsync(component, "Import"));
 
             Assert.Multiple(() =>
             {

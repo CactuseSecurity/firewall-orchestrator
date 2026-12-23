@@ -10,6 +10,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -187,7 +188,7 @@ namespace FWO.Test
             };
             ActionResult<ComplianceCheckStartResult> result = null!;
 
-            string log = await AuditLogCapture.Capture(() =>
+            string log = await ConsoleOutput.CaptureAsync(() =>
             {
                 result = controller.StartInitialComplianceCheck();
                 return Task.CompletedTask;
@@ -210,25 +211,14 @@ namespace FWO.Test
                 new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
             ], "jwt"));
 
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Post(new ImportMatrixParameters
             {
-                await controller.Post(new ImportMatrixParameters
-                {
-                    FileName = "matrix.json",
-                    Data = "not json",
-                    UserName = "someone-else",
-                    UserDn = "uid=someone-else,dc=fworch"
-                });
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
+                FileName = "matrix.json",
+                Data = "not json",
+                UserName = "someone-else",
+                UserDn = "uid=someone-else,dc=fworch"
+            }));
 
-            string log = capturedOut.ToString();
             Assert.Multiple(() =>
             {
                 Assert.That(log, Does.Contain("Run import from matrix.json by User: jdoe (DN: uid=jdoe,dc=fworch)"));

@@ -550,6 +550,7 @@
             StateHasChanged();
 
             await apiConnection.SendQueryAsync<MutationResult>(FlowMutations.resetFlowDB);
+            Log.WriteAudit("Flow Settings", "Reset the flow DB", userConfig.User.Name, userConfig.User.Dn);
 
             workInProgress = false;
             await Refresh();

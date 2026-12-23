@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using RestSharp;
 using System.Net;
@@ -171,7 +172,7 @@ namespace FWO.Test
             userConfig.User.Dn = "uid=admin1,dc=fworch";
             IRenderedComponent<SettingsCompliance> page = RenderPage(context);
 
-            string log = await AuditLogCapture.Capture(() => page.InvokeAsync(() => InvokeTask(page.Instance, "DeleteAllViolations")));
+            string log = await ConsoleOutput.CaptureAsync(() => page.InvokeAsync(() => InvokeTask(page.Instance, "DeleteAllViolations")));
 
             Assert.That(log, Does.Contain("Deleted all compliance violations (3 rows) by User: admin1 (DN: uid=admin1,dc=fworch)"));
         }

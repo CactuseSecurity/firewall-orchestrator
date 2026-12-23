@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Quartz;
 using System.Security.Claims;
@@ -195,19 +196,9 @@ namespace FWO.Test
                 }
             };
 
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
-            {
-                await controller.Run(new SchedulerJobTriggerParameters { JobName = "audit-job" });
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Run(new SchedulerJobTriggerParameters { JobName = "audit-job" }));
 
-            Assert.That(capturedOut.ToString(), Does.Contain("Manual trigger for audit-job. by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
+            Assert.That(log, Does.Contain("Manual trigger for audit-job. by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
         }
 
         [Test]

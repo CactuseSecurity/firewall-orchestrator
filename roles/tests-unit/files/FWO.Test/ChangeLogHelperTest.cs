@@ -1,6 +1,7 @@
 using FWO.Data;
 using FWO.Data.Logging;
 using FWO.Services.Logging;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -15,7 +16,7 @@ namespace FWO.Test
         [Test]
         public async Task LogManagerChange_NamesTheActingUser()
         {
-            string log = await CaptureLog(() => ChangeLogHelper.LogManagerChange(new ManagementChangeLogRequest
+            string log = await ConsoleOutput.CaptureAsync(() => ChangeLogHelper.LogManagerChange(new ManagementChangeLogRequest
             {
                 Family = ChangeLogFamily.Manual,
                 Operation = ChangeLogOperation.Update,
@@ -38,7 +39,7 @@ namespace FWO.Test
         [Test]
         public async Task LogGatewayChange_NamesTheActingUser()
         {
-            string log = await CaptureLog(() => ChangeLogHelper.LogGatewayChange(new GatewayChangeLogRequest
+            string log = await ConsoleOutput.CaptureAsync(() => ChangeLogHelper.LogGatewayChange(new GatewayChangeLogRequest
             {
                 Family = ChangeLogFamily.Manual,
                 Operation = ChangeLogOperation.Delete,
@@ -62,7 +63,7 @@ namespace FWO.Test
         [Test]
         public async Task LogMatrixChange_NamesTheActingUser()
         {
-            string log = await CaptureLog(() => ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
+            string log = await ConsoleOutput.CaptureAsync(() => ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
             {
                 Family = ChangeLogFamily.Manual,
                 Operation = ChangeLogOperation.Create,
@@ -80,7 +81,7 @@ namespace FWO.Test
         [Test]
         public async Task LogChange_WithoutUserName_WritesNoUser()
         {
-            string log = await CaptureLog(() => ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
+            string log = await ConsoleOutput.CaptureAsync(() => ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
             {
                 Family = ChangeLogFamily.Manual,
                 Operation = ChangeLogOperation.Create,
@@ -94,25 +95,6 @@ namespace FWO.Test
                 Assert.That(log, Does.Contain("Audit - Manual Matrix Create"));
                 Assert.That(log, Does.Not.Contain("by User:"));
             });
-        }
-
-        /// <summary>
-        /// Runs the action and returns everything written to the console meanwhile, which includes the log.
-        /// </summary>
-        private static async Task<string> CaptureLog(Func<Task> action)
-        {
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
-            {
-                await action();
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
-            return capturedOut.ToString();
         }
     }
 }

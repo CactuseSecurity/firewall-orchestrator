@@ -16,7 +16,13 @@ namespace FWO.Config.Api.Data
     /// Changes of such a setting are audited without the value.
     /// </summary>
     [AttributeUsage(AttributeTargets.Property)]
-    public class SensitiveConfigDataAttribute : Attribute { }
+    public class SensitiveConfigDataAttribute : Attribute
+    {
+        /// <summary>
+        /// True for a URL whose scheme, host and port may be logged. The rest is hidden, as its path or query may carry a key.
+        /// </summary>
+        public bool ShowUrlHost { get; init; }
+    }
 
     public partial class ConfigData : ICloneable
     {
@@ -239,7 +245,7 @@ namespace FWO.Config.Api.Data
         [JsonProperty("importAppDataPath"), JsonPropertyName("importAppDataPath")]
         public string ImportAppDataPath { get; set; } = "";
 
-        [JsonProperty("importAppDataScriptArgs"), JsonPropertyName("importAppDataScriptArgs")]
+        [JsonProperty("importAppDataScriptArgs"), JsonPropertyName("importAppDataScriptArgs"), SensitiveConfigData]
         public string ImportAppDataScriptArgs { get; set; } = "";
 
         [JsonProperty("importAppDataSleepTime"), JsonPropertyName("importAppDataSleepTime")]

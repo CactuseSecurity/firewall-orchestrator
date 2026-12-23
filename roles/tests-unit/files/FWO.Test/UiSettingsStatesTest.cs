@@ -10,6 +10,7 @@ using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -281,7 +282,7 @@ namespace FWO.Test
             groupType.GetProperty("Name")!.SetValue(group, "Manual");
             groupType.GetProperty("ExistingIds")!.SetValue(group, new List<int> { 4 });
 
-            string log = await AuditLogCapture.Capture(() =>
+            string log = await ConsoleOutput.CaptureAsync(() =>
                 component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "DeleteManualExtState").Invoke(component.Instance, [group])!));
 
             Assert.Multiple(() =>
@@ -311,7 +312,7 @@ namespace FWO.Test
                 await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { new List<WfState> { kTestStates[1] } })!;
             });
 
-            string log = await AuditLogCapture.Capture(() =>
+            string log = await ConsoleOutput.CaptureAsync(() =>
                 component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!));
 
             Assert.Multiple(() =>

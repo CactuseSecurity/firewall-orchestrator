@@ -359,17 +359,25 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (NetworkObject candidate in SelectedDuplicateGroup.Objects)
+            List<long> updatedIds = [];
+            try
             {
-                NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwGroupMapping, new
+                foreach (NetworkObject candidate in SelectedDuplicateGroup.Objects)
                 {
-                    objId = candidate.Id,
-                    flowNwgrpId = SelectedDuplicateGroup.FlowNwGroupId,
-                    activeOnMgm = candidate.Id == selectedObject.Id
-                });
-                UpdateCustomObjectInCatalog(updatedObject);
+                    NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwGroupMapping, new
+                    {
+                        objId = candidate.Id,
+                        flowNwgrpId = SelectedDuplicateGroup.FlowNwGroupId,
+                        activeOnMgm = candidate.Id == selectedObject.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomObjectInCatalog(updatedObject);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow network group id={SelectedDuplicateGroup.FlowNwGroupId}: leading group id={selectedObject.Id}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow network group id={SelectedDuplicateGroup.FlowNwGroupId}: leading group id={selectedObject.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
             await UpdateNameAfterDuplicateResolved();
 
             CloseDuplicateResolver();

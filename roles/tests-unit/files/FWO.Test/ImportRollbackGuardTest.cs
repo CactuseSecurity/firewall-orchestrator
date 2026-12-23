@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -105,7 +106,7 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             ImportRollback component = RenderRollbackComponent(context, managementId: 42);
 
-            string log = await AuditLogCapture.Capture(() => InvokePrivateAsync(component, "FullMgmRollback"));
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePrivateAsync(component, "FullMgmRollback"));
 
             Assert.Multiple(() =>
             {

@@ -13,6 +13,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System;
 using System.Net;
@@ -474,7 +475,7 @@ namespace FWO.Test
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 9, Name = "owner_demo" });
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 10, Name = "owner_regular" });
 
-            string log = await AuditLogCapture.Capture(() => InvokePrivateTask(monitoring, "RemoveSampleData"));
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePrivateTask(monitoring, "RemoveSampleData"));
 
             Assert.That(log, Does.Contain("Deleted sample management mgm_demo (id=1) by User: admin1 (DN: uid=admin1,dc=fworch)"));
             Assert.That(log, Does.Contain("Deleted sample credential cred_demo (id=3) by User: admin1"));

@@ -16,7 +16,7 @@ namespace FWO.Config.Api.Data
         public string AiModel { get; set; } = "";
 
         /// <summary>Custom base URL of the AI provider, see <see cref="AiSettings.Endpoint"/>.</summary>
-        [JsonProperty(AiSettings.kEndpointKey), JsonPropertyName(AiSettings.kEndpointKey)]
+        [JsonProperty(AiSettings.kEndpointKey), JsonPropertyName(AiSettings.kEndpointKey), SensitiveConfigData(ShowUrlHost = true)]
         public string AiEndpoint { get; set; } = "";
 
         /// <summary>Credential holding the API key of the AI provider, see <see cref="AiSettings.CredentialId"/>.</summary>
@@ -28,7 +28,7 @@ namespace FWO.Config.Api.Data
         public AiAuthMethod AiAuthMethod { get; set; } = AiAuthMethod.ApiKey;
 
         /// <summary>Token URL of OAuth 2.0, see <see cref="AiSettings.TokenUrl"/>.</summary>
-        [JsonProperty(AiSettings.kTokenUrlKey), JsonPropertyName(AiSettings.kTokenUrlKey)]
+        [JsonProperty(AiSettings.kTokenUrlKey), JsonPropertyName(AiSettings.kTokenUrlKey), SensitiveConfigData(ShowUrlHost = true)]
         public string AiTokenUrl { get; set; } = "";
 
         /// <summary>

@@ -361,17 +361,25 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
+            List<long> updatedIds = [];
+            try
             {
-                NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcGroupMapping, new
+                foreach (NetworkService candidate in SelectedDuplicateGroup.Services)
                 {
-                    svcId = candidate.Id,
-                    flowSvcgrpId = SelectedDuplicateGroup.FlowSvcGroupId,
-                    activeOnMgm = candidate.Id == selectedService.Id
-                });
-                UpdateCustomServiceInCatalog(updatedService);
+                    NetworkService updatedService = await apiConnection.SendQueryAsync<NetworkService>(FlowMutations.upsertFlowSvcGroupMapping, new
+                    {
+                        svcId = candidate.Id,
+                        flowSvcgrpId = SelectedDuplicateGroup.FlowSvcGroupId,
+                        activeOnMgm = candidate.Id == selectedService.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomServiceInCatalog(updatedService);
+                }
             }
-            Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow service group id={SelectedDuplicateGroup.FlowSvcGroupId}: leading group id={selectedService.Id}", userConfig.User.Name, userConfig.User.Dn);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow service group id={SelectedDuplicateGroup.FlowSvcGroupId}: leading group id={selectedService.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
             await UpdateNameAfterDuplicateResolved();
 
             CloseDuplicateResolver();

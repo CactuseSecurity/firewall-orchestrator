@@ -380,10 +380,9 @@ else
                 await apiConnection.RunWithBestRole(authenticationStateTask!.Result.User, [Roles.Admin], async () =>
                 {
                     WfTicket ticket = await apiConnection.SendQueryAsync<WfTicket>(RequestQueries.getTicketById, new { id = ChangeStatusRow.TicketId });
-                    await SetTicketImplementationStatus(ticket, SelectedImplementationStatus);
-                    Log.WriteAudit(kAuditTitle, $"Set implementation status of the objects of ticket id={ticket.Id} of owner "
-                        + $"{ChangeStatusRow.Owner.Name} (id={ChangeStatusRow.Owner.Id}) to {SelectedImplementationStatus}",
-                        userConfig.User.Name, userConfig.User.Dn);
+                    await RunAudited(() => SetTicketImplementationStatus(ticket, SelectedImplementationStatus),
+                        $"Set implementation status of the objects of ticket id={ticket.Id} of owner "
+                        + $"{ChangeStatusRow.Owner.Name} (id={ChangeStatusRow.Owner.Id}) to {SelectedImplementationStatus}");
                 });
             }
             ChangeImplementationStatusMode = false;
@@ -437,6 +436,27 @@ else
         return new WfDbAccess(DisplayMessageInUi, userConfig, apiConnection, new ActionHandler(apiConnection, wfHandler), true, WorkflowPhases.request);
     }
 
+    /// <summary>
+    /// Runs a change that consists of several writes and audits it. If it fails, the entry says so, because the writes
+    /// before the failure stay stored.
+    /// </summary>
+    /// <param name="change">The writes.</param>
+    /// <param name="auditText">Describes the completed change.</param>
+    private async Task RunAudited(Func<Task> change, string auditText)
+    {
+        bool completed = false;
+        try
+        {
+            await change();
+            completed = true;
+        }
+        finally
+        {
+            string outcome = completed ? "" : " (failed, some of the changes may already be stored)";
+            Log.WriteAudit(kAuditTitle, $"{auditText}{outcome}", userConfig.User.Name, userConfig.User.Dn);
+        }
+    }
+
     private async Task SetTicketImplementationStatus(WfTicket ticket, string status)
     {
         string stateMarker = ModIntegrationStateConfig.EffectiveMarker(userConfig.ModIntegrationStateMarker);
@@ -451,10 +471,11 @@ else
         {
             await apiConnection.RunWithBestRole(authenticationStateTask!.Result.User, [Roles.Admin], async () =>
             {
-                await CleanOwnerModellingRequestState(ResetRow.Owner.Id);
-                await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.deleteOwnerTickets, new { ownerId = ResetRow.Owner.Id });
-                Log.WriteAudit(kAuditTitle, $"Reset the modelling request state of owner {ResetRow.Owner.Name} (id={ResetRow.Owner.Id}) "
-                    + "and deleted its tickets", userConfig.User.Name, userConfig.User.Dn);
+                await RunAudited(async () =>
+                {
+                    await CleanOwnerModellingRequestState(ResetRow.Owner.Id);
+                    await apiConnection.SendQueryAsync<ReturnId>(MonitorQueries.deleteOwnerTickets, new { ownerId = ResetRow.Owner.Id });
+                }, $"Reset the modelling request state of owner {ResetRow.Owner.Name} (id={ResetRow.Owner.Id}) and deleted its tickets");
             });
             ResetMode = false;
             ReplaceResetRowDisplay();

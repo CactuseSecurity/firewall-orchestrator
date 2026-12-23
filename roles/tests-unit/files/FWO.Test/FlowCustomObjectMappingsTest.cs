@@ -4,6 +4,7 @@ using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Services;
 using FWO.Services.Flow;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -458,7 +459,7 @@ namespace FWO.Test
             FlowCustomObjectRow row = new() { FlowObjectId = 5, Name = "flow-web", Mappings = [leading, additional] };
             UiUser actingUser = new() { Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal" };
 
-            string log = await CaptureLog(async () =>
+            string log = await ConsoleOutput.CaptureAsync(async () =>
             {
                 await FlowCustomObjectMappings.AssignAsync(apiConn, FlowObjectMappingKind.NetworkObject, 13, 10, row, actingUser);
                 await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, additional, actingUser);
@@ -489,32 +490,13 @@ namespace FWO.Test
             FlowObjectMappingRow stale = Mapping(2, 10, false);
             FlowCustomObjectRow row = Row(Mapping(1, 10, true), stale);
 
-            string log = await CaptureLog(async () =>
+            string log = await ConsoleOutput.CaptureAsync(async () =>
             {
                 await FlowCustomObjectMappings.MakeLeadingAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, stale);
                 await FlowCustomObjectMappings.RemoveAsync(apiConn, FlowObjectMappingKind.NetworkObject, row, stale);
             });
 
             Assert.That(log, Does.Not.Contain(FlowCustomObjectMappings.kAuditTitle));
-        }
-
-        /// <summary>
-        /// Runs the action and returns everything written to the console meanwhile, which includes the log.
-        /// </summary>
-        private static async Task<string> CaptureLog(Func<Task> action)
-        {
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
-            {
-                await action();
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
-            return capturedOut.ToString();
         }
     }
 }

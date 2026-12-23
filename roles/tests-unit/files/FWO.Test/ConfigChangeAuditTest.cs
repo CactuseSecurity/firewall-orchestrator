@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -72,7 +73,7 @@ namespace FWO.Test
         [Test]
         public void Write_WritesNothingWithoutChanges()
         {
-            string log = CaptureLog(() =>
+            string log = ConsoleOutput.CaptureAsync(() =>
             {
                 ConfigChangeAudit.Write([]);
                 return Task.CompletedTask;
@@ -89,7 +90,7 @@ namespace FWO.Test
             editableConfig.WelcomeMessage = "new";
             using ConfigUpsertApiConnection apiConnection = new();
 
-            string log = await CaptureLog(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
+            string log = await ConsoleOutput.CaptureAsync(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
 
             Assert.Multiple(() =>
             {
@@ -108,7 +109,7 @@ namespace FWO.Test
             UiUser actingUser = new() { DbId = 7, Name = "jdoe", Dn = "uid=jdoe,ou=users,dc=fworch,dc=internal", Firstname = "Jane", Lastname = "Doe" };
             using ConfigUpsertApiConnection apiConnection = new();
 
-            string log = await CaptureLog(() => globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: actingUser));
+            string log = await ConsoleOutput.CaptureAsync(() => globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: actingUser));
 
             Assert.Multiple(() =>
             {
@@ -123,10 +124,12 @@ namespace FWO.Test
             SimulatedGlobalConfig globalConfig = new() { EmailPassword = "old-encrypted-password" };
             ConfigData editableConfig = await globalConfig.GetEditableConfig();
             editableConfig.EmailPassword = "new-encrypted-password";
+            editableConfig.ImportAppDataScriptArgs = "--token app-args-secret";
+            editableConfig.ImportLogDataScriptArgs = "--token log-args-secret";
             editableConfig.AiCustomHeaders = "[{\"name\":\"X-Api-Key\",\"value\":\"header-secret\"}]";
             using ConfigUpsertApiConnection apiConnection = new();
 
-            string log = await CaptureLog(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
+            string log = await ConsoleOutput.CaptureAsync(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
 
             Assert.Multiple(() =>
             {
@@ -134,6 +137,28 @@ namespace FWO.Test
                 Assert.That(log, Does.Contain($"aiCustomHeaders: {ConfigChangeAudit.kHiddenValue}"));
                 Assert.That(log, Does.Not.Contain("encrypted-password"));
                 Assert.That(log, Does.Not.Contain("header-secret"));
+                Assert.That(log, Does.Contain($"importAppDataScriptArgs: {ConfigChangeAudit.kHiddenValue}"));
+                Assert.That(log, Does.Contain($"importLogDataScriptArgs: {ConfigChangeAudit.kHiddenValue}"));
+                Assert.That(log, Does.Not.Contain("args-secret"));
+            });
+        }
+
+        [Test]
+        public async Task WriteToDatabase_LogsOnlyTheHostOfAiUrls()
+        {
+            SimulatedGlobalConfig globalConfig = new() { AiEndpoint = "" };
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            editableConfig.AiEndpoint = "https://user:url-secret@ai.example:8443/url-secret/v1?key=url-secret";
+            editableConfig.AiTokenUrl = "url-secret without host";
+            using ConfigUpsertApiConnection apiConnection = new();
+
+            string log = await ConsoleOutput.CaptureAsync(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("aiEndpoint: \"\" -> \"https://ai.example:8443\" (path and query hidden)"));
+                Assert.That(log, Does.Contain($"aiTokenUrl: \"\" -> {ConfigChangeAudit.kHiddenValue}"));
+                Assert.That(log, Does.Not.Contain("url-secret"));
             });
         }
 
@@ -144,7 +169,7 @@ namespace FWO.Test
             ConfigData editableConfig = await globalConfig.GetEditableConfig();
             using ConfigUpsertApiConnection apiConnection = new();
 
-            string log = await CaptureLog(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
+            string log = await ConsoleOutput.CaptureAsync(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
 
             Assert.Multiple(() =>
             {
@@ -162,7 +187,7 @@ namespace FWO.Test
             ConfigData editableConfig = await userConfig.GetEditableConfig();
             editableConfig.ElementsPerFetch = userConfig.ElementsPerFetch + 1;
 
-            string log = await CaptureLog(() => userConfig.WriteToDatabase(editableConfig, apiConnection));
+            string log = await ConsoleOutput.CaptureAsync(() => userConfig.WriteToDatabase(editableConfig, apiConnection));
 
             Assert.Multiple(() =>
             {
@@ -172,27 +197,22 @@ namespace FWO.Test
         }
 
         [Test]
-        public void WriteToDatabase_WritesNoAuditIfTheWriteFails()
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task WriteToDatabase_WritesNoAuditIfTheWriteFails()
         {
             SimulatedGlobalConfig globalConfig = new() { WelcomeMessage = "old" };
             ConfigData editableConfig = globalConfig.GetEditableConfig().GetAwaiter().GetResult();
             editableConfig.WelcomeMessage = "new";
             using ConfigUpsertApiConnection apiConnection = new() { FailUpsert = true };
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
+            string log = await ConsoleOutput.CaptureAsync(() =>
             {
                 Assert.ThrowsAsync<InvalidOperationException>(() => globalConfig.WriteToDatabase(editableConfig, apiConnection));
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
+                return Task.CompletedTask;
+            });
 
             Assert.Multiple(() =>
             {
-                Assert.That(capturedOut.ToString(), Does.Not.Contain(ConfigChangeAudit.kAuditTitle));
+                Assert.That(log, Does.Not.Contain(ConfigChangeAudit.kAuditTitle));
                 Assert.That(globalConfig.WelcomeMessage, Is.EqualTo("old"));
             });
         }
@@ -204,6 +224,10 @@ namespace FWO.Test
             {
                 Assert.That(IsSensitive(nameof(ConfigData.EmailPassword)), Is.True);
                 Assert.That(IsSensitive(nameof(ConfigData.AiCustomHeaders)), Is.True);
+                Assert.That(IsSensitive(nameof(ConfigData.ImportAppDataScriptArgs)), Is.True);
+                Assert.That(IsSensitive(nameof(ConfigData.ImportLogDataScriptArgs)), Is.True);
+                Assert.That(IsSensitive(nameof(ConfigData.AiEndpoint)), Is.True);
+                Assert.That(IsSensitive(nameof(ConfigData.AiTokenUrl)), Is.True);
                 Assert.That(IsSensitive(nameof(ConfigData.WelcomeMessage)), Is.False);
             });
         }
@@ -212,25 +236,6 @@ namespace FWO.Test
         {
             PropertyInfo property = typeof(ConfigData).GetProperty(propertyName) ?? throw new ArgumentException(propertyName);
             return property.GetCustomAttribute<SensitiveConfigDataAttribute>() != null;
-        }
-
-        /// <summary>
-        /// Runs the action and returns everything written to the console meanwhile, which includes the log.
-        /// </summary>
-        private static async Task<string> CaptureLog(Func<Task> action)
-        {
-            TextWriter originalOut = Console.Out;
-            using StringWriter capturedOut = new();
-            Console.SetOut(capturedOut);
-            try
-            {
-                await action();
-            }
-            finally
-            {
-                Console.SetOut(originalOut);
-            }
-            return capturedOut.ToString();
         }
 
         /// <summary>

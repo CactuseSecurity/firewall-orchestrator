@@ -12,6 +12,7 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -168,7 +169,7 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
         CompliancePolicy selectedPolicy = policies.Single();
         SetPrivateField(page, "SelectedPolicy", selectedPolicy);
 
-        string log = await AuditLogCapture.Capture(() => rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy")));
+        string log = await ConsoleOutput.CaptureAsync(() => rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy")));
 
         Assert.That(log, Does.Contain("Disabled policy Existing policy (id=7) by User: admin1 (DN: uid=admin1,dc=fworch)"));
         Assert.That(apiConnection.DisablePolicyCalls, Is.EqualTo(1));

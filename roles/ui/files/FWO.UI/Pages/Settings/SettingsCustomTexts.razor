@@ -167,31 +167,38 @@
         {
             List<string> deletedKeys = [];
             List<string> savedKeys = [];
-            foreach(TextEntry entry in results.Where(e => e.Delete))
+            try
             {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
-                deletedKeys.Add(entry.Key);
-                entry.Delete = false;
-                entry.CustomText = "";
-            }
+                foreach(TextEntry entry in results.Where(e => e.Delete))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
+                    deletedKeys.Add(entry.Key);
+                    entry.Delete = false;
+                    entry.CustomText = "";
+                }
 
-            foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
-            {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                    text = entry.CustomText 
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
-                savedKeys.Add(entry.Key);
+                foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                        text = entry.CustomText 
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
+                    savedKeys.Add(entry.Key);
+                }
             }
-            WriteAudit(deletedKeys, savedKeys);
+            finally
+            {
+                // texts stored before a failure stay stored, so they are audited too
+                WriteAudit(deletedKeys, savedKeys);
+            }
             await LoadDicts(selectedLanguage);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }

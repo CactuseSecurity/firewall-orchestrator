@@ -321,8 +321,8 @@
                     exclusive = editGroup.Exclusive
                 });
             }
+            Log.WriteAudit(kAuditTitle, $"{(isNewGroup ? "Added" : "Updated")} transition group: {editGroup.Name} (id={groupId})", userConfig.User.Name, userConfig.User.Dn);
             await SaveTransitions(groupId);
-            Log.WriteAudit(kAuditTitle, $"{(isNewGroup ? "Added" : "Updated")} transition group: {editGroup.Name} (id={groupId}, transitions={editGroup.Transitions.Count})", userConfig.User.Name, userConfig.User.Dn);
             await RefreshGroups();
             await TransitionGroupsChanged.InvokeAsync();
             await CloseEditorView();
@@ -360,6 +360,7 @@
         if (removedTransitions.Count > 0 || transitions.Count > 0)
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.replaceStateMatrixTransitionGroupTransitions, new { removedTransitions, transitions });
+            Log.WriteAudit(kAuditTitle, $"Changed transitions of transition group id={groupId}: {transitions.Count} added or reordered, {removedTransitions.Count} removed", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 

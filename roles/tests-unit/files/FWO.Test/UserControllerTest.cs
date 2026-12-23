@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Novell.Directory.Ldap;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -520,7 +521,7 @@ namespace FWO.Test
                 PrincipalWithRoles(Roles.Admin));
 
             ActionResult<string> result = null!;
-            string log = await AuditLogCapture.Capture(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
+            string log = await ConsoleOutput.CaptureAsync(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
                 NewPassword = "new-long-enough-password"
@@ -692,7 +693,7 @@ namespace FWO.Test
                 PrincipalWithRoles(Roles.Admin));
 
             ActionResult<string> result = null!;
-            string log = await AuditLogCapture.Capture(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
+            string log = await ConsoleOutput.CaptureAsync(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
                 NewPassword = "new-long-enough-password"

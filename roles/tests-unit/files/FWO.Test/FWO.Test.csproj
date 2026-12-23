@@ -9,7 +9,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="AngleSharp" Version="1.11.2" />
+		<PackageReference Include="AngleSharp" Version="1.11.3" />
 		<PackageReference Include="bunit" Version="2.15.2" />
 		<PackageReference Include="NSubstitute" Version="6.2.0" />
 		<PackageReference Include="PuppeteerSharp" Version="26.3.0" />

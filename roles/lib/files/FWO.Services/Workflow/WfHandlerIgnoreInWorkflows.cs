@@ -27,8 +27,23 @@ namespace FWO.Services.Workflow
         /// </summary>
         public WorkflowIgnoreList IgnoredInWorkflows { get; internal set; } = WorkflowIgnoreList.None;
 
-        /// <summary>The gateways offered for selection in a request task: all gateways not ignored in workflows.</summary>
-        public List<Device> WorkflowDevices => IgnoredInWorkflows.WithoutIgnoredGateways(Devices);
+        /// <summary>
+        /// The gateways offered for selection in a request task: all gateways not ignored in workflows, without the members
+        /// of a cluster, whose cluster is offered instead.
+        /// </summary>
+        public List<Device> WorkflowDevices => SelectableGateways(Devices);
+
+        /// <summary>
+        /// Returns the gateways offered for selection: those not ignored in workflows and no cluster members. The gateways
+        /// already stored in a task stay selectable, so that editing an open task does not drop them.
+        /// </summary>
+        /// <param name="gateways">Gateways to choose from.</param>
+        /// <param name="keptIds">Gateways kept even if ignored or cluster members, e.g. the one already selected in an open task.</param>
+        public List<Device> SelectableGateways(IEnumerable<Device> gateways, IEnumerable<int>? keptIds = null)
+        {
+            List<int> kept = [.. keptIds ?? []];
+            return DeviceClusterFilter.WithoutClusterMembers(IgnoredInWorkflows.WithoutIgnoredGateways(gateways, kept), kept);
+        }
 
         /// <summary>Returns the managements offered for selection in a request task: those not ignored in workflows.</summary>
         /// <param name="managements">Managements to choose from.</param>

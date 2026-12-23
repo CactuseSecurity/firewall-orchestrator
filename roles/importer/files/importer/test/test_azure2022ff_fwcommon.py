@@ -79,6 +79,22 @@ def test_empty_config_fetches_from_api(mocker: MockerFixture, azure_import_state
     assert len(result.ManagerSet[0].configs[0].rulebases[0].rules) == 4
 
 
+def test_config_from_api_gets_manager_with_management_details(
+    mocker: MockerFixture, azure_import_state: ImportStateController
+) -> None:
+    native_config = AzureConfig.model_validate(json.loads(NATIVE_CONFIG_FILE.read_text()))
+    mocker.patch.object(fwcommon.azure_getter, "get_native_config", return_value=native_config)
+    config = FwConfigManagerListController.generate_empty_config()
+
+    _, result = Azure2022ffCommon().get_config(config, azure_import_state)
+
+    [manager] = result.ManagerSet
+    assert manager.manager_uid == "mock-uid"
+    assert manager.manager_name == "Mock Management"
+    assert manager.domain_name == "mock-domain"
+    assert manager.domain_uid == "mock-domain-uid"
+
+
 def test_ensure_manager_set_adds_manager(azure_import_state: ImportStateController) -> None:
     config = FwConfigManagerListController()
 

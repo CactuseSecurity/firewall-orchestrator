@@ -24,7 +24,7 @@ namespace FWO.Services.Workflow
     /// One page of a ticket list, holding only tickets the user may see.
     /// </summary>
     /// <param name="Tickets">The tickets of the page, in the order of the query.</param>
-    /// <param name="HasMore">True if tickets after this page may be visible to the user.</param>
+    /// <param name="HasMore">True if a ticket visible to the user follows this page, or if loading was cancelled before this was known.</param>
     /// <param name="NextOffset">Position the next page starts at, counted in all tickets matching the where expression.</param>
     public sealed record WfTicketPage(List<WfTicket> Tickets, bool HasMore, int NextOffset)
     {

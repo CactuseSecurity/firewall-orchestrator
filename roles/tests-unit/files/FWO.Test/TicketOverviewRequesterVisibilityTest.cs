@@ -33,8 +33,7 @@ namespace FWO.Test
         private const string kOtherHiddenRequestor = "Olga Other";
         private const string kVisibleHarry = "Harry Visible";
         /// <summary>
-        /// More tickets than the db access checks for one page before it returns a page that is not full (10 batches of
-        /// growing size, together 3750 tickets), so that the page ends at the batch limit.
+        /// Enough tickets that many batches of growing size are checked between two visible matches.
         /// </summary>
         private const int kManyTickets = 4000;
         private const long kNewestOfMany = kManyTickets + 2;
@@ -134,7 +133,7 @@ namespace FWO.Test
 
         /// <summary>
         /// The tickets loaded from the database must not depend on a hidden request task either: they decide where the
-        /// batches and the following pages start and when a page ends at the batch limit.
+        /// batches and the following pages start.
         /// </summary>
         [TestCaseSource(nameof(Requests))]
         public async Task Load_HiddenRequestorChangesNoLoadedTicket(FancyItemsRequest request, long[] expectedTicketIds)
@@ -155,16 +154,15 @@ namespace FWO.Test
 
         private static IEnumerable<TestCaseData> MultiPageRequests()
         {
-            yield return new TestCaseData((Func<int, FancyItemsRequest>)(page => Search("harry", page, 2))).SetName("Search over several pages");
-            yield return new TestCaseData((Func<int, FancyItemsRequest>)(page => RequesterFilter(FancyColumnFilterOperator.Contains, "harry", page, 2)))
+            yield return new TestCaseData((Func<int, FancyItemsRequest>)(page => Search("harry", page, 1))).SetName("Search over several pages");
+            yield return new TestCaseData((Func<int, FancyItemsRequest>)(page => RequesterFilter(FancyColumnFilterOperator.Contains, "harry", page, 1)))
                 .SetName("Requester filter over several pages");
         }
 
         /// <summary>
-        /// Over several pages, with more tickets than one page checks, the pages must not change when only the requestor of
+        /// Over several pages, with many tickets between the matches, the pages must not change when only the requestor of
         /// the hidden request tasks changes from a matching to a non-matching one, while the visible requestor still matches:
-        /// neither which visible ticket is on which page nor whether a next page is offered. The first page ends at the batch
-        /// limit, before the oldest ticket is reached, whatever the hidden tasks hold.
+        /// neither which visible ticket is on which page nor whether a next page is offered.
         /// </summary>
         [TestCaseSource(nameof(MultiPageRequests))]
         public async Task Load_SeveralPages_HiddenRequestorChangesNoPage(Func<int, FancyItemsRequest> requestOfPage)
@@ -243,12 +241,12 @@ namespace FWO.Test
             return [.. result.Items.Select(ticket => ticket.Id)];
         }
 
-        private static TicketOverviewLoader CreateLoader(WfHandler handler)
+        internal static TicketOverviewLoader CreateLoader(WfHandler handler)
         {
             return new TicketOverviewLoader((pageQuery, cancellationToken) => handler.LoadTicketPage(pageQuery, cancellationToken), handler.CountTickets);
         }
 
-        private static TicketOverviewSettings Settings(WfHandler handler)
+        internal static TicketOverviewSettings Settings(WfHandler handler)
         {
             return new TicketOverviewSettings(false, kClosedFromState, kStateNames, kPriorityNames, TimeZoneInfo.Utc, handler.TicketPagesNarrowRequestTasks);
         }
@@ -256,16 +254,20 @@ namespace FWO.Test
         /// <summary>
         /// A requester whose visibility group grants the visible state of request tasks, but not the hidden one.
         /// </summary>
-        private static WfHandler CreateHandler(HasuraTicketApiConnection apiConnection, bool visibilityBased = true)
+        /// <param name="apiConnection">The API holding the tickets.</param>
+        /// <param name="visibilityBased">Whether the workflow uses visibility groups.</param>
+        /// <param name="restrictedToUserId">Id of the user if only the tickets the user is responsible for may be shown, else null.</param>
+        internal static WfHandler CreateHandler(HasuraTicketApiConnection apiConnection, bool visibilityBased = true, int? restrictedToUserId = null)
         {
             SimulatedUserConfig userConfig = new() { ReqVisibilityBased = visibilityBased };
             userConfig.User.Roles = [Roles.Requester];
+            userConfig.User.DbId = restrictedToUserId ?? userConfig.User.DbId;
             userConfig.User.WorkflowVisibilityGroupIds = [kUserGroup];
             ClaimsPrincipal user = new(new ClaimsIdentity(userConfig.User.Roles.Select(role => new Claim(ClaimTypes.Role, role)), "Test"));
             static void display(Exception? exception, string title, string message, bool isError) => Assert.Fail($"{title}: {exception?.Message}");
             WfHandler handler = new(display, userConfig, user, apiConnection, new MiddlewareClient("http://localhost/"), WorkflowPhases.request)
             {
-                RestrictToResponsibleRequests = false,
+                RestrictToResponsibleRequests = restrictedToUserId != null,
                 MasterStateMatrix = new StateMatrix()
             };
             StateMatrixDict matrices = (StateMatrixDict)typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -282,7 +284,7 @@ namespace FWO.Test
         /// their request tasks, newest first. The tickets of a page are returned as copies with their own list of request
         /// tasks, as the visibility filter narrows the loaded tickets in place, and the stored tickets must keep all tasks.
         /// </summary>
-        private sealed class HasuraTicketApiConnection(List<WfTicket> storedTickets) : SimulatedApiConnection
+        internal sealed class HasuraTicketApiConnection(List<WfTicket> storedTickets) : SimulatedApiConnection
         {
             private readonly List<WfTicket> newestFirst = [.. storedTickets.OrderByDescending(ticket => ticket.Id)];
 

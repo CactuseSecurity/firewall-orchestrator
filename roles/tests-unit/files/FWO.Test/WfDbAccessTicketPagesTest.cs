@@ -83,12 +83,12 @@ namespace FWO.Test
                 Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 100, 30 }));
                 Assert.That(page.HasMore, Is.True);
                 Assert.That(page.NextOffset, Is.EqualTo(115));
-                Assert.That(apiConnection.PageQueries.Select(query => query.Offset), Is.EqualTo((List<int>)[0, 50, 100]));
+                Assert.That(apiConnection.PageQueries.Select(query => query.Offset), Is.EqualTo((List<int>)[0, 50]));
             });
         }
 
         [Test]
-        public async Task FetchTicketPage_EndsAfterTheBatchLimitIfThePageHoldsATicket()
+        public async Task FetchTicketPage_PartlyFilledPage_ChecksAllTicketsUpToTheNextVisibleOne()
         {
             TicketPageApiConnection apiConnection = new(CreateTickets(5000));
             WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);
@@ -97,12 +97,12 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 5000 }));
-                Assert.That(page.HasMore, Is.True);
-                Assert.That(page.NextOffset, Is.EqualTo(3300));
-                // the first batch adds a ticket, so the second keeps its size; each further batch without a ticket doubles it up to 500
+                Assert.That(page.Tickets.Select(ticket => ticket.Id), Is.EqualTo(new long[] { 5000, 10 }));
+                Assert.That(page.HasMore, Is.False);
+                Assert.That(page.NextOffset, Is.EqualTo(5000));
+                // each batch that does not fill the page doubles the size of the next one up to 500
                 Assert.That(apiConnection.PageQueries.Select(query => query.Limit),
-                    Is.EqualTo((List<int>)[50, 50, 100, 200, 400, 500, 500, 500, 500, 500]));
+                    Is.EqualTo((List<int>)[50, 100, 200, 400, 500, 500, 500, 500, 500, 500, 500, 500, 500]));
             });
         }
 
@@ -150,7 +150,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task FetchTicketPage_ContinuesAfterTheBatchLimitUntilATicketIsFound()
+        public async Task FetchTicketPage_EmptyPage_ContinuesUntilATicketIsFound()
         {
             TicketPageApiConnection apiConnection = new(CreateTickets(4000));
             WfDbAccess dbAccess = CreateDbAccess(apiConnection, new SimulatedUserConfig(), asAdmin: true, []);

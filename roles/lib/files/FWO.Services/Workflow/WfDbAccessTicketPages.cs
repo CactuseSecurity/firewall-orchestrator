@@ -7,18 +7,13 @@ namespace FWO.Services.Workflow
     public partial class WfDbAccess
     {
         /// <summary>
-        /// Smallest number of tickets loaded at once while some of them may be filtered out. After each batch that adds no
-        /// ticket to the page, the batch size doubles up to <see cref="kMaxTicketBatchSize"/>, so that a user who may see
-        /// only few tickets reaches them with few queries.
+        /// Smallest number of tickets loaded at once while some of them may be filtered out. After each batch that
+        /// does not fill the page, the batch size doubles up to <see cref="kMaxTicketBatchSize"/>, so that a user who may
+        /// see only few tickets reaches them with few queries.
         /// </summary>
         private const int kMinTicketBatchSize = 50;
         /// <summary>Largest number of tickets loaded at once.</summary>
         private const int kMaxTicketBatchSize = 500;
-        /// <summary>
-        /// Number of batches after which a page that already holds a ticket is returned, even if it is not full, so that a
-        /// user who may see only few tickets does not wait for all tickets to be checked.
-        /// </summary>
-        private const int kMaxTicketBatchesPerPage = 10;
 
         private const string kIdField = "id";
         private const string kInOperator = "_in";
@@ -27,8 +22,8 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Fetches one page of tickets with the overview of their request tasks, newest first unless the query orders
         /// otherwise. The owner based filter and the ticket filter run on the loaded tickets, so the page is filled with
-        /// further tickets until it is full: a page holds only tickets the user may see, and it ends after
-        /// <see cref="kMaxTicketBatchesPerPage"/> batches if it holds at least one.
+        /// further tickets until it is full: a page holds only tickets the user may see. It never ends early
+        /// because many tickets were checked: that would tell the user that tickets match which the user may not see.
         /// </summary>
         /// <param name="pageQuery">Where and order of the tickets, the start position and the page size.</param>
         /// <param name="ownerIds">The owners of the user, used if the workflow is owner based.</param>
@@ -84,8 +79,9 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Loads batches of tickets from the start position on until the page is full, the tickets end, the batch limit is
-        /// reached with at least one ticket on the page or loading is cancelled.
+        /// Loads batches of tickets from the start position on until a visible ticket after the full page was found, the
+        /// tickets end or loading is cancelled. The number of checked tickets must not end a page, as it depends on tickets
+        /// the user may not see.
         /// </summary>
         private async Task<WfTicketPage> CollectTicketPage(WfTicketPageQuery pageQuery, int startOffset, TicketPageCollector collector,
             TicketBatchFilter batchFilter, CancellationToken cancellationToken)
@@ -95,18 +91,12 @@ namespace FWO.Services.Workflow
                 : collector.PageSize + 1;
             string ticketQuery = HasTicketHandlerDisplayEnabled() ? RequestQueries.getTicketsWithHandlersPaged : RequestQueries.getTicketsPaged;
             int offset = startOffset;
-            int batchCount = 0;
-            while (batchCount < kMaxTicketBatchesPerPage || collector.Count == 0)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return collector.InterruptedPage(offset);
-                }
                 List<WfTicket> batch = await ApiConnection.SendQueryAsync<List<WfTicket>>(ticketQuery,
                     new { where = pageQuery.Where, orderBy = pageQuery.OrderBy, limit = batchSize, offset });
                 List<WfTicket> visibleTickets = await FilterTicketBatch(batch, batchFilter);
                 visibleTickets = await KeepTicketsMatchingOnVisibleTasks(visibleTickets, pageQuery.WhereOnVisibleTasks);
-                int ticketsBefore = collector.Count;
                 if (collector.Add(batch, visibleTickets, offset))
                 {
                     return collector.FullPage();
@@ -116,11 +106,7 @@ namespace FWO.Services.Workflow
                 {
                     return collector.LastPage(offset);
                 }
-                if (batchFilter.MayRemoveTickets && collector.Count == ticketsBefore)
-                {
-                    batchSize = Math.Min(batchSize * 2, kMaxTicketBatchSize);
-                }
-                batchCount++;
+                batchSize = Math.Min(batchSize * 2, kMaxTicketBatchSize);
             }
             return collector.InterruptedPage(offset);
         }
@@ -181,9 +167,6 @@ namespace FWO.Services.Workflow
             /// <summary>Maximum number of tickets on the page.</summary>
             public int PageSize { get; } = pageSize;
 
-            /// <summary>Number of tickets collected so far.</summary>
-            public int Count => tickets.Count;
-
             /// <summary>
             /// Adds the visible tickets of a batch in the order of the batch.
             /// </summary>
@@ -217,7 +200,7 @@ namespace FWO.Services.Workflow
             /// <param name="endOffset">Position after the last ticket.</param>
             public WfTicketPage LastPage(int endOffset) => new(tickets, false, endOffset);
 
-            /// <summary>A page ended by the batch limit: further tickets may follow.</summary>
+            /// <summary>A page ended because loading was cancelled: further tickets may follow.</summary>
             /// <param name="checkedOffset">Position after the last checked ticket.</param>
             public WfTicketPage InterruptedPage(int checkedOffset) => new(tickets, true, checkedOffset);
         }

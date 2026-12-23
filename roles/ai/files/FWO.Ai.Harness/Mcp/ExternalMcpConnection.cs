@@ -1,6 +1,5 @@
 using FWO.Basics.Exceptions;
 using FWO.Basics.OAuth;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using System.Net;
 using System.Net.Http.Headers;

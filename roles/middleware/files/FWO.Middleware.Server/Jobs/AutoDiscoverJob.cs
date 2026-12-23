@@ -8,7 +8,6 @@ using FWO.DeviceAutoDiscovery;
 using FWO.Logging;
 using FWO.Services;
 using Quartz;
-using System.Linq;
 using FWO.Services.Logging;
 
 namespace FWO.Middleware.Server.Jobs

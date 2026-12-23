@@ -1,12 +1,9 @@
 using FWO.Basics.Exceptions;
-using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Encryption;
 using FWO.Logging;
 using Novell.Directory.Ldap;
-using System.Net.Security;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace FWO.Middleware.Server

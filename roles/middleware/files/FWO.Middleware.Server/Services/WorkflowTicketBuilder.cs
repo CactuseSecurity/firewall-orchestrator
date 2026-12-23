@@ -20,7 +20,7 @@ internal sealed class WorkflowTicketBuilder
     /// <summary>
     /// Initializes a new ticket builder.
     /// </summary>
-    /// <param name="globalConfig">The live global configuration used for task ordering.</param>
+    /// <param name="globalConfig">The settings read for the current request, used for time object names and task ordering.</param>
     public WorkflowTicketBuilder(GlobalConfig globalConfig)
     {
         this.globalConfig = globalConfig;

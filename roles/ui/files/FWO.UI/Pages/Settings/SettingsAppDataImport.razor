@@ -299,7 +299,7 @@ OnCSVAppServerImportEvent(_.EventArgs));
                 string oldSubnetDataPath = globalConfig.ImportSubnetDataPath;
                 string oldScriptArgs = globalConfig.ImportAppDataScriptArgs;
                 PrepareConfigData();
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 WriteImporterSettingsAudit(oldAppDataPath, oldSubnetDataPath, oldScriptArgs);
 
                 PathsToDelete = [];

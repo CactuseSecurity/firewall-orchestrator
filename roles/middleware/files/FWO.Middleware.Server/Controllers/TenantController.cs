@@ -21,6 +21,9 @@ namespace FWO.Middleware.Server.Controllers
     [ApiController]
     public class TenantController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly List<Ldap> ldaps;
         private readonly ApiConnection apiConnection;
         private readonly GlobalConfig globalConfig;
@@ -97,7 +100,7 @@ namespace FWO.Middleware.Server.Controllers
                         if (await currentLdap.AddTenant(tenantName))
                         {
                             tenantAdded = true;
-                            Log.WriteAudit("AddTenant", $"Tenant {tenantName} successfully added to {currentLdap.Host()}");
+                            Log.WriteAudit("AddTenant", $"Tenant {tenantName} successfully added to {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     });
                 }
@@ -126,7 +129,7 @@ namespace FWO.Middleware.Server.Controllers
                 catch (Exception exception)
                 {
                     tenantId = 0;
-                    Log.WriteAudit("AddTenant", $"Adding Tenant {tenantName} locally failed: {exception.Message}");
+                    Log.WriteAudit("AddTenant", $"Adding Tenant {tenantName} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
                 }
             }
 
@@ -171,7 +174,7 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception)
             {
-                Log.WriteAudit("UpdateTenant", $"Updating Tenant Id: {parameters.Id} locally failed: {exception.Message}");
+                Log.WriteAudit("UpdateTenant", $"Updating Tenant Id: {parameters.Id} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
             }
             return tenantUpdated;
         }
@@ -201,7 +204,7 @@ namespace FWO.Middleware.Server.Controllers
                     {
                         if (await currentLdap.DeleteTenant(tenant.Name))
                         {
-                            Log.WriteAudit("DeleteTenant", $"Tenant {tenant.Name} deleted from {currentLdap.Host()}");
+                            Log.WriteAudit("DeleteTenant", $"Tenant {tenant.Name} deleted from {currentLdap.Host()}", Caller.Name, Caller.Dn);
                         }
                     });
                 }
@@ -220,7 +223,7 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception)
             {
-                Log.WriteAudit("DeleteTenant", $"Deleting Tenant {tenant.Id} locally failed: {exception.Message}");
+                Log.WriteAudit("DeleteTenant", $"Deleting Tenant {tenant.Id} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
             }
 
             // Return status and result

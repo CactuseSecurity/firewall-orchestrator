@@ -101,7 +101,7 @@ else
                 throw new ArgumentException("Data saved before loaded. This should be impossible.");
             }
 
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             DisplayMessageInUi(null, userConfig.GetText("interfaces"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)

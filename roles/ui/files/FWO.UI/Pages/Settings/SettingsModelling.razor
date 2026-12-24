@@ -528,7 +528,7 @@ else
             if (configData != null)
             {
                 PrepareConfigData();
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
 
                 CommAreasToDelete = [];
                 appServerTypesToAdd = [];

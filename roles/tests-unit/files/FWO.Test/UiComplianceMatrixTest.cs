@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -283,6 +284,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ComplianceMatrix_CommitChanges_SendsUpdateAndShowsSuccess()
         {
             MatrixApiConnection apiConnection = new();
@@ -302,10 +304,12 @@ namespace FWO.Test
             SetPrivateField(component, "addCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
             SetPrivateField(component, "deleteCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
 
-            await root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges"));
+            string zone = NetworkZoneService.DisplayZone(zones[0]);
+            string log = await ConsoleOutput.CaptureAsync(() => root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges")));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Audit - Compliance Matrix Settings").And.Contain($"allowed [{zone} -> {zone}], disallowed [{zone} -> {zone}]"));
                 Assert.That(apiConnection.UpdateNetworkZoneCommunicationCalls, Is.EqualTo(1));
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].IsError, Is.False, messages[0].Exception?.ToString() ?? messages[0].Message);

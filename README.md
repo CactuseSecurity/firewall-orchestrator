@@ -14,8 +14,8 @@
 - Automate creation of firewall rules from the modelled connections
 - Use the built-in API to integrate with your existing infrastructure (Directory Service, ITSM, IPAM, ...)
 
-<b>Reporting Demo:</b>
-![FWO reporting demo](https://github.com/user-attachments/assets/6de6e5c8-ea10-4d11-a4e4-4a3c32734df0)
+<b>Modelling and Recertification Demo:</b>
+![An application owner models a connection by drag and drop, then recertifies the firewall rules of the application](https://github.com/user-attachments/assets/1e10d24f-4480-40f2-a4a0-17f4ae12d285)
 
 <b>Further Demo:</b> if you want to see what it looks like in advance, visit <https://fwodemo.cactus.de>.
 

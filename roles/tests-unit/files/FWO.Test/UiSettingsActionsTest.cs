@@ -1696,6 +1696,7 @@ namespace FWO.Test
             };
             int changedCount = 0;
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { state });
             SetMember(component, "selectedStateLink", state);
@@ -1805,6 +1806,7 @@ namespace FWO.Test
             state.Actions.Add(remainingAction);
             action.StateActions.Add(stateLink);
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { state });
             await InvokeAsync(component, "OnParametersSet");
@@ -1844,6 +1846,7 @@ namespace FWO.Test
                 ]
             };
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { firstState, secondState });
             await InvokeAsync(component, "OnParametersSet");
@@ -2324,12 +2327,14 @@ namespace FWO.Test
             };
             EditActionUsingStates usingStatesEditor = new();
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "Actions", new List<WfStateAction>());
             SetMember(component, "States", new List<WfState> { state });
             SetMember(component, "actAction", action);
             SetMember(component, "message", "hello");
             SetMember(component, "usingStatesEditor", usingStatesEditor);
             SetMember(usingStatesEditor, "apiConnection", apiConn);
+            SetMember(usingStatesEditor, "userConfig", new SimulatedUserConfig());
             SetMember(usingStatesEditor, "ActAction", action);
             SetMember(usingStatesEditor, "States", new List<WfState> { state });
             await InvokeAsync(usingStatesEditor, "OnParametersSet");
@@ -2386,6 +2391,7 @@ namespace FWO.Test
             };
             int changedCount = 0;
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "Actions", new List<WfStateAction> { action });
             SetMember(component, "actAction", action);
             SetMember(component, "message", "updated message");
@@ -2603,6 +2609,7 @@ namespace FWO.Test
                 })
             };
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "PersistedAction", persistedAction);
             SetMember(component, "actAttachedContent", EmailAttachedContent.RequestedConnections);

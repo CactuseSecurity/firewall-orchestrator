@@ -27,6 +27,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public partial class WorkflowController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly GlobalConfig globalConfig;
         private readonly List<Ldap> ldaps;
         private readonly JwtWriter jwtWriter;
@@ -521,7 +524,7 @@ namespace FWO.Middleware.Server.Controllers
 
             string refusal = $"State-change actions for {scope} {objectId} were already executed for the move into state " +
                 $"{parameters.NewStateId} (request named {parameters.OldStateId}->{parameters.NewStateId}), so this request executed nothing.";
-            Log.WriteAudit("Workflow Actions", refusal);
+            Log.WriteAudit("Workflow Actions", refusal, Caller.Name, Caller.Dn);
             Log.WriteWarning("Workflow Actions", refusal);
             result.Success = true;
             result.Messages.Add(new()

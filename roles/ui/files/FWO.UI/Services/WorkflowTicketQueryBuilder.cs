@@ -1,5 +1,6 @@
+using FWO.Basics;
 using FWO.Data.Workflow;
-using System.Globalization;
+using static FWO.Ui.Services.HasuraFilterExpressions;
 
 namespace FWO.Ui.Services
 {
@@ -23,25 +24,12 @@ namespace FWO.Ui.Services
     /// </summary>
     public static class WorkflowTicketQueryBuilder
     {
-        private const string kAnd = "_and";
-        private const string kOr = "_or";
-        private const string kNot = "_not";
-        private const string kIn = "_in";
-        private const string kEq = "_eq";
-        private const string kIlike = "_ilike";
         private const string kReqTasks = "reqtasks";
         private const string kImplTasks = "impltasks";
         private const string kApprovals = "approvals";
         private const string kId = "id";
         private const string kStateId = "state_id";
         private const string kTitle = "title";
-        private const string kAscending = "asc";
-        private const string kDescending = "desc";
-        private const string kWildcard = "%";
-        private const string kGte = "_gte";
-        private const string kLt = "_lt";
-        private const string kDayFormat = "yyyy-MM-dd";
-        private const string kAfterLastDay = "infinity";
 
         /// <summary>
         /// Page size of the ticket table, also used when a request has no positive page size.
@@ -62,9 +50,10 @@ namespace FWO.Ui.Services
         /// <param name="taskTypes">Task types selected in the page dropdown.</param>
         /// <param name="stateIds">State ids selected in the page dropdown (all states if nothing is selected).</param>
         /// <param name="stateNames">Names of all states, used to resolve the state column filter.</param>
+        /// <param name="ticketIdPrefix">The configured ticket prefix; the id filter accepts ids with and without it.</param>
         /// <returns>The where, order_by, limit and offset variables. Limit is the page size plus one to detect a next page.</returns>
         public static WorkflowTicketQuery Build(FancyItemsRequest request, IReadOnlyCollection<WfTaskType> taskTypes,
-            IReadOnlyCollection<int> stateIds, IReadOnlyDictionary<int, string> stateNames)
+            IReadOnlyCollection<int> stateIds, IReadOnlyDictionary<int, string> stateNames, string? ticketIdPrefix = null)
         {
             List<object> conditions =
             [
@@ -74,7 +63,7 @@ namespace FWO.Ui.Services
 
             foreach (FancyColumnFilter filter in request.ColumnFilters)
             {
-                Dictionary<string, object>? filterCondition = FilterCondition(filter, stateNames);
+                Dictionary<string, object>? filterCondition = FilterCondition(filter, stateNames, ticketIdPrefix);
                 if (filterCondition != null)
                 {
                     conditions.Add(filterCondition);
@@ -112,14 +101,15 @@ namespace FWO.Ui.Services
             return request.SortColumnKey == "id" ? [order] : [order, kDefaultOrder];
         }
 
-        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, IReadOnlyDictionary<int, string> stateNames)
+        private static Dictionary<string, object>? FilterCondition(FancyColumnFilter filter, IReadOnlyDictionary<int, string> stateNames,
+            string? ticketIdPrefix)
         {
             FancyColumnFilterOperator positiveOperator = PositiveOperator(filter.Operator);
             string value = filter.Value?.Trim() ?? "";
             Dictionary<string, object>? positiveCondition = filter.Key switch
             {
-                "state" => StateCondition(MatchingStateIds(positiveOperator, value, stateNames)),
-                "id" => IdFilterCondition(positiveOperator, value),
+                "state" => StateCondition(MatchingKeys(positiveOperator, value, stateNames)),
+                "id" => IdFilterCondition(positiveOperator, value, ticketIdPrefix),
                 "requester" => RequesterCondition(TextComparison(positiveOperator, value)),
                 "name" => NameCondition(positiveOperator, value),
                 "start_time" => DateCondition(kStartFields, positiveOperator, value, filter.ValueTo),
@@ -127,81 +117,23 @@ namespace FWO.Ui.Services
                 _ => null
             };
 
-            if (positiveCondition == null)
-            {
-                return null;
-            }
-
-            return positiveOperator == filter.Operator ? positiveCondition : new Dictionary<string, object> { [kNot] = positiveCondition };
-        }
-
-        private static FancyColumnFilterOperator PositiveOperator(FancyColumnFilterOperator filterOperator)
-        {
-            return filterOperator switch
-            {
-                FancyColumnFilterOperator.NotEquals => FancyColumnFilterOperator.Equals,
-                FancyColumnFilterOperator.NotContains => FancyColumnFilterOperator.Contains,
-                FancyColumnFilterOperator.IsEmpty => FancyColumnFilterOperator.IsNotEmpty,
-                _ => filterOperator
-            };
-        }
-
-        /// <summary>
-        /// Escapes the LIKE wildcards and the escape character itself, so user input matches literally.
-        /// </summary>
-        public static string EscapeLikePattern(string value)
-        {
-            return value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-        }
-
-        /// <summary>
-        /// Case-insensitive text comparison for the operators of a text column filter.
-        /// </summary>
-        private static Dictionary<string, object> TextComparison(FancyColumnFilterOperator positiveOperator, string value)
-        {
-            string escaped = EscapeLikePattern(value);
-            return positiveOperator switch
-            {
-                FancyColumnFilterOperator.Equals => Comparison(kIlike, escaped),
-                FancyColumnFilterOperator.StartsWith => Comparison(kIlike, escaped + kWildcard),
-                FancyColumnFilterOperator.EndsWith => Comparison(kIlike, kWildcard + escaped),
-                FancyColumnFilterOperator.IsNotEmpty => new Dictionary<string, object> { ["_is_null"] = false, ["_neq"] = "" },
-                _ => Comparison(kIlike, kWildcard + escaped + kWildcard)
-            };
-        }
-
-        /// <summary>
-        /// Resolves a state filter on the state names to the matching state ids.
-        /// </summary>
-        private static List<int> MatchingStateIds(FancyColumnFilterOperator positiveOperator, string value, IReadOnlyDictionary<int, string> stateNames)
-        {
-            return [.. stateNames.Where(state => StateNameMatches(positiveOperator, state.Value, value)).Select(state => state.Key).Order()];
-        }
-
-        private static bool StateNameMatches(FancyColumnFilterOperator positiveOperator, string stateName, string value)
-        {
-            return positiveOperator switch
-            {
-                FancyColumnFilterOperator.Equals => stateName.Equals(value, StringComparison.OrdinalIgnoreCase),
-                FancyColumnFilterOperator.StartsWith => stateName.StartsWith(value, StringComparison.OrdinalIgnoreCase),
-                FancyColumnFilterOperator.EndsWith => stateName.EndsWith(value, StringComparison.OrdinalIgnoreCase),
-                FancyColumnFilterOperator.IsNotEmpty => stateName.Length > 0,
-                _ => stateName.Contains(value, StringComparison.OrdinalIgnoreCase)
-            };
+            return ApplyNegation(filter.Operator, positiveCondition);
         }
 
         /// <summary>
         /// The id filter only compares for equality, so the id column offers "equals" and "does not equal" only.
-        /// Other operators are ignored like by the table itself instead of being reinterpreted; non-numeric input matches no ticket.
+        /// Other operators are ignored like by the table itself instead of being reinterpreted; the id is accepted with and
+        /// without the ticket prefix, other input matches no ticket.
         /// </summary>
-        private static Dictionary<string, object>? IdFilterCondition(FancyColumnFilterOperator positiveOperator, string value)
+        private static Dictionary<string, object>? IdFilterCondition(FancyColumnFilterOperator positiveOperator, string value,
+            string? ticketIdPrefix)
         {
             if (positiveOperator != FancyColumnFilterOperator.Equals)
             {
                 return null;
             }
 
-            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) ? IdCondition(id) : kNoMatchCondition;
+            return TicketIdFormat.TryParse(value, ticketIdPrefix, out long id) ? IdCondition(id) : kNoMatchCondition;
         }
 
         private static Dictionary<string, object> StateCondition(IReadOnlyCollection<int> stateIds)
@@ -258,56 +190,11 @@ namespace FWO.Ui.Services
         {
             if (positiveOperator == FancyColumnFilterOperator.IsNotEmpty)
             {
-                return Field(fields.Ticket, new Dictionary<string, object> { ["_is_null"] = false });
+                return Field(fields.Ticket, NotNull());
             }
 
             Dictionary<string, object>? comparison = DayComparison(positiveOperator, value, valueTo);
             return comparison == null ? null : AnyLevelCondition(fields, comparison);
-        }
-
-        /// <summary>
-        /// Translates a date operator into a range of timestamps: a day reaches from its start up to the start of the next day.
-        /// </summary>
-        private static Dictionary<string, object>? DayComparison(FancyColumnFilterOperator positiveOperator, string value, string? valueTo)
-        {
-            if (!TryParseDay(value, out DateOnly day))
-            {
-                return null;
-            }
-
-            return positiveOperator switch
-            {
-                FancyColumnFilterOperator.Equals => DayRange(day, day),
-                FancyColumnFilterOperator.GreaterThan => Comparison(kGte, StartOfNextDay(day)),
-                FancyColumnFilterOperator.GreaterThanOrEqual => Comparison(kGte, StartOfDay(day)),
-                FancyColumnFilterOperator.LessThan => Comparison(kLt, StartOfDay(day)),
-                FancyColumnFilterOperator.LessThanOrEqual => Comparison(kLt, StartOfNextDay(day)),
-                FancyColumnFilterOperator.Between when TryParseDay(valueTo, out DateOnly dayTo) => day <= dayTo ? DayRange(day, dayTo) : DayRange(dayTo, day),
-                _ => null
-            };
-        }
-
-        private static Dictionary<string, object> DayRange(DateOnly firstDay, DateOnly lastDay)
-        {
-            return new Dictionary<string, object> { [kGte] = StartOfDay(firstDay), [kLt] = StartOfNextDay(lastDay) };
-        }
-
-        private static bool TryParseDay(string? value, out DateOnly day)
-        {
-            return DateOnly.TryParseExact(value?.Trim(), kDayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
-        }
-
-        private static string StartOfDay(DateOnly day)
-        {
-            return day.ToString(kDayFormat, CultureInfo.InvariantCulture);
-        }
-
-        /// <summary>
-        /// The last representable day has no next day, so PostgreSQL's "infinity" timestamp ends it.
-        /// </summary>
-        private static string StartOfNextDay(DateOnly day)
-        {
-            return day == DateOnly.MaxValue ? kAfterLastDay : StartOfDay(day.AddDays(1));
         }
 
         /// <summary>
@@ -331,21 +218,6 @@ namespace FWO.Ui.Services
         private static Dictionary<string, object> RequesterCondition(Dictionary<string, object> comparison)
         {
             return Nested("uiuser", Field("uiuser_username", comparison));
-        }
-
-        private static Dictionary<string, object> Comparison(string comparisonOperator, object value)
-        {
-            return new Dictionary<string, object> { [comparisonOperator] = value };
-        }
-
-        private static Dictionary<string, object> Field(string fieldName, Dictionary<string, object> comparison)
-        {
-            return new Dictionary<string, object> { [fieldName] = comparison };
-        }
-
-        private static Dictionary<string, object> Nested(string relationship, Dictionary<string, object> condition)
-        {
-            return new Dictionary<string, object> { [relationship] = condition };
         }
 
         /// <summary>

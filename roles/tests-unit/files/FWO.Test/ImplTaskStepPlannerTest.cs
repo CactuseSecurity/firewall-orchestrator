@@ -608,6 +608,21 @@ namespace FWO.Test
             }
         }
 
+        [Test]
+        public void TicketId_IsWrittenWithTheTicketPrefixOfTheContext()
+        {
+            FirewallWriteContext plain = Context(FirewallVendors.kCheckPointR8x);
+            FirewallWriteContext prefixed = plain with { TicketIdPrefix = "FWOT" };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), plain, null)[FirewallWritePlaceholders.TicketId].Value,
+                    Is.EqualTo("3"));
+                Assert.That(ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), prefixed, null)[FirewallWritePlaceholders.TicketId].Value,
+                    Is.EqualTo("FWOT3"));
+            });
+        }
+
         private static FirewallPlaceholderValue InstallOn(FirewallWriteContext context) =>
             ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), context, null)[FirewallWritePlaceholders.InstallOn];
 

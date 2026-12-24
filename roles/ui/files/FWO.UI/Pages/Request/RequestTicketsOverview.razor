@@ -15,7 +15,7 @@
 
 @if(InitComplete && accessAllowed)
 {
-    <DisplayTicketTable Phase="WorkflowPhases.request" States="states" WfHandler="wfHandler" ResetParent="Reset" Overview="true" TicketsLoading="TicketsLoading"/>
+    <TicketOverviewList States="states" WfHandler="wfHandler" ResetParent="Reset"/>
 }
 else if(InitComplete)
 {
@@ -38,7 +38,6 @@ else
     private readonly WfStateDict states = new ();
     private List<int>? OwnerIds = null;
     private bool InitComplete = false;
-    private bool TicketsLoading = false;
     private bool accessAllowed = true;
 
 
@@ -60,42 +59,35 @@ else
                 OwnerIds = (await ModellingHandlerBase.GetResponsibleApps(authenticationStateTask!, userConfig, apiConnection, DisplayMessageInUi)).ConvertAll(x => x.Id);
             }
             wfHandler = new (DisplayMessageInUi, userConfig, authenticationStateTask!.Result.User, apiConnection, middlewareClient, WorkflowPhases.request, new ComplianceRequestedRulePolicyChecker(userConfig, apiConnection, middlewareClient)){ RestrictToResponsibleRequests = true };
-            if (!await InitHandler(false))
+            if (!await InitHandler())
             {
                 return;
             }
             states.Init(wfHandler.States);
 
-            // the page is displayed before the tickets, which may take a while to load
-            TicketsLoading = true;
+            // the ticket list loads the tickets page by page itself
             InitComplete = true;
-            StateHasChanged();
-            await wfHandler.LoadTicketList();
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
         }
-        finally
-        {
-            TicketsLoading = false;
-        }
     }
 
-    /// <summary>Reloads the workflow data and the tickets.</summary>
+    /// <summary>Reloads the workflow data; the ticket list then reloads its current page.</summary>
     private async Task Reset()
     {
-        await InitHandler(true);
+        await InitHandler();
     }
 
-    /// <summary>Initializes the workflow handler, with or without the tickets.</summary>
+    /// <summary>Initializes the workflow handler without tickets.</summary>
     /// <returns>True if the initialization succeeded.</returns>
-    private async Task<bool> InitHandler(bool fetchTickets)
+    private async Task<bool> InitHandler()
     {
         try
         {
             wfHandler.ReadOnlyMode = true;
-            return await wfHandler.Init(fetchTickets, OwnerIds, true);
+            return await wfHandler.Init(false, OwnerIds);
         }
         catch (Exception exception)
         {

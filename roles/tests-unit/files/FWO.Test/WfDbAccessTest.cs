@@ -200,7 +200,7 @@ namespace FWO.Test
 
                     return Task.FromResult((T)(object)new ReturnIdWrapper
                     {
-                        ReturnIds = new ReturnId[] { new ReturnId { NewIdLong = NewImplTaskId } }
+                        ReturnIds = [new ReturnId { NewIdLong = NewImplTaskId, NestedIds = [new ReturnId { NewIdLong = NewImplElementId }] }]
                     });
                 }
                 if (query == RequestQueries.recordStateChangeExecution)

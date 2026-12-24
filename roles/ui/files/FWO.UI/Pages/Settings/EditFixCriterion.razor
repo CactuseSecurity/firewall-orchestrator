@@ -127,6 +127,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Compliance Criteria Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -295,6 +297,7 @@
         if(returnIds != null && returnIds.Length > 0)
         {
             SelectedCriterion.Id = returnIds[0].InsertedId;
+            Log.WriteAudit(kAuditTitle, $"Added compliance criterion: {SelectedCriterion.Name} (id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
@@ -311,6 +314,7 @@
                     new{ policyId = linkedPolicy.PolicyId, criterionId = oldCritId, removed = DateTime.UtcNow});
                 await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.addCritToPolicy,
                     new{ policyId = linkedPolicy.PolicyId, criterionId = SelectedCriterion.Id });
+                Log.WriteAudit(kAuditTitle, $"Replaced compliance criterion id={oldCritId} by id={SelectedCriterion.Id} in policy id={linkedPolicy.PolicyId}", userConfig.User.Name, userConfig.User.Dn);
             }
         }
     }
@@ -321,6 +325,7 @@
         {
             await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCriterion,
                 new { id = criterion.Id, removed = DateTime.UtcNow });
+            Log.WriteAudit(kAuditTitle, $"Removed compliance criterion: {criterion.Name} (id={criterion.Id})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 

@@ -2,6 +2,7 @@ using Bunit;
 using FWO.Api.Client.Queries;
 using FWO.Data.Flow;
 using FWO.Ui.Pages.Settings;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Linq;
 using System.Reflection;
@@ -207,7 +208,8 @@ namespace FWO.Test
             await InvokePageMethod(component, "OpenDuplicateResolver", duplicateGroup);
             component.Render();
             apiConnection.FailingQuery = failureSpec.MappingMutation;
-            await InvokePageMethod(component, "ResolveDuplicateMapping", candidate);
+            string log = await ConsoleOutput.CaptureAsync(() => InvokePageMethod(component, "ResolveDuplicateMapping", candidate));
+            Assert.That(log, Does.Contain("Resolved duplicates of flow ").And.Contain("updated ids=[]"));
             Assert.That(messages[^1].IsError, Is.True);
             await InvokePageMethod(component, "CloseDuplicateResolver");
 

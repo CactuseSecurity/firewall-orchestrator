@@ -48,6 +48,8 @@
                   OnCancel="CancelSelectStateLink" />
 
 @code {
+    private const string kAuditTitle = "Workflow Action Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -196,6 +198,7 @@
         if (linkedAction != null && !desired)
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.removeStateAction, new { stateId = state.Id, actionId = ActAction.Id });
+            Log.WriteAudit(kAuditTitle, $"Removed action {ActAction.Name} (id={ActAction.Id}) from state {state.Name} (id={state.Id})", userConfig.User.Name, userConfig.User.Dn);
             state.Actions.Remove(linkedAction);
             NormalizeActionSortOrder(state);
             await SaveActionSortOrder(state);
@@ -211,6 +214,7 @@
                 SortOrder = sortOrder
             });
             await apiConnection.SendQueryAsync<object>(RequestQueries.addStateAction, new { stateId = state.Id, actionId = ActAction.Id, sortOrder });
+            Log.WriteAudit(kAuditTitle, $"Added action {ActAction.Name} (id={ActAction.Id}) to state {state.Name} (id={state.Id})", userConfig.User.Name, userConfig.User.Dn);
             NormalizeActionSortOrder(state);
             await SaveActionSortOrder(state);
         }

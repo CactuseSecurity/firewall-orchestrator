@@ -181,6 +181,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Workflow State Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -444,6 +446,7 @@ else
                 throw new InvalidOperationException($"Could not create workflow state with id {actState.Id}.");
             }
             NewStatePersisted = true;
+            Log.WriteAudit(kAuditTitle, $"Added state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly})", userConfig.User.Name, userConfig.User.Dn);
             states.Add(actState);
             states = states.OrderBy(x => x.Id).ToList();
             persistedNewState = CloneState(actState);
@@ -459,6 +462,7 @@ else
         foreach (var action in actState.Actions.Where(action => !persistedNewStateActionIds.Contains(action.Action.Id)).ToList())
         {
             await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.addStateAction, new { stateId = actState.Id, actionId = action.Action.Id, sortOrder = action.SortOrder });
+            WriteStateActionAudit("Added", action.Action, actState.Id);
             persistedNewStateActionIds.Add(action.Action.Id);
         }
     }
@@ -470,6 +474,7 @@ else
         {
             throw new InvalidOperationException($"Workflow state with id {actState.Id} no longer exists.");
         }
+        Log.WriteAudit(kAuditTitle, $"Updated state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly})", userConfig.User.Name, userConfig.User.Dn);
 
         int stateIndex = states.FindIndex(x => x.Id == actState.Id);
         if (stateIndex < 0)
@@ -539,6 +544,7 @@ else
         try
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.deleteState, new { id = actState.Id });
+            Log.WriteAudit(kAuditTitle, $"Deleted state: {actState.Name} (id={actState.Id})", userConfig.User.Name, userConfig.User.Dn);
             states.Remove(actState);
             DeleteStateMode = false;
         }
@@ -582,6 +588,7 @@ else
             if (StateExistsInDatabase())
             {
                 await apiConnection.SendQueryAsync<object>(RequestQueries.addStateAction, new { stateId = actState.Id, actionId = selectedActionValue.Id, sortOrder = NextActionSortOrder() });
+                WriteStateActionAudit("Added", selectedActionValue, actState.Id);
             }
             WfStateActionDataHelper newAction = new()
             {
@@ -630,6 +637,7 @@ else
             if (shouldPersistAction)
             {
                 await apiConnection.SendQueryAsync<object>(RequestQueries.removeStateAction, new { stateId, actionId = action.Action.Id });
+                WriteStateActionAudit("Removed", action.Action, stateId);
                 persistedNewStateActionIds.Remove(action.Action.Id);
             }
             editedState.Actions.Remove(action);
@@ -735,5 +743,20 @@ else
                 sortOrder = sortOrder.SortOrder
             });
         }
+        if (sortOrders.Count > 0)
+        {
+            Log.WriteAudit(kAuditTitle, $"Changed action order of state id={stateId}: {string.Join(", ", sortOrders.Select(sortOrder => $"action id={sortOrder.ActionId} at {sortOrder.SortOrder}"))}", userConfig.User.Name, userConfig.User.Dn);
+        }
+    }
+
+    /// <summary>
+    /// Writes the assignment of an action to a state, or its removal, to the audit log.
+    /// </summary>
+    /// <param name="change">What happened to the assignment, e.g. "Added".</param>
+    /// <param name="action">The assigned action.</param>
+    /// <param name="stateId">The state the action is assigned to.</param>
+    private void WriteStateActionAudit(string change, WfStateAction action, int stateId)
+    {
+        Log.WriteAudit(kAuditTitle, $"{change} action {action.Name} (id={action.Id}) for state id={stateId}", userConfig.User.Name, userConfig.User.Dn);
     }
 }

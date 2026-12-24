@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Text;
@@ -486,6 +487,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task Import_CreatesConfigurationAndDisplaysStatistics()
         {
             RecordingWorkflowApiConnection api = new();
@@ -501,17 +503,22 @@ namespace FWO.Test
             api.Respond(RequestQueries.createWorkflowConfiguration, new ReturnId { NewId = 9 });
             TransferWorkflowConfiguration component = new();
             string message = "";
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
             SetProperty(component, "apiConnection", api);
-            SetProperty(component, "userConfig", new SimulatedUserConfig());
+            SetProperty(component, "userConfig", userConfig);
             SetProperty(component, "Display", true);
             SetField(component, "importPackage", ImportPackageWithoutGroups());
             SetField(component, "importName", "Imported");
             SetProperty(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, text, _) => message = text));
 
-            await InvokeAsync(component, "Import");
+            string log = await ConsoleOutput.CaptureAsync(() => InvokeAsync(component, "Import"));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("as new configuration 'Imported' (id 9): "));
+                Assert.That(log, Does.Contain("by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(component.Display, Is.False);
                 Assert.That(message, Does.Contain("added_phases"));
                 Assert.That(api.Calls.Any(call => call.Query == RequestQueries.createWorkflowConfiguration), Is.True);

@@ -847,6 +847,7 @@
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.removeNwGroupFromConnection, variables);
                 removedCount++;
+                AuditOrphanRemoval("app role", appRole.Content.Id, appRole.Content.Name, connection);
             }
         }
         return removedCount;
@@ -873,6 +874,7 @@
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.removeAppServerFromConnection, variables);
                 removedCount++;
+                AuditOrphanRemoval("app server", appServer.Content.Id, appServer.Content.Name, connection);
             }
         }
         return removedCount;
@@ -899,6 +901,7 @@
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.removeNwGroupFromConnection, variables);
                 removedCount++;
+                AuditOrphanRemoval("network area", area.Content.Id, area.Content.Name, connection);
             }
         }
         return removedCount;
@@ -918,6 +921,7 @@
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.removeServiceGroupFromConnection, variables);
                 removedCount++;
+                AuditOrphanRemoval("service group", serviceGroup.Content.Id, serviceGroup.Content.Name, connection);
             }
         }
         return removedCount;
@@ -937,9 +941,19 @@
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.removeServiceFromConnection, variables);
                 removedCount++;
+                AuditOrphanRemoval("service", service.Content.Id, service.Content.Name, connection);
             }
         }
         return removedCount;
+    }
+
+    /// <summary>
+    /// Writes an audit entry for an orphaned object that was removed from a connection.
+    /// </summary>
+    private void AuditOrphanRemoval(string objectKind, long objectId, string objectName, ModellingConnection connection)
+    {
+        Log.WriteAudit("Modelling Cleanup", $"Removed orphaned {objectKind} {objectName} (id={objectId}) from connection {connection.Name} "
+            + $"(id={connection.Id}) of owner {SelectedOwner?.Name} (id={SelectedOwner?.Id})", userConfig.User.Name, userConfig.User.Dn);
     }
 
     private sealed class ConnectionIdWrapper

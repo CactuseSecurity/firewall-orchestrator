@@ -7985,17 +7985,23 @@ INSERT INTO txt VALUES ('H5181', 'German',  'Aktualisieren: Aktualisiert die dar
 INSERT INTO txt VALUES ('H5181', 'English', 'Refresh: Updates the displayed data.');
 INSERT INTO txt VALUES ('H5182', 'German',  'Details: F&uuml;r das ausgew&auml;hlte Management wird hier eine genauere &Uuml;bersicht &uuml;ber die Import-Ids, Start/Stop-Zeiten,
     Dauer und Fehler des ersten, letzten erfolgreichen und letzten Imports gegeben, sowie die Anzahl der Fehler seit dem letzten erfolgreichen Import.
+    Gez&auml;hlt werden h&ouml;chstens 100 fehlgeschlagene Imports; &quot;100+&quot; bedeutet, dass es mehr sein k&ouml;nnen.
 ');
 INSERT INTO txt VALUES ('H5182', 'English', 'Details: For the selected management a detailed view on import ids, start/stop times,
     duration and errors of the first, last successful and last import, as well as the number of errors since the last successful import.
+    At most 100 failed imports are counted; &quot;100+&quot; means that there may be more.
 ');
 INSERT INTO txt VALUES ('H5183', 'German',  'Letzter Unvollendeter: Die Startzeit eines aktuell laufenden Imports falls vorhanden.
     L&auml;uft der Import schon l&auml;nger als 5 Minuten, wird eine Schaltfl&auml;che zum Zur&uuml;cksetzen angeboten. Sie soll f&uuml;r h&auml;ngengebliebene Imports genutzt werden.
     Da ein erfolgreicher Import einige Minuten dauern kann, sollte der Rollback nicht zu fr&uuml;h angestossen werden.
+    Zur&uuml;ckgesetzt wird genau der angezeigte Import, auch ein Regel-Treffer-Import, und nur, solange er noch nicht beendet ist.
+    Ein fehlgeschlagener Import, dessen Daten der Importer nicht zur&uuml;cksetzen konnte, bleibt hier unvollendet stehen und sperrt weitere Imports des Managements, bis er zur&uuml;ckgesetzt wird.
 ');
 INSERT INTO txt VALUES ('H5183', 'English', 'Last incomplete: The start time of an import actually running, if there is one.
     If the import is already running longer than 5 minutes, a button is displayed to rollback the import. This is intended to be used for hanging imports.
     As a successful import may take some minutes, be careful not to rollback too early.
+    Exactly the import shown is rolled back, also a rule hit import, and only as long as it has not finished.
+    A failed import whose data the importer could not roll back stays here as incomplete and blocks further imports of the management until it is rolled back.
 ');
 INSERT INTO txt VALUES ('H5184', 'German',  'Letzter Erfolg: Die Stopzeit des letzten erfolgreichen Imports.');
 INSERT INTO txt VALUES ('H5184', 'English', 'Last success: The stop time of the last successful import.');

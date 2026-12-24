@@ -1,0 +1,8 @@
+# The import that holds the import lock of a management: at most one import of any type has no stop_time.
+query getIncompleteImport($mgmId: Int!) {
+    import_control(where: {mgm_id: {_eq: $mgmId}, stop_time: {_is_null: true}}, order_by: {control_id: desc}, limit: 1) {
+        control_id
+        start_time
+        import_type_id
+    }
+}

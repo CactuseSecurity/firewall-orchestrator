@@ -65,6 +65,12 @@
     public EventCallback<bool> Closing { get; set; }
 
     private const string kAuditTitle = "Import Rollback";
+
+    /// <summary>
+    /// Imports rolled back by one request of the full rollback. Each batch removes the data and the records of
+    /// its imports in one transaction, which keeps every request well below the API timeouts.
+    /// </summary>
+    internal const int kFullRollbackBatchSize = 200;
     private bool workInProgress = false;
 
     private bool fullRollbackConfirmed = false;
@@ -113,28 +119,28 @@
         }
     }
 
+    /// <summary>
+    /// Rolls back the incomplete import shown in the dialog. That is the import holding the import lock of the
+    /// management, which can also be a rule hit import. It is rolled back only if it still holds the lock:
+    /// otherwise it has finished in the meantime, and another import may be running.
+    /// </summary>
     private async Task Rollback()
     {
         try
         {
             RollbackMode = false;
             workInProgress = false;
-            var variablesGetLastImportId = new { mgmId = ManagementId };
-
-            List<ImportControl> importList = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getLastImport, variablesGetLastImportId);
-            if (importList.Count != 1)
+            long? shownImportId = LastIncompleteImport?.FirstOrDefault()?.ControlId;
+            var variablesGetIncompleteImport = new { mgmId = ManagementId };
+            List<ImportControl> incompleteImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getIncompleteImport, variablesGetIncompleteImport);
+            ImportControl? incompleteImport = incompleteImports.FirstOrDefault();
+            if (incompleteImport == null || incompleteImport.ControlId != shownImportId)
             {
-                // TODO: add a check if the python import for this mgmt is still running
-                workInProgress = false;
-                DisplayMessageInUi(null, userConfig.GetText("not_imported_yet"), userConfig.GetText("U51XX"), false);
+                DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5106"), false);
             }
-            else
+            else if (await RollbackSingleImport(incompleteImport.ControlId))
             {
-                long lastImportId = importList[0].ControlId;
-                if (await RollbackSingleImport(lastImportId))
-                {
-                    DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5107"), false);
-                }
+                DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5107"), false);
             }
         }
         catch (System.Exception exception)
@@ -173,7 +179,7 @@
                 List<long> importIds = managementImports.Select(import => import.ControlId).ToList();
 
                 // only report success and delete the latest config if the rollback actually succeeded
-                bool rollbackSucceeded = importIds.Count == 0 || await RollbackImports(importIds);
+                bool rollbackSucceeded = await RollbackImportsInBatches(importIds);
                 if (rollbackSucceeded)
                 {
                     Log.WriteDebug("Delete Import", $"rolled back all imports of management with ID {ManagementId}");
@@ -188,6 +194,24 @@
             workInProgress = false;
             DisplayMessageInUi(exception, userConfig.GetText("rollback_import"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Rolls back the given imports in batches, newest first, and stops at the first failed batch. The older
+    /// imports are then untouched, as if only the newest imports had been rolled back.
+    /// </summary>
+    /// <param name="importIds">The import control ids, newest first.</param>
+    /// <returns><c>true</c> if every batch was rolled back; otherwise <c>false</c>.</returns>
+    private async Task<bool> RollbackImportsInBatches(List<long> importIds)
+    {
+        foreach (long[] batch in importIds.Chunk(kFullRollbackBatchSize))
+        {
+            if (!await RollbackImports(batch.ToList()))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private async Task deleteLatestConfigOfManagement()

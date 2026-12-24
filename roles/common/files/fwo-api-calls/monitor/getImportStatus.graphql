@@ -40,9 +40,9 @@ query getImportStatus {
       successful_import
       import_errors
     }
-    erroneous_imports: import_controls(where: {import_type_id: {_eq: 1}, successful_import: {_eq: false}}, order_by: {control_id: desc}) {
+    # failed imports stay recorded, so only the newest ones are counted (ImportStatus.kMaxCountedErrors)
+    erroneous_imports: import_controls(where: {import_type_id: {_eq: 1}, successful_import: {_eq: false}}, order_by: {control_id: desc}, limit: 100) {
       control_id
-      import_errors
     }
   }
 }

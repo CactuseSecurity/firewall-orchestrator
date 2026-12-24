@@ -121,7 +121,7 @@ namespace FWO.Test
         [Test]
         public async Task IncompleteImportCanBeRolledBackFromDialog()
         {
-            RecordingRollbackApiConn apiConnection = new() { RemainingImportIds = new Queue<long?>([88]) };
+            RecordingRollbackApiConn apiConnection = new() { IncompleteImportId = 88 };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
             List<bool> closingStates = [];
             IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context,
@@ -196,7 +196,7 @@ namespace FWO.Test
         [Test]
         public async Task RollbackQueryFailuresAreReported()
         {
-            RecordingRollbackApiConn apiConnection = new() { ThrowOnGetLastImportCall = 1 };
+            RecordingRollbackApiConn apiConnection = new() { ThrowOnGetIncompleteImport = true };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             List<Exception?> errors = [];
             ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
@@ -211,13 +211,14 @@ namespace FWO.Test
         {
             RecordingRollbackApiConn apiConnection = new()
             {
-                RemainingImportIds = new Queue<long?>([88]),
+                IncompleteImportId = 88,
                 ThrowOnRollback = true,
                 ThrowOnDelete = true
             };
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
             List<Exception?> errors = [];
-            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error));
+            ImportRollback component = RenderRollbackComponent(context, onMessage: (error, _, _, _) => errors.Add(error),
+                incompleteImports: [new ImportControl { ControlId = 88 }]);
 
             await InvokePrivateAsync(component, "Rollback");
             await InvokePrivateAsync(component, "deleteLatestConfigOfManagement");
@@ -254,13 +255,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task RollbackWithoutImportReportsNoImportFound()
+        public async Task RollbackWithoutIncompleteImportReportsFinishedImport()
         {
             RecordingRollbackApiConn apiConnection = new();
             await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
-            List<(Exception? Error, bool IsError)> messages = [];
+            List<(Exception? Error, string Message, bool IsError)> messages = [];
             ImportRollback component = RenderRollbackComponent(context,
-                onMessage: (error, _, _, isError) => messages.Add((error, isError)));
+                onMessage: (error, _, message, isError) => messages.Add((error, message, isError)),
+                incompleteImports: [new ImportControl { ControlId = 77 }]);
 
             await InvokePrivateAsync(component, "Rollback");
 
@@ -268,8 +270,106 @@ namespace FWO.Test
             {
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].Error, Is.Null);
+                Assert.That(messages[0].Message, Is.EqualTo(TextOf("U5106")));
                 Assert.That(messages[0].IsError, Is.False);
+                Assert.That(apiConnection.RollbackImportCallCount, Is.Zero);
             });
+        }
+
+        [Test]
+        public async Task Rollback_RollsBackTheImportHoldingTheLock_AlsoForARuleHitImport()
+        {
+            // the newest rule import (50) finished; the rule hit import 77 holds the lock and is shown as incomplete
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([50]),
+                IncompleteImportId = 77
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
+            ImportRollback component = RenderRollbackComponent(context, managementId: 42,
+                incompleteImports: [new ImportControl { ControlId = 77, ImportTypeId = 5 }]);
+
+            await InvokePrivateAsync(component, "Rollback");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RolledBackBatches, Is.EqualTo((List<List<long>>)[[77]]));
+                Assert.That(apiConnection.GetLastImportCallCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task Rollback_LeavesANewerImport_WhenTheShownImportFinishedInBetween()
+        {
+            RecordingRollbackApiConn apiConnection = new() { IncompleteImportId = 78 };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
+            List<string> messages = [];
+            ImportRollback component = RenderRollbackComponent(context,
+                onMessage: (_, _, message, _) => messages.Add(message),
+                incompleteImports: [new ImportControl { ControlId = 77 }]);
+
+            await InvokePrivateAsync(component, "Rollback");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.Zero);
+                Assert.That(messages, Is.EqualTo((List<string>)[TextOf("U5106")]));
+            });
+        }
+
+        [Test]
+        public async Task FullMgmRollback_RollsBackInBatches_NewestFirst()
+        {
+            int importCount = 2 * ImportRollback.kFullRollbackBatchSize + 50;
+            List<long> importIds = Enumerable.Range(1, importCount).Select(id => (long)id).Reverse().ToList();
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([importIds[0]]),
+                ManagementImportIds = importIds
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            ImportRollback component = RenderRollbackComponent(context, managementId: 42);
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RolledBackBatches.Select(batch => batch.Count),
+                    Is.EqualTo((List<int>)[ImportRollback.kFullRollbackBatchSize, ImportRollback.kFullRollbackBatchSize, 50]));
+                Assert.That(apiConnection.RolledBackBatches.SelectMany(batch => batch), Is.EqualTo(importIds));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task FullMgmRollback_StopsAtTheFirstFailedBatch()
+        {
+            List<long> importIds = Enumerable.Range(1, 3 * ImportRollback.kFullRollbackBatchSize).Select(id => (long)id).Reverse().ToList();
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([importIds[0]]),
+                ManagementImportIds = importIds,
+                ThrowOnRollbackCall = 2
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<Exception?> errors = [];
+            ImportRollback component = RenderRollbackComponent(context, managementId: 42, onMessage: (error, _, _, _) => errors.Add(error));
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            // the older imports stay intact, and the latest config is only removed after a complete rollback
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(2));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
+                Assert.That(errors.Count(error => error is InvalidOperationException), Is.EqualTo(1));
+            });
+        }
+
+        private static string TextOf(string key)
+        {
+            using UserConfig userConfig = UserConfig.ForTextOnly(new SimulatedGlobalConfig());
+            return userConfig.GetText(key);
         }
 
         [Test]
@@ -392,13 +492,14 @@ namespace FWO.Test
         }
 
         private static ImportRollback RenderRollbackComponent(BunitContext context, int managementId = 1,
-            Action<Exception?, string, string, bool>? onMessage = null)
+            Action<Exception?, string, string, bool>? onMessage = null, ImportControl[]? incompleteImports = null)
         {
             IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
                 .AddChildContent<CascadingValue<Action<Exception?, string, string, bool>>>(child => child
                     .Add(p => p.Value, onMessage ?? ((_, _, _, _) => { }))
                     .AddChildContent<ImportRollback>(rollback => rollback
-                        .Add(p => p.ManagementId, managementId))));
+                        .Add(p => p.ManagementId, managementId)
+                        .Add(p => p.LastIncompleteImport, incompleteImports))));
             return wrapper.FindComponent<ImportRollback>().Instance;
         }
 
@@ -453,6 +554,14 @@ namespace FWO.Test
             public bool ThrowOnRollback { get; init; }
             public bool ThrowOnDelete { get; init; }
             public bool ThrowOnGetImportIds { get; init; }
+            public bool ThrowOnGetIncompleteImport { get; init; }
+            public int ThrowOnRollbackCall { get; init; }
+
+            // the import holding the import lock, as getIncompleteImport returns it; null: no incomplete import
+            public long? IncompleteImportId { get; init; }
+
+            // the import ids of each rollbackImport call
+            public List<List<long>> RolledBackBatches { get; } = [];
 
             // sequence of "latest import id" answers returned by getLastImport; a null id signals
             // that no import exists for the management.
@@ -476,6 +585,13 @@ namespace FWO.Test
                     List<ImportControl> result = nextId == null ? [] : [new ImportControl { ControlId = nextId.Value }];
                     return Task.FromResult((QueryResponseType)(object)result);
                 }
+                if (query == ImportQueries.getIncompleteImport && typeof(QueryResponseType) == typeof(List<ImportControl>))
+                {
+                    if (ThrowOnGetIncompleteImport)
+                        throw new InvalidOperationException("Incomplete import lookup failed");
+                    List<ImportControl> result = IncompleteImportId == null ? [] : [new ImportControl { ControlId = IncompleteImportId.Value }];
+                    return Task.FromResult((QueryResponseType)(object)result);
+                }
                 if (query == ImportQueries.getImportIdsByManagement && typeof(QueryResponseType) == typeof(List<ImportControl>))
                 {
                     if (ThrowOnGetImportIds)
@@ -486,8 +602,9 @@ namespace FWO.Test
                 if (query == ImportQueries.rollbackImport && typeof(QueryResponseType) == typeof(ReturnId))
                 {
                     RollbackImportCallCount++;
-                    if (ThrowOnRollback)
+                    if (ThrowOnRollback || RollbackImportCallCount == ThrowOnRollbackCall)
                         throw new InvalidOperationException("Rollback failed");
+                    RolledBackBatches.Add(ReadImportIds(variables));
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 if (query == ImportQueries.deleteLatestConfigOfManagement && typeof(QueryResponseType) == typeof(ReturnId))
@@ -498,6 +615,12 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 throw new NotImplementedException($"Unexpected query: {query}");
+            }
+
+            private static List<long> ReadImportIds(object? variables)
+            {
+                object? importIds = variables?.GetType().GetProperty("importIds")?.GetValue(variables);
+                return importIds is List<long> ids ? [.. ids] : [];
             }
         }
     }

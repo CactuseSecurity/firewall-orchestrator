@@ -87,7 +87,8 @@ namespace FWO.Test
                 context.Render<CascadingValue<Action<Exception?, string, string, bool>>>(parameters => parameters
                     .Add(p => p.Value, displayMessageInUi)
                     .AddChildContent<ImportRollback>(component => component
-                        .Add(p => p.ManagementId, kManagementId)));
+                        .Add(p => p.ManagementId, kManagementId)
+                        .Add(p => p.LastIncompleteImport, [new ImportControl { ControlId = 42, MgmId = kManagementId }])));
             return host.FindComponent<ImportRollback>();
         }
 
@@ -128,6 +129,11 @@ namespace FWO.Test
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == ImportQueries.getIncompleteImport)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<ImportControl> { new() { ControlId = 42, MgmId = 7 } });
+            }
+
             if (query == ImportQueries.getLastImport)
             {
                 return Task.FromResult((QueryResponseType)(object)new List<ImportControl> { new() { ControlId = 42, MgmId = 7 } });

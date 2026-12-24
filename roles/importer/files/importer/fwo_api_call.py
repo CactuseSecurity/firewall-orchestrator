@@ -432,7 +432,12 @@ class FwoApiCall:
         return import_error[: fwo_const.MAX_IMPORT_ERROR_LENGTH] + " [truncated]"
 
     def complete_import(self, import_state: ImportState, exception: BaseException | None = None) -> bool:
-        """Finishes the import. Returns whether the import_control row was stamped (lock released)."""
+        """
+        Finishes the import. Returns whether the import_control row was stamped (lock released).
+
+        If the data of the failed import could not be rolled back, the row is not stamped: it keeps the
+        import lock, so that no later import builds on the partial data, and the ui offers its rollback.
+        """
         if not import_state.responsible_for_importing:
             return True
 
@@ -444,11 +449,16 @@ class FwoApiCall:
         exception_message: str | None = None
         if exception is not None:
             # prefer a custom .message but always fall back to str(exception) so the failure reason is never lost
-            exception_message = getattr(exception, "message", None) or str(exception)
+            failure_reason: str = str(getattr(exception, "message", None) or exception)
+            if import_state.rollback_failed:
+                failure_reason += fwo_const.ROLLBACK_FAILED_NOTE
+            exception_message = failure_reason
 
-        import_unlocked = self.unlock_import(
-            import_state, success=exception is None, import_errors=self.truncate_import_error(exception_message)
-        )
+        import_unlocked = False
+        if not import_state.rollback_failed:
+            import_unlocked = self.unlock_import(
+                import_state, success=exception is None, import_errors=self.truncate_import_error(exception_message)
+            )
 
         import_result = (
             "import_management: import no. "

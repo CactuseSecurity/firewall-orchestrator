@@ -10,6 +10,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string rollbackImportDataFields;
         public static readonly string deleteLatestConfigOfManagement;
         public static readonly string getLastImport;
+        public static readonly string getIncompleteImport;
         public static readonly string getImportIdsByManagement;
         public static readonly string getMaxImportId;
         public static readonly string addImportForOwner;
@@ -35,6 +36,7 @@ namespace FWO.Api.Client.Queries
                 rollbackImport = GetQueryText("import/rollbackImport.graphql") + rollbackImportDataFields;
                 deleteLatestConfigOfManagement = GetQueryText("import/deleteLatestConfigOfManagement.graphql");
                 getLastImport = GetQueryText("import/getLastImport.graphql");
+                getIncompleteImport = GetQueryText("import/getIncompleteImport.graphql");
                 getImportIdsByManagement = GetQueryText("import/getImportIdsByManagement.graphql");
                 getMaxImportId = GetQueryText("import/getMaxImportId.graphql");
                 addImportForOwner = GetQueryText("import/addImportForOwner.graphql");

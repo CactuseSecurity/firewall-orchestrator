@@ -6,6 +6,7 @@ import fwo_const
 import fwo_globals
 from fwo_api import FwoApi
 from fwo_api_call import FwoApiCall
+from fwo_exceptions import FwoApiWriteError
 from model_controllers.fwconfig_import_rollback import FwConfigImportRollback
 from model_controllers.import_state_controller import ImportStateController
 from pytest_mock import MockerFixture
@@ -84,6 +85,47 @@ class TestRollbackCurrentImport:
         assert requested_files[1].endswith("import/fragments/rollbackImportDataFields.graphql")
         fwo_api_call.call.assert_called_once()
         assert fwo_api_call.call.call_args.kwargs["query_variables"] == {"importIds": [99]}
+
+    @staticmethod
+    def _rollback_with_answers(
+        mocker: MockerFixture, import_state_controller: ImportStateController, answers: list[object]
+    ) -> tuple[bool, MagicMock, MagicMock]:
+        mocker.patch.object(FwoApi, "get_graphql_code", return_value="mutation")
+        sleep = mocker.patch("model_controllers.fwconfig_import_rollback.time.sleep")
+        fwo_api_call = cast("FwoApiCall", MagicMock(spec=FwoApiCall))
+        call = MagicMock(side_effect=answers)
+        fwo_api_call.call = call
+        rolled_back = FwConfigImportRollback().rollback_current_import(
+            import_state=import_state_controller.state, fwo_api_call=fwo_api_call
+        )
+        return rolled_back, call, sleep
+
+    def test_reports_success(self, mocker: MockerFixture, import_state_controller: ImportStateController) -> None:
+        rolled_back, call, sleep = self._rollback_with_answers(mocker, import_state_controller, [{"data": {}}])
+
+        assert rolled_back is True
+        call.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_retries_once_after_an_exception(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        rolled_back, call, sleep = self._rollback_with_answers(
+            mocker, import_state_controller, [ConnectionError("api unreachable"), {"data": {}}]
+        )
+
+        assert rolled_back is True
+        assert call.call_count == fwo_const.ROLLBACK_ATTEMPTS
+        sleep.assert_called_once_with(fwo_const.ROLLBACK_RETRY_DELAY_SECONDS)
+
+    def test_reports_failure_when_every_attempt_returns_errors(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        errors = {"errors": [{"message": "database unavailable"}]}
+        rolled_back, call, _ = self._rollback_with_answers(mocker, import_state_controller, [errors, errors])
+
+        assert rolled_back is False
+        assert call.call_count == fwo_const.ROLLBACK_ATTEMPTS
 
 
 class TestUnlockImportPersistsErrors:
@@ -165,6 +207,73 @@ class TestCompleteImportForwardsErrors:
         unlock.assert_called_once()
         assert unlock.call_args.kwargs["success"] is False
         assert unlock.call_args.kwargs["import_errors"] == "boom"
+
+
+class TestCompleteImportAfterFailedRollback:
+    """A failed import whose data could not be rolled back must keep the import lock."""
+
+    @staticmethod
+    def _complete_failed_import(
+        mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> tuple[bool, MagicMock, MagicMock, MagicMock]:
+        import_state_controller.state.rollback_failed = True
+        fwo_api_call = FwoApiCall(MagicMock(spec=FwoApi))
+        unlock = mocker.patch.object(fwo_api_call, "unlock_import", return_value=True)
+        mocker.patch.object(fwo_api_call, "log_import_attempt")
+        data_issue = mocker.patch.object(fwo_api_call, "create_data_issue")
+        alert = mocker.patch.object(fwo_api_call, "set_alert")
+        unlocked = fwo_api_call.complete_import(import_state_controller.state, exception=Exception("boom"))
+        return unlocked, unlock, data_issue, alert
+
+    def test_does_not_stamp_the_import(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        unlocked, unlock, _, _ = self._complete_failed_import(mocker, import_state_controller)
+
+        assert unlocked is False
+        unlock.assert_not_called()
+
+    def test_names_the_failed_rollback_in_data_issue_and_alert(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        _, _, data_issue, alert = self._complete_failed_import(mocker, import_state_controller)
+
+        expected = "boom" + fwo_const.ROLLBACK_FAILED_NOTE
+        assert data_issue.call_args.kwargs["description"] == expected
+        assert alert.call_args.kwargs["description"] == expected
+
+
+class TestImportWithFailedRollback:
+    def test_failed_import_whose_rollback_fails_stays_locked(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        # Arrange: the import writes data, fails, and its rollback fails on every attempt
+        def fail_after_writing(*_args: object) -> None:
+            import_state_controller.state.rollback_required = True
+            raise FwoApiWriteError("boom")
+
+        mocker.patch("common.fwo_signalling.register_signalling_handlers")
+        mocker.patch.object(fwo_globals, "shutdown_requested", new=False)
+        mocker.patch(
+            "common.ServiceProvider"
+        ).return_value.get_global_state.return_value.import_state = import_state_controller
+        mocker.patch("common.FwConfigImport")
+        mocker.patch("common._import_management", side_effect=fail_after_writing)
+        mock_rollback = mocker.patch("common.FwConfigImportRollback")
+        mock_rollback.return_value.rollback_current_import.return_value = False
+        fwo_api_call = FwoApiCall(MagicMock(spec=FwoApi))
+        unlock = mocker.patch.object(fwo_api_call, "unlock_import", return_value=True)
+        mocker.patch.object(fwo_api_call, "log_import_attempt")
+        mocker.patch.object(fwo_api_call, "create_data_issue")
+        alert = mocker.patch.object(fwo_api_call, "set_alert")
+
+        # Act
+        common.import_management(3, fwo_api_call, limit=100, clear_management_data=False)
+
+        # Assert: neither stamped nor removed, so the lock protects the partial data
+        unlock.assert_not_called()
+        cast("MockAssertions", import_state_controller.delete_import).assert_not_called()
+        assert alert.call_args.kwargs["description"] == "boom" + fwo_const.ROLLBACK_FAILED_NOTE
 
 
 class TestUnlockImportReportsLockRelease:

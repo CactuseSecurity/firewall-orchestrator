@@ -5,6 +5,9 @@
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+- improve import rollback: an import that fails after it has already written data keeps its import_control record, so the error stays visible in the UI. Its rule label changes are rolled back together with its data (importer may now delete the label change events of an import). Imports that fail before any data was written - a failed login above all - are still removed completely and remain visible only as a failed import attempt of the management.
+- optimize full management rollback to roll back all imports in a single mutation call
+- report import rollback failures instead of silently showing success
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)
@@ -74,9 +77,6 @@
 ## 10.3.0 - 17.12.2026
 - Installation and personal time zones, independent display formats and DST-aware schedules.
 - Breaking API change. GraphQL instant variables now use `timestamptz` and REST returns ISO 8601 instants with offsets. Calendar deadlines and due dates use `date`. See [time handling and upgrade guidance](developer-docs/time-zones.md).
-- improve import rollback: an import that fails after it has already written data keeps its import_control record, so the error stays visible in the UI. Its rule label changes are rolled back together with its data (importer may now delete the label change events of an import). Imports that fail before any data was written - a failed login above all - are still removed completely and remain visible only as a failed import attempt of the management.
-- optimize full management rollback to roll back all imports in a single mutation call
-- report import rollback failures instead of silently showing success
 - AI chat: the AI uses the tools of external MCP servers (Streamable HTTP over HTTPS) that an admin adds in Settings > AI Settings > External MCP servers
   - new table `ai_external_mcp_server`; the AI harness (role `ai-harness`) reads only the enabled servers and the credentials assigned to them through the new view `v_ai_external_mcp_server`, at the settings refresh of the harness
   - new entries are disabled; the tools of an enabled server are offered to every user who may use the chat, named `mcp_ext_<server>__<tool>__<hash>`, so the model can pass FWO and chat data to them. Enable trusted servers only

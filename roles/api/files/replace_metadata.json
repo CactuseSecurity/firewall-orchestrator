@@ -1915,6 +1915,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "nwgrp_hash",
                       "removed_date",
                       "show_in_request_module",
@@ -2611,6 +2612,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "nwobj_hash",
                       "removed_date",
                       "state"
@@ -2911,6 +2913,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "show_in_request_module",
                       "state",
@@ -3611,6 +3614,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "state",
                       "svcobj_hash"
@@ -3903,6 +3907,7 @@
                   "role": "middleware-server",
                   "permission": {
                     "columns": [
+                      "name",
                       "removed_date",
                       "state",
                       "timeobj_hash"
@@ -7007,6 +7012,12 @@
               },
               "object_relationships": [
                 {
+                  "name": "time_object",
+                  "using": {
+                    "foreign_key_constraint_on": "time_object_id"
+                  }
+                },
+                {
                   "name": "connection",
                   "using": {
                     "foreign_key_constraint_on": "used_interface_id"
@@ -7189,6 +7200,7 @@
                       "extra_params",
                       "id",
                       "interface_permission",
+                      "time_object_id",
                       "is_interface",
                       "is_published",
                       "is_requested",
@@ -7221,6 +7233,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7260,6 +7273,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7288,6 +7302,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7317,6 +7332,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -7370,6 +7386,7 @@
                       "creator",
                       "extra_params",
                       "interface_permission",
+                      "time_object_id",
                       "name",
                       "app_id",
                       "id",
@@ -8494,7 +8511,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ]
                   },
                   "comment": ""
@@ -8511,7 +8529,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8527,7 +8546,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8543,7 +8563,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8559,7 +8580,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {}
                   },
@@ -8588,7 +8610,8 @@
                       "name",
                       "app_id",
                       "id",
-                      "creation_date"
+                      "creation_date",
+                      "id_string"
                     ],
                     "filter": {
                       "app_id": {
@@ -8785,6 +8808,318 @@
                   "role": "modeller",
                   "permission": {
                     "filter": {}
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "time_object",
+                "schema": "modelling"
+              },
+              "object_relationships": [
+                {
+                  "name": "owner",
+                  "using": {
+                    "foreign_key_constraint_on": "app_id"
+                  }
+                }
+              ],
+              "array_relationships": [
+                {
+                  "name": "connections",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "time_object_id",
+                      "table": {
+                        "name": "connection",
+                        "schema": "modelling"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "selections",
+                  "using": {
+                    "foreign_key_constraint_on": {
+                      "column": "time_object_id",
+                      "table": {
+                        "name": "selected_time_objects",
+                        "schema": "modelling"
+                      }
+                    }
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "check": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "columns": [
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "app_id",
+                      "creator",
+                      "creation_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {},
+                    "allow_aggregations": true
+                  },
+                  "comment": ""
+                }
+              ],
+              "update_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "name",
+                      "start_date",
+                      "end_date",
+                      "removed",
+                      "removal_date"
+                    ],
+                    "filter": {
+                      "_and": [
+                        {
+                          "_not": {
+                            "connections": {
+                              "_and": [
+                                {
+                                  "removed": {
+                                    "_eq": false
+                                  }
+                                },
+                                {
+                                  "app_id": {
+                                    "_nin": "x-hasura-editable-owners"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "_or": [
+                            {
+                              "app_id": {
+                                "_in": "x-hasura-editable-owners"
+                              }
+                            },
+                            {
+                              "connections": {
+                                "app_id": {
+                                  "_in": "x-hasura-editable-owners"
+                                }
+                              }
+                            },
+                            {
+                              "selections": {
+                                "app_id": {
+                                  "_in": "x-hasura-editable-owners"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "check": {
+                      "_or": [
+                        {
+                          "removed": {
+                            "_eq": false
+                          }
+                        },
+                        {
+                          "_not": {
+                            "connections": {
+                              "removed": {
+                                "_eq": false
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "comment": ""
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "selected_time_objects",
+                "schema": "modelling"
+              },
+              "object_relationships": [
+                {
+                  "name": "owner",
+                  "using": {
+                    "foreign_key_constraint_on": "app_id"
+                  }
+                },
+                {
+                  "name": "time_object",
+                  "using": {
+                    "foreign_key_constraint_on": "time_object_id"
+                  }
+                }
+              ],
+              "insert_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "check": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    },
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ]
+                  },
+                  "comment": ""
+                }
+              ],
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "middleware-server",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                },
+                {
+                  "role": "recertifier",
+                  "permission": {
+                    "columns": [
+                      "app_id",
+                      "time_object_id"
+                    ],
+                    "filter": {}
+                  },
+                  "comment": ""
+                }
+              ],
+              "delete_permissions": [
+                {
+                  "role": "modeller",
+                  "permission": {
+                    "filter": {
+                      "app_id": {
+                        "_in": "x-hasura-editable-owners"
+                      }
+                    }
                   },
                   "comment": ""
                 }
@@ -13415,6 +13750,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13456,6 +13792,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13484,6 +13821,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13525,6 +13863,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13553,6 +13892,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13580,6 +13920,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13621,6 +13962,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13662,6 +14004,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13703,6 +14046,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13744,6 +14088,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13772,6 +14117,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -13813,6 +14159,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -17343,18 +17690,9 @@
                           }
                         },
                         {
-                          "_or": [
-                            {
-                              "user_id": {
-                                "_eq": "X-Hasura-User-Id"
-                              }
-                            },
-                            {
-                              "user_id": {
-                                "_is_null": true
-                              }
-                            }
-                          ]
+                          "user_id": {
+                            "_eq": "X-Hasura-User-Id"
+                          }
                         }
                       ]
                     },
@@ -17395,7 +17733,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17426,17 +17768,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17467,17 +17810,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17508,17 +17852,18 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "user_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "bundle_id",
                       "bundle_type",
@@ -17549,10 +17894,7 @@
                       "logging",
                       "active",
                       "email_priority"
-                    ],
-                    "set": {
-                      "user_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 }
@@ -21964,7 +22306,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -21981,10 +22327,7 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
@@ -22013,7 +22356,11 @@
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22030,17 +22377,18 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22057,16 +22405,17 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22083,16 +22432,17 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_owner_id": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "report_id",
                       "read_only",
@@ -22109,10 +22459,7 @@
                       "report_pdf",
                       "report_end_time",
                       "report_start_time"
-                    ],
-                    "set": {
-                      "report_owner_id": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],
@@ -22610,7 +22957,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22623,16 +22974,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_id",
@@ -22645,17 +22997,18 @@
                       "report_schedule_repetitions",
                       "report_template_id",
                       "report_schedule_start_time"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22668,16 +23021,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22690,16 +23044,17 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_schedule_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "archive",
                       "report_schedule_active",
@@ -22712,10 +23067,7 @@
                       "report_schedule_start_time",
                       "report_schedule_counter",
                       "report_template_id"
-                    ],
-                    "set": {
-                      "report_schedule_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],
@@ -23479,7 +23831,11 @@
                 {
                   "role": "auditor",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23489,16 +23845,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "modeller",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23508,17 +23865,18 @@
                       "report_parameters",
                       "report_template_comment",
                       "report_template_create"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   },
                   "comment": ""
                 },
                 {
                   "role": "recertifier",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23528,16 +23886,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23547,16 +23906,17 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 },
                 {
                   "role": "reporter-viewall",
                   "permission": {
-                    "check": {},
+                    "check": {
+                      "report_template_owner": {
+                        "_eq": "X-Hasura-User-Id"
+                      }
+                    },
                     "columns": [
                       "filterline_history",
                       "report_filter",
@@ -23566,10 +23926,7 @@
                       "report_template_id",
                       "report_template_name",
                       "report_template_owner"
-                    ],
-                    "set": {
-                      "report_template_owner": "x-hasura-user-id"
-                    }
+                    ]
                   }
                 }
               ],
@@ -34811,6 +35168,54 @@
             },
             {
               "table": {
+                "name": "ai_external_mcp_server",
+                "schema": "public"
+              },
+              "select_permissions": [
+                {
+                  "role": "auditor",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "revision",
+                      "name",
+                      "endpoint",
+                      "enabled",
+                      "auth_mode",
+                      "credential_id",
+                      "oauth_issuer",
+                      "token_endpoint",
+                      "oauth_scope",
+                      "oauth_resource",
+                      "oauth_use_basic"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
+                "name": "v_ai_external_mcp_server",
+                "schema": "public"
+              },
+              "select_permissions": [
+                {
+                  "role": "ai-harness",
+                  "permission": {
+                    "columns": [
+                      "id",
+                      "configuration",
+                      "client_id",
+                      "client_secret"
+                    ],
+                    "filter": {}
+                  }
+                }
+              ]
+            },
+            {
+              "table": {
                 "name": "v_ai_provider_credential",
                 "schema": "public"
               },
@@ -37269,6 +37674,17 @@
                   }
                 }
               ],
+              "computed_fields": [
+                {
+                  "name": "provisioning_running",
+                  "definition": {
+                    "function": {
+                      "name": "impltask_provisioning_running",
+                      "schema": "public"
+                    }
+                  }
+                }
+              ],
               "insert_permissions": [
                 {
                   "role": "approver",
@@ -37451,7 +37867,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37483,7 +37906,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37515,7 +37945,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37547,7 +37984,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37580,7 +38024,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37613,7 +38064,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37645,7 +38103,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37678,7 +38143,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -37711,7 +38183,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37743,7 +38222,14 @@
                       "target_end_date",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -37789,6 +38275,10 @@
                       "recent_handler",
                       "additional_info",
                       "rule_position",
+                      "rule_positioning_status",
+                      "rule_positioning_failure",
+                      "rule_positioning_attempts",
+                      "rule_positioning_time",
                       "start",
                       "state_id",
                       "stop"

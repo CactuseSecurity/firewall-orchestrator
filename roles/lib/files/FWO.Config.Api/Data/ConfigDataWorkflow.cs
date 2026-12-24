@@ -29,6 +29,20 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqApiTicketInitialStateId"), JsonPropertyName("reqApiTicketInitialStateId")]
         public int ReqApiTicketInitialStateId { get; set; } = -1;
 
+        /// <summary>Prefix shown before the ticket ids, e.g. FWOT for FWOT123; display only, the stored id stays numeric.</summary>
+        [JsonProperty("reqTicketPrefix"), JsonPropertyName("reqTicketPrefix")]
+        public string ReqTicketPrefix { get; set; } = TicketIdFormat.kDefaultPrefix;
+
+        /// <summary>Returns the ticket id with the configured ticket prefix, e.g. FWOT123; empty for no id.</summary>
+        /// <param name="ticketId">The numeric ticket id.</param>
+        public string FormatTicketId(long? ticketId) => TicketIdFormat.Format(ticketId, ReqTicketPrefix);
+
+        /// <summary>Reads a ticket id entered with or without the configured ticket prefix.</summary>
+        /// <param name="input">The entered text.</param>
+        /// <param name="ticketId">The numeric ticket id; 0 if the text is no ticket id.</param>
+        /// <returns>True if the text is a positive ticket id.</returns>
+        public bool TryParseTicketId(string? input, out long ticketId) => TicketIdFormat.TryParse(input, ReqTicketPrefix, out ticketId);
+
         [JsonProperty("reqFlowIntegration"), JsonPropertyName("reqFlowIntegration")]
         public string ReqFlowIntegration { get; set; } = System.Text.Json.JsonSerializer.Serialize(new FlowIntegrationConfig());
 
@@ -101,6 +115,13 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqTaskListColumns"), JsonPropertyName("reqTaskListColumns")]
         public string ReqTaskListColumns { get; set; } = "";
 
+        /// <summary>
+        /// Personal column layout of the workflow task list views: per phase and table the order, widths and hidden columns
+        /// the user set in the table; empty if the user changed none.
+        /// </summary>
+        [JsonProperty("reqTaskListUserColumnLayouts"), JsonPropertyName("reqTaskListUserColumnLayouts"), UserConfigData]
+        public string ReqTaskListUserColumnLayouts { get; set; } = "";
+
         [JsonProperty("reqImplementerEditMode"), JsonPropertyName("reqImplementerEditMode")]
         public ImplementerEditMode ReqImplementerEditMode { get; set; } = ImplementerEditMode.Classic;
 
@@ -131,6 +152,29 @@ namespace FWO.Config.Api.Data
         /// </summary>
         [JsonProperty("whileSetActionSleepTime"), JsonPropertyName("whileSetActionSleepTime")]
         public int WhileSetActionSleepTime { get; set; } = 10;
+
+        /// <summary>
+        /// Time in seconds that one workflow operation may spend on calculating the rule positions of the implementation
+        /// tasks it creates. Positions not calculated in time are calculated later by the middleware.
+        /// </summary>
+        [JsonProperty("rulePositioningTimeout"), JsonPropertyName("rulePositioningTimeout")]
+        public int RulePositioningTimeout { get; set; } = kDefaultRulePositioningTimeout;
+
+        /// <summary>Default of <see cref="RulePositioningTimeout"/> in seconds.</summary>
+        public const int kDefaultRulePositioningTimeout = 60;
+
+        /// <summary>Largest accepted value of <see cref="RulePositioningTimeout"/> in seconds.</summary>
+        public const int kMaximumRulePositioningTimeout = 3600;
+
+        /// <summary>
+        /// Time limit of the rule positioning of one workflow operation: the configured seconds, the default if the value
+        /// is not positive, at most <see cref="kMaximumRulePositioningTimeout"/>.
+        /// </summary>
+        public TimeSpan GetRulePositioningTimeLimit()
+        {
+            int seconds = RulePositioningTimeout > 0 ? RulePositioningTimeout : kDefaultRulePositioningTimeout;
+            return TimeSpan.FromSeconds(Math.Min(seconds, kMaximumRulePositioningTimeout));
+        }
 
         [JsonProperty("externalRequestWaitCycles"), JsonPropertyName("externalRequestWaitCycles")]
         public int ExternalRequestWaitCycles { get; set; } = 0;

@@ -19,6 +19,10 @@ internal sealed class RecordingRulePositioningWorkflowCaller : IRulePositioningW
     public WfImplTask? LastImplementationTask { get; private set; }
     public CancellationToken LastCancellationToken { get; private set; }
     public List<(WfReqTask RequestTask, WfImplTask ImplementationTask)> Calls { get; } = [];
+    public List<long> NotRetried { get; } = [];
+    /// <summary>Gateway and management passed with each task given up, in the order of <see cref="NotRetried"/>.</summary>
+    public List<RulePositioningTarget> NotRetriedTargets { get; } = [];
+    public bool NotRetriedRecorded { get; init; } = true;
 
     /// <summary>Creates a recorder that reuses the production task-shape predicate.</summary>
     public static RecordingRulePositioningWorkflowCaller WithProductionApplicability()
@@ -57,5 +61,13 @@ internal sealed class RecordingRulePositioningWorkflowCaller : IRulePositioningW
         return ExceptionToThrow == null
             ? Task.FromResult(Outcome)
             : Task.FromException<RulePositioningWorkflowOutcome>(ExceptionToThrow);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> RecordNotRetriedAsync(long implementationTaskId, RulePositioningTarget target)
+    {
+        NotRetried.Add(implementationTaskId);
+        NotRetriedTargets.Add(target);
+        return Task.FromResult(NotRetriedRecorded);
     }
 }

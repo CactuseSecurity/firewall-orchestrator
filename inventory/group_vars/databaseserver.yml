@@ -37,6 +37,7 @@ database_idempotent_files:
   - fworch-encryption.sql
   - fworch-path-analysis.sql
   - fworch-rule-recert.sql
+  - fworch-rule-positioning.sql
   - fworch-texts.sql
   - fworch-views-changes.sql
   - fworch-ai.sql

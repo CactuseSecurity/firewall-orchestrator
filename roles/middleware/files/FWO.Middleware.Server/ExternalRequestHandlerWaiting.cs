@@ -91,6 +91,8 @@ namespace FWO.Middleware.Server
                 return new(ExtStates.ExtReqDiscarded, $"The awaited {AwaitedTaskText(request)} no longer exists; the provisioning continues.");
             }
             ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, null, ReleaseOf(request), false);
+            // checked in every cycle, so a changed implementation mode shows while the provisioning waits
+            await wfHandler.MarkAutomaticImplTasks(ticket, workList);
             ProvisioningWorkItem? next = workList.Next;
             if (next != null && IsWaitingEntry(next) && next.ReqTask.TaskNumber == request.TaskNumber && next.ImplTask?.Id == request.ImplTaskId)
             {

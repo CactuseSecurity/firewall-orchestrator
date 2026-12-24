@@ -436,6 +436,102 @@ namespace FWO.Test
             Assert.That(stateId, Is.EqualTo(9));
         }
 
+        [TestCase(nameof(WfObjectScopes.Ticket))]
+        [TestCase(nameof(WfObjectScopes.RequestTask))]
+        public async Task AutoPromote_OnTaskSelectionChanged_StoresManualSelection(string scope)
+        {
+            EditActionAutoPromote component = new();
+            WfStateAction action = new() { Scope = scope };
+            SetMember(component, "ActAction", action);
+            SetMember(component, "selectedToState", new WfState { Id = 9, Name = "Done" });
+
+            await InvokeAsync(component, "OnTaskSelectionChanged", AutoPromoteTaskSelection.Manual);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(WfStateAction.GetAutoPromoteTaskSelection(action.ExternalParams), Is.EqualTo(AutoPromoteTaskSelection.Manual));
+                Assert.That(WfStateAction.HasConfirmUiMessage(action.ExternalParams), Is.False);
+                Assert.That(WfStateAction.TryParseAutoPromoteParams(action.ExternalParams, out int? stateId, out _), Is.True);
+                Assert.That(stateId, Is.EqualTo(9));
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_OnTaskSelectionChanged_BackToAll_StoresPlainState()
+        {
+            EditActionAutoPromote component = new();
+            WfStateAction action = new() { Scope = nameof(WfObjectScopes.Ticket) };
+            SetMember(component, "ActAction", action);
+            SetMember(component, "selectedToState", new WfState { Id = 9, Name = "Done" });
+
+            await InvokeAsync(component, "OnTaskSelectionChanged", AutoPromoteTaskSelection.Manual);
+            await InvokeAsync(component, "OnTaskSelectionChanged", AutoPromoteTaskSelection.All);
+
+            Assert.That(action.ExternalParams, Is.EqualTo("9"));
+        }
+
+        [Test]
+        public async Task AutoPromote_OnParametersSet_LoadsManualSelection()
+        {
+            EditActionAutoPromote component = new();
+            List<WfState> states = [new() { Id = 12, Name = "Done" }];
+            WfStateAction action = new()
+            {
+                Scope = nameof(WfObjectScopes.Ticket),
+                ExternalParams = JsonSerializer.Serialize(new SimpleAutoPromoteParams { ToStateId = 12, TaskSelection = AutoPromoteTaskSelection.Manual })
+            };
+            SetMember(component, "States", states);
+            SetMember(component, "ActAction", action);
+
+            await InvokeAsync(component, "OnParametersSet");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<AutoPromoteTaskSelection>(component, "selectedTaskSelection"), Is.EqualTo(AutoPromoteTaskSelection.Manual));
+                Assert.That(WfStateAction.GetAutoPromoteTaskSelection(action.ExternalParams), Is.EqualTo(AutoPromoteTaskSelection.Manual));
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_OnParametersSet_DropsManualSelectionOutsideTicketAndRequestTaskScope()
+        {
+            EditActionAutoPromote component = new();
+            List<WfState> states = [new() { Id = 12, Name = "Done" }];
+            WfStateAction action = new()
+            {
+                Scope = nameof(WfObjectScopes.ImplementationTask),
+                ExternalParams = JsonSerializer.Serialize(new SimpleAutoPromoteParams { ToStateId = 12, TaskSelection = AutoPromoteTaskSelection.Manual })
+            };
+            SetMember(component, "States", states);
+            SetMember(component, "ActAction", action);
+
+            await InvokeAsync(component, "OnParametersSet");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<AutoPromoteTaskSelection>(component, "selectedTaskSelection"), Is.EqualTo(AutoPromoteTaskSelection.All));
+                Assert.That(action.ExternalParams, Is.EqualTo("12"));
+            });
+        }
+
+        [Test]
+        public async Task AutoPromote_OnToStateChanged_ToAutomatic_DropsManualSelection()
+        {
+            EditActionAutoPromote component = new();
+            WfStateAction action = new() { Scope = nameof(WfObjectScopes.Ticket) };
+            SetMember(component, "ActAction", action);
+            SetMember(component, "selectedToState", new WfState { Id = 9, Name = "Done" });
+            await InvokeAsync(component, "OnTaskSelectionChanged", AutoPromoteTaskSelection.Manual);
+
+            await InvokeAsync(component, "OnToStateChanged", new WfState { Id = WfStateAction.AutomaticStateId, Name = "automatic" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<AutoPromoteTaskSelection>(component, "selectedTaskSelection"), Is.EqualTo(AutoPromoteTaskSelection.All));
+                Assert.That(action.ExternalParams, Is.EqualTo(WfStateAction.AutomaticStateId.ToString()));
+            });
+        }
+
         [Test]
         public async Task AutoPromote_OnParametersSet_WithMissingConditionalReferences_FallsBackToRemain()
         {
@@ -1600,6 +1696,7 @@ namespace FWO.Test
             };
             int changedCount = 0;
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { state });
             SetMember(component, "selectedStateLink", state);
@@ -1709,6 +1806,7 @@ namespace FWO.Test
             state.Actions.Add(remainingAction);
             action.StateActions.Add(stateLink);
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { state });
             await InvokeAsync(component, "OnParametersSet");
@@ -1748,6 +1846,7 @@ namespace FWO.Test
                 ]
             };
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "States", new List<WfState> { firstState, secondState });
             await InvokeAsync(component, "OnParametersSet");
@@ -2228,12 +2327,14 @@ namespace FWO.Test
             };
             EditActionUsingStates usingStatesEditor = new();
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "Actions", new List<WfStateAction>());
             SetMember(component, "States", new List<WfState> { state });
             SetMember(component, "actAction", action);
             SetMember(component, "message", "hello");
             SetMember(component, "usingStatesEditor", usingStatesEditor);
             SetMember(usingStatesEditor, "apiConnection", apiConn);
+            SetMember(usingStatesEditor, "userConfig", new SimulatedUserConfig());
             SetMember(usingStatesEditor, "ActAction", action);
             SetMember(usingStatesEditor, "States", new List<WfState> { state });
             await InvokeAsync(usingStatesEditor, "OnParametersSet");
@@ -2290,6 +2391,7 @@ namespace FWO.Test
             };
             int changedCount = 0;
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "Actions", new List<WfStateAction> { action });
             SetMember(component, "actAction", action);
             SetMember(component, "message", "updated message");
@@ -2507,6 +2609,7 @@ namespace FWO.Test
                 })
             };
             SetMember(component, "apiConnection", apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetMember(component, "ActAction", action);
             SetMember(component, "PersistedAction", persistedAction);
             SetMember(component, "actAttachedContent", EmailAttachedContent.RequestedConnections);

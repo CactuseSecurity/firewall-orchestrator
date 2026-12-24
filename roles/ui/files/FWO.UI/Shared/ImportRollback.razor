@@ -64,6 +64,7 @@
     [Parameter]
     public EventCallback<bool> Closing { get; set; }
 
+    private const string kAuditTitle = "Import Rollback";
     private bool workInProgress = false;
 
     private bool fullRollbackConfirmed = false;
@@ -95,6 +96,10 @@
             workInProgress = true;
             var variablesRollback = new { importIds = importIds };
             await apiConnection.SendQueryAsync<ReturnId>(FWO.Api.Client.Queries.ImportQueries.rollbackImport, variablesRollback);
+            foreach (long importId in importIds)
+            {
+                Log.WriteAudit(kAuditTitle, $"Rolled back import id={importId} of management id={ManagementId}", userConfig.User.Name, userConfig.User.Dn);
+            }
 
             Log.WriteDebug("Delete Import", $"rolled back {importIds.Count} import(s) of management with ID {ManagementId}");
             workInProgress = false;
@@ -197,6 +202,7 @@
         {
             var variablesdeleteLatestConfigOfManagement = new { mgmId = ManagementId };
             ReturnId id = await apiConnection.SendQueryAsync<ReturnId>(FWO.Api.Client.Queries.ImportQueries.deleteLatestConfigOfManagement, variablesdeleteLatestConfigOfManagement);
+            Log.WriteAudit(kAuditTitle, $"Deleted the latest config of management id={ManagementId} after a full rollback", userConfig.User.Name, userConfig.User.Dn);
         }
         catch (Exception)
         {

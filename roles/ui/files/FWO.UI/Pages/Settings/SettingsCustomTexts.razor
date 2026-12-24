@@ -80,6 +80,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Custom Text Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -163,27 +165,39 @@
     {
         try
         {
-            foreach(TextEntry entry in results.Where(e => e.Delete))
+            List<string> deletedKeys = [];
+            List<string> savedKeys = [];
+            try
             {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
-                entry.Delete = false;
-                entry.CustomText = "";
-            }
+                foreach(TextEntry entry in results.Where(e => e.Delete))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
+                    deletedKeys.Add(entry.Key);
+                    entry.Delete = false;
+                    entry.CustomText = "";
+                }
 
-            foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
+                foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                        text = entry.CustomText 
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
+                    savedKeys.Add(entry.Key);
+                }
+            }
+            finally
             {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                    text = entry.CustomText 
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
+                // texts stored before a failure stay stored, so they are audited too
+                WriteAudit(deletedKeys, savedKeys);
             }
             await LoadDicts(selectedLanguage);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
@@ -191,6 +205,23 @@
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("save"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Writes the deleted and saved custom texts of the selected language to the audit log.
+    /// </summary>
+    /// <param name="deletedKeys">Keys of the deleted custom texts.</param>
+    /// <param name="savedKeys">Keys of the saved custom texts.</param>
+    private void WriteAudit(List<string> deletedKeys, List<string> savedKeys)
+    {
+        if (deletedKeys.Count > 0)
+        {
+            Log.WriteAudit(kAuditTitle, $"Deleted custom texts in language {selectedLanguage.Name}: {string.Join(", ", deletedKeys)}", userConfig.User.Name, userConfig.User.Dn);
+        }
+        if (savedKeys.Count > 0)
+        {
+            Log.WriteAudit(kAuditTitle, $"Saved custom texts in language {selectedLanguage.Name}: {string.Join(", ", savedKeys)}", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 }

@@ -762,7 +762,7 @@ namespace FWO.Test
             Task<FWO.Mail.MailData> task = (Task<FWO.Mail.MailData>)(prepareBundledEmail?.Invoke(notificationService, invokeArgs)
                 ?? throw new InvalidOperationException("PrepareBundledEmail returned null task."));
 
-            Assert.ThrowsAsync<NotSupportedException>(async () => await task);
+            await Assert.ThrowsAsync<NotSupportedException>(async () => await task);
         }
 
         [Test]

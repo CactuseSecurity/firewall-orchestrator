@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using System.Globalization;
@@ -19,6 +20,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kNoConfigPath = "the management has no config path (domain, ADOM or resource group)";
         private const string kNoPolicy = "neither the gateway's package nor its imported rulebase links name a policy package";
         private const string kNoLayer = "neither the rule position nor the gateway's imported rulebase links name a layer";
+        private const string kAmbiguousLayer = "the rule position names no layer and the gateway's imported rulebase links lead to "
+            + "several first layers of the domain (one per global layer), so the layer has to be chosen in the rule position";
         private const string kNoRuleUid = "a rule to be created has no uid yet";
         private const string kNoRuleAction = "the task has no rule action";
         private const string kNotOneMember = "the call does not write exactly one member; use @@MEMBERS_TO_ADD@@ or @@MEMBERS_TO_REMOVE@@";
@@ -37,9 +40,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallVendorProfile profile = FirewallVendorProfile.For(context.Vendor);
             List<FirewallWriteStep> steps = profile.WritesLabels ? LabelStepPlanner.Plan(implTask, context) : implTask.TaskType switch
             {
-                nameof(WfTaskType.object_create) or nameof(WfTaskType.object_modify) => PlanObjectTask(implTask, profile),
-                nameof(WfTaskType.group_create) => PlanGroupCreate(implTask, profile),
-                nameof(WfTaskType.group_modify) => PlanGroupModify(implTask, profile),
+                nameof(WfTaskType.object_create) or nameof(WfTaskType.object_modify) => PlanObjectTask(implTask, profile, context.ManagementZone),
+                nameof(WfTaskType.group_create) => PlanGroupCreate(implTask, profile, context),
+                nameof(WfTaskType.group_modify) => PlanGroupModify(implTask, profile, context),
                 nameof(WfTaskType.group_delete) => [GroupStep(FirewallWriteOperation.GroupDelete, implTask, profile, [])],
                 nameof(WfTaskType.access) => PlanRuleCreate(implTask, profile),
                 nameof(WfTaskType.rule_modify) => PlanRuleModify(implTask, profile, context),
@@ -70,8 +73,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             FirewallRulePlacement effectivePlacement = placement ?? FirewallRulePlacement.EndOfRulebase;
             FirewallVendorProfile profile = FirewallVendorProfile.For(context.Vendor);
             string? policyName = FirstNonBlank(context.Rulebases.PolicyName, context.Gateway?.Package, context.Gateway?.LocalRulebase);
-            string? layerName = FirstNonBlank(effectivePlacement.LayerUid, context.Rulebases.FirstLayerName, profile.DefaultLayerName,
-                context.Gateway?.LocalRulebase);
+            (string? layerName, string missingLayerReason) = LayerName(effectivePlacement, context, profile);
 
             FirewallWriteStep values = new(FirewallWriteOperation.Publish);
             values.SetText(FirewallWritePlaceholders.ManagementName, context.Management.Name)
@@ -79,18 +81,34 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetRequiredText(FirewallWritePlaceholders.DeviceName, deviceName, kNoGateway)
                 .SetText(FirewallWritePlaceholders.VdomName, vdomName)
                 .SetRequiredText(FirewallWritePlaceholders.PolicyName, policyName, kNoPolicy, FirewallWriteErrorKind.Configuration)
-                .SetRequiredText(FirewallWritePlaceholders.LayerName, layerName, kNoLayer, FirewallWriteErrorKind.Configuration)
+                .SetRequiredText(FirewallWritePlaceholders.LayerName, layerName, missingLayerReason, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.DomainName, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.AdomName, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.ResourceGroup, domain, kNoConfigPath, FirewallWriteErrorKind.Configuration)
                 .SetRequiredText(FirewallWritePlaceholders.SubscriptionId, context.Management.CloudSubscriptionId,
                     "the management has no cloud subscription id", FirewallWriteErrorKind.Configuration)
-                .SetText(FirewallWritePlaceholders.TicketId, implTask.TicketId.ToString(CultureInfo.InvariantCulture))
+                .SetText(FirewallWritePlaceholders.TicketId, TicketIdFormat.Format(implTask.TicketId, context.TicketIdPrefix))
                 .SetText(FirewallWritePlaceholders.TaskId, implTask.Id.ToString(CultureInfo.InvariantCulture))
                 .SetText(FirewallWritePlaceholders.TaskNumber, implTask.TaskNumber.ToString(CultureInfo.InvariantCulture))
                 .SetJson(FirewallWritePlaceholders.RulePosition, effectivePlacement.ToJson());
             SetInstallOn(values, context, profile);
             return values.Values;
+        }
+
+        /// <summary>
+        /// Returns the layer of a rule and the reason when there is none: the layer of the rule position, else the first imported
+        /// access layer, else the vendor's own default, else the gateway's rulebase. When the imported links lead to several first
+        /// layers, no default is taken, so that a rule without layer in its position is not written into a guessed layer.
+        /// </summary>
+        private static (string? Name, string MissingReason) LayerName(FirewallRulePlacement placement, FirewallWriteContext context,
+            FirewallVendorProfile profile)
+        {
+            if (context.Rulebases.IsFirstLayerAmbiguous)
+            {
+                return (FirstNonBlank(placement.LayerUid), kAmbiguousLayer);
+            }
+            return (FirstNonBlank(placement.LayerUid, context.Rulebases.FirstLayerName, profile.DefaultLayerName,
+                context.Gateway?.LocalRulebase), kNoLayer);
         }
 
         /// <summary>
@@ -124,7 +142,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             values.SetStringList(FirewallWritePlaceholders.InstallOn, gateways);
         }
 
-        private static List<FirewallWriteStep> PlanObjectTask(WfImplTask implTask, FirewallVendorProfile profile)
+        private static List<FirewallWriteStep> PlanObjectTask(WfImplTask implTask, FirewallVendorProfile profile, TimeZoneInfo managementZone)
         {
             string defaultAction = implTask.TaskType == nameof(WfTaskType.object_create) ? nameof(RequestAction.create) : nameof(RequestAction.modify);
             List<FirewallWriteStep> steps = [];
@@ -135,7 +153,11 @@ namespace FWO.ExternalSystems.FirewallWrite
                     continue;
                 }
                 string action = ObjectActions.Contains(element.ImplAction) ? element.ImplAction : defaultAction;
-                if (FirewallElementValues.IsServiceElement(element))
+                if (FirewallTimeValues.IsTimeElement(element))
+                {
+                    steps.Add(FirewallTimeValues.TimeStep(element, action, profile, Comment(implTask), managementZone));
+                }
+                else if (FirewallElementValues.IsServiceElement(element))
                 {
                     steps.Add(FirewallElementValues.ServiceStep(element, action, profile, Comment(implTask)));
                 }
@@ -147,8 +169,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             return steps;
         }
 
-        private static List<FirewallWriteStep> PlanGroupCreate(WfImplTask implTask, FirewallVendorProfile profile)
+        /// <summary>Plans a new group; service groups are planned by <see cref="ServiceGroupStepPlanner"/>.</summary>
+        private static List<FirewallWriteStep> PlanGroupCreate(WfImplTask implTask, FirewallVendorProfile profile, FirewallWriteContext context)
         {
+            if (LabelStepPlanner.IsServiceGroupTask(implTask, context))
+            {
+                return ServiceGroupStepPlanner.PlanCreate(implTask, profile);
+            }
             List<WfImplElement> members = GroupMembers(implTask);
             List<WfImplElement> groupMembers = [.. members.Where(element => element.ImplAction != nameof(RequestAction.delete))];
             List<FirewallWriteStep> steps = GroupMemberObjectSteps(implTask, members, profile);
@@ -156,8 +183,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             return steps;
         }
 
-        private static List<FirewallWriteStep> PlanGroupModify(WfImplTask implTask, FirewallVendorProfile profile)
+        /// <summary>Plans the change of a group; service groups are planned by <see cref="ServiceGroupStepPlanner"/>.</summary>
+        private static List<FirewallWriteStep> PlanGroupModify(WfImplTask implTask, FirewallVendorProfile profile, FirewallWriteContext context)
         {
+            if (LabelStepPlanner.IsServiceGroupTask(implTask, context))
+            {
+                return ServiceGroupStepPlanner.PlanModify(implTask, profile);
+            }
             List<WfImplElement> members = GroupMembers(implTask);
             List<WfImplElement> toAdd = [.. members.Where(element => MemberAddActions.Contains(element.ImplAction))];
             List<WfImplElement> toRemove = [.. members.Where(element => element.ImplAction == nameof(RequestAction.delete))];
@@ -277,18 +309,25 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             List<WfImplElement> networkElements = [.. implTask.ImplElements.Where(FirewallElementValues.IsNetworkElement)];
             List<FirewallWriteStep> steps = MemberObjectSteps(implTask, networkElements, profile);
-            steps.Add(RuleStep(FirewallWriteOperation.RuleCreate, implTask, profile, ""));
+            FirewallWriteStep ruleStep = RuleStep(FirewallWriteOperation.RuleCreate, implTask, profile, "");
+            FirewallTimeValues.SetRuleTimes(ruleStep, implTask, profile);
+            steps.Add(ruleStep);
             return steps;
         }
 
         /// <summary>
         /// Plans the change of an existing rule, written as its complete target state; a task without a current element
-        /// on one side is refused, see <see cref="FirewallRuleValues.EnsureCompleteTargetState"/>.
+        /// on one side is refused, see <see cref="FirewallRuleValues.EnsureCompleteTargetState"/>. A task that adds or
+        /// removes a time object writes the time of the rule in the same call; without time element the time of the
+        /// rule stays as it is, so that a restriction is never lost by a change of other fields, see
+        /// <see cref="FirewallTimeValues.SetRuleTimeField"/>.
         /// </summary>
         private static List<FirewallWriteStep> PlanRuleModify(WfImplTask implTask, FirewallVendorProfile profile, FirewallWriteContext context)
         {
             FirewallRuleValues.EnsureCompleteTargetState(implTask);
-            return [ExistingRuleStep(FirewallWriteOperation.RuleModify, implTask, profile, RuleUid(implTask), context)];
+            FirewallWriteStep ruleStep = ExistingRuleStep(FirewallWriteOperation.RuleModify, implTask, profile, RuleUid(implTask), context);
+            FirewallTimeValues.SetRuleTimeField(ruleStep, implTask, profile);
+            return [ruleStep];
         }
 
         /// <summary>Plans the deletion of the existing rules a rule_delete task names, one step per rule in its imported layer.</summary>
@@ -356,13 +395,13 @@ namespace FWO.ExternalSystems.FirewallWrite
             return ruleUid ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Implementation task {implTask.Id} has no rule to modify.");
         }
 
-        /// <summary>The network elements of a group task; service groups are refused.</summary>
+        /// <summary>The network elements of a network group task; service elements do not belong into a network group.</summary>
         internal static List<WfImplElement> GroupMembers(WfImplTask implTask)
         {
             if (implTask.ImplElements.Any(FirewallElementValues.IsServiceElement))
             {
-                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
-                    $"Implementation task {implTask.Id}: service groups are not supported by the firewall write library.");
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
+                    $"Implementation task {implTask.Id}: a network group cannot have services as members.");
             }
             return [.. implTask.ImplElements.Where(FirewallElementValues.IsNetworkElement)];
         }

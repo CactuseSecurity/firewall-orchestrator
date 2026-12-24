@@ -201,9 +201,10 @@ namespace FWO.Test
         public async Task RequestTickets_HandleTicketId_IgnoresInvalidTicketIds()
         {
             RequestTickets component = new();
+            SetMember(component, "userConfig", CreateUserConfig(Roles.Admin));
             SetMember(component, "TicketId", "not-a-number");
 
-            Assert.DoesNotThrowAsync(async () => await InvokePrivateTask(typeof(RequestTickets), component, "HandleTicketId"));
+            await Assert.DoesNotThrowAsync(async () => await InvokePrivateTask(typeof(RequestTickets), component, "HandleTicketId"));
         }
 
         [Test]

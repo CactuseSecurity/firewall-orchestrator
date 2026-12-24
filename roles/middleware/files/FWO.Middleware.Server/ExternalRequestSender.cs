@@ -65,7 +65,7 @@ namespace FWO.Middleware.Server
             InjScClient = injScClient;
             modifyFirewall = injFirewallWrite ?? ((implTask, installOnGatewayIds, restrictToGateways) => new FirewallWriter(new ApiFirewallWriteDataSource(apiConnection,
                 new ModelledObjectNaming(globalConfig.ModModelledMarker, globalConfig.GroupLabelValueFormat, globalConfig.AppLabelKey,
-                    globalConfig.AppLabelValueFormat, globalConfig.LabelModellingMode)),
+                    globalConfig.AppLabelValueFormat, globalConfig.LabelModellingMode), globalConfig.InstallationZone(), globalConfig.ReqTicketPrefix),
                 placementProvider: new RulePositionPlacementProvider()).ModifyFirewall(implTask, installOnGatewayIds, restrictToGateways));
         }
 

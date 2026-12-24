@@ -18,16 +18,20 @@ namespace FWO.Api.Client.Queries
         public static readonly string getTicketsByTicketState;
         public static readonly string getTicketsWithHandlers;
         public static readonly string getTicketsWithHandlersByTicketState;
+        public static readonly string getTicketsPaged;
+        public static readonly string getTicketsWithHandlersPaged;
         public static readonly string getFullTickets;
         public static readonly string getFullTicketsByTicketState;
         public static readonly string getFullTicketsPaged;
         public static readonly string getTicketCount;
+        public static readonly string getTicketIds;
         public static readonly string getOwnerTicketIds;
         public static readonly string getTicketById;
         public static readonly string getTicketOverviewsByIds;
         public static readonly string getTicketStatesByIds;
         public static readonly string getRequestedGroupsOfOwner;
         public static readonly string getRequestTaskAdditionalInfo;
+        public static readonly string getImplTaskAdditionalInfo;
         public static readonly string getTicketIdsByStates;
         public static readonly string getStateChangeExecution;
         public static readonly string getTicketRequesterId;
@@ -61,6 +65,9 @@ namespace FWO.Api.Client.Queries
         public static readonly string newImplementationTask;
         public static readonly string updateImplementationTask;
         public static readonly string updateImplementationTaskRulePosition;
+        public static readonly string startImplementationTaskRulePositioning;
+        public static readonly string updateImplementationTaskRulePositioningStatus;
+        public static readonly string getImplTasksAwaitingRulePositioning;
         public static readonly string updateImplementationTaskAdditionalInfo;
         public static readonly string updateImplementationTaskState;
         public static readonly string deleteImplementationTask;
@@ -138,10 +145,13 @@ namespace FWO.Api.Client.Queries
                 getTicketsWithHandlers = ticketDetailsReqTaskOverviewWithHandlersFragment + GetQueryText("request/getTicketsWithHandlers.graphql");
                 getTicketsWithHandlersByTicketState = ticketDetailsReqTaskOverviewWithHandlersFragment
                     + GetQueryText("request/getTicketsWithHandlersByTicketState.graphql");
+                getTicketsPaged = ticketDetailsReqTaskOverviewFragment + GetQueryText("request/getTicketsPaged.graphql");
+                getTicketsWithHandlersPaged = ticketDetailsReqTaskOverviewWithHandlersFragment + GetQueryText("request/getTicketsWithHandlersPaged.graphql");
                 getFullTickets = ticketDetailsFragment + GetQueryText("request/getFullTickets.graphql");
                 getFullTicketsByTicketState = ticketDetailsFragment + GetQueryText("request/getFullTicketsByTicketState.graphql");
                 getFullTicketsPaged = ticketDetailsFragment + GetQueryText("request/getFullTicketsPaged.graphql");
                 getTicketCount = GetQueryText("request/getTicketCount.graphql");
+                getTicketIds = GetQueryText("request/getTicketIds.graphql");
                 getOwnerTicketIds = GetQueryText("monitor/getOwnerTicketIds.graphql");
                 getTicketsByParameters = ticketDetailsReqTaskOverviewFragment + GetQueryText("request/getTicketsByParameters.graphql");
                 getRequestTasksByIds = reqTaskDetailsFragment + GetQueryText("request/getRequestTasksByIds.graphql");
@@ -150,6 +160,7 @@ namespace FWO.Api.Client.Queries
                 getTicketStatesByIds = GetQueryText("request/getTicketStatesByIds.graphql");
                 getRequestedGroupsOfOwner = GetQueryText("request/getRequestedGroupsOfOwner.graphql");
                 getRequestTaskAdditionalInfo = GetQueryText("request/getRequestTaskAdditionalInfo.graphql");
+                getImplTaskAdditionalInfo = GetQueryText("request/getImplTaskAdditionalInfo.graphql");
                 getTicketIdsByStates = GetQueryText("request/getTicketIdsByStates.graphql");
                 getStateChangeExecution = GetQueryText("request/getStateChangeExecution.graphql");
                 getTicketRequesterId = GetQueryText("request/getTicketRequesterId.graphql");
@@ -178,6 +189,9 @@ namespace FWO.Api.Client.Queries
                 newImplementationTask = GetQueryText("request/newImplementationTask.graphql");
                 updateImplementationTask = GetQueryText("request/updateImplementationTask.graphql");
                 updateImplementationTaskRulePosition = GetQueryText("request/updateImplementationTaskRulePosition.graphql");
+                startImplementationTaskRulePositioning = GetQueryText("request/startImplementationTaskRulePositioning.graphql");
+                updateImplementationTaskRulePositioningStatus = GetQueryText("request/updateImplementationTaskRulePositioningStatus.graphql");
+                getImplTasksAwaitingRulePositioning = GetQueryText("request/getImplTasksAwaitingRulePositioning.graphql");
                 updateImplementationTaskAdditionalInfo = GetQueryText("request/updateImplementationTaskAdditionalInfo.graphql");
                 updateImplementationTaskState = GetQueryText("request/updateImplementationTaskState.graphql");
                 deleteImplementationTask = GetQueryText("request/deleteImplementationTask.graphql");

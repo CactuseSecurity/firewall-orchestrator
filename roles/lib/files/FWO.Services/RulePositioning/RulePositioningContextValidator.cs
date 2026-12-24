@@ -90,8 +90,10 @@ public static class RulePositioningContextValidator
             ? null
             : RulePositioningFailureCategory.ConfigurationInvalid;
 
-    /// <summary>Checks that both workflow tasks describe creation of a new access rule.</summary>
-    private static bool IsNewAccessRule(WfImplTask implementationTask, WfReqTask requestTask)
+    /// <summary>
+    /// Checks that both workflow tasks describe creation of a new access rule, the only tasks that get a rule position.
+    /// </summary>
+    public static bool IsNewAccessRule(WfImplTask implementationTask, WfReqTask requestTask)
     {
         string accessTaskType = WfTaskType.access.ToString();
         string createAction = RequestAction.create.ToString();

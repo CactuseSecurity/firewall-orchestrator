@@ -8,6 +8,10 @@
 
 <PopUp Title="@PlanningViewTitle" Show="@Display" Size="@(ListView ? PopupSize.FullScreen : PopupSize.XLarge)" OnClose="ClosePopup">
     <Body>
+        @if (Display)
+        {
+            <ZoneMatrixHintAlert TaskGroups="TaskGroups()" />
+        }
         @if (Display && ListView)
         {
             <CascadingValue Value="@CreateTaskViewContext()">

@@ -33,6 +33,16 @@ namespace FWO.ExternalSystems.FirewallWrite
         public FirewallGatewayRulebases Rulebases { get; init; } = FirewallGatewayRulebases.None;
 
         /// <summary>
+        /// Time zone in which the management reads times without offset, e.g. the start and end of a Check Point time
+        /// object: the device specific setting <c>managementTimeZone</c>, else the installation zone, as the importer
+        /// reads them back.
+        /// </summary>
+        public TimeZoneInfo ManagementZone { get; init; } = TimeZoneInfo.Utc;
+
+        /// <summary>Ticket prefix shown before the ticket id in <c>@@TICKET_ID@@</c>, e.g. FWOT123; empty for the plain number.</summary>
+        public string TicketIdPrefix { get; init; } = "";
+
+        /// <summary>
         /// Modelling object type of the group of a group task, as its request task names it (additional info <c>GrpType</c>,
         /// set by the variance analysis); null for other tasks and for groups requested without a type. It tells the label
         /// an app role, app zone or network area is written as and the exclusion of object types from provisioning.

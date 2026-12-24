@@ -591,6 +591,58 @@ internal class CheckPointRulePositioningStrategyTest
         AssertDownstream(fixture, graph: 1, matrix: 1, resolver: 1, selection: 1, execution: 0);
     }
 
+    [Test]
+    public async Task CalculateAsync_AppendsBlockDetailToTechnicalDiagnosticOnly()
+    {
+        const string detail = "Searched for section \"[DMZ] < [LAN]\" (NormalizedName) in layer \"DMZ\" with 3 sections.";
+        StrategyFixture fixture = new();
+        RecordingResultBlock block = new((_, _, _) => Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(
+            new PositioningBlockFailure<CheckPointBlockValue>(
+                PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind, detail)));
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(block);
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        PositioningBlockFailure<CheckPointBlockValue> expectedFailure =
+            new(PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind);
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Is.EqualTo(
+                $"recipe execution / {CheckPointSectionScopeBlock.kKind} / ScopeNotFound: " +
+                $"{expectedFailure.Diagnostic} {detail}"));
+            Assert.That(failure.Diagnostic, Does.Not.Contain("DMZ"));
+        });
+    }
+
+    [TestCase(' ')]
+    [TestCase('\n')]
+    [TestCase('\u00A0')]
+    [TestCase('"')]
+    [TestCase('\\')]
+    public async Task CalculateAsync_KeepsLayerAndSectionCountForHeavilyEscapedNames(char escapedCharacter)
+    {
+        string longName = "A" + new string(escapedCharacter, 110) + "B";
+        StrategyFixture fixture = new()
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-default", longName)
+        };
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(
+            new CheckPointSectionScopeBlock(
+                new CheckPointLayerScopeBlock(CheckPointLayerSelector.InitialLayer()),
+                CheckPointSectionSelector.ByNormalizedName(longName)));
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Has.Length.LessThanOrEqualTo(512));
+            Assert.That(failure.TechnicalDiagnostic, Does.Match(
+                "Searched for section \"A.+\\.\\.\\.\" \\(NormalizedName\\) in layer \"A.+\\.\\.\\.\" with 0 sections\\.$"));
+        });
+    }
+
     [TestCase(PositioningBlockFailureCategory.InvalidRecipe, RulePositioningFailureCategory.ConfigurationInvalid)]
     [TestCase(PositioningBlockFailureCategory.InvalidSnapshot, RulePositioningFailureCategory.CalculationFailed)]
     [TestCase(PositioningBlockFailureCategory.ScopeNotFound, RulePositioningFailureCategory.CalculationFailed)]
@@ -653,13 +705,13 @@ internal class CheckPointRulePositioningStrategyTest
     }
 
     [Test]
-    public void CalculateAsync_PropagatesPreCancellationBeforeDependencyWork()
+    public async Task CalculateAsync_PropagatesPreCancellationBeforeDependencyWork()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(fixture.Catalog.SupportCallCount, Is.Zero);
         Assert.That(fixture.Graph.CallCount, Is.Zero);
@@ -696,17 +748,17 @@ internal class CheckPointRulePositioningStrategyTest
 
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await calculation);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await calculation);
     }
 
     [Test]
-    public void CalculateAsync_ObservesCancellationTriggeredDuringSynchronousSelection()
+    public async Task CalculateAsync_ObservesCancellationTriggeredDuringSynchronousSelection()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         fixture.Catalog.SelectionAction = cancellation.Cancel;
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(fixture.RootExecutionCount, Is.Zero);
     }
@@ -723,13 +775,13 @@ internal class CheckPointRulePositioningStrategyTest
     }
 
     [Test]
-    public void CalculateAsync_PropagatesExceptionCarryingSameCancellableToken()
+    public async Task CalculateAsync_PropagatesExceptionCarryingSameCancellableToken()
     {
         StrategyFixture fixture = new();
         using CancellationTokenSource cancellation = new();
         fixture.Graph.Exception = new OperationCanceledException(cancellation.Token);
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await fixture.Strategy.CalculateAsync(ValidContext(), cancellation.Token));
         Assert.That(cancellation.IsCancellationRequested, Is.False);
     }
@@ -783,16 +835,16 @@ internal class CheckPointRulePositioningStrategyTest
             Assert.That(strategies, Has.Length.EqualTo(2));
             Assert.That(strategies, Has.All.Property(nameof(ServiceDescriptor.Lifetime)).EqualTo(ServiceLifetime.Singleton));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(IRulebaseGraphSnapshotReader)
+                service is not null && service.ServiceType == typeof(IRulebaseGraphSnapshotReader)
                 && service.ImplementationType == typeof(RulebaseGraphSnapshotReader)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(ICheckPointPositioningRecipeCatalog)
+                service is not null && service.ServiceType == typeof(ICheckPointPositioningRecipeCatalog)
                 && service.ImplementationType == typeof(CheckPointPositioningRecipeCatalog)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(ICreationRuleServiceResolver)
+                service is not null && service.ServiceType == typeof(ICreationRuleServiceResolver)
                 && service.ImplementationType == typeof(CreationRuleServiceResolver)));
             Assert.That(services, Has.Some.Matches<ServiceDescriptor>(service =>
-                service.ServiceType == typeof(IRulePositioningWorkflowCaller)
+                service is not null && service.ServiceType == typeof(IRulePositioningWorkflowCaller)
                 && service.ImplementationType == typeof(RulePositioningWorkflowCaller)));
         });
     }
@@ -830,6 +882,126 @@ internal class CheckPointRulePositioningStrategyTest
 
     private static PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue> StructuralRecipe() =>
         new(new EndOfBlock(new CheckPointLayerScopeBlock(CheckPointLayerSelector.InitialLayer())));
+
+    [Test]
+    public async Task CalculateAsync_GatewaysSharingTheGraphGetOneCalculationPerOperation()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        (RulePositioningContext first, RulePositioningContext second) = ContextsOfTwoGateways();
+
+        RulePositioningResult firstResult;
+        RulePositioningResult secondResult;
+        using (RulePositioningOperationScope.Begin())
+        {
+            firstResult = await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+            secondResult = await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Graph.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.Services.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.Guards.CallCount, Is.EqualTo(1));
+            Assert.That(fixture.RootExecutionCount, Is.EqualTo(1));
+            Assert.That(secondResult, Is.SameAs(firstResult));
+            Assert.That(firstResult, Is.TypeOf<RulePositioningSuccess>());
+        });
+    }
+
+    [Test]
+    public async Task CalculateAsync_WithoutOperationScopeCalculatesEveryGateway()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        (RulePositioningContext first, RulePositioningContext second) = ContextsOfTwoGateways();
+
+        await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+        await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Services.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Guards.CallCount, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public async Task CalculateAsync_OtherRequestTaskOnTheSameGraphIsCalculatedAgain()
+    {
+        List<string> order = [];
+        StrategyFixture fixture = new(order)
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-uid"),
+            Zones = [new() { Id = 1, CriterionId = kCriterionId, Name = "Zone" }],
+            ZoneInput = ZoneInput()
+        };
+        RulePositioningContext first = ValidContext();
+        WfReqTask otherRequestTask = new()
+        {
+            Id = first.ParentRequestTask.Id + 1,
+            TicketId = first.ParentRequestTask.TicketId,
+            TaskNumber = 2,
+            TaskType = first.ParentRequestTask.TaskType,
+            RequestAction = first.ParentRequestTask.RequestAction,
+            ManagementId = first.ParentRequestTask.ManagementId,
+            OnManagement = first.ParentRequestTask.OnManagement
+        };
+        otherRequestTask.SetDeviceList([kGatewayId]);
+        WfImplTask otherImplementationTask = new(first.ImplementationTask) { Id = first.ImplementationTask.Id + 1, ReqTaskId = otherRequestTask.Id };
+        RulePositioningContext second = first with
+        {
+            ParentRequestTask = otherRequestTask,
+            ImplementationTask = otherImplementationTask,
+            TicketRequestTasks = [first.ParentRequestTask, otherRequestTask]
+        };
+
+        using (RulePositioningOperationScope.Begin())
+        {
+            await fixture.Strategy.CalculateAsync(first, CancellationToken.None);
+            await fixture.Strategy.CalculateAsync(second, CancellationToken.None);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixture.Graph.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.Network.CallCount, Is.EqualTo(2));
+            Assert.That(fixture.RootExecutionCount, Is.EqualTo(2));
+        });
+    }
+
+    /// <summary>Contexts of one request task on two gateways whose graph readers return the same graph.</summary>
+    private static (RulePositioningContext First, RulePositioningContext Second) ContextsOfTwoGateways()
+    {
+        const int secondGatewayId = kGatewayId + 1;
+        RulePositioningContext first = ValidContext();
+        first.ParentRequestTask.SetDeviceList([kGatewayId, secondGatewayId]);
+        WfImplTask secondImplementationTask = new(first.ImplementationTask)
+        {
+            Id = first.ImplementationTask.Id + 1,
+            DeviceId = secondGatewayId
+        };
+        Device secondGateway = new()
+        {
+            Id = secondGatewayId,
+            DeviceType = first.TargetGateway.DeviceType,
+            Management = first.TargetManagement
+        };
+        RulePositioningContext second = first with { ImplementationTask = secondImplementationTask, TargetGateway = secondGateway };
+        return (first, second);
+    }
 
     private static RulePositioningContext ValidContext(
         int managementId = kManagementId,
@@ -871,14 +1043,15 @@ internal class CheckPointRulePositioningStrategyTest
             new RulePositioningConfiguration(kCriterionId, false, "Internet"));
     }
 
-    private static RulebaseGraphSnapshot Snapshot(int managementId, int gatewayId, string layerUid)
+    private static RulebaseGraphSnapshot Snapshot(
+        int managementId, int gatewayId, string layerUid, string layerName = "Layer")
     {
         Rulebase layer = new()
         {
             Id = gatewayId + 1000,
             MgmtId = managementId,
             Uid = layerUid,
-            Name = "Layer",
+            Name = layerName,
             Rules = []
         };
         RulebaseLink initial = new()

@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Ui.Shared;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -475,6 +476,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public void EditNotification_KeepsOwnerOptionOfWorkflowActionNotification()
+        {
+            EditNotifications component = new();
+            SetClient(component, NotificationClient.WfAction);
+            SetPrivateField(component, "activeOwnerResponsibleTypes", new List<OwnerResponsibleType>
+            {
+                new() { Id = 1, Name = "Main", Active = true, SortOrder = 10 }
+            });
+            FwoNotification notification = new()
+            {
+                RecipientTo = EmailRecipientOption.OwnerMainResponsible,
+                RecipientCc = EmailRecipientOption.AllOwnerResponsibles
+            };
+
+            GetPrivateMethod("EditNotification").Invoke(component, [notification]);
+
+            FwoNotification actNotification = GetPrivateField<FwoNotification>(component, "actNotification");
+            Assert.Multiple(() =>
+            {
+                Assert.That(actNotification.RecipientTo, Is.EqualTo(EmailRecipientOption.OwnerMainResponsible));
+                Assert.That(actNotification.RecipientCc, Is.EqualTo(EmailRecipientOption.AllOwnerResponsibles));
+                Assert.That(actNotification.EmailAddressTo, Is.Empty);
+            });
+        }
+
+        [Test]
         public void EditNotification_ThenSyncAddressesClearsSelection()
         {
             EditNotifications component = new();
@@ -908,7 +935,7 @@ namespace FWO.Test
             MethodInfo resetMethod = typeof(EditNotifications).GetMethod("ResetNotification", BindingFlags.NonPublic | BindingFlags.Instance,
                 binder: null, types: Type.EmptyTypes, modifiers: null)
                 ?? throw new MissingMethodException(typeof(EditNotifications).FullName, "ResetNotification()");
-            Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
+            await Assert.DoesNotThrowAsync(async () => await (Task)resetMethod.Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {
@@ -987,6 +1014,46 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<List<FwoNotification>>(component, "Notifications"), Has.Count.EqualTo(1));
                 Assert.That(component.NotificationIds, Is.EqualTo(new List<int> { 9 }));
                 Assert.That(apiConnection.DeletedIds, Is.EqualTo(new List<int> { 9 }));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task NotificationChanges_AreAuditedWithTheUser()
+        {
+            EditNotifications component = new();
+            SetClient(component, NotificationClient.Report);
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            SetInjectedUserConfig(component, userConfig);
+            SetPrivateMember(component, "apiConnection", new EditNotificationsApiConnection { AffectedRows = 1 });
+            SetPrivateField(component, "Notifications", new List<FwoNotification>());
+            SetPrivateField(component, "actNotification", new FwoNotification
+            {
+                Name = "Weekly",
+                Channel = NotificationChannel.Email,
+                EmailSubject = "Subject",
+                EmailAddressTo = "to@example.org"
+            });
+            SetPrivateField(component, "AddNotifMode", true);
+            MethodInfo resetMethod = typeof(EditNotifications).GetMethod("ResetNotification", BindingFlags.NonPublic | BindingFlags.Instance,
+                binder: null, types: Type.EmptyTypes, modifiers: null)!;
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+            {
+                await (Task)GetPrivateMethod("Save").Invoke(component, null)!;
+                await (Task)GetPrivateMethod("Save").Invoke(component, null)!;
+                await (Task)resetMethod.Invoke(component, null)!;
+                await (Task)GetPrivateMethod("Delete").Invoke(component, null)!;
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Match("Added notification: Weekly \\(id=100, client=Report, .*by User: admin1 \\(DN: uid=admin1,dc=fworch\\)"));
+                Assert.That(log, Does.Contain("Updated notification: Weekly (id=100"));
+                Assert.That(log, Does.Contain("Reset last sent time of notification: Weekly (id=100"));
+                Assert.That(log, Does.Contain("Deleted notification: Weekly (id=100"));
             });
         }
 

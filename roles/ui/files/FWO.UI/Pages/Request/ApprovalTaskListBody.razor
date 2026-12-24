@@ -4,7 +4,7 @@
 
 @inject UserConfig userConfig
 
-<TaskListGrid TItem="ApprovalTaskListRow" Table="Table" CssClass="approval-task-list" Items="rows" Columns="columns"
+<TaskListGrid TItem="ApprovalTaskListRow" Table="Table" Phase="WorkflowPhases.approval" CssClass="approval-task-list" Items="rows" Columns="columns"
     HeaderButtons="HeaderButtons" />
 
 @code {

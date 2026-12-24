@@ -111,6 +111,12 @@ namespace FWO.Services.Workflow
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
+            if (await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
             SetImplTaskEnv(implTask);
             ActImplTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActImplTask.StateId);
@@ -119,10 +125,7 @@ namespace FWO.Services.Workflow
                 ActImplTask.StateId = actPossibleStates[0];
             }
             await UpdateActImplTaskState();
-            if (!IsPlanningPhaseActive(ActStateMatrix) && ActReqTask.Start == null)
-            {
-                ActReqTask.Start = ActImplTask.Start;
-            }
+            // the request task takes the earliest start of its implementation tasks over, if it has none yet
             await UpdateReqTaskStatesFromActImplTask();
             await UpdateActTicketStateFromReqTasks();
             SetImplTaskOpt(action);
@@ -134,6 +137,12 @@ namespace FWO.Services.Workflow
             {
                 // the planner of the ticket may only look at the task, not take it over
                 DisplayFourEyesRefusal();
+                SelectImplTask(implTask, ObjAction.display);
+                return;
+            }
+            if (!ReadOnlyMode && await RefusesAsImplementedAutomatically(implTask))
+            {
+                // marked since the page was loaded: the provisioning writes it, the person may only look at it
                 SelectImplTask(implTask, ObjAction.display);
                 return;
             }
@@ -155,8 +164,20 @@ namespace FWO.Services.Workflow
             SelectImplTask(implTask, contOption);
         }
 
+        /// <summary>
+        /// Stores the group the assign dialog set on the active implementation task and runs the assignment actions. A task
+        /// the provisioning has marked since the page was loaded is not assigned, see
+        /// <see cref="RefusesAsImplementedAutomatically"/>; it takes its stored group back, as the dialog already set the new one.
+        /// </summary>
+        /// <param name="statefulObject">The object the dialog assigned, handed to the assignment actions.</param>
         public async Task AssignImplTaskGroup(WfStatefulObject statefulObject)
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                await RestoreStoredAssignedGroup(ActImplTask);
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             if (ActionHandler != null)
             {
@@ -166,8 +187,17 @@ namespace FWO.Services.Workflow
             DisplayAssignImplTaskMode = false;
         }
 
+        /// <summary>
+        /// Assigns the active implementation task back to its recent handler and runs the assignment actions. A task the
+        /// provisioning has marked since the page was loaded is left as it is, see <see cref="RefusesAsImplementedAutomatically"/>.
+        /// </summary>
         public async Task AssignImplTaskBack()
         {
+            if (await RefusesAsImplementedAutomatically(ActImplTask))
+            {
+                DisplayAssignImplTaskMode = false;
+                return;
+            }
             ActImplTask.AssignedGroup = ActImplTask.RecentHandler?.Dn;
             ActImplTask.RecentHandler = ActImplTask.CurrentHandler ?? userConfig.User;
             await UpdateActImplTaskState();
@@ -182,7 +212,10 @@ namespace FWO.Services.Workflow
         /// Saves the implementation task a person added to the active request task. A task outside the management of
         /// the request task is not saved, see <see cref="WfRequestManagementScope"/>.
         /// </summary>
-        /// <returns>True if the task was saved; false if it may not be added, e.g. outside the request management.</returns>
+        /// <returns>
+        /// True if the task was saved; false if it may not be added, e.g. outside the request management, or if the
+        /// database did not store it (the error was shown).
+        /// </returns>
         /// <exception cref="InvalidOperationException">The target is ignored in workflows.</exception>
         public async Task<bool> AddImplTask()
         {
@@ -198,10 +231,42 @@ namespace FWO.Services.Workflow
             if (dbAcc != null)
             {
                 ActImplTask.Id = await dbAcc.AddImplTaskToDb(ActImplTask, ActReqTask);
+                if (ActImplTask.Id <= 0)
+                {
+                    return false;
+                }
             }
             ActReqTask.ImplementationTasks.Add(ActImplTask);
             await RecordWorkOnReqTask(ActReqTask);
             return true;
+        }
+
+        /// <summary>
+        /// Saves the implementation tasks a person added to the active request task at once, e.g. one per selected
+        /// gateway; each gets the next task number. Saving stops at the first task that may not be added or that the
+        /// database did not store (see <see cref="AddImplTask"/>).
+        /// </summary>
+        /// <param name="newTasks">The new implementation tasks.</param>
+        /// <returns>The tasks saved, in their order; the others were not saved.</returns>
+        /// <exception cref="InvalidOperationException">A target is ignored in workflows; then no task is saved.</exception>
+        public async Task<List<WfImplTask>> AddImplTasks(IReadOnlyList<WfImplTask> newTasks)
+        {
+            if (newTasks.Any(newTask => IsNewImplTaskTargetIgnored(ActReqTask, newTask)))
+            {
+                throw new InvalidOperationException(userConfig.GetText("E8020"));
+            }
+            List<WfImplTask> savedTasks = [];
+            foreach (WfImplTask newTask in newTasks)
+            {
+                newTask.TaskNumber = ActReqTask.HighestImplTaskNumber() + 1;
+                ActImplTask = newTask;
+                if (!await AddImplTask())
+                {
+                    break;
+                }
+                savedTasks.Add(newTask);
+            }
+            return savedTasks;
         }
 
         /// <summary>
@@ -214,6 +279,7 @@ namespace FWO.Services.Workflow
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
                 || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask)
                 || !await IsSavedWithinRequestManagement(ActReqTask, ActImplTask))
             {
                 return false;
@@ -261,7 +327,8 @@ namespace FWO.Services.Workflow
         {
             if (ReadOnlyMode
                 || !CanActOnReqTaskInCurrentPhase(ActReqTask)
-                || !CanActOnImplTaskInCurrentPhase(ActImplTask))
+                || !CanActOnImplTaskInCurrentPhase(ActImplTask)
+                || await RefusesAsImplementedAutomatically(ActImplTask))
             {
                 return;
             }
@@ -374,20 +441,22 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Raises the implementation tasks of a request task that lag behind to the request task state; implementation
-        /// tasks already further along keep their state.
+        /// tasks already further along keep their state, and so do those a person cannot see, see
+        /// <see cref="ImplTasksWritableForCaller"/>.
         /// </summary>
         private async Task UpgradeImplTaskStatesToReqTask(WfReqTask reqTask)
         {
             if (dbAcc != null)
             {
-                List<WfImplTask> tasksToUpgrade = [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)];
+                // a person writes only those they can see
+                List<WfImplTask> tasksToUpgrade = await ImplTasksWritableForCaller(reqTask,
+                    [.. reqTask.ImplementationTasks.Where(task => task.StateId < reqTask.StateId)]);
                 // only read the stored ticket when there is something to write, and then only once
                 WfTicket? storedTicket = tasksToUpgrade.Count > 0 ? await dbAcc.LoadPreviousTicket(reqTask.TicketId) : null;
                 foreach (WfImplTask impltask in tasksToUpgrade)
                 {
                     impltask.StateId = reqTask.StateId;
-                    AuditUnexpectedStateTransition(impltask, WfObjectScopes.ImplementationTask, stateMatrixDict.Matrices[reqTask.TaskType]);
-                    await dbAcc.UpdateImplTaskStateInDb(impltask, true, storedTicket);
+                    await PersistImplTaskState(impltask, stateMatrixDict.Matrices[reqTask.TaskType], true, storedTicket);
                 }
             }
         }
@@ -480,28 +549,43 @@ namespace FWO.Services.Workflow
             return mergedTask;
         }
 
-        /// <summary>Resolves the persisted or merged request-task context of a delegated creation event.</summary>
+        /// <summary>
+        /// Resolves the request-task context of the rule positioning of an implementation task from the loaded tickets,
+        /// see <see cref="ResolveRulePositioningRequestTask(WfTicket, WfImplTask, bool)"/>.
+        /// </summary>
         public WfReqTask? ResolveRulePositioningRequestTask(WfImplTask implementationTask)
         {
             WfTicket? loadedTicket = ActTicket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId)
                 ? ActTicket
                 : TicketList.FirstOrDefault(ticket => ticket.Tasks.Any(task => task.Id == implementationTask.ReqTaskId));
-            WfReqTask? requestTask = loadedTicket?.Tasks.FirstOrDefault(task => task.Id == implementationTask.ReqTaskId)
-                ?? (ActReqTask.Id == implementationTask.ReqTaskId ? ActReqTask : null);
-            if (requestTask == null || !userConfig.ReqConsiderBundling)
+            if (loadedTicket == null)
+            {
+                return ActReqTask.Id == implementationTask.ReqTaskId ? ActReqTask : null;
+            }
+            return ResolveRulePositioningRequestTask(loadedTicket, implementationTask, userConfig.ReqConsiderBundling);
+        }
+
+        /// <summary>
+        /// Resolves the request-task context of the rule positioning of an implementation task: its request task, or,
+        /// if bundles are considered and the request task belongs to one, all request tasks of the bundle merged into
+        /// one, as the implementation tasks of a bundle implement all its request tasks. The merged task keeps the id of
+        /// the request task of the implementation task, whatever the order of the bundled tasks in the ticket.
+        /// </summary>
+        /// <param name="ticket">Loaded ticket of the implementation task.</param>
+        /// <param name="implementationTask">Implementation task to position.</param>
+        /// <param name="considerBundling">Whether bundles are considered, see the workflow setting.</param>
+        /// <returns>The request-task context, or null if the request task is not part of the ticket.</returns>
+        public static WfReqTask? ResolveRulePositioningRequestTask(WfTicket ticket, WfImplTask implementationTask, bool considerBundling)
+        {
+            WfReqTask? requestTask = ticket.Tasks.FirstOrDefault(task => task.Id == implementationTask.ReqTaskId);
+            if (requestTask == null || !considerBundling
+                || string.IsNullOrWhiteSpace(requestTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId)))
             {
                 return requestTask;
             }
-
-            string bundleId = requestTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId);
-            if (string.IsNullOrWhiteSpace(bundleId) || loadedTicket == null)
-            {
-                return requestTask;
-            }
-
-            List<WfReqTask> bundleTasks = [.. loadedTicket.Tasks.Where(task =>
-                task.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId) == bundleId)];
-            return CreateMergedBundleRequestTask(bundleTasks);
+            List<WfReqTask> otherBundledTasks = [.. GetBundledRequestTasks(ticket.Tasks, requestTask, considerBundling)
+                .Where(task => task.Id != requestTask.Id)];
+            return CreateMergedBundleRequestTask([requestTask, .. otherBundledTasks]);
         }
 
         /// <summary>
@@ -667,11 +751,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            if (dbAcc != null)
-            {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask);
-            }
-            reqTask.ImplementationTasks.Add(newImplTask);
+            await StoreCreatedImplTask(reqTask, newImplTask);
         }
 
         /// <summary>
@@ -713,9 +793,25 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
+            await StoreCreatedImplTask(reqTask, newImplTask, previousTicket);
+        }
+
+        /// <summary>
+        /// Stores an implementation task created by the workflow and adds it to its request task. A task the database did
+        /// not store (the error was shown) is left out, so that a later run creates it.
+        /// </summary>
+        /// <param name="reqTask">The request task the implementation task belongs to.</param>
+        /// <param name="newImplTask">The new implementation task.</param>
+        /// <param name="previousTicket">The stored ticket, if already loaded.</param>
+        private async Task StoreCreatedImplTask(WfReqTask reqTask, WfImplTask newImplTask, WfTicket? previousTicket = null)
+        {
             if (dbAcc != null)
             {
                 newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
+                if (newImplTask.Id <= 0)
+                {
+                    return;
+                }
             }
             reqTask.ImplementationTasks.Add(newImplTask);
         }

@@ -37,7 +37,8 @@ class FwoApiCall:
         self.query_analyzer = QueryAnalyzer()
 
     def get_mgm_ids(self, query_variables: dict[str, list[Any]] | None = None) -> list[int]:
-        # from 9.0 do not import sub-managers separately
+        # a super manager imports its sub-managers (e.g. the domains of a Check Point MDS) in the same import, so only
+        # the managements without a super manager are listed
         if query_variables is None:
             query_variables = {}
         mgm_query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "device/getManagementWithSubs.graphql"])
@@ -468,7 +469,6 @@ class FwoApiCall:
             + str(int(time.time()) - import_state.start_time)
             + "s"
         )
-        import_result += ", ERRORS: " + exception_message if exception_message is not None else ""
 
         if import_state.stats.get_change_details() != {} and exception is None:
             import_result += ", change details: " + str(import_state.stats.get_change_details())
@@ -486,7 +486,9 @@ class FwoApiCall:
                 mgm_details=import_state.mgm_details,
             )
 
-        FWOLogger.info(import_result.encode().decode("unicode_escape"))
+        # the error message is logged unchanged, in the form in which it was redacted
+        error_text = f", ERRORS: {exception_message}" if exception_message is not None else ""
+        FWOLogger.info(import_result.encode().decode("unicode_escape") + error_text)
 
         return import_unlocked
 

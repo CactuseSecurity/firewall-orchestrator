@@ -10,6 +10,7 @@ using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -137,7 +138,7 @@ namespace FWO.Test
             userConfig ??= new SimulatedUserConfig
             {
                 ModIconify = true,
-                User = { Roles = [Roles.Admin] }
+                User = { Roles = [Roles.Admin], Name = "admin1", Dn = "uid=admin1,dc=fworch" }
             };
             context.Services.AddAuthorizationCore();
             context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
@@ -267,6 +268,32 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task EditExtStates_DeletingAManualStateIsAuditedWithTheUser()
+        {
+            SettingsStatesRenderApiConn apiConnection = new();
+            await using BunitContext context = CreateRenderContext(apiConnection);
+            IRenderedComponent<EditExtStates> component = RenderAuthorized<EditExtStates>(context, parameters => parameters
+                .Add(p => p.Display, true)
+                .Add(p => p.States, kTestStates));
+            Type groupType = typeof(EditExtStates).GetNestedType("ExtStateGroup", BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(nameof(EditExtStates), "ExtStateGroup");
+            object group = Activator.CreateInstance(groupType)!;
+            groupType.GetProperty("Name")!.SetValue(group, "Manual");
+            groupType.GetProperty("ExistingIds")!.SetValue(group, new List<int> { 4 });
+
+            string log = await ConsoleOutput.CaptureAsync(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "DeleteManualExtState").Invoke(component.Instance, [group])!));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
+                Assert.That(log, Does.Contain("Deleted external state Manual by User: admin1 (DN: uid=admin1,dc=fworch)"));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task EditExtStates_ChangingAssignmentRemovesOldMappingAddsNewMappingAndRefreshes()
         {
             SettingsStatesRenderApiConn apiConnection = new();
@@ -285,10 +312,12 @@ namespace FWO.Test
                 await (Task)GetPrivateMethod(typeof(EditExtStates), "SetSelectedStates").Invoke(component.Instance, new object?[] { new List<WfState> { kTestStates[1] } })!;
             });
 
-            await component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!);
+            string log = await ConsoleOutput.CaptureAsync(() =>
+                component.InvokeAsync(async () => await (Task)GetPrivateMethod(typeof(EditExtStates), "ApplySelection").Invoke(component.Instance, null)!));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Saved external state Done with internal state ids [1] by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(apiConnection.Queries, Does.Contain(RequestQueries.replaceExtStates));
                 Assert.That(apiConnection.Queries.Count(query => query == RequestQueries.getExtStates), Is.GreaterThanOrEqualTo(2));
                 object addVariables = apiConnection.Variables.First(variables =>
@@ -740,8 +769,8 @@ namespace FWO.Test
                 RequestQueries.addStateAction
             }));
 
-            object?[] moveArgs = [addedState.Actions[0], 1];
-            Task moveTask = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
+            addedState.Actions.Reverse();
+            Task moveTask = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
             await moveTask;
 
             Task secondAttempt = (Task)GetPrivateMethod("SaveState").Invoke(component, null)!;
@@ -967,6 +996,7 @@ namespace FWO.Test
                 ]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "states", new List<WfState> { new() { Id = 5, Name = "Later" } });
             SetPrivateField(component, "actState", addedState);
             SetPrivateField(component, "AddStateMode", true);
@@ -1297,6 +1327,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1405,6 +1436,7 @@ namespace FWO.Test
                 Actions = [StateAction(10, 1)]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "selectedAction", new WfStateAction { Id = 30, Name = "Notify" });
             SetPrivateField(component, "AddStateMode", false);
@@ -1438,6 +1470,7 @@ namespace FWO.Test
                 Actions = [first, second, third]
             };
             SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
             SetPrivateField(component, "actState", actState);
             SetPrivateField(component, "AddStateMode", false);
 
@@ -1464,63 +1497,150 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task MoveActionInState_SwapsActionsAndPersistsChangedRowsOnly()
+        public async Task ActionsReordered_PersistsTheSortOrderOfAllActionsEvenWithGapsInTheStoredValues()
+        {
+            SettingsStates component = new();
+            SettingsStatesTestApiConn apiConn = new();
+            // stored sort orders with gaps, as left behind when actions 2 and 3 were deleted
+            WfStateActionDataHelper first = StateAction(10, 1);
+            WfStateActionDataHelper second = StateAction(20, 4);
+            WfStateActionDataHelper third = StateAction(30, 5);
+            WfStateActionDataHelper fourth = StateAction(40, 6);
+            // the last action was dragged above the third one; the first two rows did not move
+            WfState actState = new()
+            {
+                Id = 7,
+                Actions = [first, second, fourth, third]
+            };
+            SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetPrivateField(component, "actState", actState);
+            SetPrivateField(component, "AddStateMode", false);
+
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
+            await task;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
+                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 4).ToList()));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 10, 20, 40, 30 }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
+            });
+        }
+
+        [Test]
+        public async Task ActionsReordered_KeepsWritingToTheDraggedStateWhenAnotherStateIsOpenedMeanwhile()
+        {
+            SettingsStates component = new();
+            TaskCompletionSource<bool> gate = new();
+            SettingsStatesTestApiConn apiConn = new() { SortOrderGate = gate, SortOrderGateOnCallNumber = 2 };
+            // the first two actions of state 7 were swapped
+            WfState draggedState = new()
+            {
+                Id = 7,
+                Actions = [StateAction(20, 2), StateAction(10, 1), StateAction(30, 3), StateAction(40, 4)]
+            };
+            WfState otherState = new()
+            {
+                Id = 8,
+                Actions = [StateAction(10, 1), StateAction(20, 2), StateAction(30, 3), StateAction(40, 4)]
+            };
+            SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetPrivateField(component, "actState", draggedState);
+            SetPrivateField(component, "AddStateMode", false);
+
+            Task reorder = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
+            bool pausedAtSecondWrite = !reorder.IsCompleted && apiConn.Queries.Count == 2;
+            // the dialog is closed and state 8 is opened while the second write is pending
+            GetPrivateMethod("EditState").Invoke(component, [otherState]);
+            gate.SetResult(true);
+            await reorder;
+
+            WfState openedState = GetPrivateField<WfState>(component, "actState");
+            Assert.Multiple(() =>
+            {
+                Assert.That(pausedAtSecondWrite, Is.True);
+                Assert.That(apiConn.Queries, Is.EqualTo(Enumerable.Repeat(RequestQueries.updateStateActionSortOrder, 4).ToList()));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "stateId")), Is.All.EqualTo(7));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 20, 10, 30, 40 }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2, 3, 4 }));
+                Assert.That(openedState.Id, Is.EqualTo(8));
+                Assert.That(openedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 10, 20, 30, 40 }));
+            });
+        }
+
+        [Test]
+        public async Task RemoveActionFromState_KeepsWritingToTheEditedStateWhenAnotherStateIsOpenedMeanwhile()
+        {
+            SettingsStates component = new();
+            TaskCompletionSource<bool> gate = new();
+            SettingsStatesTestApiConn apiConn = new() { RemoveStateActionGate = gate };
+            WfStateActionDataHelper removedAction = StateAction(10, 1);
+            WfState editedState = new()
+            {
+                Id = 7,
+                Actions = [removedAction, StateAction(20, 2), StateAction(30, 3)]
+            };
+            WfState otherState = new()
+            {
+                Id = 8,
+                Actions = [StateAction(20, 1), StateAction(30, 2), StateAction(10, 3)]
+            };
+            SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetPrivateField(component, "actState", editedState);
+            SetPrivateField(component, "AddStateMode", false);
+
+            Task removal = (Task)GetPrivateMethod("RemoveActionFromState").Invoke(component, [removedAction])!;
+            bool pausedAtRemoval = !removal.IsCompleted && apiConn.Queries.Count == 1;
+            // the dialog is closed and state 8 is opened while the removal is pending
+            GetPrivateMethod("EditState").Invoke(component, [otherState]);
+            gate.SetResult(true);
+            await removal;
+
+            WfState openedState = GetPrivateField<WfState>(component, "actState");
+            Assert.Multiple(() =>
+            {
+                Assert.That(pausedAtRemoval, Is.True);
+                Assert.That(apiConn.Queries, Is.EqualTo(new List<string>
+                {
+                    RequestQueries.removeStateAction,
+                    RequestQueries.updateStateActionSortOrder,
+                    RequestQueries.updateStateActionSortOrder
+                }));
+                Assert.That(apiConn.Variables.Select(variables => GetVariable<int>(variables, "stateId")), Is.All.EqualTo(7));
+                Assert.That(apiConn.Variables.Skip(1).Select(variables => GetVariable<int>(variables, "actionId")).ToList(), Is.EqualTo(new List<int> { 20, 30 }));
+                Assert.That(apiConn.Variables.Skip(1).Select(variables => GetVariable<int>(variables, "sortOrder")).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
+                Assert.That(editedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 30 }));
+                Assert.That(openedState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 30, 10 }));
+                Assert.That(openedState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
+            });
+        }
+
+        [Test]
+        public async Task ActionsReordered_OnlyRenumbersActionsOfANewState()
         {
             SettingsStates component = new();
             SettingsStatesTestApiConn apiConn = new();
             WfStateActionDataHelper first = StateAction(10, 1);
             WfStateActionDataHelper second = StateAction(20, 2);
-            WfStateActionDataHelper third = StateAction(30, 3);
             WfState actState = new()
             {
-                Id = 7,
-                Actions = [first, second, third]
+                Id = 0,
+                Actions = [second, first]
             };
             SetInjectedApiConnection(component, apiConn);
             SetPrivateField(component, "actState", actState);
-            SetPrivateField(component, "AddStateMode", false);
+            SetPrivateField(component, "AddStateMode", true);
 
-            object?[] moveArgs = [second, -1];
-            Task task = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
+            Task task = (Task)GetPrivateMethod("ActionsReordered").Invoke(component, null)!;
             await task;
 
             Assert.Multiple(() =>
             {
-                Assert.That(actState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 20, 10, 30 }));
-                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2, 3 }));
-                Assert.That(apiConn.Queries, Is.EqualTo(new List<string>
-                {
-                    RequestQueries.updateStateActionSortOrder,
-                    RequestQueries.updateStateActionSortOrder
-                }));
-                Assert.That(GetVariable<int>(apiConn.Variables[0], "actionId"), Is.EqualTo(10));
-                Assert.That(GetVariable<int>(apiConn.Variables[0], "sortOrder"), Is.EqualTo(2));
-                Assert.That(GetVariable<int>(apiConn.Variables[1], "actionId"), Is.EqualTo(20));
-                Assert.That(GetVariable<int>(apiConn.Variables[1], "sortOrder"), Is.EqualTo(1));
-            });
-        }
-
-        [Test]
-        public async Task MoveActionInState_IgnoresOutOfRangeMove()
-        {
-            SettingsStates component = new();
-            SettingsStatesTestApiConn apiConn = new();
-            WfStateActionDataHelper first = StateAction(10, 1);
-            WfState actState = new()
-            {
-                Id = 8,
-                Actions = [first]
-            };
-            SetInjectedApiConnection(component, apiConn);
-            SetPrivateField(component, "actState", actState);
-
-            object?[] moveArgs = [first, -1];
-            Task task = (Task)GetPrivateMethod("MoveActionInState").Invoke(component, moveArgs)!;
-            await task;
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(actState.Actions.Select(action => action.Action.Id).ToList(), Is.EqualTo(new List<int> { 10 }));
+                Assert.That(actState.Actions.Select(action => action.SortOrder).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
                 Assert.That(apiConn.Queries, Is.Empty);
             });
         }
@@ -1537,6 +1657,11 @@ namespace FWO.Test
         public int AddStateActionCallCount { get; private set; }
         public TaskCompletionSource<bool>? CreateStateGate { get; set; }
         public TaskCompletionSource<bool>? AddStateActionGate { get; set; }
+        public TaskCompletionSource<bool>? RemoveStateActionGate { get; set; }
+        /// <summary>Holds back the sort order update with this number (counted from 1) until <see cref="SortOrderGate"/> opens.</summary>
+        public int SortOrderGateOnCallNumber { get; set; }
+        public TaskCompletionSource<bool>? SortOrderGate { get; set; }
+        private int sortOrderCallCount;
 
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -1544,6 +1669,15 @@ namespace FWO.Test
             if (variables != null)
             {
                 Variables.Add(variables);
+            }
+
+            if (query == RequestQueries.updateStateActionSortOrder && SortOrderGate != null && ++sortOrderCallCount == SortOrderGateOnCallNumber)
+            {
+                await SortOrderGate.Task;
+            }
+            if (query == RequestQueries.removeStateAction && RemoveStateActionGate != null)
+            {
+                await RemoveStateActionGate.Task;
             }
 
             if (query == RequestQueries.createState && CreateStateGate != null)

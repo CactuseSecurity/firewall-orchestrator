@@ -36,6 +36,7 @@ Create table "device" -- contains an entry for each firewall gateway
 	"clearing_import_ran" Boolean NOT NULL Default FALSE,
 	"force_initial_import" Boolean NOT NULL Default FALSE,
 	"hide_in_gui" Boolean NOT NULL Default false,
+	"cluster_dev_id" Integer, -- the cluster this gateway is a member of; NULL for clusters and stand-alone gateways
  primary key ("dev_id")
 );
 
@@ -82,6 +83,23 @@ create table credential
     secret text NOT NULL,
 	public_key Text,
 	additional_credential_id integer
+);
+
+
+CREATE TABLE IF NOT EXISTS ai_external_mcp_server
+(
+    id UUID PRIMARY KEY,
+    revision UUID NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    endpoint VARCHAR(2048) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    auth_mode VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (auth_mode IN ('none', 'oauth_discovery', 'oauth_manual')),
+    credential_id INTEGER REFERENCES credential (id) ON DELETE SET NULL,
+    oauth_issuer VARCHAR(2048),
+    token_endpoint VARCHAR(2048),
+    oauth_scope VARCHAR(512),
+    oauth_resource VARCHAR(2048),
+    oauth_use_basic BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 

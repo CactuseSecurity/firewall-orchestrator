@@ -515,7 +515,7 @@ namespace FWO.Test
                 [2] = ["anyRole"]
             };
 
-            Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
@@ -539,11 +539,11 @@ namespace FWO.Test
                 [1] = [Roles.Modeller, Roles.Recertifier]
             };
 
-            Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.DoesNotThrowAsync(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
-        public void ApplyRolesToResponsibles_CallsUpdateRoles_WhenFilteredRolesRemain()
+        public async Task ApplyRolesToResponsibles_CallsUpdateRoles_WhenFilteredRolesRemain()
         {
             AppDataImport import = CreateImportWithTypeMap(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
             {
@@ -563,7 +563,7 @@ namespace FWO.Test
                 [1] = ["ReadOnlyRole"]
             };
 
-            Assert.ThrowsAsync<NullReferenceException>(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
+            await Assert.ThrowsAsync<NullReferenceException>(async () => await InvokeApplyRolesToResponsibles(import, responsibles, rolesByType));
         }
 
         [Test]
@@ -614,7 +614,7 @@ namespace FWO.Test
                 new() { Dn = "" }
             ];
 
-            Assert.DoesNotThrowAsync(async () => await InvokeAddAllResponsiblesToUiUser(import, responsibles));
+            await Assert.DoesNotThrowAsync(async () => await InvokeAddAllResponsiblesToUiUser(import, responsibles));
         }
 
         [Test]
@@ -767,6 +767,210 @@ namespace FWO.Test
             UiUser? uiUser = await InvokeConvertLdapToUiUser(import, "cn=user3,ou=other,dc=example,dc=com");
 
             Assert.That(uiUser, Is.Null);
+        }
+
+        [Test]
+        public async Task ConvertLdapToUiUser_MapsDirectoryUserAndGlobalTenant()
+        {
+            const string userDn = "uid=user1,ou=users,dc=example,dc=com";
+            RecordingLdapClient ldapClient = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(userDn,
+                    new LdapAttribute("uid", "user1"),
+                    new LdapAttribute("givenName", "Test"),
+                    new LdapAttribute("sn", "User"),
+                    new LdapAttribute("mail", "user1@example.test"))
+            };
+            TestableLdap ldap = new(ldapClient)
+            {
+                Id = 7,
+                UserSearchPath = "ou=users,dc=example,dc=com",
+                GlobalTenantName = "tenant-a"
+            };
+            TenantQueryApiConnection apiConnection = new();
+            using AppDataImport import = new(apiConnection, new GlobalConfig());
+            SetConnectedLdaps(import, [ldap]);
+
+            UiUser? uiUser = await InvokeConvertLdapToUiUser(import, userDn);
+
+            Assert.That(uiUser, Is.Not.Null);
+            Assert.That(uiUser!.Name, Is.EqualTo("user1"));
+            Assert.That(uiUser.Email, Is.EqualTo("user1@example.test"));
+            Assert.That(uiUser.Tenant?.Id, Is.EqualTo(12));
+            Assert.That(apiConnection.TenantLookups, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task DeriveTenantFromLdap_UsesDefaultAndTenantLevel()
+        {
+            TenantQueryApiConnection apiConnection = new();
+            using AppDataImport import = new(apiConnection, new GlobalConfig());
+            MethodInfo derive = typeof(AppDataImport).GetMethod("DeriveTenantFromLdap", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            LdapEntry user = LdapTestSupport.CreateEntry("uid=user1,ou=tenant-a,ou=users,dc=example,dc=com");
+
+            Tenant defaultTenant = await (Task<Tenant>)derive.Invoke(import, [new Ldap(), user])!;
+            Tenant derivedTenant = await (Task<Tenant>)derive.Invoke(import, [new Ldap { TenantLevel = 1 }, user])!;
+
+            Assert.That(defaultTenant.Id, Is.EqualTo(GlobalConst.kTenant0Id));
+            Assert.That(derivedTenant.Id, Is.EqualTo(12));
+            Assert.That(apiConnection.TenantLookups, Is.EqualTo(1));
+        }
+
+        private sealed class TenantQueryApiConnection : JobTestApiConnectionBase
+        {
+            public int TenantLookups { get; private set; }
+
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, QueryChunkingOptions? chunkingOptions)
+            {
+                if (query == AuthQueries.getTenantId)
+                {
+                    TenantLookups++;
+                    return Task.FromResult((QueryResponseType)(object)new[] { new Tenant { Id = 12 } });
+                }
+                return ReturnEmptyOrDefault<QueryResponseType>();
+            }
+        }
+
+        [Test]
+        public async Task Run_InitializesActiveResponsibleTypesAndLifecycleStates()
+        {
+            ImportInitializationApiConnection apiConnection = new();
+            SimulatedGlobalConfig config = new() { ImportAppDataPath = "[]", ModNamingConvention = "{}" };
+            using AppDataImport import = new(apiConnection, config);
+
+            List<string> failures = await import.Run();
+
+            Assert.That(failures, Is.Empty);
+            Assert.That(apiConnection.Queries, Does.Contain(OwnerQueries.getOwnerResponsibleTypes));
+            Assert.That(apiConnection.Queries, Does.Contain(OwnerQueries.getOwnerLifeCycleStates));
+            Assert.That(InvokeIsResponsibleTypeActive(import, 7), Is.True);
+            Assert.That(InvokeTryResolveOwnerLifeCycleStateId(import, new ModellingImportAppData { OwnerLifecycleState = "active" }).id, Is.EqualTo(9));
+        }
+
+        [Test]
+        public async Task ImportSingleSource_RecordsMissingFileAsFailure()
+        {
+            ImportInitializationApiConnection apiConnection = new();
+            using AppDataImport import = new(apiConnection, new SimulatedGlobalConfig());
+            List<string> failures = [];
+            string missingFile = Path.Combine(Path.GetTempPath(), $"missing-app-import-{Guid.NewGuid():N}.json");
+            MethodInfo method = typeof(AppDataImport).GetMethod("ImportSingleSource", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await (Task)method.Invoke(import, [missingFile, failures, new OwnerChangeImportTracker(apiConnection), CancellationToken.None])!;
+
+            Assert.That(failures, Is.EqualTo((string[])[missingFile]));
+            Assert.That(apiConnection.Queries, Does.Contain(MonitorQueries.addDataImportLogEntry));
+        }
+
+        [Test]
+        public async Task ImportApps_LogsFailedAppWithoutDeactivatingOtherSources()
+        {
+            ImportInitializationApiConnection apiConnection = new();
+            using AppDataImport import = new(apiConnection, new SimulatedGlobalConfig());
+            SetImportedApps(import, [new ModellingImportAppData
+            {
+                Name = "Unknown lifecycle", ExtAppId = "app-1", OwnerLifecycleState = "missing"
+            }]);
+            MethodInfo method = typeof(AppDataImport).GetMethod("ImportApps", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await (Task)method.Invoke(import, ["apps.json", new OwnerChangeImportTracker(apiConnection), CancellationToken.None])!;
+
+            Assert.That(apiConnection.Queries, Does.Contain(OwnerQueries.getOwnersWithNetworks));
+            Assert.That(apiConnection.Queries.Count(query => query == MonitorQueries.addDataImportLogEntry), Is.EqualTo(2));
+            Assert.That(apiConnection.Queries, Does.Not.Contain(OwnerQueries.deactivateOwner));
+        }
+
+        [Test]
+        public async Task NormalizeImportedUserReferences_KeepsNullResponsibles()
+        {
+            using AppDataImport import = new(new SimulatedApiConnection(), new GlobalConfig());
+
+            ModellingImportAppData result = await InvokeNormalizeImportedUserReferences(import,
+                new ModellingImportAppData { Name = "app", ExtAppId = "app-1", Responsibles = null });
+
+            Assert.That(result.Responsibles, Is.Null);
+        }
+
+        [Test]
+        public void BuildResponsiblesByKey_SkipsBlankDns()
+        {
+            MethodInfo method = typeof(AppDataImport).GetMethod("BuildResponsiblesByKey", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Dictionary<string, OwnerResponsible> result = (Dictionary<string, OwnerResponsible>)method.Invoke(null,
+                [new List<OwnerResponsible> { new() { Dn = "" }, new() { Dn = "cn=user,dc=example,dc=com" } }])!;
+
+            Assert.That(result, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ResolveImportedIdentifiers_VisitsConfiguredLdap()
+        {
+            RecordingLdapClient ldapClient = new();
+            TestableLdap ldap = new(ldapClient)
+            {
+                Id = 7,
+                UserSearchPath = "",
+                GroupSearchPath = "ou=groups,dc=example,dc=com"
+            };
+            BaseResolverTestAppDataImport import = new(new SimulatedApiConnection(), new GlobalConfig());
+            SetConnectedLdaps(import, [ldap]);
+
+            string? userDn = await import.ResolveUserIdentifier("missing");
+            string? groupDn = await import.ResolveGroupIdentifier("missing");
+
+            Assert.That(userDn, Is.Null);
+            Assert.That(groupDn, Is.Null);
+        }
+
+        [Test]
+        public async Task UpdateRoles_AddsMissingRoleAndRemoveRoleUsesSameDn()
+        {
+            const string userDn = "uid=user1,ou=users,dc=example,dc=com";
+            const string roleDn = "cn=modeller,ou=roles,dc=example,dc=com";
+            RecordingLdapClient ldapClient = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(roleDn)
+            };
+            TestableLdap ldap = new(ldapClient)
+            {
+                RoleSearchPath = "ou=roles,dc=example,dc=com"
+            };
+            using AppDataImport import = new(new SimulatedApiConnection(), new GlobalConfig());
+            SetInternalLdap(import, ldap);
+            MethodInfo update = typeof(AppDataImport).GetMethod("UpdateRoles", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo remove = typeof(AppDataImport).GetMethod("RemoveRoleFromDn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            await (Task)update.Invoke(import, [userDn, new List<string> { "modeller" }])!;
+            await (Task)remove.Invoke(import, [userDn, "modeller"])!;
+
+            Assert.That(ldapClient.ReadCalls, Does.Contain(roleDn));
+            Assert.That(ldapClient.ModifyCalls, Has.Count.EqualTo(1));
+        }
+
+        private sealed class ImportInitializationApiConnection : JobTestApiConnectionBase
+        {
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, QueryChunkingOptions? chunkingOptions)
+            {
+                object? response = query switch
+                {
+                    string q when q == AuthQueries.getLdapConnections => new List<Ldap>
+                    {
+                        new() { Id = 1, UserSearchPath = "dc=fworch,dc=internal", GroupSearchPath = "ou=groups,dc=fworch,dc=internal" }
+                    },
+                    string q when q == OwnerQueries.getOwnerResponsibleTypes => new List<OwnerResponsibleType>
+                    {
+                        new() { Id = 7, Name = "Main", Active = true }, new() { Id = 8, Name = "Inactive", Active = false }
+                    },
+                    string q when q == OwnerQueries.getOwnerLifeCycleStates => new List<OwnerLifeCycleState>
+                    {
+                        new() { Id = 9, Name = "active", ActiveState = true }
+                    },
+                    string q when q == MonitorQueries.addDataImportLogEntry => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 1 }] },
+                    _ => null
+                };
+                return response == null ? ReturnEmptyOrDefault<QueryResponseType>() : Task.FromResult((QueryResponseType)response);
+            }
         }
 
         [Test]
@@ -2230,12 +2434,12 @@ namespace FWO.Test
         /// instead of dropping the imported dn as if its entry were gone.
         /// </summary>
         [Test]
-        public void NormalizeImportedUserReferences_FailsWhenDirectoryCannotBeRead()
+        public async Task NormalizeImportedUserReferences_FailsWhenDirectoryCannotBeRead()
         {
             RecordingLdapClient ldapClient = new() { ReadException = new LdapException("busy", LdapException.Busy, null) };
             AppDataImport import = CreateImportWithDirectory(ldapClient);
 
-            Assert.ThrowsAsync<LdapException>(async () => await InvokeNormalizeImportedUserReferences(import, CreateAppWithDirectoryUser()));
+            await Assert.ThrowsAsync<LdapException>(async () => await InvokeNormalizeImportedUserReferences(import, CreateAppWithDirectoryUser()));
         }
 
         /// <summary>

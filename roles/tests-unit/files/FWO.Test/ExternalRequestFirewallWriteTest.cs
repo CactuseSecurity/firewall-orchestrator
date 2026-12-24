@@ -347,6 +347,16 @@ namespace FWO.Test
             return variables?.GetType().GetProperty(name)?.GetValue(variables);
         }
 
+        /// <summary>
+        /// The additional info writes of the written task; the provisioning following the write marks the other open
+        /// tasks it writes automatically as well.
+        /// </summary>
+        private static List<object> AdditionalInfoUpdatesOfWrittenTask(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo)
+                .Where(variables => Equals(Variable(variables, "id"), kImplTaskId))];
+        }
+
         private static List<string?> States(FirewallWriteApiConn apiConnection, string query)
         {
             return [.. apiConnection.VariablesOf(query).Select(variables => Variable(variables, "extRequestState")?.ToString())];
@@ -388,7 +398,7 @@ namespace FWO.Test
 
             await RunSender(apiConnection, Request(), RuleWriteSuccess("uid-1", "uid-2"));
 
-            List<object> updates = apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo);
+            List<object> updates = AdditionalInfoUpdatesOfWrittenTask(apiConnection);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(updates, Has.Count.EqualTo(1));
@@ -396,6 +406,24 @@ namespace FWO.Test
                 Assert.That(Variable(updates[0], "additionalInfo")?.ToString(), Does.Contain("uid-1,uid-2"));
                 Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
                 Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kDoneStateId), "the task is finished as before");
+            }
+        }
+
+        [Test]
+        public async Task Run_ProvisioningAfterTheWrite_MarksTheOpenTasksWrittenAutomatically()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object?> markedIds = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo)
+                .Where(variables => Variable(variables, "additionalInfo")?.ToString()?.Contains(AdditionalInfoKeys.ImplementedAutomatically) == true)
+                .Select(variables => Variable(variables, "id"))];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(markedIds, Is.EquivalentTo(new List<object?> { kNextImplTaskId, kSecondReqTaskImplTaskId }));
+                Assert.That(ImplTask(ticket, kImplTaskId).IsImplementedAutomatically(), Is.False, "the finished task is left as it is");
             }
         }
 
@@ -408,7 +436,7 @@ namespace FWO.Test
 
             await RunSender(apiConnection, Request(), Success());
 
-            List<object> updates = apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo);
+            List<object> updates = AdditionalInfoUpdatesOfWrittenTask(apiConnection);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(updates, Has.Count.EqualTo(1));
@@ -440,7 +468,7 @@ namespace FWO.Test
             using ExternalRequestHandler handler = CreateHandler(apiConnection);
             (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
 
-            Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
+            await Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
@@ -476,8 +504,8 @@ namespace FWO.Test
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(withoutRules.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
-                Assert.That(failed.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+                Assert.That(AdditionalInfoUpdatesOfWrittenTask(withoutRules), Is.Empty);
+                Assert.That(AdditionalInfoUpdatesOfWrittenTask(failed), Is.Empty);
             }
         }
 
@@ -687,6 +715,73 @@ namespace FWO.Test
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAckRejected.ToString()));
                 Assert.That(apiConnection.History, Has.Some.Contains("Rejected Implementation 10 on"));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_Write_RecordsTheStartBeforeWritingAndTheStopWhenDone()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object> implTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kImplTaskId))];
+            object? recordedStart = Variable(implTaskUpdates[0], "start");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(recordedStart, Is.Not.Null, "the start is stored before the task is written");
+                Assert.That(Variable(implTaskUpdates[0], "stop"), Is.Null);
+                Assert.That(Variable(implTaskUpdates[0], "state"), Is.EqualTo(kOpenStateId), "recording the start leaves the state");
+                Assert.That(Variable(implTaskUpdates[^1], "start"), Is.EqualTo(recordedStart));
+                Assert.That(Variable(implTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start, Is.EqualTo(recordedStart));
+                Assert.That(ImplTask(ticket, kNextImplTaskId).Start, Is.Null, "the next task is only queued, not written yet");
+            }
+        }
+
+        [Test]
+        public async Task Run_RetriedWrite_KeepsTheStartOfTheFirstAttempt()
+        {
+            DateTime firstAttemptStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).Start = firstAttemptStart;
+            ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start = firstAttemptStart;
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.EqualTo(firstAttemptStart));
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState), Is.Empty, "a recorded start is not stored again");
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateRequestTaskState), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_RejectedWrite_LeavesTheFollowingTasksWithoutStart()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: kMaxAttempts - 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            List<object> followingReqTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateRequestTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskId))];
+            List<object> followingImplTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskImplTaskId))];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(followingReqTaskUpdates, Is.Not.Empty);
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null,
+                    "nobody worked on the following request task");
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "handler")), Has.All.Null);
+                Assert.That(followingImplTaskUpdates, Is.Not.Empty);
+                Assert.That(followingImplTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null);
+                Assert.That(Variable(followingImplTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.Not.Null, "the rejected task itself was written");
             }
         }
 

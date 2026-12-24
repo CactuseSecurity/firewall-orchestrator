@@ -4,6 +4,7 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Services;
+using FWO.Services.Flow;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -171,11 +172,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void UpdateAsync_DoesNotThrowWhenTheApiFails()
+        public async Task UpdateAsync_DoesNotThrowWhenTheApiFails()
         {
             AlertApiConn apiConn = new() { FailQueries = true };
 
-            Assert.DoesNotThrowAsync(() => new FlowSyncAlert(apiConn).UpdateAsync(kMgmId, kMgmName, CreateReport("icmp-echo"), false));
+            await Assert.DoesNotThrowAsync(() => new FlowSyncAlert(apiConn).UpdateAsync(kMgmId, kMgmName, CreateReport("icmp-echo"), false));
         }
 
         private static FlowSyncSkipReport CreateReport(string serviceName)

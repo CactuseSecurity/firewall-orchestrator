@@ -16,6 +16,7 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Net;
 using System.Net.Http;
@@ -681,6 +682,33 @@ namespace FWO.Test
                     message => message.Exception != null && message.Title == userConfig.GetText("delete_device_from_tenant")));
                 Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(
                     message => message.Exception != null && message.Title == userConfig.GetText("add_device_to_tenant")));
+            });
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task DeviceVisibility_ChangesBeforeAFailureAreAudited()
+        {
+            SettingsTenantsTestApiConn apiConn = new();
+            await using BunitContext context = CreatePageContext(apiConn, CreateMiddleware(), Roles.Admin, out SimulatedUserConfig _);
+            IRenderedComponent<SettingsTenants> page = RenderPage(context);
+            SetField(page.Instance, "actTenant", new Tenant { Id = kTenantId, Name = "Finance" });
+            SetField(page.Instance, "devicesSelectedForTenant", CreateDeviceFilter());
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+            {
+                apiConn.ThrowOnQuery = AuthQueries.deleteAllManagementsOfTenant;
+                await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "DeleteMgtAndDevMappings"));
+                apiConn.ThrowOnQuery = AuthQueries.addTenantToGateway;
+                await page.InvokeAsync(async () => await InvokePrivateTask(page.Instance, "AddMgtAndDevMappings"));
+            });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Removed all gateways from tenant: Finance"));
+                Assert.That(log, Does.Not.Contain("Removed all managements"));
+                Assert.That(log, Does.Match("Assigned to tenant Finance \\(ID: \\d+\\): management id=1 "));
+                Assert.That(log, Does.Not.Contain("gateway id="));
             });
         }
 

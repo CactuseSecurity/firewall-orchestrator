@@ -112,11 +112,11 @@ internal class McpHelpTextSourceTest
 
         Dictionary<string, string> texts = await source.GetTextsAsync(kNoKeys, kGerman, CancellationToken.None);
 
-        Assert.Multiple(() =>
+        await Assert.MultipleAsync(async () =>
         {
             Assert.That(texts, Is.Empty);
             Assert.That(connection.Queries, Is.Empty);
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => source.GetTextsAsync(kTooManyKeys, kGerman, CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => source.GetTextsAsync(kTooManyKeys, kGerman, CancellationToken.None));
         });
     }
 
@@ -124,7 +124,7 @@ internal class McpHelpTextSourceTest
     /// Verifies that a cancelled call stops waiting for the API and disposes the connection.
     /// </summary>
     [Test]
-    public void GetTextsAsync_Cancelled_StopsWaitingAndDisposesTheConnection()
+    public async Task GetTextsAsync_Cancelled_StopsWaitingAndDisposesTheConnection()
     {
         HelpTextApiConnection connection = CreateConnection();
         TaskCompletionSource neverAnswered = new();
@@ -133,7 +133,7 @@ internal class McpHelpTextSourceTest
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(() => source.GetTextsAsync(kKeys, kGerman, cancellation.Token));
+        await Assert.CatchAsync<OperationCanceledException>(() => source.GetTextsAsync(kKeys, kGerman, cancellation.Token));
         Assert.That(connection.Disposed, Is.True);
     }
 

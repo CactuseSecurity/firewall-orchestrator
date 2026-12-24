@@ -58,9 +58,9 @@ namespace FWO.Services.Workflow
             UserGroups = userGroups;
             this.requestedRulePolicyChecker = requestedRulePolicyChecker ?? wfHandler.RequestedRulePolicyChecker;
             this.workflowRecipientResolver = workflowRecipientResolver ?? wfHandler.WorkflowRecipientResolver;
-            this.rulePositioningWorkflowCaller = useInMwServer
+            RulePositioning = new(wfHandler, useInMwServer
                 ? rulePositioningWorkflowCaller ?? ServiceProvider.Services?.GetService(typeof(IRulePositioningWorkflowCaller)) as IRulePositioningWorkflowCaller
-                : null;
+                : null);
         }
 
         public async Task Init()
@@ -118,7 +118,7 @@ namespace FWO.Services.Workflow
                 return;
             }
 
-            using IDisposable graphCacheScope = RulePositioningGraphCacheScope.Begin();
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             await RecordStateChangeExecution(statefulObject, scope);
             await ActivateRulePositioningForCreation(statefulObject, scope, creatingRequestTask);
 
@@ -222,6 +222,7 @@ namespace FWO.Services.Workflow
         private async Task PerformStateActions(List<WfStateAction> actions, StateActionEvents actionEvent, WfStatefulObject statefulObject,
             WfObjectScopes scope, StateActionExecutionContext context)
         {
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in actions.Where(IsActionInCurrentPhase))
             {
                 string stateText = actionEvent == StateActionEvents.OnLeave ? statefulObject.ChangedFrom().ToString() : statefulObject.StateId.ToString();
@@ -247,6 +248,7 @@ namespace FWO.Services.Workflow
         public async Task DoOwnerChangeActions(WfStatefulObject statefulObject, FwoOwner? owner, long ticketId)
         {
             List<WfStateAction> ownerChangeActions = GetRelevantActions(statefulObject, WfObjectScopes.None);
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in ownerChangeActions.Where(x => x.Event == StateActionEvents.OwnerChange.ToString()))
             {
                 await PerformAction(action, statefulObject, WfObjectScopes.None, owner, ticketId);
@@ -256,6 +258,7 @@ namespace FWO.Services.Workflow
         public async Task DoOnAssignmentActions(WfStatefulObject statefulObject, WfObjectScopes scope, string? userGrpDn)
         {
             List<WfStateAction> assignmentActions = GetAssignmentActions(statefulObject, scope);
+            using IDisposable stateEventActions = wfHandler.BeginStateEventActions();
             foreach (var action in assignmentActions.Where(x => x.Event == StateActionEvents.OnAssignment.ToString()))
             {
                 await PerformAction(action, statefulObject, scope, null, null, userGrpDn);
@@ -284,6 +287,8 @@ namespace FWO.Services.Workflow
                 return;
             }
 
+            // implementation tasks created by the action share one rule positioning time limit
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             switch (action.ActionType)
             {
                 case nameof(StateActionTypes.AutoPromote):
@@ -447,7 +452,8 @@ namespace FWO.Services.Workflow
                     ++BundledDelegations;
                 }
 
-                RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters);
+                RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters,
+                    WorkflowActionRequestTimeout);
                 DisplayWorkflowActionMessages(response.Data?.Messages);
                 if (!response.IsSuccessful || response.Data?.Success != true)
                 {
@@ -495,13 +501,25 @@ namespace FWO.Services.Workflow
                 EmailBundleId = wfHandler.WorkflowEmailBundleId,
                 EmailBundleFlushOnly = true
             };
+            await SendRequestOnlyToMiddleware(parameters, null, "Middleware email bundle flush failed.");
+        }
 
-            RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient.ExecuteWorkflowActions(parameters);
+        /// <summary>
+        /// Sends a workflow request that executes no action, e.g. an email bundle flush, to the middleware and displays
+        /// the messages it returns.
+        /// </summary>
+        /// <param name="parameters">Request parameters.</param>
+        /// <param name="timeout">Time to wait for the answer; the default of the middleware client if null.</param>
+        /// <param name="failureText">Start of the error message if the middleware did not execute the request.</param>
+        /// <exception cref="InvalidOperationException">The middleware did not execute the request.</exception>
+        private async Task SendRequestOnlyToMiddleware(WorkflowActionParameters parameters, TimeSpan? timeout, string failureText)
+        {
+            RestResponse<WorkflowActionResult> response = await wfHandler.MiddlewareClient!.ExecuteWorkflowActions(parameters, timeout);
             DisplayWorkflowActionMessages(response.Data?.Messages);
             if (!response.IsSuccessful || response.Data?.Success != true)
             {
                 string details = response.Data?.ErrorMessage ?? response.ErrorMessage ?? response.Content ?? "";
-                throw new InvalidOperationException($"Middleware email bundle flush failed. {details}");
+                throw new InvalidOperationException($"{failureText} {details}");
             }
         }
 

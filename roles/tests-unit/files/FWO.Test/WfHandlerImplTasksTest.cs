@@ -1,4 +1,5 @@
 using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -180,6 +181,197 @@ namespace FWO.Test
             {
                 Assert.That(handler.ActReqTask.ImplementationTasks, Has.Count.EqualTo(1));
                 Assert.That(handler.ActReqTask.ImplementationTasks[0], Is.SameAs(handler.ActImplTask));
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_SavesEveryTaskWithTheNextTaskNumber()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfImplTask existing = new() { Id = 1, TaskType = taskType, StateId = 1, TaskNumber = 1 };
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1, ImplementationTasks = [existing] }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            WfImplTask first = new() { TaskType = taskType, StateId = 1, TaskNumber = 2, DeviceId = 21 };
+            WfImplTask second = new() { TaskType = taskType, StateId = 1, TaskNumber = 3, DeviceId = 22 };
+
+            List<WfImplTask> saved = await handler.AddImplTasks([first, second]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved, Is.EqualTo(new List<WfImplTask> { first, second }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2, 3 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { null, 21, 22 }));
+            });
+        }
+
+        [Test]
+        public void AddImplTasks_SavesNothingWhenOneGatewayIsIgnored()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                IgnoredInWorkflows = new WorkflowIgnoreList([], [22]),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket);
+            SetDbAccess(handler, api);
+            List<WfImplTask> newTasks =
+            [
+                new() { TaskType = taskType, StateId = 1, DeviceId = 21 },
+                new() { TaskType = taskType, StateId = 1, DeviceId = 22 }
+            ];
+
+            Assert.That(async () => await handler.AddImplTasks(newTasks),
+                Throws.InvalidOperationException.With.Message.EqualTo(handler.userConfig.GetText("E8020")));
+            Assert.Multiple(() =>
+            {
+                Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
+                Assert.That(api.InsertCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_AFailedInsertIsNotSaved_AndARetrySavesOnlyThePendingTasks()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket) { FailingInsert = 2 };
+            SetDbAccess(handler, api);
+            WfImplTask first = new() { TaskType = taskType, StateId = 1, DeviceId = 21 };
+            WfImplTask second = new() { TaskType = taskType, StateId = 1, DeviceId = 22 };
+            WfImplTask third = new() { TaskType = taskType, StateId = 1, DeviceId = 23 };
+
+            List<WfImplTask> savedFirst = await handler.AddImplTasks([first, second, third]);
+            List<WfImplTask> pending = [second, third];
+            api.FailingInsert = null;
+            List<WfImplTask> savedRetry = await handler.AddImplTasks(pending);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedFirst, Is.EqualTo(new List<WfImplTask> { first }));
+                Assert.That(savedRetry, Is.EqualTo(pending));
+                Assert.That(api.InsertCount, Is.EqualTo(4));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.DeviceId), Is.EqualTo(new List<int?> { 21, 22, 23 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.TaskNumber), Is.EqualTo(new List<int> { 1, 2, 3 }));
+                Assert.That(handler.ActReqTask.ImplementationTasks.Select(task => task.Id), Has.All.GreaterThan(0));
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_StoresTheElementsWithTheirTask_AndAFailureLeavesNothingBehind()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 1 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            ImplTaskCreationApiConnection api = new(handler.ActTicket) { FailingInsert = 1 };
+            SetDbAccess(handler, api);
+            List<WfImplTask> newTasks = [NewTaskWithElements(21), NewTaskWithElements(22)];
+
+            // a rejected element fails the whole mutation
+            List<WfImplTask> savedFirst = await handler.AddImplTasks(newTasks);
+            int historyEntriesAfterFailure = CountHistoryEntries(api);
+            int tasksAfterFailure = handler.ActReqTask.ImplementationTasks.Count;
+            List<WfImplTask> savedRetry = await handler.AddImplTasks(newTasks);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(savedFirst, Is.Empty);
+                Assert.That(historyEntriesAfterFailure, Is.Zero, "an unsaved task is not written to the history");
+                Assert.That(tasksAfterFailure, Is.Zero);
+                Assert.That(savedRetry, Is.EqualTo(newTasks));
+                Assert.That(api.InsertCount, Is.EqualTo(3), "one failed insert and one per task");
+                Assert.That(CountHistoryEntries(api), Is.EqualTo(2));
+                Assert.That(api.QueryLog, Has.None.EqualTo(RequestQueries.newImplementationElement));
+                Assert.That(api.InsertedElements[2].Select(element => element["field"]), Is.EqualTo(new List<object?> { "source", "destination" }));
+                Assert.That(api.InsertedElements[2][0]["ip"], Is.EqualTo(new Cidr("10.0.0.1/32").CidrString));
+                Assert.That(api.InsertedElements[2][0], Does.Not.ContainKey("implementation_task_id"));
+                Assert.That(newTasks[0].ImplElements.Select(element => element.Id), Is.EqualTo(new List<long> { 501, 502 }));
+                Assert.That(newTasks[1].ImplElements.Select(element => element.Id), Is.EqualTo(new List<long> { 503, 504 }));
+                Assert.That(newTasks[1].ImplElements.Select(element => element.ImplTaskId), Has.All.EqualTo(newTasks[1].Id));
+            });
+
+            WfImplTask NewTaskWithElements(int deviceId) => new()
+            {
+                TaskType = taskType,
+                StateId = 1,
+                DeviceId = deviceId,
+                ImplElements =
+                [
+                    new() { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32"), CidrEnd = new Cidr("10.0.0.1/32") },
+                    new() { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.0.2/32"), CidrEnd = new Cidr("10.0.0.2/32") }
+                ]
+            };
+        }
+
+        private static int CountHistoryEntries(ImplTaskCreationApiConnection api)
+        {
+            return api.QueryLog.Count(query => query == ModellingQueries.addHistoryEntry || query == ModellingQueries.addHistoryEntryAsService);
+        }
+
+        [Test]
+        public async Task CreateNewInterfaceImplTask_LeavesATaskOutThatWasNotStored()
+        {
+            string taskType = WfTaskType.new_interface.ToString();
+            WfReqTask reqTask = new() { TaskType = taskType, StateId = 1 };
+            WfHandler handler = new() { userConfig = new SimulatedUserConfig(), ActReqTask = reqTask };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+            SetDbAccess(handler, new ImplTaskCreationApiConnection(handler.ActTicket) { FailingInsert = 1 });
+
+            await handler.CreateNewInterfaceImplTask(reqTask);
+            int tasksAfterFailure = reqTask.ImplementationTasks.Count;
+            await handler.CreateNewInterfaceImplTask(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasksAfterFailure, Is.Zero);
+                Assert.That(reqTask.ImplementationTasks, Has.Count.EqualTo(1));
+                Assert.That(reqTask.ImplementationTasks[0].Id, Is.GreaterThan(0));
+            });
+        }
+
+        [Test]
+        public void NewImplementationTask_InsertsTheElementsNested()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(RequestQueries.newImplementationTask, Does.Contain("elements: { data: $elements }"));
+                Assert.That(RequestQueries.newImplementationTask, Does.Contain("nestedIds: elements(order_by: { id: asc })"));
+            });
+        }
+
+        [Test]
+        public async Task AddImplTasks_StopsAtTheFirstTaskThatMayNotBeAdded()
+        {
+            string taskType = WfTaskType.access.ToString();
+            WfHandler handler = new()
+            {
+                userConfig = new SimulatedUserConfig(),
+                // the request task is beyond the phase, so no task may be added
+                ActReqTask = new WfReqTask { TaskType = taskType, StateId = 20 }
+            };
+            SetMatrix(handler, taskType, new StateMatrix { LowestInputState = 0, LowestEndState = 10 });
+
+            List<WfImplTask> saved = await handler.AddImplTasks([new WfImplTask { TaskType = taskType, DeviceId = 21 }]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(saved, Is.Empty);
+                Assert.That(handler.ActReqTask.ImplementationTasks, Is.Empty);
             });
         }
 
@@ -608,6 +800,51 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ResolveRulePositioningRequestTask_FromTicketMergesOnlyTheConsideredBundle()
+        {
+            WfReqTask firstTask = CreatePositioningRequestTask(11, [21]);
+            WfReqTask secondTask = CreatePositioningRequestTask(12, [22]);
+            WfReqTask unbundledTask = CreatePositioningRequestTask(13, [23]);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            WfTicket ticket = new() { Id = 7, Tasks = { firstTask, secondTask, unbundledTask } };
+
+            WfReqTask? merged = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 11 }, true);
+            WfReqTask? notConsidered = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 11 }, false);
+            WfReqTask? unbundled = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 13 }, true);
+            WfReqTask? missing = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 99 }, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(merged, Is.Not.SameAs(firstTask));
+                Assert.That(merged!.Id, Is.EqualTo(firstTask.Id));
+                Assert.That(merged.GetDeviceList(), Is.EqualTo(kExpectedDeviceIds));
+                Assert.That(notConsidered, Is.SameAs(firstTask));
+                Assert.That(unbundled, Is.SameAs(unbundledTask));
+                Assert.That(missing, Is.Null);
+            });
+        }
+
+        [Test]
+        public void ResolveRulePositioningRequestTask_MergedTaskKeepsTheRequestTaskOfTheImplementationTask()
+        {
+            WfReqTask firstTask = CreatePositioningRequestTask(11, [21]);
+            WfReqTask secondTask = CreatePositioningRequestTask(12, [22]);
+            firstTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            secondTask.SetAddInfo(AdditionalInfoKeys.FlowBundleId, "bundle-11-12");
+            WfTicket ticket = new() { Id = 7, Tasks = { firstTask, secondTask } };
+
+            // the implementation task belongs to the bundled task that is not the first one of the ticket
+            WfReqTask? merged = WfHandler.ResolveRulePositioningRequestTask(ticket, new WfImplTask { ReqTaskId = 12 }, true);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(merged!.Id, Is.EqualTo(secondTask.Id));
+                Assert.That(merged.GetDeviceList(), Is.EquivalentTo(kExpectedDeviceIds));
+            });
+        }
+
+        [Test]
         public async Task SyncImplTaskStatesAfterApproval_CreatesNoImplTasks()
         {
             WfReqTask reqTask = new()
@@ -917,7 +1154,7 @@ namespace FWO.Test
         {
             MethodInfo method = typeof(WfHandler).GetMethod("UpdateRequestTasksFromTicket", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingMethodException(typeof(WfHandler).FullName, "UpdateRequestTasksFromTicket");
-            object[] arguments = [true, null!, null!, null!];
+            object[] arguments = [true, null!, null!, null!, null!];
             Task task = (Task)(method.Invoke(handler, arguments) ?? throw new InvalidOperationException("UpdateRequestTasksFromTicket returned null."));
             await task;
         }

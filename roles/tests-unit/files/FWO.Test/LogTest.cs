@@ -24,6 +24,54 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task WriteAudit_SplitsLongTextsIntoEntriesThatAllNameTheUser()
+        {
+            List<string> words = [.. Enumerable.Range(1, 2000).Select(number => $"item{number}")];
+            string text = string.Join(' ', words);
+
+            List<string> lines = await CaptureAuditLines(text);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lines, Has.Count.GreaterThan(1));
+                Assert.That(lines, Has.All.EndsWith(" by User: jane.doe (DN: uid=jane)"));
+                Assert.That(lines, Has.All.Length.LessThan(Log.kMaxAuditTextLength + 200));
+                Assert.That(lines[0], Does.Contain($"(part 1/{lines.Count}) item1 "));
+                Assert.That(words.Where(word => !lines.Exists(line => line.Split(' ').Contains(word))), Is.Empty, "no word is lost or cut");
+            });
+        }
+
+        [Test]
+        public async Task WriteAudit_KeepsTextsUpToTheMaximumLengthInOneEntry()
+        {
+            string text = new('x', Log.kMaxAuditTextLength);
+
+            List<string> lines = await CaptureAuditLines(text);
+
+            Assert.That(lines, Has.Count.EqualTo(1));
+            Assert.That(lines[0], Does.Contain($", {text} by User: jane.doe"));
+        }
+
+        [Test]
+        public async Task WriteAudit_SplitsTextsWithoutSpaces()
+        {
+            List<string> lines = await CaptureAuditLines(new string('x', Log.kMaxAuditTextLength + 1));
+
+            Assert.That(lines, Has.Count.EqualTo(2));
+            Assert.That(lines[1], Does.Contain("(part 2/2) x by User: jane.doe"));
+        }
+
+        private static async Task<List<string>> CaptureAuditLines(string text)
+        {
+            string writtenLog = await ConsoleOutput.CaptureAsync(() =>
+            {
+                Log.WriteAudit("Test", text, "jane.doe", "uid=jane", false);
+                return Task.CompletedTask;
+            });
+            return [.. writtenLog.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Where(line => line.Contains("Audit - Test"))];
+        }
+
+        [Test]
         public async Task WriteInfo_StripsControlCharactersButKeepsMeaningfulPunctuation()
         {
             const string logText = "User\tCN=Jane Doe,\u001BOU=Firewall Team,DC=example,DC=com\r\nnext\u0000";
@@ -51,6 +99,17 @@ namespace FWO.Test
             writtenLog = writtenLog.TrimEnd('\r', '\n');
             Assert.That(writtenLog, Does.Contain("prefixCN=Jane Doe,OU=Firewall Team,DC=example,DC=comsuffix"));
             Assert.That(writtenLog.Any(ch => char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format), Is.False);
+        }
+
+        [TestCase(null, "\"\"")]
+        [TestCase("", "\"\"")]
+        [TestCase("M\u00FCller & S\u00F6hne  <R&D>", "\"M\u00FCller & S\u00F6hne  <R&D>\"")]
+        [TestCase("a\"b\\c", "\"a\\\"b\\\\c\"")]
+        [TestCase("DMZ \U0001F512", "\"DMZ \\uD83D\\uDD12\"")]
+        [TestCase("a\tb\u00A0c\u200Bd", "\"a\\u0009b\\u00A0c\\u200Bd\"")]
+        public void Quote_EscapesOnlyWhatTheLogWouldChange(string? value, string expectedText)
+        {
+            Assert.That(Log.Quote(value), Is.EqualTo(expectedText));
         }
 
         [Test]

@@ -132,9 +132,9 @@ A tool that is not read-only runs only after the user approved it. The run then 
 by one user message with the answers (`ToolApprovalRequestContent.CreateResponse(approved, reason)`). The AG-UI chat
 client turns them into one `resume` entry per answer (`{ "interruptId": ..., "payload": { "approved": ..., "toolCall":
 { "callId": ..., "name": ..., "arguments": { ... } } } }`, see [Tool confirmation](ai-harness.md#tool-confirmation)).
-The harness keeps no state of the interrupted run and runs an approved call as the resume entry names it, with the
-user's JWT; a client must therefore only send the answers of the user. Sending a new user message instead drops the
-pending approvals.
+The harness accepts each answer once and checks it against the pending request for that user and chat thread.
+Client code should use the interrupt ID and tool call from the received request. An internal tool call uses the
+user's JWT. When the client sends a new message, it can discard the pending prompts from the preceding turn.
 
 ## Failures
 

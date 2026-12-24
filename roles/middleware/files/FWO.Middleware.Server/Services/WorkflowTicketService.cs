@@ -1,8 +1,6 @@
 using FWO.Api.Client;
-using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Config.Api;
-using FWO.Config.Api.Data;
 using FWO.Data.Workflow;
 using FWO.Data;
 using FWO.Data.Flow;
@@ -16,44 +14,26 @@ using System.Text.Json;
 namespace FWO.Middleware.Server.Services;
 
 /// <summary>
-/// Provides workflow ticket data for workflow REST endpoints.
+/// Provides workflow ticket data for workflow REST endpoints. The settings are read on every call that depends on them,
+/// so a change applies without a restart of the middleware.
 /// </summary>
-public sealed class WorkflowTicketService : IDisposable
+public sealed class WorkflowTicketService
 {
     private readonly ApiConnection apiConnection;
     private readonly GlobalConfig globalConfig;
     private readonly WorkflowTicketFlowReferenceService flowReferenceService;
-    private readonly WorkflowTicketBuilder ticketBuilder;
-    private readonly ApiSubscription? configSubscription;
 
     /// <summary>
     /// Initializes a new instance of the type.
     /// </summary>
+    /// <param name="apiConnection">Connection of the middleware server.</param>
+    /// <param name="globalConfig">Config loaded at the start of the middleware. Its settings are not used, as they may
+    /// have changed since; see <see cref="ReadCurrentConfigAsync"/>.</param>
     public WorkflowTicketService(ApiConnection apiConnection, GlobalConfig globalConfig)
     {
         this.apiConnection = apiConnection;
         this.globalConfig = globalConfig;
         flowReferenceService = new WorkflowTicketFlowReferenceService(apiConnection);
-        ticketBuilder = new WorkflowTicketBuilder(globalConfig);
-        try
-        {
-            configSubscription = this.apiConnection.GetSubscription<ConfigItem[]>(
-                GraphqlExceptionHandler.Handle,
-                OnGlobalConfigChange,
-                ConfigQueries.subscribeFlowRequestConfigChanges);
-        }
-        catch (Exception exception)
-        {
-            Log.WriteError("Flow request config", "Could not start flow-request config subscription.", exception);
-        }
-    }
-
-    /// <summary>
-    /// Applies refreshed request-flow config values to the shared config snapshot.
-    /// </summary>
-    private void OnGlobalConfigChange(ConfigItem[] configItems)
-    {
-        globalConfig.MergeSubscriptionUpdateHandler(configItems);
     }
 
     /// <summary>
@@ -66,7 +46,8 @@ public sealed class WorkflowTicketService : IDisposable
     /// <remarks>
     /// A caller who is not an admin only gets what the request UI offers a requester: access requests only while
     /// they are an available task type, and the configured API initial state only if it lies in the phase a
-    /// request starts in; otherwise the ticket starts in the start state of that phase.
+    /// request starts in; otherwise the ticket starts in the start state of that phase. The global settings are read
+    /// once for the whole call, so the ticket builder and the actions of the initial state work with the same values.
     /// </remarks>
     public async Task<CreateTicketResponse> CreateTicketAsync(CreateTicketRequest request, WorkflowTicketCaller caller,
         bool aggregateValidationErrors = false)
@@ -78,12 +59,14 @@ public sealed class WorkflowTicketService : IDisposable
         {
             throw new ArgumentException("'requesterId' must be a positive integer.");
         }
+
+        using GlobalConfig currentConfig = await ReadCurrentConfigAsync();
         if (!caller.IsAdmin)
         {
-            EnsureAccessRequestsAvailable();
+            EnsureAccessRequestsAvailable(currentConfig);
         }
 
-        (WorkflowPhases ticketPhase, int ticketStateId) = await ResolveInitialRequestPhaseAndStateAsync(caller.IsAdmin);
+        (WorkflowPhases ticketPhase, int ticketStateId) = await ResolveInitialRequestPhaseAndStateAsync(currentConfig, caller.IsAdmin);
         Dictionary<int, FwoOwner> ownersById = await ResolveOwnersAsync();
         Dictionary<string, int> ruleActionIds = await ResolveRuleActionIdsAsync();
         Dictionary<string, int> trackingIds = await ResolveTrackingIdsAsync();
@@ -93,6 +76,7 @@ public sealed class WorkflowTicketService : IDisposable
         try
         {
             RuleTaskLookups lookups = new(ownersById, ruleActionIds, trackingIds);
+            WorkflowTicketBuilder ticketBuilder = new(currentConfig);
             ticket = ticketBuilder.Build(request, ticketStateId, caller.Id, lookups, protocolIds, flowReferences, caller.ActualRequester);
         }
         catch (CreateTicketValidationException exception) when (!aggregateValidationErrors)
@@ -103,7 +87,7 @@ public sealed class WorkflowTicketService : IDisposable
         // caller supplies a requester without being the user who made the change, and attributing the change
         // history entry to that requester would be wrong.
         int? changerId = string.IsNullOrWhiteSpace(caller.Name) ? null : caller.Id;
-        WfTicketCreationResult creation = await SaveTicketAsync(ticket, ticketPhase, caller.Name, changerId);
+        WfTicketCreationResult creation = await SaveTicketAsync(currentConfig, ticket, ticketPhase, caller.Name, changerId);
         string status = await BuildTicketStatusAsync(creation.Ticket.StateId, tolerateStatusErrors: true);
 
         return new CreateTicketResponse
@@ -201,12 +185,13 @@ public sealed class WorkflowTicketService : IDisposable
     /// <returns>False if the caller may not see the ticket at all.</returns>
     private async Task<bool> RestrictToVisiblePartsAsync(WfTicket ticket, WorkflowTicketCaller caller)
     {
-        if (!globalConfig.ReqVisibilityBased)
+        using GlobalConfig currentConfig = await ReadCurrentConfigAsync();
+        if (!currentConfig.ReqVisibilityBased)
         {
             return true;
         }
 
-        using UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection, globalConfig.DefaultLanguage);
+        using UserConfig userConfig = UserConfig.ForGlobalSettings(currentConfig, apiConnection, currentConfig.DefaultLanguage);
         // the handler filters by its own copy of the setting; it must follow the decision taken above, or the
         // ticket would be returned unfiltered
         userConfig.ReqVisibilityBased = true;
@@ -228,14 +213,14 @@ public sealed class WorkflowTicketService : IDisposable
     /// requires for a requester. The object and group tasks a request derives from its rules are not checked, as
     /// little as the group tasks the modelling derives.
     /// </summary>
-    private void EnsureAccessRequestsAvailable()
+    private static void EnsureAccessRequestsAvailable(GlobalConfig currentConfig)
     {
         List<WfTaskType> availableTaskTypes;
         try
         {
-            availableTaskTypes = string.IsNullOrWhiteSpace(globalConfig.ReqAvailableTaskTypes)
+            availableTaskTypes = string.IsNullOrWhiteSpace(currentConfig.ReqAvailableTaskTypes)
                 ? []
-                : JsonSerializer.Deserialize<List<WfTaskType>>(globalConfig.ReqAvailableTaskTypes) ?? [];
+                : JsonSerializer.Deserialize<List<WfTaskType>>(currentConfig.ReqAvailableTaskTypes) ?? [];
         }
         catch (JsonException exception)
         {
@@ -281,14 +266,16 @@ public sealed class WorkflowTicketService : IDisposable
     /// <summary>
     /// Resolves the initial workflow phase and state id for a newly created request ticket.
     /// </summary>
+    /// <param name="currentConfig">Settings read for this call, which hold the configured API initial state.</param>
     /// <param name="mayStartInAnyPhase">True for an admin, who gets the configured API initial state in any active
     /// phase. Any other caller gets it only if it lies in the phase a request starts in, as a requester can not
     /// bypass the approval in the UI either; otherwise the start state of that phase.</param>
-    private async Task<(WorkflowPhases Phase, int StateId)> ResolveInitialRequestPhaseAndStateAsync(bool mayStartInAnyPhase)
+    private async Task<(WorkflowPhases Phase, int StateId)> ResolveInitialRequestPhaseAndStateAsync(GlobalConfig currentConfig,
+        bool mayStartInAnyPhase)
     {
         List<WfState> states = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates) ?? [];
         StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
-        int configuredStateId = globalConfig.ReqApiTicketInitialStateId;
+        int configuredStateId = currentConfig.ReqApiTicketInitialStateId;
         if (configuredStateId >= 0)
         {
             WorkflowPhases configuredPhase = ResolveConfiguredStatePhase(states, stateMatrix, configuredStateId);
@@ -395,14 +382,16 @@ public sealed class WorkflowTicketService : IDisposable
     /// <summary>
     /// Persists the created ticket through the workflow save path so request actions are executed consistently.
     /// </summary>
+    /// <param name="currentConfig">Settings read for this call, which the actions of the initial state follow.</param>
     /// <param name="ticket">Ticket to persist.</param>
     /// <param name="phase">Workflow phase the ticket is created in.</param>
     /// <param name="callerName">Login name of the authenticated caller, empty for unauthenticated internal callers.</param>
     /// <param name="changerId">Database id of the authenticated caller, null for unauthenticated internal callers.</param>
     /// <returns>The saved ticket and whether its initial workflow actions failed.</returns>
-    private async Task<WfTicketCreationResult> SaveTicketAsync(WfTicket ticket, WorkflowPhases phase, string? callerName, int? changerId)
+    private async Task<WfTicketCreationResult> SaveTicketAsync(GlobalConfig currentConfig, WfTicket ticket, WorkflowPhases phase,
+        string? callerName, int? changerId)
     {
-        using UserConfig userConfig = CreateWorkflowUserConfig(callerName);
+        using UserConfig userConfig = CreateWorkflowUserConfig(currentConfig, callerName);
         WfHandler wfHandler = new(userConfig, apiConnection, phase, (List<UserGroup>?)null) { SystemContext = true, ChangerId = changerId };
         if (!await wfHandler.InitForActionExecution() || wfHandler.ActionHandler == null)
         {
@@ -426,12 +415,23 @@ public sealed class WorkflowTicketService : IDisposable
     /// that caller instead of the middleware server. It is created per request because the name differs
     /// between concurrent callers.
     /// </summary>
+    /// <param name="currentConfig">Settings read for this call.</param>
     /// <param name="callerName">Login name of the authenticated caller, empty for unauthenticated internal callers.</param>
-    private UserConfig CreateWorkflowUserConfig(string? callerName)
+    private UserConfig CreateWorkflowUserConfig(GlobalConfig currentConfig, string? callerName)
     {
-        UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection, globalConfig.DefaultLanguage);
+        UserConfig userConfig = UserConfig.ForGlobalSettings(currentConfig, apiConnection, currentConfig.DefaultLanguage);
         userConfig.User.Name = callerName ?? "";
         return userConfig;
+    }
+
+    /// <summary>
+    /// Reads the settings as they are stored now. The config loaded at the start of the middleware would keep values
+    /// an administrator changed since, e.g. the API initial state or the path analysis algorithm the actions of the
+    /// initial state plan the implementation tasks with. The caller disposes the returned config.
+    /// </summary>
+    private Task<GlobalConfig> ReadCurrentConfigAsync()
+    {
+        return globalConfig.WithCurrentConfigItemsAsync(apiConnection);
     }
 
     /// <summary>
@@ -500,11 +500,5 @@ public sealed class WorkflowTicketService : IDisposable
             .OrderByDescending(comment => comment!.Comment.CreationDate)
             .Select(comment => comment!.Comment.CommentText)
             .FirstOrDefault() ?? string.Empty;
-    }
-
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        configSubscription?.Dispose();
     }
 }

@@ -1,0 +1,11 @@
+---
+# Included with internalca_apache_certificate and internalca_apache_private_key passed as
+# include params set to the probe markers. Include params outrank every variable source
+# but extra vars, so the markers arrive here unless the operator pins the Apache identity
+# as extra vars - with -e, or through the host wide installer settings file that
+# scripts/run-playbook-with-sudo.sh passes as --extra-vars on every run.
+- name: Record whether include params can still set the Apache identity paths
+  set_fact:
+    test_apache_identity_overridable: >-
+      {{ internalca_apache_certificate == test_apache_identity_probe_certificate
+         and internalca_apache_private_key == test_apache_identity_probe_private_key }}

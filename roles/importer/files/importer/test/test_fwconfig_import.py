@@ -162,6 +162,20 @@ class TestImportManagementSet:
         assert imported_uids == ["super", "active"]
         removed_updater.assert_called_once_with(mgr_set.ManagerSet)
 
+    def test_imports_super_manager_before_its_sub_managers(
+        self, importer: FwConfigImport, service_provider: ServiceProvider
+    ) -> None:
+        set_sub_managers(importer, paused_uids=[], active_uids=["domain-a", "domain-b"])
+        mgr_set = make_manager_set("domain-a", "super", "domain-b")
+        with (
+            patch.object(FwConfigImport, "import_config") as config_importer,
+            patch.object(FwConfigImport, "update_removed_managers"),
+        ):
+            importer.import_management_set(service_provider, mgr_set)
+
+        imported_uids = [call.args[1].manager_uid for call in config_importer.call_args_list]
+        assert imported_uids == ["super", "domain-a", "domain-b"]
+
     def test_forced_import_imports_sub_managers_whose_import_is_disabled(
         self, importer: FwConfigImport, service_provider: ServiceProvider
     ) -> None:
@@ -219,6 +233,29 @@ class TestImportManagementSet:
         single_importer.assert_called_once_with(manager)
         consistency_checker.assert_called_once_with()
         config_writer.assert_called_once_with()
+
+    @pytest.mark.parametrize("is_super_manager", [True, False])
+    def test_import_config_separates_the_uid_mappings_of_the_managers(
+        self, importer: FwConfigImport, service_provider: ServiceProvider, is_super_manager: bool
+    ):
+        manager = make_manager(is_super_manager=is_super_manager)
+        importer.import_state.state.management_map = {manager.manager_uid: 42}
+        mapper = service_provider.get_uid2id_mapper(importer.import_state.state.import_id)
+        calls: list[str] = []
+
+        def import_single_config(_: FwConfigManager) -> None:
+            calls.append("import")
+
+        with (
+            patch.object(mapper, "clear_local_mappings", side_effect=lambda: calls.append("clear")),
+            patch.object(mapper, "make_local_mappings_global", side_effect=lambda: calls.append("global")),
+            patch.object(FwConfigImport, "import_single_config", side_effect=import_single_config),
+            patch.object(FwConfigImport, "consistency_check_config_against_db"),
+            patch.object(FwConfigImport, "write_latest_config"),
+        ):
+            importer.import_config(service_provider, manager, FwConfigNormalized())
+
+        assert calls == (["clear", "import", "global"] if is_super_manager else ["clear", "import"])
 
     def test_import_config_with_unknown_manager_raises(
         self, importer: FwConfigImport, service_provider: ServiceProvider
@@ -407,6 +444,54 @@ class TestWriteLatestConfig:
         query_variables = api_call_mock(importer).call.call_args.kwargs["query_variables"]
         assert query_variables["mgmId"] == importer.import_state.state.mgm_details.current_mgm_id
 
+    def test_config_from_file_drops_latest_config_instead_of_writing_it(self, importer: FwConfigImport):
+        # a replayed file may be older than the config on the management: the change detection must not take it as
+        # the last fetched config, so the next import fetches the config live (here: same enabled gateway in both)
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.import_file_name = "old_config.json"
+        importer.normalized_config = FwConfigNormalized()
+        api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
+
+        importer.write_latest_config()
+
+        mutations = [call.args[0] for call in api_call_mock(importer).call.call_args_list]
+        assert len(mutations) == 1
+        assert "delete_latest_config" in mutations[0]
+
+    def test_clearing_import_drops_latest_config_instead_of_writing_it(self, importer: FwConfigImport):
+        # the empty config of a clearing import is no fetched config: the change detection must not take it as the
+        # last fetched config, so the next import fetches the config (here: a management without gateways)
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.is_clearing_import = True
+        importer.normalized_config = FwConfigNormalized()
+        api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
+
+        importer.write_latest_config()
+
+        mutations = [call.args[0] for call in api_call_mock(importer).call.call_args_list]
+        assert len(mutations) == 1
+        assert "delete_latest_config" in mutations[0]
+
+    def test_clearing_import_fails_when_latest_config_cannot_be_dropped(self, importer: FwConfigImport):
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.is_clearing_import = True
+        importer.normalized_config = FwConfigNormalized()
+        with (
+            patch.object(FwConfigImport, "delete_latest_config_of_management", return_value=False),
+            pytest.raises(FwoImporterError, match="clearing import"),
+        ):
+            importer.write_latest_config()
+
+    def test_config_from_file_fails_when_latest_config_cannot_be_dropped(self, importer: FwConfigImport):
+        importer.import_state.state.import_version = 9
+        importer.import_state.state.import_file_name = "old_config.json"
+        importer.normalized_config = FwConfigNormalized()
+        with (
+            patch.object(FwConfigImport, "delete_latest_config_of_management", return_value=False),
+            pytest.raises(FwoImporterError, match="after an import of a file"),
+        ):
+            importer.write_latest_config()
+
     def test_write_errors_are_logged_without_raising(self, importer: FwConfigImport):
         importer.import_state.state.import_version = 9
         importer.normalized_config = FwConfigNormalized()
@@ -428,13 +513,13 @@ class TestWriteLatestConfig:
 class TestDeleteLatestConfig:
     def test_deletes_latest_config(self, importer: FwConfigImport):
         api_call_mock(importer).call.return_value = {"data": {"delete_latest_config": {"affected_rows": 1}}}
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is True
 
-    def test_delete_errors_are_swallowed(self, importer: FwConfigImport):
+    def test_delete_errors_are_reported_without_raising(self, importer: FwConfigImport):
         api_call_mock(importer).call.return_value = {"errors": ["nope"]}
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is False
         api_call_mock(importer).call.side_effect = Exception("api down")
-        importer.delete_latest_config_of_management()
+        assert importer.delete_latest_config_of_management() is False
 
 
 class TestGetLatestConfig:
@@ -765,6 +850,53 @@ class TestFixRuleToGwRefs:
 
         insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
         assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 100}]
+
+    def test_sub_manager_refs_resolve_changed_shared_rules_in_the_super_manager(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        importer.import_state.state.mgm_details.is_super_manager = True
+        importer.import_state.state.mgm_details.mgm_id = 1
+        api_call_mock(importer).call.side_effect = [
+            # the super manager's import replaced the shared rule: its new version is the active one
+            {"data": {"firewall_rule": [{"rule_uid": "shared", "rule_id": 21, "rule_create": 7, "mgm_id": 1}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3, 1]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 21, "dev_id": 99, "created": 7}]
+
+    def test_refs_of_removed_rules_are_skipped(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.side_effect = [
+            {"data": {"firewall_rule": [{"rule_uid": "kept", "rule_id": 11, "rule_create": 5, "mgm_id": 3}]}},
+            {"data": {"insert_firewall_rule_enforced_on_gateway": {"affected_rows": 1}}},
+        ]
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("kept", "gw-1"), ("removed-shared", "gw-1")})
+
+        fetch_variables = api_call_mock(importer).call.call_args_list[0].kwargs["query_variables"]
+        assert fetch_variables["mgmIds"] == [3]
+        insert_variables = api_call_mock(importer).call.call_args_list[1].kwargs["query_variables"]
+        assert insert_variables["rulesEnforcedOnGateway"] == [{"rule_id": 11, "dev_id": 99, "created": 5}]
+
+    def test_only_removed_rules_insert_nothing(self, importer: FwConfigImport):
+        self.prepare_state(importer)
+        api_call_mock(importer).call.return_value = {"data": {"firewall_rule": []}}
+
+        importer._insert_missing_rule_to_gw_refs_in_db({("removed-shared", "gw-1")})
+
+        assert api_call_mock(importer).call.call_count == 1
+
+    def test_a_rule_of_the_management_itself_takes_precedence(self):
+        rules = [
+            {"rule_uid": "r", "rule_id": 30, "rule_create": 3, "mgm_id": 3},
+            {"rule_uid": "r", "rule_id": 10, "rule_create": 1, "mgm_id": 1},
+        ]
+
+        assert FwConfigImport.map_active_rules_by_uid(rules, 3) == {"r": (30, 3)}
 
     def test_insert_missing_refs_with_empty_set_does_nothing(self, importer: FwConfigImport):
         importer._insert_missing_rule_to_gw_refs_in_db(set())

@@ -5,19 +5,21 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Data.Modelling;
 using FWO.Logging;
+using FWO.Services.RulePositioning;
 
 namespace FWO.Services.Workflow
 {
     public partial class WfDbAccess
     {
         /// <summary>
-        /// Creates an implementation task and persists its nested implementation elements.
+        /// Creates an implementation task together with its implementation elements in one mutation, so that the database
+        /// stores either all of them or nothing.
         /// </summary>
         /// <param name="impltask">Implementation task to create.</param>
         /// <param name="creatingReqTask">Request task whose creation path produced the implementation task.</param>
         /// <param name="previousTicket">Already loaded stored ticket, so callers creating one task per
         /// device do not read the full ticket graph once per device.</param>
-        /// <returns>Id of the created implementation task, or 0 when the insert failed.</returns>
+        /// <returns>Id of the created implementation task, or 0 when the insert of the task or of an element failed.</returns>
         public async Task<long> AddImplTaskToDb(WfImplTask impltask, WfReqTask creatingReqTask, WfTicket? previousTicket = null)
         {
             long returnId = 0;
@@ -35,11 +37,7 @@ namespace FWO.Services.Workflow
                     int newStateId = impltask.StateId;
                     returnId = returnIds[0].NewIdLong;
                     impltask.Id = returnId;
-                    foreach (var element in impltask.ImplElements)
-                    {
-                        element.ImplTaskId = returnId;
-                        element.Id = await AddImplElementToDb(element);
-                    }
+                    SetCreatedElementIds(impltask, returnIds[0].NestedIds);
                     foreach (var comment in impltask.Comments)
                     {
                         comment.Comment.Id = await AddCommentToDb(comment.Comment);
@@ -91,8 +89,51 @@ namespace FWO.Services.Workflow
                         await LogWorkflowChange(new(reqtask.TicketId, ModellingTypes.ChangeType.Update, ChangeHistoryObjectType.ImplementationTask, impltask.Id),
                             "Updated workflow implementation task", ImplementationTaskHistorySnapshot(previousTask), ImplementationTaskHistorySnapshot(impltask), previousTicket.Requester, true);
                     }
+                    // before the state change actions, so that they find the position of the new gateway
+                    if (NeedsRulePositionRecalculation(previousTask, impltask, reqtask))
+                    {
+                        await RecalculateRulePosition(impltask, reqtask.TicketId);
+                    }
                     await ActionHandler.DoStateChangeActions(impltask, WfObjectScopes.ImplementationTask);
                 }
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+            }
+        }
+
+        /// <summary>
+        /// Checks whether a change of an implementation task makes its rule position wrong, as the position belongs to its
+        /// gateway: its gateway or management was changed, or is unknown because the stored task could not be loaded. Only
+        /// a task that gets a position, i.e. a new access rule, or that still holds one is positioned anew.
+        /// </summary>
+        /// <param name="previousTask">Stored task before the change, null if it could not be loaded.</param>
+        /// <param name="changedTask">Changed task.</param>
+        /// <param name="reqTask">Request task of the changed task.</param>
+        internal static bool NeedsRulePositionRecalculation(WfImplTask? previousTask, WfImplTask changedTask, WfReqTask reqTask)
+        {
+            bool targetChanged = previousTask == null
+                || previousTask.DeviceId != changedTask.DeviceId
+                || previousTask.ManagementId != changedTask.ManagementId;
+            bool hasOrGetsPosition = RulePositioningContextValidator.IsNewAccessRule(changedTask, reqTask)
+                || previousTask?.HasRulePositioning() == true;
+            return targetChanged && hasOrGetsPosition;
+        }
+
+        /// <summary>
+        /// Calculates the rule position of a saved implementation task anew. A failure is displayed, but does not stop
+        /// the rest of the save, as the task itself is stored.
+        /// </summary>
+        /// <param name="impltask">Saved implementation task.</param>
+        /// <param name="ticketId">Ticket of the implementation task.</param>
+        private async Task RecalculateRulePosition(WfImplTask impltask, long ticketId)
+        {
+            // the database discarded the stored position with the change of the gateway, see RulePositioningActivation.Recalculate
+            impltask.ClearRulePositioning();
+            try
+            {
+                await ActionHandler.RecalculateRulePositionAfterTargetChange(impltask, ticketId);
             }
             catch (Exception exception)
             {
@@ -182,7 +223,59 @@ namespace FWO.Services.Workflow
         {
             Dictionary<string, object?> variables = BuildImplTaskUpdateVariables(impltask);
             variables["taskType"] = impltask.TaskType;
+            variables["elements"] = impltask.ImplElements.Select(BuildNestedImplElement).ToList();
             return variables;
+        }
+
+        /// <summary>
+        /// Builds the row of an implementation element inserted together with its task; the database sets the task id.
+        /// </summary>
+        /// <param name="element">Implementation element to insert.</param>
+        private static Dictionary<string, object?> BuildNestedImplElement(WfImplElement element)
+        {
+            Dictionary<string, object?> variables = BuildImplElementVariables(element);
+            return new Dictionary<string, object?>
+            {
+                ["implementation_action"] = variables["implementationAction"],
+                ["ip"] = variables["ip"],
+                ["ip_end"] = variables["ipEnd"],
+                ["port"] = variables["port"],
+                ["port_end"] = variables["portEnd"],
+                ["ip_proto_id"] = variables["proto"],
+                ["network_object_id"] = variables["networkObjId"],
+                ["service_id"] = variables["serviceId"],
+                ["field"] = variables["field"],
+                ["user_id"] = variables["userId"],
+                ["original_nat_id"] = variables["originalNatId"],
+                ["rule_uid"] = variables["ruleUid"],
+                ["group_name"] = variables["groupName"],
+                ["name"] = variables["name"],
+                ["start_time"] = variables["startTime"],
+                ["end_time"] = variables["endTime"],
+                ["time_obj_id"] = variables["timeObjId"],
+                ["object_task_id"] = variables["objectTaskId"]
+            };
+        }
+
+        /// <summary>
+        /// Takes the ids of the elements stored together with a new implementation task over.
+        /// </summary>
+        /// <param name="impltask">Created implementation task with its id.</param>
+        /// <param name="elementIds">Ids of the stored elements in insert order.</param>
+        private static void SetCreatedElementIds(WfImplTask impltask, List<ReturnId>? elementIds)
+        {
+            int returnedCount = elementIds?.Count ?? 0;
+            if (returnedCount != impltask.ImplElements.Count)
+            {
+                Log.WriteWarning("Add implementation task",
+                    $"Implementation task {impltask.Id} was stored with {impltask.ImplElements.Count} elements, but {returnedCount} element ids were returned.");
+            }
+            for (int index = 0; index < impltask.ImplElements.Count; index++)
+            {
+                WfImplElement element = impltask.ImplElements[index];
+                element.ImplTaskId = impltask.Id;
+                element.Id = index < returnedCount ? elementIds![index].NewIdLong : 0;
+            }
         }
 
         private static Dictionary<string, object?> BuildImplTaskUpdateVariables(WfImplTask impltask)

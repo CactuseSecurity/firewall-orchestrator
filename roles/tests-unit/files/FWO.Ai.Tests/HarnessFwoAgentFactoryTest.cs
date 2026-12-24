@@ -197,7 +197,7 @@ internal class HarnessFwoAgentFactoryTest
         RecordingLoggerFactory loggerFactory = new();
         using FwoAgentFactory factory = new(providerSettings, new AgentSettings { ChatEnabled = true }, loggerFactory);
 
-        Assert.CatchAsync<Exception>(async () => await factory.CreateUserAgent(mcpSettings, kReporterRoles).RunAsync(kQuestion));
+        await Assert.CatchAsync<Exception>(async () => await factory.CreateUserAgent(mcpSettings, kReporterRoles).RunAsync(kQuestion));
 
         string expectedUrl = new Uri(providerSettings.Endpoint, kOllamaChatPath).ToString();
         Assert.Multiple(() =>
@@ -222,7 +222,7 @@ internal class HarnessFwoAgentFactoryTest
         using FwoAgentFactory factory = HarnessTestSetup.CreateFactory(app, chatClient);
         FwoUserAgent agent = factory.CreateUserAgent(mcpSettings, kNoRoles);
 
-        Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(kQuestion));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(kQuestion));
 
         Assert.That(tokenRequested, Is.False);
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -280,7 +280,7 @@ internal class HarnessFwoAgentFactoryTest
         using CancellationTokenSource cancellation = new();
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await agent.RunAsync(kQuestion, cancellationToken: cancellation.Token));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await agent.RunAsync(kQuestion, cancellationToken: cancellation.Token));
 
         Assert.That(tokenRequested, Is.False);
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -435,7 +435,7 @@ internal class HarnessFwoAgentFactoryTest
         FwoUserAgent agent = HarnessTestSetup.CreateUserAgent(factory, tokenProvider.GetTokenAsync);
         List<AgentResponseUpdate> updates = [];
 
-        Assert.CatchAsync<Exception>(async () =>
+        await Assert.CatchAsync<Exception>(async () =>
         {
             await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(kQuestion))
             {

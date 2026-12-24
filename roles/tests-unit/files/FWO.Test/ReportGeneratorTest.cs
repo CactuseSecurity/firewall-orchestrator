@@ -320,16 +320,64 @@ namespace FWO.Test
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
             List<ManagementReport> relevantImports = [BuildRelevantImport(1, 101)];
+            int displayedMessages = 0;
 
             ReportBase? report = await ReportGenerator.GenerateFromTemplate(
                 template,
                 new ReportGeneratorApiConnection(relevantImports: relevantImports),
                 new SimulatedUserConfig(),
-                DisplayNothing,
+                (_, _, _, _) => ++displayedMessages,
                 cancellation.Token);
 
             Assert.That(report, Is.Not.Null);
             Assert.That(report!.ReportData.ManagementData, Is.Empty);
+            Assert.That(displayedMessages, Is.EqualTo(0), "a cancellation by the user is no failure");
+        }
+
+        /// <summary>
+        /// A query timeout is no cancellation by the caller: an incomplete report must not look like a report without data.
+        /// </summary>
+        [Test]
+        public async Task GenerateFromTemplate_QueryTimeoutWithoutCallerCancellation_ReturnsNull()
+        {
+            ReportTemplate template = BuildTemplate(ReportType.Statistics);
+            using CancellationTokenSource cancellation = new();
+            SimulatedUserConfig userConfig = new();
+            List<(Exception? Exception, string Title, string Text, bool IsError)> displayedMessages = [];
+
+            ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, new TimingOutApiConnection(), userConfig,
+                (exception, title, text, isError) => displayedMessages.Add((exception, title, text, isError)), cancellation.Token);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(report, Is.Null);
+                Assert.That(displayedMessages, Has.Count.EqualTo(1), "the user can tell a failed generation from a report without data");
+                Assert.That(displayedMessages[0].Exception, Is.InstanceOf<TaskCanceledException>());
+                Assert.That(displayedMessages[0].Title, Is.EqualTo(userConfig.GetText("generate_report")));
+                Assert.That(displayedMessages[0].IsError, Is.True);
+            });
+        }
+
+        /// <summary>
+        /// A failing message display must not turn the failed generation into an exception for the caller.
+        /// </summary>
+        [Test]
+        public async Task GenerateFromTemplate_FailingMessageDisplay_StillReturnsNull()
+        {
+            ReportTemplate template = BuildTemplate(ReportType.Statistics);
+
+            ReportBase? report = await ReportGenerator.GenerateFromTemplate(template, new TimingOutApiConnection(), new SimulatedUserConfig(),
+                (_, _, _, _) => throw new ObjectDisposedException("circuit"));
+
+            Assert.That(report, Is.Null);
+        }
+
+        private sealed class TimingOutApiConnection : SimulatedApiConnection
+        {
+            public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                throw new TaskCanceledException("The query timed out.");
+            }
         }
 
         [Test]

@@ -1,0 +1,241 @@
+@using FWO.Data.Workflow
+@using FWO.Services.Workflow
+@using FWO.Ui.Services
+
+@inject UserConfig userConfig
+
+@* List view of the ticket overview: one ticket per row, loaded page by page and newest first. Closed tickets are only loaded on request. *@
+
+<div class="d-flex align-items-center gap-3 m-2">
+    <div class="d-flex align-items-center">
+        <input id="cbx_show_closed_tickets" class="form-check-input me-2" type="checkbox"
+               @bind="ShowClosedTickets" @bind:after="ShowClosedTicketsChanged">
+        <label for="cbx_show_closed_tickets" class="form-check-label">@(userConfig.GetText("show_closed_tickets"))</label>
+    </div>
+    <button type="button" class="btn btn-sm btn-primary" @onclick="RefreshAsync">@(DisplayService.DisplayButton(userConfig, "refresh", Icons.Refresh))</button>
+</div>
+
+<div class="m-2">
+    <FancyTable @ref="table" TItem="WfTicket"
+                ItemsProvider="LoadTicketsAsync"
+                Columns="columns"
+                Texts="tableTexts"
+                PaginationEnabled="true"
+                @bind-PageSize="pageSize"
+                PageSizeOptions="kPageSizeOptions"
+                ShowPageSizeSelector="true"
+                ShowPaginationSummary="true"
+                EnableColumnResizing="true"
+                EnableColumnReordering="true" />
+</div>
+
+<DisplayTicket Phase="WorkflowPhases.request" States="States" WfHandler="WfHandler" ResetParent="Reset" />
+
+@code
+{
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>The workflow handler of the overview, initialized without tickets.</summary>
+    [Parameter]
+    public WfHandler WfHandler { get; set; } = new();
+
+    /// <summary>The workflow states, for the state names.</summary>
+    [Parameter]
+    public WfStateDict States { get; set; } = new();
+
+    /// <summary>Reinitializes the workflow handler, e.g. after a ticket was changed in the details.</summary>
+    [Parameter]
+    public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
+
+    private const int kColumnMinWidth = 80;
+    private static readonly IReadOnlyList<int> kPageSizeOptions = [10, TicketOverviewQueryBuilder.kDefaultPageSize, 50, TicketOverviewQueryBuilder.kMaxPageSize];
+    private static readonly IReadOnlyList<WfTicket> kNoTickets = [];
+    private static readonly IReadOnlyList<FancyColumnFilterOperator> kExactFilterOperators = [FancyColumnFilterOperator.Equals, FancyColumnFilterOperator.NotEquals];
+
+    private static readonly ColumnOptions kDisplayOnly = new(Sortable: false, Filterable: false);
+
+    private FancyTable<WfTicket>? table;
+    private FancyTableTexts tableTexts = FancyTableTexts.Default;
+    private IReadOnlyList<FancyColumn<WfTicket>> columns = [];
+    private TicketOverviewLoader loader = null!;
+    private int pageSize = TicketOverviewQueryBuilder.kDefaultPageSize;
+    private bool ShowClosedTickets { get; set; }
+
+    private TicketFieldVisibilityConfig TicketFieldVisibility => TicketFieldVisibilityConfig.Parse(userConfig.ReqTicketFieldVisibility);
+
+    /// <summary>Initializes the localized table texts, the columns and the page loader.</summary>
+    protected override void OnInitialized()
+    {
+        tableTexts = FancyTableTextFactory.Create(userConfig);
+        loader = new TicketOverviewLoader((pageQuery, cancellationToken) => WfHandler.LoadTicketPage(pageQuery, cancellationToken),
+            where => WfHandler.CountTickets(where));
+        columns = BuildColumns();
+    }
+
+    /// <summary>
+    /// Reloads the current page. Tickets may have changed meanwhile, so the page positions and the count are determined again.
+    /// </summary>
+    public Task RefreshAsync()
+    {
+        loader.Clear();
+        return table?.RefreshDataAsync(resetToFirstPage: false) ?? Task.CompletedTask;
+    }
+
+    private Task ShowClosedTicketsChanged()
+    {
+        loader.Clear();
+        return table?.RefreshDataAsync(resetToFirstPage: true) ?? Task.CompletedTask;
+    }
+
+    private async Task Reset()
+    {
+        WfHandler.ResetTicketActions();
+        await ResetParent();
+        await RefreshAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Loads one page of tickets for the search, column filters, sort and page of the table.
+    /// </summary>
+    private async ValueTask<FancyItemsResult<WfTicket>> LoadTicketsAsync(FancyItemsRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            TicketOverviewSettings settings = new(ShowClosedTickets, WfHandler.MasterStateMatrix.MinTicketCompleted, StateNames(), PriorityNames(),
+                userConfig.DisplayZone(), WfHandler.TicketPagesNarrowRequestTasks, userConfig.ReqTicketPrefix);
+            return await loader.Load(request, settings, WfHandler.TicketPagesAreUnfiltered, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
+            return new FancyItemsResult<WfTicket>(kNoTickets, false);
+        }
+    }
+
+    private async Task ShowTicketDetails(WfTicket ticket)
+    {
+        await WfHandler.SelectTicket(ticket, ObjAction.display, true);
+    }
+
+    private Dictionary<int, string> StateNames()
+    {
+        return WfHandler.States.ToDictionary(state => state.Id, state => state.Name);
+    }
+
+    private Dictionary<int, string> PriorityNames()
+    {
+        return WfHandler.PrioList.GroupBy(priority => priority.NumPrio).ToDictionary(group => group.Key, group => group.First().Name);
+    }
+
+    /// <summary>
+    /// Builds the columns, the most used ticket fields first. Search, filters and sorting run on the server, so a column
+    /// offers sorting and filtering only where <see cref="TicketOverviewQueryBuilder"/> supports them.
+    /// </summary>
+    private List<FancyColumn<WfTicket>> BuildColumns()
+    {
+        TicketFieldVisibilityConfig visibility = TicketFieldVisibility;
+        List<FancyColumn<WfTicket>> ticketColumns =
+        [
+            new FancyColumn<WfTicket>
+            {
+                Key = "actions",
+                Title = userConfig.GetText("actions"),
+                Sortable = false,
+                Searchable = false,
+                Hideable = false,
+                Reorderable = false,
+                Filterable = false,
+                CellTemplate = ActionsCell
+            },
+            Column(TicketOverviewQueryBuilder.kId, "id", ticket => userConfig.FormatTicketId(ticket.Id), new ColumnOptions(SortValue: ticket => ticket.Id, FilterOperators: kExactFilterOperators))
+        ];
+        if (PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel))
+        {
+            ticketColumns.Add(Column(TicketOverviewQueryBuilder.kPreWorkflowReference, "", ticket => PreWorkflowTicketReferenceDisplay.DisplayValue(ticket.PreWorkflowTicketReference),
+                new ColumnOptions(Title: userConfig.ReqPreWorkflowTicketReferenceLabel)));
+        }
+        ticketColumns.Add(Column(TicketOverviewQueryBuilder.kTitle, "title", ticket => ticket.Title));
+        ticketColumns.Add(Column(TicketOverviewQueryBuilder.kState, "state", ticket => States.GetName(ticket.StateId),
+            new ColumnOptions(SortValue: ticket => ticket.StateId, CellTemplate: StateCell)));
+        if (visibility.ShowRequester)
+        {
+            ticketColumns.Add(Column(TicketOverviewQueryBuilder.kRequester, "requester", ticket => ticket.RequesterDisplayName, new ColumnOptions(Sortable: false)));
+        }
+        ticketColumns.Add(DateColumn(TicketOverviewQueryBuilder.kCreated, "created", ticket => ticket.CreationDate, ticket => userConfig.FormatTime(ticket.CreationDate)));
+        if (visibility.ShowPriority)
+        {
+            ticketColumns.Add(Column(TicketOverviewQueryBuilder.kPriority, "priority", PriorityName, new ColumnOptions(SortValue: ticket => ticket.Priority)));
+        }
+        if (visibility.ShowDeadline)
+        {
+            ticketColumns.Add(DateColumn(TicketOverviewQueryBuilder.kDeadline, "deadline", ticket => ticket.Deadline, ticket => userConfig.FormatDate(ticket.DeadlineDate)));
+        }
+        ticketColumns.Add(Column("tasks", "tasks", ticket => TaskBundleHelper.CountDisplayedTasks(ticket.Tasks, userConfig), kDisplayOnly));
+        if (visibility.HandlerDisplayMode != TicketHandlerDisplayMode.None)
+        {
+            ticketColumns.Add(Column("current_handlers", "current_handlers",
+                ticket => TicketHandlerDisplay.Names(ticket, WorkflowPhases.request, visibility.HandlerDisplayMode, WfHandler), kDisplayOnly));
+        }
+        ticketColumns.Add(DateColumn(TicketOverviewQueryBuilder.kClosed, "closed", ticket => ticket.CompletionDate, ticket => userConfig.FormatTime(ticket.CompletionDate)));
+        return ticketColumns;
+    }
+
+    /// <summary>
+    /// Creates a column showing a value as text; it is sorted by the value unless the options give a sort value.
+    /// </summary>
+    private FancyColumn<WfTicket> Column(string key, string textKey, Func<WfTicket, object?> value, ColumnOptions? options = null)
+    {
+        ColumnOptions columnOptions = options ?? new ColumnOptions();
+        return new FancyColumn<WfTicket>
+        {
+            Key = key,
+            Title = columnOptions.Title ?? userConfig.GetText(textKey),
+            Sortable = columnOptions.Sortable,
+            Searchable = false,
+            Filterable = columnOptions.Filterable,
+            FilterOperators = columnOptions.FilterOperators,
+            FilterType = columnOptions.FilterType,
+            Hideable = key != TicketOverviewQueryBuilder.kId && key != TicketOverviewQueryBuilder.kTitle,
+            Reorderable = key != TicketOverviewQueryBuilder.kId,
+            MinWidth = key == TicketOverviewQueryBuilder.kId ? null : kColumnMinWidth,
+            ValueSelector = value,
+            SortValueSelector = columnOptions.SortValue ?? (ticket => value(ticket) as IComparable),
+            CellTemplate = columnOptions.CellTemplate
+        };
+    }
+
+    /// <summary>
+    /// Creates a date column with a date filter; the value is the date itself, the cell shows it formatted.
+    /// </summary>
+    private FancyColumn<WfTicket> DateColumn(string key, string textKey, Func<WfTicket, DateTime?> date, Func<WfTicket, string> formatted)
+    {
+        return Column(key, textKey, ticket => date(ticket), new ColumnOptions(SortValue: ticket => date(ticket),
+            FilterType: FancyColumnFilterType.Date, CellTemplate: ticket => @<text>@(formatted(ticket))</text>));
+    }
+
+    private string PriorityName(WfTicket ticket)
+    {
+        return WfHandler.PrioList.FirstOrDefault(priority => priority.NumPrio == ticket.Priority)?.Name ?? "";
+    }
+
+    private RenderFragment<WfTicket> ActionsCell => ticket =>
+        @<button type="button" class="btn btn-sm btn-primary" @onclick="async () => await ShowTicketDetails(ticket)">@(DisplayService.DisplayButton(userConfig, "details", Icons.Display))</button>;
+
+    private RenderFragment<WfTicket> StateCell => ticket =>
+        @<text>
+            @if (WorkflowStateIcons.Get(ticket.StateId) is WorkflowStateIcon stateIcon)
+            {
+                <i class="@stateIcon.CssClass me-1"></i>
+            }
+            @(States.GetName(ticket.StateId))
+        </text>;
+
+    /// <summary>
+    /// Options of a column: sort value (the shown value if null), filter, title (the localized text key if null) and cell template.
+    /// </summary>
+    private sealed record ColumnOptions(Func<WfTicket, IComparable?>? SortValue = null, IReadOnlyList<FancyColumnFilterOperator>? FilterOperators = null,
+        string? Title = null, bool Sortable = true, bool Filterable = true, RenderFragment<WfTicket>? CellTemplate = null,
+        FancyColumnFilterType FilterType = FancyColumnFilterType.Text);
+}

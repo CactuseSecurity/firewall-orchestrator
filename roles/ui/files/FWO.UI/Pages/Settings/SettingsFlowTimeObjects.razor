@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Services.Flow
 @using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -270,8 +271,12 @@ else
     </Footer>
 </PopUp>
 
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.TimeObject" OnRenamed="ApplyFlowObjectRename" />
+
 @code
 {
+    private const string kAuditTitle = "Flow Time Object Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -291,6 +296,7 @@ else
     private bool newCustomObjectShowInRequestModule = false;
     private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
+    private FlowLeadingRename? leadingRename;
 
     /// <summary>
     /// Only admins may change flow settings, auditors can only view them.
@@ -395,17 +401,27 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (TimeObject candidate in SelectedDuplicateGroup.TimeObjects)
+            List<long> updatedIds = [];
+            try
             {
-                TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                foreach (TimeObject candidate in SelectedDuplicateGroup.TimeObjects)
                 {
-                    timeObjId = candidate.Id,
-                    flowTimeobjId = SelectedDuplicateGroup.FlowTimeObjectId,
-                    activeOnMgm = candidate.Id == selectedTimeObject.Id
-                });
-                UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                    TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                    {
+                        timeObjId = candidate.Id,
+                        flowTimeobjId = SelectedDuplicateGroup.FlowTimeObjectId,
+                        activeOnMgm = candidate.Id == selectedTimeObject.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                }
             }
-            await BackfillMissingFlowTimeObjectName(selectedTimeObject.Name);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow time object id={SelectedDuplicateGroup.FlowTimeObjectId} " +
+                    $"in management id={SelectedDuplicateGroup.ManagementId}: leading time object id={selectedTimeObject.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
+            await UpdateNameAfterDuplicateResolved();
             await RequestFlowSync([SelectedDuplicateGroup.ManagementId]);
 
             CloseDuplicateResolver();
@@ -441,6 +457,7 @@ else
                 name = EditFlowTimeObject.Name.Trim(),
                 showInRequestModule = EditFlowTimeObject.ShowInRequestModule
             });
+            Log.WriteAudit(kAuditTitle, $"Updated flow time object: {EditFlowTimeObject.Name.Trim()} (id={EditFlowTimeObject.Id}, show in request module={EditFlowTimeObject.ShowInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
             EditMode = false;
             await Refresh();
@@ -476,6 +493,7 @@ else
                     name = timeObject.Name,
                     showInRequestModule
                 });
+                Log.WriteAudit(kAuditTitle, $"Changed visibility of flow time object: {timeObject.Name} (id={timeObject.Id}, show in request module={showInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
                 ReplaceFlowTimeObjectInCatalog(updatedObject);
             }
 
@@ -512,27 +530,30 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowTimeObjectName(string? selectedName)
+    /// <summary>
+    /// Updates the name of the flow object of the resolved duplicate: a missing name is filled in, and a name taken from
+    /// the previous leading object follows the new one if this management gives the name (<see cref="FlowLeadingRename"/>).
+    /// </summary>
+    private async Task UpdateNameAfterDuplicateResolved()
     {
-        if (SelectedDuplicateGroup == null)
+        if (SelectedDuplicateGroup != null && leadingRename != null)
         {
-            return;
+            await leadingRename.AfterLeadingChangeAsync(SelectedDuplicateGroup.FlowTimeObjectId, SelectedDuplicateGroup.ManagementId);
         }
+    }
 
-        FlowTimeObject? flowTimeObject = flowTimeObjects.FirstOrDefault(item => item.Id == SelectedDuplicateGroup.FlowTimeObjectId);
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(flowTimeObject?.Name, selectedName);
-        if (string.IsNullOrWhiteSpace(resolvedName) || flowTimeObject == null)
+    /// <summary>
+    /// Shows the new name of a renamed flow object without reloading the page, also in an open "Mappings" dialog.
+    /// </summary>
+    private void ApplyFlowObjectRename(FlowRenameChange change)
+    {
+        FlowTimeObject? flowTimeObject = flowTimeObjects.FirstOrDefault(item => item.Id == change.Id);
+        if (flowTimeObject != null)
         {
-            return;
+            flowTimeObject.Name = change.NewName;
+            RebuildMappingRows();
+            StateHasChanged();
         }
-
-        FlowTimeObject updatedObject = await apiConnection.SendQueryAsync<FlowTimeObject>(FlowMutations.updateFlowTimeObject, new
-        {
-            timeobjId = flowTimeObject.Id,
-            name = resolvedName,
-            showInRequestModule = flowTimeObject.ShowInRequestModule
-        });
-        ReplaceFlowTimeObjectInCatalog(updatedObject);
     }
 
     private void ReplaceFlowTimeObjectInCatalog(FlowTimeObject updatedObject)
@@ -661,7 +682,7 @@ else
             }
             int ownerManagementId = customTimeManagements
                 .FirstOrDefault(management => management.TimeObjects.Any(timeObject => timeObject.Id == assignEntry.ObjectId))?.Id ?? assignEntry.ManagementId;
-            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row);
+            await FlowCustomObjectMappings.AssignAsync(apiConnection, FlowObjectMappingKind.TimeObject, assignEntry.ObjectId, ownerManagementId, row, userConfig.User);
             await RequestFlowSync([assignEntry.ManagementId, ownerManagementId]);
             assignEntry = null;
             await Refresh();
@@ -686,7 +707,11 @@ else
         try
         {
             FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow object {mapping.FlowObjectId} not found.");
-            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping, userConfig.User);
+            if (leadingRename != null)
+            {
+                await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
+            }
             await Refresh();
         }
         catch (Exception exception)
@@ -700,7 +725,7 @@ else
         try
         {
             FlowCustomObjectRow row = customObjectRows.First(customRow => customRow.FlowObjectId == mapping.FlowObjectId);
-            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping);
+            List<int> managementIds = await FlowCustomObjectMappings.RemoveAsync(apiConnection, FlowObjectMappingKind.TimeObject, row, mapping, userConfig.User);
             await RequestFlowSync(managementIds);
             await Refresh();
         }
@@ -745,15 +770,25 @@ else
             StateHasChanged();
 
             long targetId = await InsertCustomFlowTimeObject();
-            foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
+            Log.WriteAudit(kAuditTitle, $"Added custom flow time object: {newCustomObjectName.Trim()} (id={targetId})", userConfig.User.Name, userConfig.User.Dn);
+            List<string> mappedObjects = [];
+            try
             {
-                TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                foreach (FlowCustomObjectSelection<TimeObject> selection in selectedManagements)
                 {
-                    timeObjId = selection.Selected!.Id,
-                    flowTimeobjId = targetId,
-                    activeOnMgm = true
-                });
-                UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                    TimeObject updatedTimeObject = await apiConnection.SendQueryAsync<TimeObject>(FlowMutations.upsertFlowTimeObjectMapping, new
+                    {
+                        timeObjId = selection.Selected!.Id,
+                        flowTimeobjId = targetId,
+                        activeOnMgm = true
+                    });
+                    mappedObjects.Add($"id={selection.Selected.Id} of management id={selection.Management.Id}");
+                    UpdateCustomTimeObjectInCatalog(updatedTimeObject);
+                }
+            }
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Mapped objects to flow object id={targetId}: {(mappedObjects.Count > 0 ? string.Join(", ", mappedObjects) : "none")}", userConfig.User.Name, userConfig.User.Dn);
             }
             await RequestFlowSync(selectedManagements.Select(selection => selection.Management.Id));
 

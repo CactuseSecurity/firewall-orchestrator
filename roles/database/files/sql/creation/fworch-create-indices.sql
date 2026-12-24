@@ -26,6 +26,8 @@ CREATE INDEX IF NOT EXISTS idx_device_specific_config_node_parent ON device_spec
 CREATE UNIQUE INDEX IF NOT EXISTS idx_device_specific_config_node_single_global ON device_specific_config_node (node_type) WHERE node_type = 'global';
 CREATE INDEX IF NOT EXISTS idx_device_specific_config_value_key ON device_specific_config_value (config_key);
 Create index IF NOT EXISTS idx_rule_standard_report_page on rule (mgm_id,rulebase_id,rule_num_numeric,rule_id) WHERE access_rule = TRUE;
+-- rule positioning reads all rules of a rulebase in their order, not only the access rules
+Create index IF NOT EXISTS idx_rule_rulebase_order on rule (rulebase_id,rule_num_numeric,rule_id);
 Create index IF NOT EXISTS idx_rulebase_link_to_rulebase_id on rulebase_link (to_rulebase_id);
 -- rule_fully_visible_to_tenant looks up the gateways of a rule for every rule, rule_from and rule_to row a tenant reads
 Create index IF NOT EXISTS idx_rule_enforced_on_gateway_rule_id on rule_enforced_on_gateway (rule_id);
@@ -95,6 +97,7 @@ CREATE INDEX IF NOT EXISTS idx_modelling_nwobject_connection_connection_id ON mo
 CREATE INDEX IF NOT EXISTS idx_modelling_nwgroup_connection_connection_id ON modelling.nwgroup_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_connection_connection_id ON modelling.service_connection (connection_id);
 CREATE INDEX IF NOT EXISTS idx_modelling_service_group_connection_connection_id ON modelling.service_group_connection (connection_id);
+CREATE INDEX IF NOT EXISTS idx_modelling_connection_time_object_id ON modelling.connection (time_object_id) WHERE time_object_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_modelling_selected_connections_connection_id ON modelling.selected_connections (connection_id);
 
 Create index "IX_Relationship68" on "changelog_object" ("control_id");
@@ -200,6 +203,13 @@ Create unique index if not exists service_flow_svcgrp_id_active_only_one_per_mgm
 Create unique index if not exists time_object_flow_timeobj_id_active_only_one_per_mgm on firewall.time_object (mgm_id, flow_timeobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwobj_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwobj_id) where flow_active = true;
 Create unique index if not exists object_flow_nwgrp_id_active_only_one_per_mgm on firewall.nw_object (mgm_id, flow_nwgrp_id) where flow_active = true;
+-- Looking up the objects mapped to a flow object (flow naming, flow catalogs) starts from the flow object id;
+-- the unique indices above lead with mgm_id and only cover leading objects.
+Create index if not exists idx_object_flow_nwobj_id on firewall.nw_object (flow_nwobj_id);
+Create index if not exists idx_object_flow_nwgrp_id on firewall.nw_object (flow_nwgrp_id);
+Create index if not exists idx_service_flow_svcobj_id on firewall.nw_service (flow_svcobj_id);
+Create index if not exists idx_service_flow_svcgrp_id on firewall.nw_service (flow_svcgrp_id);
+Create index if not exists idx_time_object_flow_timeobj_id on firewall.time_object (flow_timeobj_id);
 
 -- Central change history. The table is insert heavy and read rarely, so the index set is kept
 -- minimal and the two per-object indices are partial: a workflow row has no app_id and a
@@ -260,3 +270,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_labelling_owner_network_label_active_uniqu
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_label_id ON labelling.owner_network_label (label_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_created_event ON labelling.owner_network_label (created_event_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_removed_event ON labelling.owner_network_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
+
+-- members of a gateway cluster (#5884)
+Create index IF NOT EXISTS idx_device_cluster_dev_id on device (cluster_dev_id);

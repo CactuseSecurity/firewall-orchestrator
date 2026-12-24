@@ -13,6 +13,7 @@ using FWO.Test.Helpers;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 
@@ -248,13 +249,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void WriteReportFile_UnsupportedFormat_Throws()
+        public async Task WriteReportFile_UnsupportedFormat_Throws()
         {
             MethodInfo writeReportFile = GetPrivateStaticMethod("WriteReportFile");
             TestReport report = new(ReportType.TicketChangeReport, detailedView: false);
             ReportFile reportFile = new();
 
-            Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
                 await (Task)writeReportFile.Invoke(null, [report, new List<FileFormat> { new() { Name = "xml" } }, reportFile, TimeProvider.System])!);
         }
 
@@ -309,6 +310,248 @@ namespace FWO.Test
 
             Assert.That(apiConnection.GetDevicesByManagementCalls, Is.EqualTo(0));
             Assert.That(reportParams.DeviceFilter.Managements[0].Devices[0].Selected, Is.True);
+        }
+
+        [Test]
+        public async Task AdaptDeviceFilter_ForUnusedRules_RemovesUnsupportedDevices()
+        {
+            MethodInfo adaptDeviceFilter = GetPrivateStaticMethod("AdaptDeviceFilter");
+            ReportParams reportParams = new() { ReportType = (int)ReportType.UnusedRules };
+            ReportJobApiConnection apiConnection = new();
+
+            await (Task)adaptDeviceFilter.Invoke(null, [reportParams, apiConnection])!;
+
+            Assert.That(apiConnection.GetDevicesByManagementCalls, Is.EqualTo(1));
+            Assert.That(reportParams.DeviceFilter.Managements[0].Devices.All(device => !device.Selected), Is.True);
+        }
+
+        [Test]
+        public async Task AdaptDeviceFilter_PropagatesDeviceQueryFailure()
+        {
+            MethodInfo adaptDeviceFilter = GetPrivateStaticMethod("AdaptDeviceFilter");
+            ReportParams reportParams = new() { ReportType = (int)ReportType.Rules };
+            ThrowingJobApiConnection apiConnection = new();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await (Task)adaptDeviceFilter.Invoke(null, [reportParams, apiConnection])!);
+        }
+
+        [Test]
+        public async Task InitUserEnvironment_RejectsLostModellingOwnership()
+        {
+            SetApiServerUri("http://unit-test");
+            EmptyListJobApiConnection scheduler = new();
+            AuthorizedContextReportJob job = new(scheduler);
+            ReportSchedule schedule = CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0));
+            schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
+
+            (ApiConnection? connection, UserConfig? config) = await job.Initialize(schedule);
+
+            Assert.That(connection, Is.Null);
+            Assert.That(config, Is.Null);
+            Assert.That(scheduler.Queries, Does.Contain(OwnerQueries.getOwnersForUser));
+            Assert.That(job.ContextConnections.Single().DisposeCount, Is.EqualTo(1));
+            Assert.Throws<ObjectDisposedException>(() => job.ContextConfigs.Single().GetUserLanguage());
+        }
+
+        [Test]
+        public async Task InitUserEnvironment_DisposesContextWhenOwnershipLookupCannotReachApi()
+        {
+            UnreachableJobApiConnection scheduler = new();
+            AuthorizedContextReportJob job = new(scheduler);
+            ReportSchedule schedule = CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0));
+            schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
+
+            await Assert.ThrowsAsync<HttpRequestException>(async () => await job.Initialize(schedule));
+            Assert.That(job.ContextConnections.Single().DisposeCount, Is.EqualTo(1));
+            Assert.Throws<ObjectDisposedException>(() => job.ContextConfigs.Single().GetUserLanguage());
+        }
+
+        [Test]
+        public async Task InitUserEnvironment_KeepsAdminAndWorkflowContexts()
+        {
+            SetApiServerUri("http://unit-test");
+            EmptyListJobApiConnection scheduler = new();
+            AuthorizedContextReportJob job = new(scheduler);
+            ReportSchedule schedule = CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0));
+            schedule.ScheduleOwningUser.Roles = [Roles.Admin];
+            schedule.Template.ReportParams.ReportType = (int)ReportType.Connections;
+
+            (ApiConnection? adminConnection, UserConfig? adminConfig) = await job.Initialize(schedule);
+            schedule.Template.ReportParams.ReportType = (int)ReportType.TicketReport;
+            (ApiConnection? workflowConnection, UserConfig? workflowConfig) = await job.Initialize(schedule);
+
+            Assert.That(adminConnection, Is.Not.Null);
+            Assert.That(adminConfig?.User.Roles, Does.Contain(Roles.Admin));
+            Assert.That(workflowConnection, Is.Not.Null);
+            Assert.That(workflowConfig, Is.Not.Null);
+            adminConnection?.Dispose();
+            workflowConnection?.Dispose();
+            adminConfig?.Dispose();
+            workflowConfig?.Dispose();
+            Assert.That(job.ContextConnections.All(connection => connection.DisposeCount == 1), Is.True);
+        }
+
+        private sealed class AuthorizedContextReportJob(ApiConnection scheduler)
+            : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
+        {
+            public List<TrackingJobApiConnection> ContextConnections { get; } = [];
+            public List<UserConfig> ContextConfigs { get; } = [];
+
+            public Task<(ApiConnection?, UserConfig?)> Initialize(ReportSchedule schedule) => InitUserEnvironment(schedule);
+
+            protected override Task<(ApiConnection, UserConfig)> CreateAuthorizedUserContext(ReportSchedule reportSchedule)
+            {
+                TrackingJobApiConnection connection = new();
+                UserConfig config = UserConfig.ForTextOnly(new SimulatedGlobalConfig());
+                ContextConnections.Add(connection);
+                ContextConfigs.Add(config);
+                return Task.FromResult<(ApiConnection, UserConfig)>((connection, config));
+            }
+        }
+
+        private sealed class TrackingJobApiConnection : JobTestApiConnectionBase
+        {
+            public int DisposeCount { get; private set; }
+
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions) => ReturnEmptyOrDefault<QueryResponseType>();
+
+            protected override void DisposeResources(bool disposing)
+            {
+                DisposeCount++;
+                base.DisposeResources(disposing);
+            }
+        }
+
+        [Test]
+        public async Task CreateAuthorizedUserContext_LoadsUserConfigurationFromReporterApi()
+        {
+            using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(RespondToConfigQuery);
+            SetApiServerUri(server.BaseUrl);
+            object configData = typeof(FWO.Config.File.ConfigFile)
+                .GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            configData.GetType().GetProperty("ProductVersionSetting")!.SetValue(configData, "test-version");
+            AuthorizedContextWithJwtReportJob job = new(new ReportJobApiConnection());
+
+            (ApiConnection connection, UserConfig config) = await job.CreateContext(
+                CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0)));
+            try
+            {
+                Assert.That(connection, Is.InstanceOf<GraphQlApiConnection>());
+                Assert.That(config.User.DbId, Is.EqualTo(42));
+                Assert.That(config.GlobalConfig?.ProductVersion, Is.EqualTo("test-version"));
+                Assert.That(server.Requests, Has.Count.GreaterThanOrEqualTo(4));
+            }
+            finally
+            {
+                config.Dispose();
+                connection.Dispose();
+            }
+        }
+
+        [Test]
+        public async Task CreateAuthorizedUserContext_DisposesContextWhenUserIsMissing()
+        {
+            using AuthorizationCaptureServer server = AuthorizationCaptureServer.ForBody(RespondWithoutUser);
+            SetApiServerUri(server.BaseUrl);
+            SetProductVersion("test-version");
+            AuthorizedContextWithJwtReportJob job = new(new ReportJobApiConnection());
+
+            await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+                await job.CreateContext(CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0))));
+        }
+
+        private static void SetProductVersion(string productVersion)
+        {
+            object configData = typeof(FWO.Config.File.ConfigFile)
+                .GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            configData.GetType().GetProperty("ProductVersionSetting", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(configData, productVersion);
+        }
+
+        private static (HttpStatusCode StatusCode, string Content) RespondToConfigQuery(string body)
+        {
+            if (body.Contains("getLanguages", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"language":[]}}""");
+            if (body.Contains("getConfigItemsByUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"config":[]}}""");
+            if (body.Contains("getOwnUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"uiuser":[{"uiuser_id":42,"uiuser_username":"report-user","uiuser_language":"English"}]}}""");
+            if (body.Contains("getCustomTextsPerLanguage", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"customtxt":[]}}""");
+            return (HttpStatusCode.BadRequest, """{"errors":[{"message":"Unexpected query"}]}""");
+        }
+
+        private static (HttpStatusCode StatusCode, string Content) RespondWithoutUser(string body)
+        {
+            if (body.Contains("getLanguages", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"language":[]}}""");
+            if (body.Contains("getConfigItemsByUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"config":[]}}""");
+            if (body.Contains("getOwnUser", StringComparison.Ordinal))
+                return (HttpStatusCode.OK, """{"data":{"uiuser":[]}}""");
+            return (HttpStatusCode.BadRequest, """{"errors":[{"message":"Unexpected query"}]}""");
+        }
+
+        private sealed class AuthorizedContextWithJwtReportJob(ApiConnection scheduler)
+            : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
+        {
+            public Task<(ApiConnection, UserConfig)> CreateContext(ReportSchedule schedule) => CreateAuthorizedUserContext(schedule);
+
+            protected override Task<string> AuthorizeScheduleOwner(ReportSchedule reportSchedule) => Task.FromResult("test-jwt");
+        }
+
+        private sealed class UnreachableJobApiConnection : JobTestApiConnectionBase
+        {
+            protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables,
+                string? operationName, FWO.Api.Client.QueryChunkingOptions? chunkingOptions)
+            {
+                throw new HttpRequestException("Simulated API outage.");
+            }
+        }
+
+        [Test]
+        public async Task GenerateReport_ReturnsWhenOwnerContextIsUnavailable()
+        {
+            SetApiServerUri("http://unit-test");
+            ReportJobApiConnection scheduler = new();
+            MissingContextReportJob job = new(scheduler);
+            MethodInfo generateReport = GetPrivateInstanceMethod("GenerateReport");
+
+            await (Task)generateReport.Invoke(job,
+                [CreateDailyTicketReportSchedule(new DateTime(2026, 4, 21, 10, 0, 0)), new DateTime(2026, 4, 21, 10, 0, 0), CancellationToken.None])!;
+
+            Assert.That(job.InitCalls, Is.EqualTo(1));
+            Assert.That(scheduler.Queries, Is.Empty);
+        }
+
+        private sealed class MissingContextReportJob(ApiConnection scheduler)
+            : ReportJob(scheduler, new JwtWriter(new RsaSecurityKey(RSA.Create())))
+        {
+            public int InitCalls { get; private set; }
+
+            protected override Task<(ApiConnection?, UserConfig?)> InitUserEnvironment(ReportSchedule reportSchedule)
+            {
+                InitCalls++;
+                return Task.FromResult<(ApiConnection?, UserConfig?)>((null, null));
+            }
+        }
+
+        [TestCase(SchedulerInterval.Months)]
+        [TestCase(SchedulerInterval.Years)]
+        public async Task ProcessScheduledReport_AdvancesCalendarIntervals(SchedulerInterval interval)
+        {
+            ReportJob job = CreateReportJob();
+            MethodInfo process = GetPrivateInstanceMethod("ProcessScheduledReport");
+            DateTime original = new(2024, 1, 1, 10, 0, 0);
+            ReportSchedule schedule = CreateDailyTicketReportSchedule(original);
+            schedule.RepeatInterval = interval;
+
+            await (Task)process.Invoke(job,
+                [schedule, new DateTimeOffset(2026, 4, 21, 10, 0, 0, TimeSpan.Zero), CancellationToken.None])!;
+
+            Assert.That(schedule.StartTime, Is.GreaterThan(original));
         }
 
         [Test]
@@ -381,7 +624,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Execute_TimeoutWithoutRequestedCancellation_IsReportedAsJobFailure()
+        public async Task Execute_TimeoutWithoutRequestedCancellation_IsReportedAsJobFailure()
         {
             ReportJobApiConnection apiConnection = new()
             {
@@ -389,12 +632,12 @@ namespace FWO.Test
             };
             ReportJob reportJob = CreateReportJob(apiConnection);
 
-            Assert.ThrowsAsync<TaskCanceledException>(async () => await reportJob.Execute(null!));
+            await Assert.ThrowsAsync<TaskCanceledException>(async () => await reportJob.Execute(null!));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
         [Test]
-        public void Execute_OperationCanceledWithoutRequestedCancellation_IsReportedAsJobFailure()
+        public async Task Execute_OperationCanceledWithoutRequestedCancellation_IsReportedAsJobFailure()
         {
             ReportJobApiConnection apiConnection = new()
             {
@@ -402,7 +645,7 @@ namespace FWO.Test
             };
             ReportJob reportJob = CreateReportJob(apiConnection);
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await reportJob.Execute(null!));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await reportJob.Execute(null!));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
@@ -417,7 +660,7 @@ namespace FWO.Test
             using CancellationTokenSource cancellationTokenSource = new();
             await cancellationTokenSource.CancelAsync();
 
-            Assert.DoesNotThrowAsync(async () => await reportJob.Execute(null!, cancellationTokenSource.Token));
+            await Assert.DoesNotThrowAsync(async () => await reportJob.Execute(null!, cancellationTokenSource.Token));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(1));
         }
 
@@ -927,7 +1170,7 @@ namespace FWO.Test
                 Name = "scheduled-report"
             };
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await (Task)saveReportToArchive.Invoke(null, [reportFile, "description", apiConnection])!);
         }
 

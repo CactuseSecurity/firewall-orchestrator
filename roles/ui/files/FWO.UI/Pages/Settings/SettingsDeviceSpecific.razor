@@ -9,6 +9,8 @@
 @inject UserConfig userConfig
 @inject GlobalConfig globalConfig
 @inject IJSRuntime JsRuntime
+@inject DomEventService eventService
+@implements IDisposable
 
 <div class="input-group">
     <h3>@(userConfig.GetText("dss_settings"))</h3>
@@ -45,25 +47,9 @@ else
 {
     <div class="row">
         <div class="col-sm-3 border-end">
-            @{
-                DeviceSpecificTreeFilterResult treeFilter = DeviceSpecificTreeFilter.Apply(root, treeSearchTerm, NodeName);
-            }
-            <div class="py-2">
-                <input id="dssTreeSearch" type="search" class="form-control form-control-sm" placeholder="@userConfig.GetText("search")"
-                       aria-label="@userConfig.GetText("search")" @bind="treeSearchTerm" @bind:event="oninput" />
-            </div>
-            <div class="px-2 small" role="status" aria-live="polite">
-                @if (!treeFilter.HasMatches)
-                {
-                    <span>@(userConfig.GetText("no_search_results"))</span>
-                }
-            </div>
-            @if (treeFilter.HasMatches)
-            {
-                <ul class="navbar-nav flex-column mb-3">
-                    @RenderTreeNode(root, treeFilter)
-                </ul>
-            }
+            <ul class="navbar-nav flex-column mb-3">
+                @RenderTreeNode(root)
+            </ul>
             <div class="text-muted small">
                 @(userConfig.GetText("dss_hierarchy_hint"))
             </div>
@@ -96,33 +82,48 @@ else
                     }
                 </div>
 
+                DeviceSpecificFieldFilterResult fieldFilter = DeviceSpecificFieldFilter.Apply(form.Fields.Select(state => state.Field),
+                    fieldSearchTerm, FieldLabel, SectionTitle);
+                <div class="dss-field-search py-2" style="@($"top: {navbarHeight}px;")">
+                    <div class="d-flex align-items-center gap-2">
+                        <input id="dssFieldSearch" type="search" class="form-control form-control-sm flex-grow-1" placeholder="@userConfig.GetText("search")"
+                               aria-label="@userConfig.GetText("search")" @bind="fieldSearchTerm" @bind:event="oninput" />
+                        <ExecutionModeAuthorizeView Roles="@Roles.Admin">
+                            <Authorized>
+                                <button type="button" class="btn btn-sm btn-primary text-nowrap" disabled="@(!form.HasChanges || saving)" @onclick="Save">
+                                    @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
+                                </button>
+                            </Authorized>
+                            <NotAuthorized>
+                                <button type="button" class="btn btn-sm btn-primary text-nowrap" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                            </NotAuthorized>
+                        </ExecutionModeAuthorizeView>
+                        <button type="button" class="btn btn-sm btn-secondary text-nowrap" disabled="@(!form.HasChanges || saving)" @onclick="form.Reset">
+                            @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))
+                        </button>
+                    </div>
+                    <div class="small" role="status" aria-live="polite">
+                        @if (!fieldFilter.HasMatches)
+                        {
+                            <span>@(userConfig.GetText("no_search_results"))</span>
+                        }
+                    </div>
+                </div>
+
                 <form onsubmit="return false">
-                    @foreach (DeviceSpecificFieldState state in form.Fields.Where(state => state.Field.Section == DeviceSpecificFieldSection.General))
+                    @foreach (DeviceSpecificFieldState state in form.Fields.Where(state => state.Field.Section == DeviceSpecificFieldSection.General && fieldFilter.IsVisible(state.Field)))
                     {
                         @RenderField(state, form)
                     }
-                    @RenderSection(form, DeviceSpecificFieldSection.ExternalRequests, "dss_request_section", "dss_request_section_intro")
-                    @RenderSection(form, DeviceSpecificFieldSection.FirewallWrite, "dss_fw_write_section", "dss_fw_write_section_intro")
-                    @RenderSection(form, DeviceSpecificFieldSection.SecureChange, "dss_sc_template_section", "dss_sc_template_section_intro")
+                    @RenderSection(form, fieldFilter, DeviceSpecificFieldSection.ExternalRequests, "dss_request_section_intro")
+                    @RenderSection(form, fieldFilter, DeviceSpecificFieldSection.FirewallWrite, "dss_fw_write_section_intro")
+                    @RenderSection(form, fieldFilter, DeviceSpecificFieldSection.SecureChange, "dss_sc_template_section_intro")
                 </form>
 
                 @if (form.HasChanges)
                 {
                     <div class="alert alert-warning small">@(userConfig.GetText("dss_unsaved_hint"))</div>
                 }
-                <ExecutionModeAuthorizeView Roles="@Roles.Admin">
-                    <Authorized>
-                        <button type="button" class="btn btn-sm btn-primary" disabled="@(!form.HasChanges || saving)" @onclick="Save">
-                            @(DisplayService.DisplayButton(userConfig, "save", Icons.Save))
-                        </button>
-                    </Authorized>
-                    <NotAuthorized>
-                        <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
-                    </NotAuthorized>
-                </ExecutionModeAuthorizeView>
-                <button type="button" class="btn btn-sm btn-secondary" disabled="@(!form.HasChanges || saving)" @onclick="form.Reset">
-                    @(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))
-                </button>
             }
             else
             {
@@ -141,7 +142,8 @@ else
     private DeviceSpecificNode? root;
     private DeviceSpecificLevelForm? form;
     private readonly HashSet<string> expandedNodeIds = [];
-    private string treeSearchTerm = "";
+    private string fieldSearchTerm = "";
+    private int navbarHeight;
     private string? pendingHighlightFieldId;
     private bool saving;
     private AutoPlanSettingsCheckResult? autoPlanCheck;
@@ -156,6 +158,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        eventService.OnNavbarHeightChanged += OnNavbarHeightChanged;
         try
         {
             service = new DeviceSpecificSettingsService(new DeviceSpecificSettingsManager(apiConnection));
@@ -169,6 +172,19 @@ else
         {
             DisplayMessageInUi(exception, userConfig.GetText("dss_settings"), userConfig.GetText("E5301"), true);
         }
+    }
+
+    /// <summary>Keeps the sticky field search below the navigation bar, whose height depends on the window width.</summary>
+    private void OnNavbarHeightChanged(int height)
+    {
+        navbarHeight = height;
+        InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Stops following the height of the navigation bar.</summary>
+    public void Dispose()
+    {
+        eventService.OnNavbarHeightChanged -= OnNavbarHeightChanged;
     }
 
     /// <summary>
@@ -202,21 +218,34 @@ else
 
     private static string FieldRowId(DeviceSpecificFieldDefinition field) => $"dss-field-{field.Id}";
 
-    /// <summary>A collapsible section of the selected level's fields, opened while one of them has unsaved changes.</summary>
-    private RenderFragment RenderSection(DeviceSpecificLevelForm levelForm, DeviceSpecificFieldSection section, string titleKey, string introKey) =>
+    /// <summary>
+    /// A collapsible section of the selected level's fields that pass the field filter. It is opened while one of its
+    /// fields has unsaved changes or matches the search term.
+    /// </summary>
+    private RenderFragment RenderSection(DeviceSpecificLevelForm levelForm, DeviceSpecificFieldFilterResult fieldFilter,
+        DeviceSpecificFieldSection section, string introKey) =>
         @<div>
-            @if (levelForm.Fields.Any(state => state.Field.Section == section))
+            @if (levelForm.Fields.Any(state => state.Field.Section == section && fieldFilter.IsVisible(state.Field)))
             {
-                <details class="mt-4" open="@levelForm.Fields.Any(state => state.Field.Section == section && state.IsChanged)">
-                    <summary class="h5">@(userConfig.GetText(titleKey))</summary>
+                <details class="mt-4" open="@(fieldFilter.OpensSection(section) || levelForm.Fields.Any(state => state.Field.Section == section && state.IsChanged))">
+                    <summary class="h5">@SectionTitle(section)</summary>
                     <div class="text-muted small mb-3">@(userConfig.GetText(introKey))</div>
-                    @foreach (DeviceSpecificFieldState state in levelForm.Fields.Where(state => state.Field.Section == section))
+                    @foreach (DeviceSpecificFieldState state in levelForm.Fields.Where(state => state.Field.Section == section && fieldFilter.IsVisible(state.Field)))
                     {
                         @RenderField(state, levelForm)
                     }
                 </details>
             }
         </div>;
+
+    /// <summary>Title of a section of the settings page; empty for the general fields, which have no heading.</summary>
+    private string SectionTitle(DeviceSpecificFieldSection section) => section switch
+    {
+        DeviceSpecificFieldSection.ExternalRequests => userConfig.GetText("dss_request_section"),
+        DeviceSpecificFieldSection.FirewallWrite => userConfig.GetText("dss_fw_write_section"),
+        DeviceSpecificFieldSection.SecureChange => userConfig.GetText("dss_sc_template_section"),
+        _ => ""
+    };
 
     /// <summary>Renders the editor block of one field of the selected level.</summary>
     private RenderFragment RenderField(DeviceSpecificFieldState state, DeviceSpecificLevelForm levelForm) =>
@@ -349,19 +378,19 @@ else
     /// <summary>Whether the local value of the field can be edited now: admin, not saving, and overridden at this level.</summary>
     private bool CanChangeLocalValue(DeviceSpecificFieldState state) => !saving && CanEdit && state.IsLocal;
 
-    /// <summary>Renders a node of the tree and, while it is open, its children that pass the tree filter.</summary>
-    private RenderFragment RenderTreeNode(DeviceSpecificNode node, DeviceSpecificTreeFilterResult treeFilter) =>
+    /// <summary>Renders a node of the tree and, while it is open, its children.</summary>
+    private RenderFragment RenderTreeNode(DeviceSpecificNode node) =>
         @<li class="nav-item @(node.Parent == null ? "" : "ms-2")">
             <button type="button" class="btn btn-sm w-100 text-start mb-1 @(form?.Node == node ? "btn-primary" : "btn-light")"
                     disabled="@(saving || (form?.HasChanges == true && form.Node != node))" @onclick="() => SelectNode(node)">
                 <span class="@NodeIcon(node.Level)"></span> @NodeName(node)
             </button>
-            @if (node.Children.Count > 0 && (node.Parent == null || expandedNodeIds.Contains(node.Id) || treeFilter.OpensNode(node)))
+            @if (node.Children.Count > 0 && (node.Parent == null || expandedNodeIds.Contains(node.Id)))
             {
                 <ul class="list-unstyled">
-                    @foreach (DeviceSpecificNode child in node.Children.Where(treeFilter.IsVisible))
+                    @foreach (DeviceSpecificNode child in node.Children)
                     {
-                        @RenderTreeNode(child, treeFilter)
+                        @RenderTreeNode(child)
                     }
                 </ul>
             }
@@ -478,7 +507,7 @@ else
         saving = true;
         try
         {
-            await service.SaveAsync(formToSave);
+            await service.SaveAsync(formToSave, userConfig.User);
             form = await service.LoadFormAsync(nodeToReload);
             await RefreshAutoPlanCheck();
         }

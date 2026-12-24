@@ -39,12 +39,6 @@
     <PopUp Title="@userConfig.GetText("edit_zone_title")" Show="editMode" Size=PopupSize.XLarge OnClose="() => editMode = false">
         <Body>
             <form>
-                @if (!string.IsNullOrWhiteSpace(AutoCalculatedZoneCommunicationsWarning))
-                {
-                    <div class="alert alert-warning" role="alert">
-                        @AutoCalculatedZoneCommunicationsWarning
-                    </div>
-                }
                 <div class="row mb-3">
                     <div class="col-3">
                         <label for="id" class="form-label">@(userConfig.GetText("id"))</label>
@@ -204,8 +198,7 @@
     </PopUp>
 
     <ConfirmDelete @bind-Display="deleteMode" PerformAction="ExecuteNetworkZoneDeletion" Title="@userConfig.GetText("delete_zone_title")"
-        AllowedRoles="@($"{Roles.Admin}")" DeleteMessage="@(userConfig.GetText("delete_zone_text").Replace("%", $"\"{networkZoneInEdit.Name}\""))"
-        WarningMessage="@AutoCalculatedZoneCommunicationsWarning" />
+        AllowedRoles="@($"{Roles.Admin}")" DeleteMessage="@(userConfig.GetText("delete_zone_text").Replace("%", $"\"{networkZoneInEdit.Name}\""))" />
 }
 
 @code
@@ -239,14 +232,6 @@
         SelectedMatrix.Id > 0
         && userConfig.GlobalConfig?.AutoCalculateInternetZone == true
         && !networkZoneService.NetworkZones.Any(zone => zone.IsAutoCalculatedInternetZone);
-
-    private string AutoCalculatedZoneCommunicationsWarning =>
-        userConfig.GlobalConfig?.AutoCalculateInternetZone == true
-        && networkZoneInEdit?.IsAutoCalculatedInternetZone != true
-        && networkZoneInEdit?.IsAutoCalculatedUndefinedInternalZone != true
-        && (deleteMode || AddressCoverageChanged())
-            ? userConfig.GetText("auto_calculated_zone_communications_warning")
-            : "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -289,6 +274,7 @@
         try
         {
             await NetworkZoneService.AddAutoCalculatedInternetZone(SelectedMatrix.Id, apiConnection, globalConfig);
+            WriteZoneAudit("Added the auto-calculated Internet zone");
             await ConfigChanged();
             DisplayMessageInUi(null, userConfig.GetText("add_auto_calculated_internet_zone"), userConfig.GetText("U0011"), false);
         }
@@ -409,11 +395,20 @@
         }
     }
 
+    /// <summary>
+    /// Writes a stored zone change of the selected matrix to the audit log.
+    /// </summary>
+    private void WriteZoneAudit(string change)
+    {
+        Log.WriteAudit("Compliance Matrix Settings", $"{change} in matrix {SelectedMatrix.Name} (id={SelectedMatrix.Id})", userConfig.User.Name, userConfig.User.Dn);
+    }
+
     private async Task ExecuteNetworkZoneAddition()
     {
         if(networkZoneInEdit != null)
         {
             await NetworkZoneService.AddZone(networkZoneInEdit, addDel, apiConnection);
+            WriteZoneAudit($"Added zone {networkZoneInEdit.Name} ({NetworkZoneService.DescribeChanges(addDel)})");
             DisplayMessageInUi(null, userConfig.GetText("U0010"), userConfig.GetText("U0011"), false);
         }
     }
@@ -423,6 +418,7 @@
         if(networkZoneInEdit != null)
         {
             await NetworkZoneService.UpdateZone(networkZoneInEdit, addDel, apiConnection);
+            WriteZoneAudit($"Updated zone {NetworkZoneService.DisplayZone(networkZoneInEdit)} ({NetworkZoneService.DescribeChanges(addDel)})");
             DisplayMessageInUi(null, userConfig.GetText("U0012"), userConfig.GetText("U0013"), false);
         }
     }
@@ -436,6 +432,7 @@
             try
             {
                 await NetworkZoneService.RemoveZone(networkZoneInEdit, apiConnection);
+                WriteZoneAudit($"Removed zone {NetworkZoneService.DisplayZone(networkZoneInEdit)}");
                 zoneDeleted = true;
                 if (!IsAutoCalculatedSpecialZone(networkZoneInEdit))
                 {
@@ -470,7 +467,7 @@
     private async Task RefreshSpecialZones()
     {
         GlobalConfig? globalConfig = userConfig.GlobalConfig;
-        if (globalConfig?.AutoCalculateInternetZone == true)
+        if (globalConfig is not null)
         {
             await NetworkZoneService.UpdateSpecialZones(SelectedMatrix.Id, apiConnection, globalConfig);
         }

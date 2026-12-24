@@ -36,9 +36,11 @@ namespace FWO.Middleware.Server.Controllers
         {
             try
             {
-                GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true);
+                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
                 ZoneMatrixDataImport matrixDataImport = new(apiConnection, globalConfig);
-                return await matrixDataImport.Run(parameters.FileName, parameters.Data, parameters.UserName, parameters.UserDn);
+                // the audit log names the caller of the JWT, not the user named in the request body
+                AuditActor caller = AuditActor.FromClaims(User);
+                return await matrixDataImport.Run(parameters.FileName, parameters.Data, caller.Name, caller.Dn);
             }
             catch (Exception exception)
             {
@@ -83,7 +85,7 @@ namespace FWO.Middleware.Server.Controllers
                 using ApiConnection apiConnectionUserContext = new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
                 apiConnectionUserContext.SetBestRoleForReport(User, ReportType.ComplianceReport);
 
-                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt);
+                using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(jwt, exitOnFailure: false);
                 using UserConfig userConfig = await UserConfig.ConstructAsync(globalConfig, apiConnectionUserContext, targetUser.DbId);
 
                 return await GenerateReport(parameters.ManagementIds, apiConnectionUserContext, userConfig, HttpContext?.RequestAborted ?? CancellationToken.None);

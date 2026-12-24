@@ -211,6 +211,9 @@
                 @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
             </button>
         </SettingsRow>
+        <SettingsRow LabelKey="reqTicketPrefix" TooltipKey="H5546b" LabelFor="txt_ticket_prefix">
+            <input id="txt_ticket_prefix" type="text" maxlength="@TicketIdFormat.kMaxPrefixLength" class="form-control form-control-sm settings-input-sm" @bind="configData!.ReqTicketPrefix" />
+        </SettingsRow>
         <SettingsRow LabelKey="reqPreWorkflowTicketReferenceLabel" TooltipKey="H5546a" LabelFor="txt_pre_workflow_ticket_reference_label">
             <input id="txt_pre_workflow_ticket_reference_label" type="text" class="form-control form-control-sm settings-input-md" @bind="configData!.ReqPreWorkflowTicketReferenceLabel" />
         </SettingsRow>
@@ -558,6 +561,12 @@ else
         {
             if (configData != null)
             {
+                if (!TicketIdFormat.IsValidPrefix(configData.ReqTicketPrefix))
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("E5509"), true);
+                    return;
+                }
+                configData.ReqTicketPrefix = configData.ReqTicketPrefix.Trim();
                 ValidateApiTicketInitialStateSelection();
                 configData.ReqApiTicketInitialStateId = selectedApiTicketInitialStateId ?? -1;
                 availableTaskTypes = [];
@@ -573,7 +582,7 @@ else
                 configData.ReqTicketFieldVisibility = ticketFieldVisibilityConfig.ToConfigValue();
                 configData.ReqPreWorkflowTicketReferenceLabel = configData.ReqPreWorkflowTicketReferenceLabel.Trim();
                 configData.ExternalRequestStartAt = extReqStartDate.Date.Add(extReqStartTime.TimeOfDay);
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else
@@ -631,7 +640,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqAllowedChangesByApprover = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqAllowedChangesByApprover = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
@@ -652,7 +661,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqFlowIntegration = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqFlowIntegration = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
@@ -673,7 +682,7 @@ else
 
             ConfigData singleValueConfig = await globalConfig.GetEditableConfig();
             singleValueConfig.ReqTimeObjectOriginSuffixes = configValue;
-            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection);
+            await globalConfig.WriteToDatabase(singleValueConfig, apiConnection, actingUser: userConfig.User);
             configData.ReqTimeObjectOriginSuffixes = configValue;
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }

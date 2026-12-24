@@ -9,11 +9,14 @@ from socket import gethostname
 from fw_modules.azure2022ff.fwcommon import Azure2022ffCommon
 from fw_modules.checkpointR8x.fwcommon import CheckpointR8xCommon
 from fw_modules.ciscoasa9.fwcommon import CiscoAsa9Common
+from fw_modules.ciscofirepowerdomain7ff.fwcommon import CiscoFirepowerDomain7ffCommon
 from fw_modules.fortiadom5ff.fwcommon import FortiAdom5ffCommon
 from fw_modules.fortiosmanagementREST.fwcommon import FortiosManagementRESTCommon
 from fw_modules.generic.fwcommon import GenericFirewallCommon
 from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRESTCommon
+from fw_modules.nsx4ff.fwcommon import Nsx4ffCommon
 from fw_modules.opnsense25ff.fwcommon import OPNsense25common
+from fw_modules.paloaltomanagement2023ff.fwcommon import PaloAltoManagement2023ffCommon
 from fwo_const import IMPORTER_BASE_DIR
 from fwo_log import FWOLogger
 from model_controllers.fwconfig_import_rollback import FwConfigImportRollback
@@ -200,8 +203,9 @@ def _import_management(
         # get config
         config_changed_since_last_import, config_normalized = get_config_top_level(import_state, file, gateways)
 
-        # write normalized config to file
-        config_normalized.store_full_normalized_config_to_file(import_state.state)
+        # write normalized config to file; a run without changes fetched no config, the last dump is kept
+        if config_changed_since_last_import or import_state.state.force_import:
+            config_normalized.store_full_normalized_config_to_file(import_state.state)
         FWOLogger.debug(
             "import_management - getting config total duration "
             + str(int(time.time()) - import_state.state.start_time)
@@ -217,6 +221,18 @@ def _import_management(
 
 # importer modules that only read a config file or URI and cannot fetch the config from the device themselves
 CONFIG_FILE_ONLY_MODULES: frozenset[str] = frozenset({"genericfirewallmanagement1.0"})
+PALO_ALTO_PACKAGE_NAME = "paloaltomanagement2023ff"
+NSX_PACKAGE_NAME = "nsx4ff"
+CISCO_FIREPOWER_PACKAGE_NAME = "ciscofirepowerdomain7ff"
+# device types (name, version) served by one package: the managers and sub-managers of a vendor
+SHARED_PACKAGE_DEVICE_TYPES: dict[tuple[str, str], str] = {
+    ("Palo Alto Firewall", "2023ff"): PALO_ALTO_PACKAGE_NAME,
+    ("Palo Alto Panorama", "2023ff"): PALO_ALTO_PACKAGE_NAME,
+    ("Palo Alto Management", "2023ff"): PALO_ALTO_PACKAGE_NAME,
+    ("NSX", "REST"): NSX_PACKAGE_NAME,
+    ("Cisco Firepower Management Center", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
+    ("Cisco Firepower Domain", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
+}
 
 
 def is_importable(import_state: ImportStateController, file: str | None) -> bool:
@@ -336,6 +352,9 @@ def get_importer_module_factories() -> dict[str, Callable[[], FwCommon]]:
         "genericfirewallmanagement1.0": GenericFirewallCommon,
         "azure2022ff": Azure2022ffCommon,
         "guardicoremanagementREST": GuardicoreManagementRESTCommon,
+        PALO_ALTO_PACKAGE_NAME: PaloAltoManagement2023ffCommon,
+        NSX_PACKAGE_NAME: Nsx4ffCommon,
+        CISCO_FIREPOWER_PACKAGE_NAME: CiscoFirepowerDomain7ffCommon,
     }
 
 
@@ -388,7 +407,9 @@ def get_config_from_api(
     if config_in.native_config is None:
         raise FwoImporterError("import_management: get_config returned no config")
 
-    write_native_config_to_file(import_state.state, config_in.native_config)
+    # a run without changes fetched no config, the dump of the last fetched config is kept
+    if config_changed_since_last_import or import_state.state.force_import:
+        write_native_config_to_file(import_state.state, config_in.native_config)
 
     FWOLogger.debug(
         "import_management: get_config completed (including normalization), duration: "
@@ -400,7 +421,12 @@ def get_config_from_api(
 
 
 # transform device name and type to correct package name
-def get_module_package_name(import_state: ImportState):
+def get_module_package_name(import_state: ImportState) -> str:
+    shared_package_name = SHARED_PACKAGE_DEVICE_TYPES.get(
+        (import_state.mgm_details.device_type_name, import_state.mgm_details.device_type_version)
+    )
+    if shared_package_name is not None:
+        return shared_package_name
     if import_state.mgm_details.device_type_name.lower().replace(" ", "") == "checkpoint":
         pkg_name = import_state.mgm_details.device_type_name.lower().replace(
             " ", ""

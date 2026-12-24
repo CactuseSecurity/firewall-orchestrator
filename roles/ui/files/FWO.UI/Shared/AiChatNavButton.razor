@@ -6,7 +6,7 @@
 
 <button type="button" class="nav-link ai-chat-toggle @(chatSession.IsOpen ? "active" : "")" aria-pressed="@(chatSession.IsOpen ? "true" : "false")"
         @onclick="chatSession.Toggle">
-    <span class="@Icons.AiCheck"></span> @(userConfig.GetText(AiChatDisplay.kChatTextKey))
+    <BeoLogo CssClass="beo-logo-on-nav" /> @(userConfig.GetText(AiChatDisplay.kAssistantNameTextKey))
     @if (chatSession.WaitsForApproval)
     {
         <span class="badge rounded-pill bg-warning ms-1 ai-chat-badge ai-chat-badge-approval" data-toggle="tooltip"

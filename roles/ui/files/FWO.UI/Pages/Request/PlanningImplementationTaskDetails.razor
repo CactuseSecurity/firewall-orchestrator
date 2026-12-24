@@ -9,11 +9,12 @@
 
 @if (ImplementationTasks.Count > 0)
 {
-    @foreach (WfImplTask implementationTask in ImplementationTasks.OrderBy(task => task.Id))
+    @foreach (WfImplTask implementationTask in ImplementationTasks.OrderBy(task => task.Id).ThenBy(task => task.TaskNumber))
     {
         string timeRestriction = TimeRestriction(implementationTask);
         <div>
-            <Collapse @key="implementationTask.Id" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-body" Class="mb-1"
+            @* new tasks have no id yet, so their task number tells them apart *@
+            <Collapse @key="(implementationTask.Id, implementationTask.TaskNumber)" StartToggled="@(!IsInitiallyExpanded)" Style="secondary" HeaderClass="bg-secondary-subtle text-body" Class="mb-1"
                       UseHtmlTitle="true" TitleWithHtml="@ImplementationTaskHeader(implementationTask)">
                 <div class="card-body">
                     @if (IsRuleImplementationTask(implementationTask))
@@ -78,7 +79,7 @@
                     {
                         <div class="form-group row">
                             @ReadOnlyValue(userConfig.GetText("rule_position"),
-                                RulePositionDisplayHelper.Format(implementationTask.RulePosition, userConfig), "col-12")
+                                RulePositionDisplayHelper.FormatForTask(implementationTask, userConfig), "col-12")
                         </div>
                         <div class="form-group row mt-2">
                             @ImplementationElementValue(userConfig.GetText("source"), implementationTask, ElemFieldType.source)
@@ -158,6 +159,10 @@
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
     private PlanningImplTaskEditor? editor;
+    // the management scope of the gateway selection, fixed when the gateways of the new tasks are first selected and
+    // renewed when the planner changes the management of a new task
+    private bool newTaskManagementFixed;
+    private int? newTaskManagementId;
     private List<IpProtocol> ipProtocols = [];
     private const int kMaxDisplayedElements = PlanningImplTaskDisplayLogic.kMaxDisplayedElements;
     private PlanningImplTaskDisplayLogic? implLogic;
@@ -184,8 +189,18 @@
         DisplayLogic = () => ImplLogic,
         CanEdit = (implementationTask, _) => CanEditImplementationTask(implementationTask),
         Save = SaveImplementationTask,
-        Refresh = () => InvokeAsync(StateHasChanged)
+        Refresh = () => InvokeAsync(StateHasChanged),
+        NewTaskDeviceIds = () => [.. ImplementationTasks.Select(task => task.DeviceId).OfType<int>()],
+        SaveNewTaskDevices = SelectsSeveralGateways ? ReplaceNewTasksByDevices : null,
+        NewTaskManagementId = NewTaskManagementId,
+        ManagementChanged = RefreshNewTaskManagement
     });
+
+    /// <summary>
+    /// Whether the gateway editor selects several gateways, one new task per gateway: when new implementation tasks of an
+    /// access task are created. Rule changes and deletions stay on the gateway of their rule.
+    /// </summary>
+    private bool SelectsSeveralGateways => CreationMode && RequestTask.TaskType == WfTaskType.access.ToString();
     private bool IsInitiallyExpanded => CreationMode || RequestTask.TaskType == WfTaskType.access.ToString();
 
     /// <summary>Drops the display logic and the field visibility, which are recreated from the new parameters on first use.</summary>
@@ -348,6 +363,51 @@
         builder.CloseElement();
     }
 
+    /// <summary>
+    /// The management the gateways of the new tasks are restricted to: the one set on the new task or its request task
+    /// when the gateways were first selected, or as changed by the planner since; null for gateways of any management.
+    /// </summary>
+    private int? NewTaskManagementId()
+    {
+        return newTaskManagementFixed ? newTaskManagementId : WfHandler.ActImplTask.ManagementId ?? RequestTask.ManagementId;
+    }
+
+    /// <summary>
+    /// Renews the management the gateways of the new tasks are restricted to, after the planner changed or cleared the
+    /// management of a new task: the chosen one, or that of the request task. If another new task has a gateway outside
+    /// of it, gateways of any management stay selectable, so that selecting again does not drop that task.
+    /// </summary>
+    private void RefreshNewTaskManagement()
+    {
+        if (!CreationMode)
+        {
+            return;
+        }
+        int? managementId = WfHandler.ActImplTask.ManagementId ?? RequestTask.ManagementId;
+        bool otherManagementsUsed = ImplementationTasks
+            .Select(task => ImplLogic.FindDevice(task.DeviceId)?.Management?.Id)
+            .Any(deviceManagementId => deviceManagementId.HasValue && deviceManagementId != managementId);
+        newTaskManagementId = otherManagementsUsed ? null : managementId;
+        newTaskManagementFixed = true;
+    }
+
+    /// <summary>
+    /// Replaces the new tasks by one new task per selected gateway, keeping the tasks already drafted for a gateway;
+    /// they are saved by the creation view. Without a fixed management each task gets the management of its gateway.
+    /// </summary>
+    /// <param name="devices">The selected gateways.</param>
+    private async Task ReplaceNewTasksByDevices(List<Device> devices)
+    {
+        newTaskManagementId = NewTaskManagementId();
+        newTaskManagementFixed = true;
+        List<WfImplTask> newTasks = PlanningImplTaskDisplayLogic.NewTasksForDevices(WfHandler.ActImplTask, devices,
+            ImplementationTasks, newTaskManagementId);
+        ImplementationTasks.Clear();
+        ImplementationTasks.AddRange(newTasks);
+        WfHandler.SelectImplTask(newTasks[0], ObjAction.add);
+        await InvokeAsync(StateHasChanged);
+    }
+
     /// <summary>Saves the edited task; in creation mode it only replaces the new task, which is saved by the creation view.</summary>
     private async Task SaveImplementationTask()
     {
@@ -401,16 +461,26 @@
         builder.OpenElement(9, "span");
         builder.AddAttribute(10, "class", "ms-auto");
         builder.AddContent(11, States.GetName(implementationTask.StateId));
+        if (WfHandler.IsReadOnlyAsImplementedAutomatically(implementationTask))
+        {
+            TaskListBadge badge = TaskListHelper.ImplementedAutomaticallyBadge(userConfig);
+            builder.OpenElement(12, "span");
+            builder.AddAttribute(13, "class", $"badge {badge.CssClass} ml-1");
+            builder.AddAttribute(14, "data-toggle", "tooltip");
+            builder.AddAttribute(15, "title", userConfig.PureLine("C8000"));
+            builder.AddContent(16, badge.Text);
+            builder.CloseElement();
+        }
         builder.CloseElement();
         if (!CreationMode && CanEditImplementationTask(implementationTask))
         {
-            builder.OpenElement(12, "button");
-            builder.AddAttribute(13, "type", "button");
-            builder.AddAttribute(14, "class", "btn btn-sm btn-danger ml-2");
-            builder.AddAttribute(15, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this,
+            builder.OpenElement(17, "button");
+            builder.AddAttribute(18, "type", "button");
+            builder.AddAttribute(19, "class", "btn btn-sm btn-danger ml-2");
+            builder.AddAttribute(20, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this,
                 () => DeleteImplementationTask(implementationTask)));
-            builder.AddEventStopPropagationAttribute(16, "onclick", true);
-            builder.AddContent(17, DisplayService.DisplayButton(userConfig, "delete", Icons.Delete));
+            builder.AddEventStopPropagationAttribute(21, "onclick", true);
+            builder.AddContent(22, DisplayService.DisplayButton(userConfig, "delete", Icons.Delete));
             builder.CloseElement();
         }
         builder.CloseElement();

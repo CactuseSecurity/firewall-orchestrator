@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NetTools;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -194,7 +195,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task EditingAddressCoverageShowsAutoCalculatedCommunicationWarning()
+        public async Task EditingAddressCoverageShowsNoAutoCalculatedCommunicationWarning()
         {
             NetworkZone zone = new() { Id = 5, CriterionId = 1, Name = "Internal" };
             NetworkZoneService service = new() { NetworkZones = [zone] };
@@ -209,7 +210,8 @@ namespace FWO.Test
             SetField(page.Instance, "addDel", changes);
             RenderedComponentRenderExtensions.Render(page, _ => { });
 
-            Assert.That(page.FindAll(".popup-outer .alert-warning"), Has.Count.EqualTo(1));
+            // communications of the auto-calculated zones survive the recalculation, so there is nothing to warn about
+            Assert.That(page.FindAll(".popup-outer .alert-warning"), Is.Empty);
         }
 
         [Test]
@@ -273,6 +275,41 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ZoneChangesAreAuditedWithTheUser()
+        {
+            NetworkZone zone = new() { Id = 5, CriterionId = 1, Name = "Internal" };
+            NetworkZoneService service = new() { NetworkZones = [zone] };
+            await using BunitContext context = CreateContext(service, globalConfig: new SimulatedGlobalConfig { AutoCalculateInternetZone = true });
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.DestinationZonesToAdd.Add(new NetworkZone { Id = 6, Name = "DMZ" });
+            SetField(page.Instance, "addDel", changes);
+
+            string log = await ConsoleOutput.CaptureAsync(() => page.InvokeAsync(async () =>
+            {
+                SetField(page.Instance, "networkZoneInEdit", new NetworkZone { CriterionId = 1, Name = "New" });
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneAddition");
+                SetField(page.Instance, "networkZoneInEdit", zone);
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneUpdate");
+                await InvokeTask(page.Instance, "ExecuteNetworkZoneDeletion");
+                await InvokeTask(page.Instance, "AddAutoCalculatedInternetZone");
+            }));
+
+            const string kSuffix = " in matrix matrix (id=1) by User: admin1 (DN: uid=admin1,dc=fworch)";
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Added zone New (allowed destinations [DMZ (id=6)])" + kSuffix));
+                Assert.That(log, Does.Contain("Updated zone Internal (id=5) (allowed destinations [DMZ (id=6)])" + kSuffix));
+                Assert.That(log, Does.Contain("Removed zone Internal (id=5)" + kSuffix));
+                Assert.That(log, Does.Contain("Added the auto-calculated Internet zone" + kSuffix));
+            });
+        }
+
+        [Test]
         public async Task UpdatingZoneRefreshesAutoCalculatedInternetZone()
         {
             NetworkZone normalZone = new() { Id = 1, CriterionId = 1, Name = "normal" };
@@ -312,9 +349,80 @@ namespace FWO.Test
                 await updateTask;
             });
 
-            Assert.That(apiConnection.SentQueries.First(), Is.EqualTo(NetworkZoneQueries.updateNetworkZone));
-            Assert.That(apiConnection.SentQueries, Does.Contain(NetworkZoneQueries.removeNetworkZone));
-            Assert.That(apiConnection.SentQueries.Count(query => query == NetworkZoneQueries.addNetworkZone), Is.EqualTo(1));
+            // the normal zone is saved, then the existing internet zone is recalculated in place
+            Assert.That(apiConnection.SentQueries, Is.EqualTo(new List<string>
+            {
+                NetworkZoneQueries.updateNetworkZone,
+                NetworkZoneQueries.getNetworkZonesForMatrix,
+                NetworkZoneQueries.updateNetworkZone
+            }));
+        }
+
+        [Test]
+        public async Task UpdatingZoneCreatesUndefinedInternalZoneWhenOnlyItIsEnabled()
+        {
+            NetworkZone normalZone = new() { Id = 1, CriterionId = 1, Name = "normal" };
+            NetworkZoneService networkZoneService = new() { NetworkZones = [normalZone] };
+            ZonesConfigurationApiConnection apiConnection = new();
+            apiConnection.NetworkZones.Add(normalZone);
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                AutoCalculateInternetZone = false,
+                AutoCalculateUndefinedInternalZone = true
+            };
+            await using BunitContext context = CreateContext(networkZoneService, apiConnection, globalConfig);
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+
+            await SaveZoneWithChangedAddressCoverage(page, networkZoneService, normalZone);
+
+            Assert.That(apiConnection.SentQueries, Is.EqualTo(new List<string>
+            {
+                NetworkZoneQueries.updateNetworkZone,
+                NetworkZoneQueries.getNetworkZonesForMatrix,
+                NetworkZoneQueries.addNetworkZone
+            }));
+        }
+
+        [Test]
+        public async Task UpdatingZoneWithAutoCalculationDisabledRemovesStaleSpecialZones()
+        {
+            NetworkZone normalZone = new() { Id = 1, CriterionId = 1, Name = "normal" };
+            NetworkZone internetZone = new() { Id = 2, CriterionId = 1, IsAutoCalculatedInternetZone = true, Name = "Internet" };
+            NetworkZone undefinedInternalZone = new() { Id = 3, CriterionId = 1, IsAutoCalculatedUndefinedInternalZone = true, Name = "Undefined" };
+            NetworkZoneService networkZoneService = new() { NetworkZones = [normalZone, internetZone, undefinedInternalZone] };
+            ZonesConfigurationApiConnection apiConnection = new();
+            apiConnection.NetworkZones.AddRange([normalZone, internetZone, undefinedInternalZone]);
+            SimulatedGlobalConfig globalConfig = new()
+            {
+                AutoCalculateInternetZone = false,
+                AutoCalculateUndefinedInternalZone = false
+            };
+            await using BunitContext context = CreateContext(networkZoneService, apiConnection, globalConfig);
+            IRenderedComponent<ZonesConfiguration> page = Render(context);
+
+            await SaveZoneWithChangedAddressCoverage(page, networkZoneService, normalZone);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.SentQueries.Count(query => query == NetworkZoneQueries.removeNetworkZone), Is.EqualTo(2));
+                Assert.That(apiConnection.SentQueries, Does.Not.Contain(NetworkZoneQueries.addNetworkZone));
+            });
+        }
+
+        private static async Task SaveZoneWithChangedAddressCoverage(IRenderedComponent<ZonesConfiguration> page,
+            NetworkZoneService networkZoneService, NetworkZone zone)
+        {
+            networkZoneService.InvokeOnEditZone(zone);
+            NetworkZoneService.AdditionsDeletions addDel = new();
+            addDel.IpRangesToAdd.Add(kZoneRange);
+            SetField(page.Instance, "addDel", addDel);
+            await page.InvokeAsync(async () =>
+            {
+                Task updateTask = (Task)typeof(ZonesConfiguration)
+                    .GetMethod("ExecuteNetworkZoneModifications", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(page.Instance, null)!;
+                await updateTask;
+            });
         }
 
         [Test]
@@ -444,7 +552,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DeletingZoneDisplaysAutoCalculatedZoneCommunicationWarning()
+        public async Task DeletingZoneDisplaysNoAutoCalculatedZoneCommunicationWarning()
         {
             NetworkZone normalZone = new() { Id = 1, CriterionId = 1, Name = "normal" };
             NetworkZoneService networkZoneService = new()
@@ -460,7 +568,8 @@ namespace FWO.Test
 
             networkZoneService.InvokeOnDeleteZone(normalZone);
 
-            page.WaitForAssertion(() => Assert.That(page.FindAll(".alert-warning"), Has.Count.EqualTo(1)));
+            page.WaitForAssertion(() => Assert.That(page.FindAll(".popup-outer"), Is.Not.Empty));
+            Assert.That(page.FindAll(".alert-warning"), Is.Empty);
         }
 
         [Test]

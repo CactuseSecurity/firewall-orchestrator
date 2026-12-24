@@ -434,7 +434,9 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Determines whether an implementation task is within the actionable state range of its current phase.
+        /// Determines whether an implementation task is within the actionable state range of its current phase. An open
+        /// task the provisioning writes itself is read-only in the implementation phase of the UI, see
+        /// <see cref="IsReadOnlyAsImplementedAutomatically"/>.
         /// </summary>
         /// <param name="implTask">The implementation task to evaluate.</param>
         /// <returns><c>true</c> when the task has reached the phase input state and has not reached the phase end state; otherwise, <c>false</c>.</returns>
@@ -442,7 +444,8 @@ namespace FWO.Services.Workflow
         {
             StateMatrix taskStateMatrix = StateMatrix(implTask.TaskType);
             return implTask.StateId >= taskStateMatrix.LowestInputState
-                && implTask.StateId < taskStateMatrix.LowestEndState;
+                && implTask.StateId < taskStateMatrix.LowestEndState
+                && !IsReadOnlyAsImplementedAutomatically(implTask);
         }
 
         public HashSet<int> GetWorkflowExclusiveVisibilityGroupIds()

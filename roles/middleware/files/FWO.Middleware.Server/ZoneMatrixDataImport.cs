@@ -22,7 +22,11 @@ namespace FWO.Middleware.Server
         private List<NetworkZone> ExistingZones = [];
         private readonly Dictionary<string, int> ZoneIds = [];
         private int MatrixId = 0;
+        private string importedMatrixName = "";
+        private bool matrixCreated;
+        private bool importSucceeded;
         private const string LogMessageTitle = "Import Network Zone Matrix Data";
+        private const string kAuditTitle = "Compliance Matrix Import";
         private const string LevelFile = "Import File";
         private const string LevelZone = "Zone";
         private const string PathFieldNameRoot = "path_to_root";
@@ -60,18 +64,41 @@ namespace FWO.Middleware.Server
         /// <summary>A device whose successor towards the root differs between two subnets.</summary>
         private sealed record RootPathConflict(string Gateway, string? ExpectedParent, string? FoundParent);
         /// <summary>
-        /// Run a single Network Zone Matrix Data Import with uploaded data
+        /// Run a single Network Zone Matrix Data Import with uploaded data. The start and the result of the import are
+        /// written to the audit log, naming the user who started it.
         /// </summary>
+        /// <param name="importFileName">Name of the uploaded file.</param>
+        /// <param name="importedData">Content of the uploaded file.</param>
+        /// <param name="userName">Login name of the user who started the import, from the caller's JWT.</param>
+        /// <param name="userDn">Distinguished name of the user who started the import, from the caller's JWT.</param>
+        /// <returns>The result message of the import.</returns>
         public async Task<string> Run(string importFileName, string importedData, string userName, string userDn)
         {
             importFile = importedData;
             Log.WriteAudit(
-                Title: $"Compliance Matrix Import",
+                Title: kAuditTitle,
                 Text: $"Run import from {importFileName}",
                 UserName: userName,
                 UserDN: userDn);
 
-            return await ImportSingleMatrix(importFileName);
+            string responseMessage = await ImportSingleMatrix(importFileName);
+            Log.WriteAudit(kAuditTitle, BuildResultAuditText(importFileName, responseMessage), userName, userDn);
+            return responseMessage;
+        }
+
+        /// <summary>
+        /// Describes the result of the import for the audit log: the created or updated matrix, or why the import failed.
+        /// </summary>
+        private string BuildResultAuditText(string importFileName, string responseMessage)
+        {
+            IEnumerable<string> messageLines = responseMessage.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(line => line.TrimEnd(';'));
+            string singleLineMessage = string.Join("; ", messageLines);
+            if (!importSucceeded)
+            {
+                return $"Import from {importFileName} failed: {singleLineMessage}";
+            }
+            return $"{(matrixCreated ? "Created" : "Updated")} matrix {importedMatrixName} (id={MatrixId}) from {importFileName}. {singleLineMessage}";
         }
 
         /// <summary>
@@ -83,10 +110,12 @@ namespace FWO.Middleware.Server
             try
             {
                 ImportNwZoneMatrixData importedZoneMatrixData = JsonSerializer.Deserialize<ImportNwZoneMatrixData>(importFile) ?? throw new JsonException("File could not be parsed.");
+                importedMatrixName = importedZoneMatrixData.Name;
                 DeviceNameResolver deviceLookup = await DeviceNameResolver.ConstructAsync(apiConnection);
                 CheckData(importedZoneMatrixData, deviceLookup, globalConfig);
                 (MatrixId, ExistingZones) = await GetExistingMatrixWithZones(importedZoneMatrixData.Name);
                 responseMessage = await ImportMatrix(importedZoneMatrixData, importFileName, deviceLookup);
+                importSucceeded = true;
             }
             catch (Exception exc)
             {
@@ -151,13 +180,16 @@ namespace FWO.Middleware.Server
         }
 
         /// <summary>
-        /// Checks that internal zone ids are used correctly: the auto-calculated internet zone may only be imported
-        /// when auto-calculation is enabled and must not contain subnets, the undefined-internal zone is never importable.
+        /// Checks that internal zone ids are used correctly: the auto-calculated zones may only be imported
+        /// when auto-calculation is enabled and must not contain subnets.
         /// </summary>
         private static void CheckReservedZoneIds(ImportNwZoneMatrixData importedZoneMatrixData, List<string> errorList, GlobalConfig globalConfig)
         {
             NetworkZoneData? internetZone = importedZoneMatrixData.NetworkZones
-                .FirstOrDefault(zone => zone.IdString == NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+                .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+            NetworkZoneData? undefinedInternalZone = importedZoneMatrixData.NetworkZones
+                .Find(zone => zone.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
+
             if (internetZone != null)
             {
                 if (!globalConfig.AutoCalculateInternetZone)
@@ -169,15 +201,22 @@ namespace FWO.Middleware.Server
                     errorList.Add($"{NetworkZoneService.kAutoCalculatedInternetZoneIdString} must not contain subnets, its ranges are calculated automatically.");
                 }
             }
-            if (importedZoneMatrixData.NetworkZones.Any(zone => zone.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString))
+            if (undefinedInternalZone != null)
             {
-                errorList.Add($"Use of internally reserved zone {NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} - please use a different id_string for your zone.");
+                if (!globalConfig.AutoCalculateUndefinedInternalZone)
+                {
+                    errorList.Add($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} is not enabled - please activate it in the Internet settings.");
+                }
+                if (undefinedInternalZone.IpData.Count > 0)
+                {
+                    errorList.Add($"{NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString} must not contain subnets, its ranges are calculated automatically.");
+                }
             }
         }
 
         /// <summary>
         /// Checks that every allowed communication names a zone the document defines.
-        /// The auto-calculated internet zone is accepted while it is enabled, because the import creates it itself.
+        /// The auto-calculated zones are accepted while they are enabled, because the import creates them itself.
         /// </summary>
         private static void CheckCommunicationTargets(ImportNwZoneMatrixData importedZoneMatrixData, List<string> errorList, GlobalConfig globalConfig)
         {
@@ -185,6 +224,10 @@ namespace FWO.Middleware.Server
             if (globalConfig.AutoCalculateInternetZone)
             {
                 knownZones.Add(NetworkZoneService.kAutoCalculatedInternetZoneIdString);
+            }
+            if (globalConfig.AutoCalculateUndefinedInternalZone)
+            {
+                knownZones.Add(NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString);
             }
 
             foreach (NetworkZoneData zone in importedZoneMatrixData.NetworkZones)
@@ -377,9 +420,10 @@ namespace FWO.Middleware.Server
         /// </summary>
         private async Task<string> ImportMatrix(ImportNwZoneMatrixData importedMatrix, string importFileName, DeviceNameResolver deviceLookup)
         {
-            // The auto-calculated internet zone is created by UpdateSpecialZones, only its communications are imported.
+            // The auto-calculated zones are created by UpdateSpecialZones, only their communications are imported.
             List<NetworkZoneData> regularZones = [.. importedMatrix.NetworkZones
-                .Where(zone => zone.IdString != NetworkZoneService.kAutoCalculatedInternetZoneIdString)];
+                .Where(zone => zone.IdString != NetworkZoneService.kAutoCalculatedInternetZoneIdString
+                && zone.IdString != NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString)];
             counters = new() { AllZones = regularZones.Count };
             ZoneIds.Clear();
             if (MatrixId == 0)
@@ -412,7 +456,7 @@ namespace FWO.Middleware.Server
             {
                 ZoneIds.Add(zone.IdString, zone.Id);
             }
-            foreach (var incomingZone in importedMatrix.NetworkZones)
+            foreach (NetworkZoneData incomingZone in ZonesWithCommunicationsToSync(importedMatrix))
             {
                 (int inserts, int removes) = await SaveZoneConnections(incomingZone);
                 counters.InsertConnection += inserts;
@@ -425,6 +469,21 @@ namespace FWO.Middleware.Server
             Log.WriteInfo(LogMessageTitle, messageText);
             await AddLogEntry(GlobalConst.kImportZoneMatrixData, 0, LevelFile, messageText);
             return messageText;
+        }
+
+        /// <summary>
+        /// Returns the zones of the import file plus every auto-calculated zone of the matrix the file omits.
+        /// An omitted special zone is synchronized with no communications, so it loses its outgoing communications
+        /// like any zone whose communication_to is empty.
+        /// </summary>
+        private List<NetworkZoneData> ZonesWithCommunicationsToSync(ImportNwZoneMatrixData importedMatrix)
+        {
+            HashSet<string> importedIdStrings = [.. importedMatrix.NetworkZones.Select(zone => zone.IdString)];
+            List<NetworkZoneData> omittedSpecialZones = [.. ExistingZones
+                .Where(zone => (zone.IsAutoCalculatedInternetZone || zone.IsAutoCalculatedUndefinedInternalZone)
+                    && !importedIdStrings.Contains(zone.IdString))
+                .Select(zone => new NetworkZoneData { IdString = zone.IdString, Name = zone.Name })];
+            return [.. importedMatrix.NetworkZones, .. omittedSpecialZones];
         }
 
         /// <summary>
@@ -462,6 +521,7 @@ namespace FWO.Middleware.Server
             if (returnIds != null && returnIds.Length > 0)
             {
                 MatrixId = returnIds[0].InsertedId;
+                matrixCreated = true;
                 await ChangeLogHelper.LogMatrixChange(new MatrixChangeLogRequest
                 {
                     Family = ChangeLogFamily.Import,
@@ -564,15 +624,6 @@ namespace FWO.Middleware.Server
             NetworkZone? existingZone = ExistingZones.FirstOrDefault(x => x.IdString == incomingZoneData.IdString);
             if (existingZone != null)
             {
-                // Dont allow auto-calculated undefine-internal to have allowed communications.
-
-                if (globalConfig.AutoCalculateInternetZone
-                    && globalConfig.AutoCalculateUndefinedInternalZone
-                    && incomingZoneData.CommData.Any(communication => communication.IdString == NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString))
-                {
-                    throw new ArgumentException("Matrix contains allowed communication data for readonly auto-calculated undefined-internal zone.");
-                }
-
                 List<int> existDestZoneIds = [.. existingZone.AllowedCommunicationDestinations.Select(x => x.Id)];
                 List<int> incomingDestZoneIds = [.. incomingZoneData.CommData.Select(x => ZoneIds[x.IdString])];
 

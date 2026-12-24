@@ -58,6 +58,18 @@
   become: true
   become_user: postgres
 
+# the idempotent file is run twice within the test transaction (at its run-idempotent markers), which is always rolled back
+- name: test that changing the gateway of an implementation task discards its rule position (#6026)
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-rule-positioning-target-change.sql')
+         | replace('-- @run-idempotent-rule-positioning', lookup('file', role_path + '/../database/files/sql/idempotent/fworch-rule-positioning.sql')) }}
+  register: test_rule_positioning_target_change
+  changed_when: false
+  become: true
+  become_user: postgres
+
 # the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
 - name: test the data changes of the 9.7.1 database upgrade
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
@@ -210,6 +222,18 @@
       {{ lookup('file', 'database/test-upgrade-10.1.0-request-snapshot-action.sql')
          | replace('-- @run-upgrade-10.1.0', lookup('file', role_path + '/../database/files/upgrade/10.1.0.sql')) }}
   register: test_upgrade_10_1_0_request_snapshot_action
+  changed_when: false
+  become: true
+  become_user: postgres
+
+# the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
+- name: test the rewrite of owner dates in report templates and archived reports by the 10.3.1 database upgrade
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-upgrade-10.3.1-legacy-owner-dates.sql')
+         | replace('-- @run-upgrade-10.3.1', lookup('file', role_path + '/../database/files/upgrade/10.3.1.sql')) }}
+  register: test_upgrade_10_3_1_legacy_owner_dates
   changed_when: false
   become: true
   become_user: postgres

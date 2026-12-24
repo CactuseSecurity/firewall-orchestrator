@@ -232,7 +232,7 @@ else
                 }
                 actType.Id = returnIds[0].NewId;
                 responsibleTypes.Add(actType);
-                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Added responsible type: {actType.Name}");
+                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Added responsible type: {actType.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
             }
             else
             {
@@ -256,7 +256,7 @@ else
                 {
                     responsibleTypes[index] = actType;
                 }
-                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Updated responsible type: {actType.Name}");
+                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Updated responsible type: {actType.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
             }
             await LoadTypes();
             EditMode = false;
@@ -302,7 +302,7 @@ else
                     return;
                 }
                 responsibleTypes.RemoveAll(type => type.Id == actType.Id);
-                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Deleted responsible type: {actType.Name}");
+                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Deleted responsible type: {actType.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
             }
             await LoadTypes();
             DeleteTypeMode = false;
@@ -330,7 +330,7 @@ else
             int updatedId = (await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.updateOwnerResponsibleType, updateVariables)).UpdatedId;
             if (updatedId == type.Id)
             {
-                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Deactivated responsible type (still in use): {type.Name}");
+                Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Deactivated responsible type (still in use): {type.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
             }
             else
             {
@@ -358,7 +358,7 @@ else
                 DisplayMessageInUi(null, userConfig.GetText("edit_responsible_type"), userConfig.GetText("E5291"), true);
                 return;
             }
-            Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Reactivated responsible type: {type.Name}");
+            Log.WriteAudit(Title: "Responsible Types Settings", Text: $"Reactivated responsible type: {type.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
             await LoadTypes();
             await InvokeAsync(StateHasChanged);
         }

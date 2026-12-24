@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -133,7 +134,17 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.AutoCalculatedInternetZoneAdditions, Is.EqualTo(1));
                 Assert.That(apiConnection.AutoCalculatedUndefinedInternalZoneRemovals, Is.Zero);
+                // the existing undefined-internal zone is updated in place and keeps its communications
+                Assert.That(apiConnection.NetworkZoneUpdates, Has.Count.EqualTo(1));
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "addZoneCommunication"), Is.Empty);
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "deleteZoneCommunicationExp"), Is.Empty);
             });
+        }
+
+        private static IEnumerable<object> ReadCollection(object? variables, string propertyName)
+        {
+            object? value = variables?.GetType().GetProperty(propertyName)?.GetValue(variables);
+            return value is System.Collections.IEnumerable collection ? collection.Cast<object>() : [];
         }
 
         [Test]
@@ -273,6 +284,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ComplianceMatrix_CommitChanges_SendsUpdateAndShowsSuccess()
         {
             MatrixApiConnection apiConnection = new();
@@ -292,10 +304,12 @@ namespace FWO.Test
             SetPrivateField(component, "addCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
             SetPrivateField(component, "deleteCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
 
-            await root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges"));
+            string zone = NetworkZoneService.DisplayZone(zones[0]);
+            string log = await ConsoleOutput.CaptureAsync(() => root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges")));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Audit - Compliance Matrix Settings").And.Contain($"allowed [{zone} -> {zone}], disallowed [{zone} -> {zone}]"));
                 Assert.That(apiConnection.UpdateNetworkZoneCommunicationCalls, Is.EqualTo(1));
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].IsError, Is.False, messages[0].Exception?.ToString() ?? messages[0].Message);
@@ -450,6 +464,7 @@ namespace FWO.Test
             public int AutoCalculatedInternetZoneAdditions { get; private set; }
             public int AutoCalculatedUndefinedInternalZoneRemovals { get; private set; }
             public int NetworkZoneLoads { get; private set; }
+            public List<object?> NetworkZoneUpdates { get; } = [];
             public bool DelayAutoCalculatedInternetZoneAddition { get; init; }
             public bool ThrowWhenAddingAutoCalculatedInternetZone { get; init; }
             public int RemovedCriterionCalls { get; private set; }
@@ -533,6 +548,12 @@ namespace FWO.Test
                         AddAutoCalculatedInternetZone();
                     }
 
+                    return Task.FromResult(default(QueryResponseType)!);
+                }
+
+                if (query == NetworkZoneQueries.updateNetworkZone)
+                {
+                    NetworkZoneUpdates.Add(variables);
                     return Task.FromResult(default(QueryResponseType)!);
                 }
 

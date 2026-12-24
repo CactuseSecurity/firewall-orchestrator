@@ -44,6 +44,8 @@
 
 @code
 {
+    private const string kAuditTitle = "State Matrix Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -109,6 +111,7 @@
                 description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
                 phaseMappings = mappings
             });
+            Log.WriteAudit(kAuditTitle, $"Added workflow configuration: {configurationName} (id={result.NewId}, copied from id={SelectedSourceConfiguration?.Id ?? 0})", userConfig.User.Name, userConfig.User.Dn);
             await ConfigurationCreated.InvokeAsync(result.NewId);
             await Close();
         }

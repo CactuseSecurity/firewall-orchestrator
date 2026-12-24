@@ -149,7 +149,7 @@ e.g. if your hasura metadata file needs to be re-created from scratch, then use 
 
 A database query keeps running when its caller has given up, because neither Hasura nor PostgreSQL stops it. The installer therefore limits every SQL statement of the API to `api_statement_timeout` seconds (default 3600; 0 switches the limit off). PostgreSQL cancels a statement that takes longer: a query returns an error, a change is rolled back.
 
-Apache and the C# API client wait one hour at most, so a higher value only lets a statement finish in the background. To keep another value on upgrades, set it in the [host-wide installer settings](#host-wide-installer-settings):
+Apache, the C# API client and the importer wait about one hour at most, so a higher value only lets a statement finish in the background. To keep another value on upgrades, set it in the [host-wide installer settings](#host-wide-installer-settings):
 
 ```yaml
 # /etc/fworch/fwo-install-settings.yml

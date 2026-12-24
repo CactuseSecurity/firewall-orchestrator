@@ -219,7 +219,7 @@ is refilled at least every 10 seconds (below 60 per minute: one request every 60
 that cannot be refilled exactly within such a period is rounded by at most 3 requests per minute. Endpoints
 whose single requests are expensive (`getFlowComplianceState`, `getIpDataForOwners`, `getAvailableInterfacesForApp`,
 `getAppRolesPerApp`, `getNetworkAreas`, the Flow catalog lists
-`getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, and
+`getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects`, `getFlowsByFilter`, and
 `getImplTaskTargets`, `getAuditProofCriticalChanges`, `Workflow/RequestTaskCompliance`, `Rule/GetRulesByFilter`, `Rule/GetRuleLastHits`, `owners/get`,
 `Compliance/designatedZoneMatrix/zones`, `Compliance/designatedZoneMatrix/resolveAddressZones`, the device specific settings export, import and snapshot endpoints
 (`GET DeviceSpecificSettings`, `DeviceSpecificSettings/Import`, `DeviceSpecificSettings/Snapshots`, `Snapshots/List`,
@@ -252,6 +252,7 @@ are ordered:
 | Endpoint | Paging keys | Order |
 |---|---|---|
 | `flow/getAddressObjects`, `getAddressGroups`, `getServiceObjects`, `getServiceGroups`, `getTimeObjects` | root `limit`, `offset` | name, id |
+| `flow/getFlowsByFilter` | `options.limit`, `options.offset` | flow id |
 | `modelling/getIpDataForOwners` | `options.limit`, `options.offset` | name, external app id, id |
 | `modelling/getAvailableInterfacesForApp`, `getAppRolesPerApp`, `getNetworkAreas` | `options.limit`, `options.offset` | name, id |
 | `workflow/getImplTaskTargets` | `options.limit`, `options.offset` | visible targets by name, then id |
@@ -271,7 +272,7 @@ are ordered:
 The page size counts only the listed items. Objects nested in an item are not paged but returned complete: the
 members of the groups in `flow/getAddressGroups` and `getServiceGroups`, the network and service objects of the
 interfaces in `modelling/getAvailableInterfacesForApp`, the app servers in `getAppRolesPerApp` and the subnets in
-`getNetworkAreas`. A page of these endpoints can therefore be much larger than the same number of plain objects;
+`getNetworkAreas`. `flow/getFlowsByFilter` returns the objects complete as well, but at most 1000 rules per flow. A page of these endpoints can therefore be much larger than the same number of plain objects;
 clients send a smaller `limit` if needed, and the setting lowers the maximum for all endpoints.
 
 Callers that receive fewer items than the maximum see no difference. The UI reads every page of the user, tenant

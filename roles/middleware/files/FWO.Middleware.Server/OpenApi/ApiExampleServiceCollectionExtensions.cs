@@ -1,3 +1,4 @@
+using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Services.Workflow;
@@ -23,6 +24,7 @@ public static class ApiExampleServiceCollectionExtensions
         services.AddSingleton<IApiExampleProvider, GetAddressGroupsRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetAddressObjectIdRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetFlowComplianceStateRequestExample>();
+        services.AddSingleton<IApiExampleProvider, GetFlowsByFilterRequestExample>();
         services.AddSingleton<IApiExampleProvider, ResolveZonesForObjectsRequestExample>();
         services.AddSingleton<IApiExampleProvider, ResolveAddressZonesRequestExample>();
         services.AddSingleton<IApiExampleProvider, GetOwnersRequestExample>();
@@ -173,6 +175,24 @@ public sealed class VisibleInRequestFilterExample : ApiExampleProvider<VisibleIn
     public override VisibleInRequestFilter GetExample() => new()
     {
         VisibleInRequest = true
+    };
+}
+
+/// <summary>
+/// Provides a typed example for <see cref="GetFlowsByFilterRequest"/>. Only one selector may be sent.
+/// </summary>
+public sealed class GetFlowsByFilterRequestExample : ApiExampleProvider<GetFlowsByFilterRequest>
+{
+    /// <inheritdoc />
+    public override GetFlowsByFilterRequest GetExample() => new()
+    {
+        RequestContext = new RequestContext { UserName = "alice", UserID = "42" },
+        Query = new GetFlowsByFilterQuery
+        {
+            IpAddress = "192.0.2.10",
+            Filter = new FlowIpFilter { MinPrefixLength = 16, InField = FlowIpFilter.kSource, Action = "accept" }
+        },
+        Options = new GetFlowsByFilterOptions { Limit = 500, Offset = 0 }
     };
 }
 

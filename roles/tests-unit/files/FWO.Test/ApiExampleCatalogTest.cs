@@ -58,6 +58,19 @@ public class ApiExampleCatalogTest
     }
 
     /// <summary>
+    /// Verifies the flow lookup example is a request the endpoint accepts, as it allows only one selector.
+    /// </summary>
+    [Test]
+    public void FlowLookupExampleIsAValidRequest()
+    {
+        Assert.That(catalog.TryGetExample(typeof(GetFlowsByFilterRequest), out object? example), Is.True);
+
+        RequestValidationErrorResponse errors = GetFlowsByFilterRequestValidator.Validate((GetFlowsByFilterRequest)example!, 1000);
+
+        Assert.That(errors.Errors, Is.Empty);
+    }
+
+    /// <summary>
     /// Verifies list responses are built from typed item examples.
     /// </summary>
     [Test]

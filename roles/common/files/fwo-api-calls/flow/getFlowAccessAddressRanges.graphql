@@ -1,0 +1,17 @@
+query getFlowAccessAddressRanges($where: flow_access_bool_exp!) {
+  flow_access(where: $where, order_by: { access_id: asc }) {
+    access_id
+    access_sources {
+      nwobject {
+        ip_start
+        ip_end
+      }
+    }
+    access_destinations {
+      nwobject {
+        ip_start
+        ip_end
+      }
+    }
+  }
+}

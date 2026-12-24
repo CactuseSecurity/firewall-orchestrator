@@ -1,0 +1,28 @@
+query getActiveRulesOfFlowAccesses($flowAccessIds: [bigint!]!) {
+  firewall_rule(
+    where: {
+      flow_access_id: { _in: $flowAccessIds }
+      removed: { _is_null: true }
+      rule_disabled: { _eq: false }
+    }
+    order_by: { rule_id: asc }
+  ) {
+    rule_id
+    rule_uid
+    mgm_id
+    flow_access_id
+    rule_name
+    rule_comment
+    rule_custom_fields
+    createdImport: import_control {
+      start_time
+    }
+    rule_metadatum {
+      rule_last_hit
+    }
+    rule_owners(where: { removed: { _is_null: true } }, order_by: { owner_id: asc }) {
+      owner_id
+      owner_mapping_source_id
+    }
+  }
+}

@@ -1,0 +1,96 @@
+@page "/help/API/flow/access"
+@model FWO.Ui.Pages.Help.MainModel
+@{
+    Layout = "HelpLayout";
+}
+@section sidebar {
+    @{
+        await Html.RenderPartialAsync("HelpAPISidebar.cshtml");
+    }
+}
+
+@using FWO.Config.Api
+@inject UserConfig userConfig
+
+<div class="p-2">
+    <h3>@userConfig.GetText("flow_access_api")</h3>
+    @(Html.Raw(userConfig.GetText("H6942a")))
+
+    <br>
+    <h4>@userConfig.GetText("examples")</h4>
+
+    <small class="small-helptext">
+        @(Html.Raw(userConfig.GetText("H6942b")))
+    </small>
+
+    <pre class="code-block" data-lang="json">
+<code>
+{
+    "requestContext": {
+        "userName": "alice",
+        "userID": "42"
+    },
+    "query": {
+        "ipAddress": "10.1.2.3",
+        "filter": {
+            "inField": "source",
+            "action": "accept",
+            "minPrefixLength": 16
+        }
+    },
+    "options": {
+        "limit": 500,
+        "offset": 0
+    }
+}
+</code>
+    </pre>
+
+    <pre class="code-block" data-lang="json">
+<code>
+{
+    "requestId": "7d0f6c1e-3a52-4a0e-9c55-0f3f7f1f2b11",
+    "result": {
+        "count": 1,
+        "flows": [
+            {
+                "flowId": 815,
+                "source": [
+                    { "name": "app-server-1", "ip": "10.1.2.3", "type": "host" },
+                    { "name": "app-server-2", "ip": "10.1.2.4", "type": "host" }
+                ],
+                "sourceShort": "app-servers",
+                "destination": [
+                    { "name": "db-net", "ip": "10.2.0.0/24", "type": "network" }
+                ],
+                "destinationShort": "db-net (10.2.0.0/24)",
+                "service": [
+                    { "name": "postgres", "protocol": "TCP", "port": 5432 }
+                ],
+                "serviceShort": "postgres (5432/TCP)",
+                "time": [
+                    { "name": "until-2027-06-30", "startTime": null, "endTime": "2027-06-30T21:59:59.0000000Z" }
+                ],
+                "action": "accept",
+                "creationDate": "2026-01-10T08:00:00.0000000Z",
+                "lastHitDate": "2026-12-01T12:00:00.0000000Z",
+                "rules": [
+                    {
+                        "uid": "c0a8d1f2-5b7e-4f0a-9d3c-2e6b8a1f4c7d",
+                        "manager": "5",
+                        "name": "app to db",
+                        "comment": "database access",
+                        "creationDate": "2026-01-10T08:00:00.0000000Z",
+                        "lastHitDate": "2026-12-01T12:00:00.0000000Z",
+                        "ownerInformation": { "extAppId": "APP-1", "ownerIds": [ 42 ] },
+                        "additionalInformation": { "changeId": "CHG-4711" }
+                    }
+                ],
+                "rulesTruncated": false
+            }
+        ]
+    }
+}
+</code>
+    </pre>
+</div>

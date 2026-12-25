@@ -805,8 +805,9 @@ namespace FWO.Test
         private static BunitContext CreatePageContext(RecordingManagementsApiConnection apiConnection, string role, out SimulatedUserConfig userConfig)
         {
             BunitContext context = new();
-            // the autodiscovery result popup has tests of its own
+            // the autodiscovery result popup and the danger zone have tests of their own
             context.ComponentFactories.AddStub<AutoDiscovery>();
+            context.ComponentFactories.AddStub<TestManagementResetZone>();
             userConfig = new() { ModIconify = false };
             userConfig.User.DbId = 7;
             userConfig.User.Roles = [role];

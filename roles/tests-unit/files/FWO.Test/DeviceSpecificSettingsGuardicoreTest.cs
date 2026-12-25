@@ -37,7 +37,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "ownerIsolation", "testManagementResetAllowed", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),
         .. kSecureChangeTemplateKeys
     ];
@@ -45,7 +45,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     [
         "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "rulesetNameFormat", "commonServiceRulesetNameFormat", "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups", "ownerIsolation",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
         "scUrl", "scCredential", "scLookupRequesterId"
     ];
@@ -67,6 +67,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static readonly List<DeviceSpecificScopeType> kDeviceUiLevels =
         [DeviceSpecificScopeType.DeviceType, DeviceSpecificScopeType.Management];
     private static readonly List<DeviceSpecificScopeType> kDeviceTypeLevel = [DeviceSpecificScopeType.DeviceType];
+    private static readonly List<DeviceSpecificScopeType> kManagementLevel = [DeviceSpecificScopeType.Management];
     private static readonly List<JValue> kInvalidCredentialIds = [new("3"), new(3.5), new(long.MaxValue)];
     private static readonly List<Credential> kCredentials =
         [new() { Id = 3, Name = "SecureChange login" }, new() { Id = 4, Name = "Key pair", IsKeyPair = true }];
@@ -93,6 +94,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static List<DeviceSpecificScopeType> ConfigLevels(DeviceSpecificSettingKey key) => key.DatabaseKey switch
     {
         "templates" => kDeviceTypeLevel,
+        "testManagementResetAllowed" => kManagementLevel,
         "securityProfiles" => kDeviceLevels,
         "fwWriteCheckCertificates" => kManagerLevels,
         _ when IsFirewallWriteRequestKey(key) => kDeviceLevels,
@@ -104,6 +106,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static List<DeviceSpecificScopeType> UiLevels(DeviceSpecificSettingKey key) => key.DatabaseKey switch
     {
         "templates" => kDeviceTypeLevel,
+        "testManagementResetAllowed" => kManagementLevel,
         "securityProfiles" => kDeviceUiLevels,
         "fwWriteCheckCertificates" => kManagerLevels,
         _ when IsFirewallWriteRequestKey(key) => kDeviceLevels,
@@ -183,9 +186,13 @@ internal class DeviceSpecificSettingsGuardicoreTest
     public async Task ValuesInheritThroughAllLevels(DeviceSpecificFieldDefinition field)
     {
         InMemoryDeviceSpecificSettingsApiConnection api = CreateHierarchy();
-        DeviceSpecificScopeType scope = field.MinLevel == DeviceSpecificScopeType.DeviceType
-            ? DeviceSpecificScopeType.DeviceType : DeviceSpecificScopeType.Global;
-        long nodeId = scope == DeviceSpecificScopeType.Global ? 1 : 2;
+        DeviceSpecificScopeType scope = field.MinLevel;
+        long nodeId = scope switch
+        {
+            DeviceSpecificScopeType.Global => 1,
+            DeviceSpecificScopeType.DeviceType => 2,
+            _ => 3
+        };
         string editorValue = field.Kind switch
         {
             DeviceSpecificFieldKind.SingleSelect => field.Options[^1].Value,
@@ -202,9 +209,14 @@ internal class DeviceSpecificSettingsGuardicoreTest
         DeviceSpecificSettingsChangeSet changes = new(new DeviceSpecificSettingsScope
         {
             ScopeType = scope,
-            ObjectKey = scope == DeviceSpecificScopeType.Global ? "global" : "10",
+            ObjectKey = scope switch
+            {
+                DeviceSpecificScopeType.Global => "global",
+                DeviceSpecificScopeType.DeviceType => "10",
+                _ => "100"
+            },
             NodeId = nodeId,
-            ParentNodeId = scope == DeviceSpecificScopeType.Global ? null : 1
+            ParentNodeId = scope == DeviceSpecificScopeType.Global ? null : nodeId - 1
         });
         field.SetOverride(changes, editorValue);
         DeviceSpecificSettingsManager manager = new(api);
@@ -381,6 +393,64 @@ internal class DeviceSpecificSettingsGuardicoreTest
     /// Guardicore knows no service groups, so resolving them cannot be switched off there: the field is offered from Global
     /// down to the management, but not at or below a device type that writes labels.
     /// </summary>
+    /// <summary>The test management reset is only offered at Illumio managements: not at Global, device types or other vendors.</summary>
+    [Test]
+    public void TestManagementResetAllowed_IsOnlyOfferedAtManagementsThatSupportIt()
+    {
+        static Management Management(int id, int deviceTypeId) => new()
+        {
+            Id = id,
+            Name = $"m{id}",
+            DeviceType = new DeviceType { Id = deviceTypeId, Name = $"t{deviceTypeId}", Manufacturer = "x" },
+            Devices = [new Device { Id = id * 10, Name = $"g{id}" }]
+        };
+        DeviceSpecificNode root = DeviceSpecificSettingsData.BuildHierarchy(
+            [Management(1, FirewallVendors.kIllumioManagement), Management(2, FirewallVendors.kGuardicoreManagement)], []);
+        DeviceSpecificNode Node(DeviceSpecificScopeType level, int deviceTypeId) =>
+            root.SelfAndDescendants().First(node => node.Level == level && node.DeviceTypeId == deviceTypeId);
+        DeviceSpecificFieldDefinition field = DeviceSpecificSettingsData.FindField(DeviceSpecificSettingKeys.TestManagementResetAllowed)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(field.AppliesTo(root), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kIllumioManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kIllumioManagement)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kIllumioManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.HelpTextKey, Is.EqualTo("H5200j"));
+            Assert.That(new GlobalDeviceSpecificSettings().TestManagementResetAllowed, Is.False);
+        });
+    }
+
+    /// <summary>The owner isolation is only offered for Global and device types whose apps may be isolated (Illumio), up to the management.</summary>
+    [Test]
+    public void OwnerIsolation_IsOnlyOfferedForManagementsThatIsolateWorkloads()
+    {
+        static Management Management(int id, int deviceTypeId) => new()
+        {
+            Id = id,
+            Name = $"m{id}",
+            DeviceType = new DeviceType { Id = deviceTypeId, Name = $"t{deviceTypeId}", Manufacturer = "x" },
+            Devices = [new Device { Id = id * 10, Name = $"g{id}" }]
+        };
+        DeviceSpecificNode root = DeviceSpecificSettingsData.BuildHierarchy(
+            [Management(1, FirewallVendors.kIllumioManagement), Management(2, FirewallVendors.kGuardicoreManagement)], []);
+        DeviceSpecificNode Node(DeviceSpecificScopeType level, int deviceTypeId) =>
+            root.SelfAndDescendants().First(node => node.Level == level && node.DeviceTypeId == deviceTypeId);
+        DeviceSpecificFieldDefinition field = DeviceSpecificSettingsData.FindField(DeviceSpecificSettingKeys.OwnerIsolation)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(field.AppliesTo(root), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kIllumioManagement)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kIllumioManagement)), Is.True);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kIllumioManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
+            Assert.That(field.HelpTextKey, Is.EqualTo("H5200i"));
+        });
+    }
+
     [Test]
     public void ResolveServiceGroups_IsNotOfferedForManagementsThatWriteLabels()
     {
@@ -405,8 +475,8 @@ internal class DeviceSpecificSettingsGuardicoreTest
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Gateway, FirewallVendors.kCheckPointR8x)), Is.False);
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.DeviceType, FirewallVendors.kGuardicoreManagement)), Is.False);
             Assert.That(field.AppliesTo(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement)), Is.False);
-            Assert.That(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement).WritesLabels, Is.True);
-            Assert.That(root.WritesLabels, Is.False);
+            Assert.That(Node(DeviceSpecificScopeType.Management, FirewallVendors.kGuardicoreManagement).IsHostBased, Is.True);
+            Assert.That(root.IsHostBased, Is.False);
         });
     }
 

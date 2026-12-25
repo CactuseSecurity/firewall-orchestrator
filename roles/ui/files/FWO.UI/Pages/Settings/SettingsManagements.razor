@@ -244,6 +244,10 @@
                     <label class="form-check-label" for="managementHideInUi"><small>@(userConfig.GetText("hide_in_ui"))</small></label>
                 </div>
             </form>
+            @if (StoredManagement() is Management stored)
+            {
+                <TestManagementResetZone Management="stored" />
+            }
         }
     </Body>
     <Footer>
@@ -289,6 +293,9 @@
 
     private Management newManagement = new();
     private Management actManagement = new();
+
+    /// <summary>The edited management as stored, for the danger zone; null for a new management.</summary>
+    private Management? StoredManagement() => managements.FirstOrDefault(management => management.Id == actManagement.Id && actManagement.Id > 0);
     private Management? selectedSuperManagement;
 
 

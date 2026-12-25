@@ -55,6 +55,23 @@ namespace FWO.ExternalSystems.FirewallWrite
         public virtual Task Logout() => Task.CompletedTask;
 
         /// <summary>
+        /// Closes the session after the client was used outside the firewall writer (isolation, test management reset). A
+        /// failed logout is only logged as warning, so that it does not hide the result of the use.
+        /// </summary>
+        /// <param name="logCategory">Log category of the use.</param>
+        public async Task LogoutQuietly(string logCategory)
+        {
+            try
+            {
+                await Logout();
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning(logCategory, $"Logout from '{Management.Name}' failed: {exception.Message}");
+            }
+        }
+
+        /// <summary>
         /// Sends one rendered call. Runtime placeholders are resolved first, then the call is checked for leftover
         /// placeholders and valid JSON before it is sent.
         /// </summary>

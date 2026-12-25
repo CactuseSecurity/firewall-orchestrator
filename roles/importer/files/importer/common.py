@@ -14,6 +14,7 @@ from fw_modules.fortiadom5ff.fwcommon import FortiAdom5ffCommon
 from fw_modules.fortiosmanagementREST.fwcommon import FortiosManagementRESTCommon
 from fw_modules.generic.fwcommon import GenericFirewallCommon
 from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRESTCommon
+from fw_modules.illumiomanagementREST.fwcommon import IllumioManagementRESTCommon
 from fw_modules.nsx4ff.fwcommon import Nsx4ffCommon
 from fw_modules.opnsense25ff.fwcommon import OPNsense25common
 from fw_modules.paloaltomanagement2023ff.fwcommon import PaloAltoManagement2023ffCommon
@@ -339,6 +340,7 @@ def get_importer_module_factories() -> dict[str, Callable[[], FwCommon]]:
         "genericfirewallmanagement1.0": GenericFirewallCommon,
         "azure2022ff": Azure2022ffCommon,
         "guardicoremanagementREST": GuardicoreManagementRESTCommon,
+        "illumiomanagementREST": IllumioManagementRESTCommon,
         PALO_ALTO_PACKAGE_NAME: PaloAltoManagement2023ffCommon,
         NSX_PACKAGE_NAME: Nsx4ffCommon,
         CISCO_FIREPOWER_PACKAGE_NAME: CiscoFirepowerDomain7ffCommon,

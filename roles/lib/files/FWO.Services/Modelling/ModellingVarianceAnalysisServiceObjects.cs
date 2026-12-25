@@ -28,7 +28,7 @@ namespace FWO.Services.Modelling
         /// (e.g. ICMP) by their name.
         /// </summary>
         private bool RequestsServiceObjectsOn(Management mgt) =>
-            userConfig.ModRequestServicesAsObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated && !WritesLabels(mgt)
+            userConfig.ModRequestServicesAsObjects && userConfig.ModIntegrationMode == ModIntegrationMode.FullyIntegrated && !IsHostBased(mgt)
             && !SettingsOf(mgt).UsesExternalTicketSystem(false) && !SettingsOf(mgt).UsesExternalTicketSystem(true);
 
         /// <summary>The name a modelled service is requested by on the management: generated from its values where services are requested as objects, else its modelled name.</summary>

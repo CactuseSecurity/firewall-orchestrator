@@ -313,7 +313,11 @@ internal class DeviceSpecificSettingsDataTest
             {
                 DeviceSpecificSettingsScope fieldScope = field.Key.IsAllowedAt(scope.ScopeType)
                     ? scope
-                    : new() { ScopeType = DeviceSpecificScopeType.Global, ObjectKey = DeviceSpecificSettingsData.GlobalObjectKey };
+                    : new()
+                    {
+                        ScopeType = field.MinLevel,
+                        ObjectKey = field.MinLevel == DeviceSpecificScopeType.Global ? DeviceSpecificSettingsData.GlobalObjectKey : "1"
+                    };
                 DeviceSpecificSettingsChangeSet changes = new(fieldScope);
                 field.SetOverride(changes, option.Value);
                 if (option.Value.Length == 0)

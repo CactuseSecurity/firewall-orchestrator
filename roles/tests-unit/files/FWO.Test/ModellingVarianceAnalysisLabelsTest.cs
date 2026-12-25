@@ -8,6 +8,7 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Services.Workflow;
 using FWO.Data.Report;
+using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -158,6 +159,30 @@ namespace FWO.Test
             List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
 
             Assert.That(tasks, Is.Not.Empty);
+        }
+
+        /// <summary>
+        /// Illumio writes the groups as IP lists named like the labels: the same group tasks are requested, compared by
+        /// address, obsolete ones deleted. Rules are requested as well (written by the Illumio rule writer, #5933).
+        /// </summary>
+        [Test]
+        public async Task Request_ForIllumio_RequestsTheGroupsAsLabelNamedIpLists()
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            api.ManagementDeviceTypeId = FirewallVendors.kIllumioManagement;
+            api.ManagementExtMgtData = null;
+
+            List<WfReqTask> tasks = await Analysis(api).AnalyseModelledConnectionsForRequest(Connections);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Task(tasks, "New AppRole: AR504711-002").OnManagement?.Id, Is.EqualTo(GuardicoreVarianceTestApiConn.kManagementId));
+                Assert.That(Task(tasks, "Update AppRole: AR504711-003: Remove Members").TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(tasks.Exists(task => task.Title.Contains("AR504711-001")), Is.False, "same addresses in other notation");
+                Assert.That(Task(tasks, "Update NetworkArea: NA50").TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(DeletedLabels(tasks), Is.EqualTo(kObsoleteLabels));
+                Assert.That(tasks.Count(task => task.TaskType == nameof(WfTaskType.access)), Is.EqualTo(1), "the rule is requested; the writer leaves it to be implemented manually");
+            });
         }
 
         [Test]
@@ -605,6 +630,22 @@ namespace FWO.Test
                 Assert.That(found, Is.True);
                 Assert.That(managementsWithVariance, Is.Empty);
             });
+        }
+
+        /// <summary>
+        /// An Illumio IP list holds only its own addresses, not the workloads: a further address of a workload of a modelled
+        /// address is removed from the app zone IP list like any other address that is not modelled.
+        /// </summary>
+        [Test]
+        public async Task AppZoneIpListOnIllumio_RemovesTheFurtherAddressesOfWorkloads()
+        {
+            NetworkObject server = ImportedGroup(3001, "srv-1", "workload:w-1", "1.2.3.4", "192.0.2.7", "172.17.0.1");
+            GuardicoreVarianceTestApiConn api = ApiWithAppZoneLabel(kServerNicAndBridge, server);
+            api.ManagementDeviceTypeId = FirewallVendors.kIllumioManagement;
+
+            List<string> deleted = DeletedAppZoneMembers(await Analysis(api).AnalyseModelledConnectionsForRequest(Connections));
+
+            Assert.That(deleted, Is.EquivalentTo((List<string>)["172.17.0.1/32", "192.0.2.7/32"]));
         }
 
         /// <summary>

@@ -43,6 +43,8 @@ namespace FWO.Test
             {
                 Assert.That(AppLabelAssets.AssetIdOfUid("asset:a-1"), Is.EqualTo("a-1"));
                 Assert.That(AppLabelAssets.AssetIdOfUid("asset:"), Is.Null);
+                Assert.That(AppLabelAssets.AssetIdOfUid("workload:5d1c-9a"), Is.EqualTo("5d1c-9a"));
+                Assert.That(AppLabelAssets.AssetIdOfUid("workload:"), Is.Null);
                 Assert.That(AppLabelAssets.AssetIdOfUid("lab-1"), Is.Null);
                 Assert.That(AppLabelAssets.AssetIdOfUid(null), Is.Null);
             });

@@ -8,13 +8,16 @@ using FWO.ExternalSystems.FirewallWrite;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Compares the sources and destinations of production rules of managements that write labels (Guardicore) with the
-    /// modelled connections. Such a rule references app roles, app zones, network areas implemented as labels and other
+    /// Compares the sources and destinations of production rules of managements that write labels (Guardicore, Illumio) with
+    /// the modelled connections. Such a rule references app roles, app zones, network areas implemented as labels and other
     /// groups by their label, which the import shows as a group named "key: value", and app servers and network areas
     /// without label by their addresses, which the import shows as host, network or range objects.
     /// </summary>
     public partial class ModellingVarianceAnalysis
     {
+        // separates the object names in the key of a rule side; no name of an imported object contains it
+        private const string kSideKeySeparator = "\n";
+
         /// <summary>
         /// Compares a rule side of a management that writes labels with the connection side. Labels are compared by their
         /// name: their members are compared by the label variance analysis. Addresses are compared as one set, so it does
@@ -49,11 +52,124 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
+        /// Whether the rules of a connection on a management that splits its sides into rules (Illumio) together implement
+        /// its network part. The writer writes one rule per combination of a source and a destination actor set (IP lists,
+        /// label groups), so each rule holds only part of the sources and destinations. The rules have to be active accept
+        /// rules without negation, their sources and destinations together have to implement those of the connection (see
+        /// <see cref="IsNwPartImplementation"/>; missing objects are recorded at the first rule, surplus ones are marked in
+        /// every rule holding them on that side), and they have to be exactly the combinations of their distinct sources and
+        /// destinations, each once (see <see cref="AreAllSideCombinations"/>): then they allow the flows of all sources to
+        /// all destinations, like the connection.
+        /// </summary>
+        private bool IsSplitNwPartImplementation(List<Rule> rules, ModellingConnection conn, Management mgt)
+        {
+            Rule first = rules[0];
+            Rule combined = new()
+            {
+                Action = first.Action,
+                Disabled = rules.Exists(rule => rule.Disabled || rule.IsDropRule()),
+                SourceNegated = rules.Exists(rule => rule.SourceNegated),
+                DestinationNegated = rules.Exists(rule => rule.DestinationNegated),
+                Froms = DistinctLocations(rules.SelectMany(rule => rule.Froms)),
+                Tos = DistinctLocations(rules.SelectMany(rule => rule.Tos))
+            };
+            bool isImpl = IsNwPartImplementation(combined, conn, mgt);
+            first.DisregardedFroms = combined.DisregardedFroms;
+            first.DisregardedTos = combined.DisregardedTos;
+            first.UnusedSpecialUserObjects = combined.UnusedSpecialUserObjects;
+            first.UnusedUpdatableObjects = combined.UnusedUpdatableObjects;
+            SpreadSurplus(combined.Froms, rules.SelectMany(rule => rule.Froms));
+            SpreadSurplus(combined.Tos, rules.SelectMany(rule => rule.Tos));
+            bool isEveryCombination = AreAllSideCombinations(rules);
+            return isImpl && isEveryCombination;
+        }
+
+        /// <summary>The network locations with one location per object, the first one.</summary>
+        private static NetworkLocation[] DistinctLocations(IEnumerable<NetworkLocation> locations) => [.. locations.DistinctBy(ObjectKey)];
+
+        /// <summary>The key an object is identified by among the locations of the rules of a connection.</summary>
+        private static (long Id, string Name) ObjectKey(NetworkLocation location) => (location.Object.Id, location.Object.Name);
+
+        /// <summary>Marks the objects of one side of the rules as surplus exactly where the combined side marks them so.</summary>
+        private static void SpreadSurplus(NetworkLocation[] combinedSide, IEnumerable<NetworkLocation> ruleSide)
+        {
+            HashSet<(long Id, string Name)> surplus = [.. combinedSide.Where(location => location.Object.IsSurplus).Select(ObjectKey)];
+            foreach (NetworkLocation location in ruleSide)
+            {
+                location.Object.IsSurplus = surplus.Contains(ObjectKey(location));
+            }
+        }
+
+        /// <summary>
+        /// Whether the rules are exactly the combinations of their distinct sources and distinct destinations, each once. A
+        /// side is identified by the names of its objects, as the import names the IP lists and label groups. The objects of
+        /// a repeated combination are marked surplus in the later rule, and those of a missing combination are recorded as
+        /// missing at the first rule, so that the difference has a visible reason although the sides together are complete.
+        /// </summary>
+        private static bool AreAllSideCombinations(List<Rule> rules)
+        {
+            Dictionary<string, NetworkLocation[]> sources = [];
+            Dictionary<string, NetworkLocation[]> destinations = [];
+            HashSet<(string Source, string Destination)> combinations = [];
+            bool isEveryCombinationOnce = true;
+            foreach (Rule rule in rules)
+            {
+                (string source, string destination) = (SideKey(rule.Froms), SideKey(rule.Tos));
+                sources.TryAdd(source, rule.Froms);
+                destinations.TryAdd(destination, rule.Tos);
+                if (!combinations.Add((source, destination)))
+                {
+                    MarkAllSurplus(rule);
+                    isEveryCombinationOnce = false;
+                }
+            }
+            List<(string Source, string Destination)> missing = [.. sources.Keys
+                .SelectMany(source => destinations.Keys.Select(destination => (source, destination)))
+                .Where(combination => !combinations.Contains(combination))];
+            Rule first = rules[0];
+            first.DisregardedFroms = DistinctLocations([.. first.DisregardedFroms, .. missing.SelectMany(combination => sources[combination.Source])]);
+            first.DisregardedTos = DistinctLocations([.. first.DisregardedTos, .. missing.SelectMany(combination => destinations[combination.Destination])]);
+            return isEveryCombinationOnce && missing.Count == 0;
+        }
+
+        /// <summary>Marks all sources and destinations of a rule as surplus.</summary>
+        private static void MarkAllSurplus(Rule rule)
+        {
+            foreach (NetworkLocation location in rule.Froms.Concat(rule.Tos))
+            {
+                location.Object.IsSurplus = true;
+            }
+        }
+
+        /// <summary>
+        /// The modelled services as the writer of Illumio writes them into a rule (see LabelRuleStepPlanner.IngressServicesJson):
+        /// a TCP or UDP service without port allows all ports, which the import shows as 0-65535, and makes the port services of
+        /// its protocol needless, so the writer leaves them out and they are not expected in the rule either.
+        /// </summary>
+        private static List<NetworkService> AsWrittenWithAllPorts(List<NetworkService> services)
+        {
+            HashSet<int?> allPortProtocols = [.. services.Where(AllowsAllPorts).Select(service => service.ProtoId)];
+            return [.. services
+                .Where(service => AllowsAllPorts(service) || !allPortProtocols.Contains(service.ProtoId))
+                .Select(service => AllowsAllPorts(service) ? new NetworkService(service) { DestinationPort = 0, DestinationPortEnd = GlobalConst.kMaxPortNumber } : service)];
+        }
+
+        /// <summary>Whether a service is a TCP or UDP service without port, which allows all ports of its protocol.</summary>
+        private static bool AllowsAllPorts(NetworkService service) => IpProtocol.HasPorts(service.ProtoId) && (service.DestinationPort ?? 0) <= 0;
+
+        /// <summary>The names of the objects of a rule side, sorted and distinct, as one key.</summary>
+        private static string SideKey(NetworkLocation[] locations)
+        {
+            IEnumerable<string> names = locations.Select(location => location.Object.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            return string.Join(kSideKeySeparator, names);
+        }
+
+        /// <summary>
         /// Where the marker of the modelled connection is found in the rules of a management: a management that writes labels
         /// keeps it in the rule comment, as its rule name is the ruleset (app); other managements as configured.
         /// </summary>
         private string MarkerLocationOf(int mgtId) =>
-            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabels(mgt) ? MarkerLocation.Comment : userConfig.ModModelledMarkerLocation;
+            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabelRules(mgt) ? MarkerLocation.Comment : userConfig.ModModelledMarkerLocation;
 
         /// <summary>
         /// The id of the connection whose marker a rule of a management carries. A management that writes labels is read as
@@ -62,20 +178,21 @@ namespace FWO.Services.Modelling
         /// rule of the connection. Other managements are read where the marker location says.
         /// </summary>
         private string? FindConnectionMarker(Rule rule, int mgtId) =>
-            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabels(mgt)
+            RelevantManagements.Find(mgt => mgt.Id == mgtId) is Management mgt && WritesLabelRules(mgt)
                 ? GuardicoreRules.FindConnectionId(rule.Comment, userConfig.ModModelledMarker)
                 : FindModelledMarker(rule, MarkerLocationOf(mgtId));
 
         /// <summary>
         /// Whether a rule of a management that writes labels lies in another policy section than the one FWO writes its
-        /// rules to (Guardicore: Allow), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
+        /// rules to (Guardicore: Allow; Illumio: the allow rules), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
         /// so they are no implementation of a connection even if they carry its marker. A rule without rulebase name counts
         /// as inside.
         /// </summary>
         private static bool IsOutsideWrittenSection(Management mgt, Rule rule)
         {
             string rulebaseName = rule.Rulebase?.Name ?? "";
-            return WritesLabels(mgt) && rulebaseName.Length > 0 && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName);
+            return WritesLabelRules(mgt) && rulebaseName.Length > 0
+                && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
         }
 
         /// <summary>
@@ -87,7 +204,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private bool IsInTargetRuleset(Rule rule, ModellingConnection conn, Management mgt)
         {
-            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name);
+            string? ruleset = GuardicoreRulesets.RulesetOfRulebase(rule.Rulebase?.Name, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
             FwoOwner app = string.IsNullOrWhiteSpace(conn.App.ExtAppId) ? owner : conn.App;
             if (ruleset == null || string.IsNullOrWhiteSpace(app.ExtAppId))
             {
@@ -103,7 +220,7 @@ namespace FWO.Services.Modelling
         /// so it needs every connection, unlike gateways, which only need the connections whose path leads through them.
         /// </summary>
         private bool IsMissingOnLabelWriter(Management mgt, ModellingConnection conn) =>
-            WritesLabels(mgt) && allModelledRules.TryGetValue(mgt.Id, out List<Rule>? rules) && !rules.Exists(rule => rule.ConnId == conn.Id);
+            IsHostBased(mgt) && allModelledRules.TryGetValue(mgt.Id, out List<Rule>? rules) && !rules.Exists(rule => rule.ConnId == conn.Id);
 
         /// <summary>Whether network areas are written as labels to a management that writes labels.</summary>
         private bool AreasAsLabels(Management mgt) =>
@@ -178,7 +295,7 @@ namespace FWO.Services.Modelling
         /// <summary>Requests the AND-groups of the labels of a connection for a management that writes labels.</summary>
         private void AnalyseConnectionLabelsForRequest(ModellingConnection conn, Management mgt)
         {
-            if (!WritesLabels(mgt))
+            if (!WritesLabelRules(mgt))
             {
                 return;
             }
@@ -206,7 +323,7 @@ namespace FWO.Services.Modelling
         /// labels only. Mixed sides are requested with their objects only.
         /// </summary>
         private bool HasLabelOnlySideForObjectWriter(Management mgt, ModellingConnection conn) =>
-            !WritesLabels(mgt) && userConfig.LabelBasedModelling
+            !WritesLabelRules(mgt) && userConfig.LabelBasedModelling
             && ((!conn.SourceFilled() && conn.SourceLabels.Count > 0) || (!conn.DestinationFilled() && conn.DestinationLabels.Count > 0));
 
         /// <summary>Whether an imported rule object stands for a label: a group named "key: value".</summary>

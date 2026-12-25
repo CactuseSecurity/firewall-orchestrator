@@ -22,6 +22,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 FirewallVendor.OpnSense => OpnSenseWriteDefaults.Operations,
                 FirewallVendor.Azure => AzureWriteDefaults.Operations,
                 FirewallVendor.Guardicore => GuardicoreWriteDefaults.Operations,
+                FirewallVendor.Illumio => IllumioWriteDefaults.Operations,
                 _ => null
             };
             return defaults?.GetValueOrDefault(operation);

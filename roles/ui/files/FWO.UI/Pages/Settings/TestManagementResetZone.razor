@@ -1,0 +1,185 @@
+@using FWO.Data.Middleware
+@using FWO.ExternalSystems.FirewallWrite
+@using FWO.Middleware.Client
+@using FWO.Ui.Display
+@using RestSharp
+
+@inject ApiConnection apiConnection
+@inject MiddlewareClient middlewareClient
+@inject UserConfig userConfig
+
+@if (allowed)
+{
+    <ExecutionModeAuthorizeView Roles="@Roles.Admin">
+        <Authorized>
+            <div class="border border-danger rounded p-2 mt-3" data-testid="test-management-reset">
+                <h6><span class="@Icons.Warning text-danger pe-1"></span>@(userConfig.GetText("danger_zone"))</h6>
+                <p class="mb-2"><small>@(userConfig.GetText("U5129"))</small></p>
+                <div class="form-check form-check-inline" data-toggle="tooltip" title="@(userConfig.PureLine("H5125"))">
+                    <input class="form-check-input" id="resetRemoveAppLabels" type="checkbox" checked="@removeAppLabels" @onchange="ChangeRemoveAppLabels" />
+                    <label class="form-check-label" for="resetRemoveAppLabels"><small>@(userConfig.GetText("reset_remove_app_labels"))</small></label>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="Preview">
+                    @(DisplayService.DisplayButton(userConfig, "reset_preview", Icons.Display))
+                </button>
+                @if (preview != null)
+                {
+                    <p class="mt-2 mb-1"><small>@(TestManagementResetDisplay.PreviewSummary(preview, truncated, userConfig))</small></p>
+                    @if (preview.Count > 0)
+                    {
+                        <ResetObjectTable Objects="preview" />
+                        <div class="form-group row mt-2">
+                            <label class="col-sm-4 col-form-label col-form-label-sm" for="resetConfirmName">@(userConfig.GetText("U5128"))</label>
+                            <div class="col-sm-5">
+                                <input type="text" class="form-control form-control-sm" id="resetConfirmName" @bind="confirmName" @bind:event="oninput" />
+                            </div>
+                            <div class="col-sm-3">
+                                <button type="button" class="btn btn-sm btn-danger" disabled="@(!NameConfirmed)" @onclick="Execute">
+                                    @(DisplayService.DisplayButton(userConfig, "reset_execute", Icons.Delete))
+                                </button>
+                            </div>
+                        </div>
+                    }
+                }
+                @if (lastResult != null && lastResult.Failed.Count > 0)
+                {
+                    <ResetObjectTable Objects="lastResult.Failed.Select(failure => failure.Object).ToList()" Reasons="lastResult.Failed" />
+                }
+            </div>
+        </Authorized>
+    </ExecutionModeAuthorizeView>
+}
+<InProgress Display="working" />
+
+@code
+{
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
+    /// <summary>The management as stored (its name is the confirmation); 0 as id for a new one shows nothing.</summary>
+    [Parameter]
+    public Management Management { get; set; } = new();
+
+    private bool allowed;
+    private int checkedManagementId;
+    private bool removeAppLabels;
+    private List<TestResetObject>? preview;
+    private bool truncated;
+    private string confirmName = "";
+    private TestManagementResetResult? lastResult;
+    private bool working;
+
+    private bool NameConfirmed => preview is { Count: > 0 } && confirmName == Management.Name;
+
+    /// <summary>Checks once per management whether its objects may be removed; without the setting nothing is shown.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Management.Id == checkedManagementId)
+        {
+            return;
+        }
+        checkedManagementId = Management.Id;
+        ClearPreview();
+        lastResult = null;
+        try
+        {
+            allowed = Management.Id > 0 && await new TestManagementReset(apiConnection).IsAllowed(Management);
+        }
+        catch (Exception exception)
+        {
+            allowed = false;
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
+        }
+    }
+
+    private void ChangeRemoveAppLabels(ChangeEventArgs args)
+    {
+        removeAppLabels = args.Value is bool value && value;
+        ClearPreview();
+    }
+
+    private void ClearPreview()
+    {
+        preview = null;
+        truncated = false;
+        confirmName = "";
+    }
+
+    /// <summary>Reads the objects page by page, up to the most objects one removal deletes.</summary>
+    private async Task Preview()
+    {
+        working = true;
+        ClearPreview();
+        lastResult = null;
+        try
+        {
+            List<TestResetObject> objects = [];
+            // each page is read anew from the management, so a change between two pages can repeat an object
+            HashSet<string> ids = new(StringComparer.Ordinal);
+            int offset = 0;
+            bool hasMore = true;
+            while (hasMore && objects.Count < TestManagementResetLimits.kMaxResetObjects)
+            {
+                TestManagementResetPreviewParameters parameters = new() { ManagementId = Management.Id };
+                parameters.Options.RemoveAppLabels = removeAppLabels;
+                parameters.Options.Offset = offset;
+                parameters.Options.Limit = Math.Min(TestManagementResetLimits.kMaxPreviewLimit, TestManagementResetLimits.kMaxResetObjects - objects.Count);
+                RestResponse<List<TestResetObject>> response = await middlewareClient.PreviewTestManagementReset(parameters);
+                if (!response.IsSuccessful || response.Data == null)
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("E5135"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
+                    return;
+                }
+                objects.AddRange(response.Data.Where(item => ids.Add(item.Id)));
+                offset += response.Data.Count;
+                hasMore = MiddlewareClient.HasMorePages(response) && response.Data.Count > 0;
+            }
+            truncated = hasMore;
+            preview = objects;
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
+        }
+        finally
+        {
+            working = false;
+        }
+    }
+
+    /// <summary>Deletes the previewed objects, after the name of the management was typed.</summary>
+    private async Task Execute()
+    {
+        if (!NameConfirmed)
+        {
+            return;
+        }
+        working = true;
+        try
+        {
+            TestManagementResetExecuteParameters parameters = new()
+            {
+                ManagementId = Management.Id,
+                ConfirmName = confirmName,
+                ObjectIds = [.. preview!.Select(item => item.Id)]
+            };
+            RestResponse<TestManagementResetResult> response = await middlewareClient.ExecuteTestManagementReset(parameters);
+            if (!response.IsSuccessful || response.Data == null)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("E5135"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);
+                return;
+            }
+            lastResult = response.Data;
+            ClearPreview();
+            DisplayMessageInUi(null, userConfig.GetText("reset_execute"), TestManagementResetDisplay.ResultSummary(lastResult, userConfig), !lastResult.Success);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("E5135"), "", true);
+        }
+        finally
+        {
+            working = false;
+        }
+    }
+}

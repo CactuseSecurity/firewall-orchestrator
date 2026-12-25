@@ -12,7 +12,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         FortiOs,
         OpnSense,
         Azure,
-        Guardicore
+        Guardicore,
+        Illumio
     }
 
     /// <summary>
@@ -32,6 +33,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         public const int kOpnSense = 32;
         public const int kGuardicoreManagement = FWO.Data.DeviceTypeIds.kGuardicoreManagement;
         public const int kGuardicoreGateway = FWO.Data.DeviceTypeIds.kGuardicoreGateway;
+        public const int kIllumioManagement = FWO.Data.DeviceTypeIds.kIllumioManagement;
+        public const int kIllumioGateway = FWO.Data.DeviceTypeIds.kIllumioGateway;
 
         private static readonly Dictionary<int, FirewallVendor> VendorByDeviceType = new()
         {
@@ -46,7 +49,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             { kAzure, FirewallVendor.Azure },
             { kAzureFirewall, FirewallVendor.Azure },
             { kGuardicoreManagement, FirewallVendor.Guardicore },
-            { kGuardicoreGateway, FirewallVendor.Guardicore }
+            { kGuardicoreGateway, FirewallVendor.Guardicore },
+            { kIllumioManagement, FirewallVendor.Illumio },
+            { kIllumioGateway, FirewallVendor.Illumio }
         };
 
         /// <summary>Device type ids the firewall write library can write to.</summary>
@@ -58,11 +63,51 @@ namespace FWO.ExternalSystems.FirewallWrite
             return VendorByDeviceType.GetValueOrDefault(deviceTypeId, FirewallVendor.Unsupported);
         }
 
-        /// <summary>Whether groups are written as labels with IP criteria to a management of the device type, see <see cref="FirewallVendorProfile.WritesLabels"/>.</summary>
-        public static bool WritesLabels(int deviceTypeId)
+        /// <summary>
+        /// Whether a management of the device type segments on the hosts and writes groups as named address sets, see
+        /// <see cref="FirewallVendorProfile.IsHostBased"/>.
+        /// </summary>
+        public static bool IsHostBased(int deviceTypeId) => Has(deviceTypeId, profile => profile.IsHostBased);
+
+        /// <summary>Whether rules with labels as sides are written to a management of the device type, see <see cref="FirewallVendorProfile.WritesLabelRules"/>.</summary>
+        public static bool WritesLabelRules(int deviceTypeId) => Has(deviceTypeId, profile => profile.WritesLabelRules);
+
+        /// <summary>
+        /// Name the importer gives the rulebases of the allow rules of a management of the device type that writes label
+        /// rules, see <see cref="FirewallVendorProfile.AllowRulebaseName"/>; the Guardicore name for all other device types.
+        /// </summary>
+        public static string AllowRulebaseName(int deviceTypeId)
         {
             FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);
-            return vendor != FirewallVendor.Unsupported && FirewallVendorProfile.For(vendor).WritesLabels;
+            string? name = vendor == FirewallVendor.Unsupported ? null : FirewallVendorProfile.For(vendor).AllowRulebaseName;
+            return name ?? GuardicoreWriteDefaults.kAllowRulebaseName;
+        }
+
+        /// <summary>Whether the App label of an app is assigned to its hosts on a management of the device type, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
+        public static bool AssignsAppLabels(int deviceTypeId) => Has(deviceTypeId, profile => profile.AssignsAppLabels);
+
+        /// <summary>Whether a host carries at most one label of a key on a management of the device type, see <see cref="FirewallVendorProfile.HostsHoldOneLabelPerKey"/>.</summary>
+        public static bool HostsHoldOneLabelPerKey(int deviceTypeId) => Has(deviceTypeId, profile => profile.HostsHoldOneLabelPerKey);
+
+        /// <summary>Whether the App label scopes the rule set of the app on a management of the device type, see <see cref="FirewallVendorProfile.AppLabelScopesRuleSets"/>.</summary>
+        public static bool AppLabelScopesRuleSets(int deviceTypeId) => Has(deviceTypeId, profile => profile.AppLabelScopesRuleSets);
+
+        /// <summary>Whether groups hold only their own addresses on a management of the device type, see <see cref="FirewallVendorProfile.GroupsHoldOnlyTheirAddresses"/>.</summary>
+        public static bool GroupsHoldOnlyTheirAddresses(int deviceTypeId) => Has(deviceTypeId, profile => profile.GroupsHoldOnlyTheirAddresses);
+
+        /// <summary>Whether the sides of a connection are split into several rules on a management of the device type, see <see cref="FirewallVendorProfile.SplitsSidesIntoRules"/>.</summary>
+        public static bool SplitsSidesIntoRules(int deviceTypeId) => Has(deviceTypeId, profile => profile.SplitsSidesIntoRules);
+
+        /// <summary>Whether apps may be isolated on a management of the device type, see <see cref="FirewallVendorProfile.IsolatesWorkloads"/>.</summary>
+        public static bool IsolatesWorkloads(int deviceTypeId) => Has(deviceTypeId, profile => profile.IsolatesWorkloads);
+
+        /// <summary>Whether FWO's objects may be removed from a test management of the device type, see <see cref="FirewallVendorProfile.ResetsTestManagements"/>.</summary>
+        public static bool ResetsTestManagements(int deviceTypeId) => Has(deviceTypeId, profile => profile.ResetsTestManagements);
+
+        private static bool Has(int deviceTypeId, Func<FirewallVendorProfile, bool> capability)
+        {
+            FirewallVendor vendor = FromDeviceTypeId(deviceTypeId);
+            return vendor != FirewallVendor.Unsupported && capability(FirewallVendorProfile.For(vendor));
         }
 
         /// <summary>Whether rules are written to a management of the device type, see <see cref="FirewallVendorProfile.WritesRules"/>.</summary>

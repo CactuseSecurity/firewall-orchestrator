@@ -45,7 +45,7 @@ class FortiAdom5ffCommon(FwCommon):
 
         FortiManager reports the last hit (_last_hit) per policy package rule, not per device.
         """
-        config_in = FwConfigManagerListController.generate_empty_config(import_state.state.mgm_details.is_super_manager)
+        config_in = FwConfigManagerListController.generate_empty_config()
         _, normalized_config = get_config(config_in, import_state)
         return extract_rule_hits(normalized_config, import_state.state.management_map)
 

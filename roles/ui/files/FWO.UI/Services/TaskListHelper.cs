@@ -1,7 +1,6 @@
 using FWO.Config.Api;
 using FWO.Data.Workflow;
 using Microsoft.AspNetCore.Components;
-using SoPro.FancyTable.Components;
 
 namespace FWO.Ui.Services
 {

@@ -3,11 +3,9 @@ using System.Text.Json;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api.Data;
 using FWO.Config.File;
 using FWO.Data;
 using FWO.Middleware.Server;
-using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test

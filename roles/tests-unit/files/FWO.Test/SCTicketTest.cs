@@ -8,7 +8,6 @@ using FWO.Data.Modelling;
 using FWO.ExternalSystems.Tufin.SecureChange;
 using FWO.Basics.Exceptions;
 using System.Net;
-using RestSharp;
 
 namespace FWO.Test
 {

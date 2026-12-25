@@ -7,7 +7,6 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Linq;
 
 namespace FWO.Test
 {

@@ -3,7 +3,6 @@ using FWO.Data.Middleware;
 using FWO.Encryption;
 using FWO.Logging;
 using Novell.Directory.Ldap;
-using System;
 using System.Text.RegularExpressions;
 
 namespace FWO.Middleware.Server

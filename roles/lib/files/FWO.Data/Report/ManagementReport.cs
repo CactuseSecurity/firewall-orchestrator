@@ -1,7 +1,5 @@
 using Newtonsoft.Json;
 using System.Text.Json.Serialization;
-using System.Xml.Linq;
-using System.Linq;
 
 namespace FWO.Data.Report
 {

@@ -7,7 +7,6 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Services.EventMediator.Events;
 using FWO.Services.EventMediator.Interfaces;
-using FWO.Ui.Data;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;

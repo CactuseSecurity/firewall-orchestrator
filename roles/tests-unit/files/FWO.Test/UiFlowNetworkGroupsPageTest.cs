@@ -6,7 +6,6 @@ using FWO.Data;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Shared;
 using NUnit.Framework;
-using System.Linq;
 
 namespace FWO.Test
 {

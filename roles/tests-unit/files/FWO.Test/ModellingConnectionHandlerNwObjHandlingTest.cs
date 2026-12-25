@@ -6,8 +6,6 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Basics;
 using FWO.Config.Api.Data;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 
 namespace FWO.Test

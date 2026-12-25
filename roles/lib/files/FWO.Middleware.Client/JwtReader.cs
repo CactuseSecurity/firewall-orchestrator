@@ -1,9 +1,7 @@
 using FWO.Config.File;
-using FWO.Data.Middleware;
 using FWO.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
 namespace FWO.Middleware.Client

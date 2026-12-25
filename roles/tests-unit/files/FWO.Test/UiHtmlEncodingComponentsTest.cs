@@ -8,7 +8,6 @@ using FWO.Encoders;
 using FWO.Middleware.Client;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Shared;
-using GraphQL.Client.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;

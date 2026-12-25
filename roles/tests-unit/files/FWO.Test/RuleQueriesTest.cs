@@ -1,6 +1,5 @@
 using FWO.Api.Client.Queries;
 using NUnit.Framework;
-using NUnit.Framework.Legacy;
 using System.Text.RegularExpressions;
 
 namespace FWO.Test

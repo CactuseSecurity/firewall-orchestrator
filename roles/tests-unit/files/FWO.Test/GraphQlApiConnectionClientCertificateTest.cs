@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Basics.Exceptions;
 using FWO.Config.File;
 using NUnit.Framework;
-using System.Net.Http;
 using System.Net.Security;
 using System.Reflection;
 using System.Security.Cryptography;

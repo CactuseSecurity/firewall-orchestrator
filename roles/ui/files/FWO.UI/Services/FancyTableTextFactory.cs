@@ -1,5 +1,4 @@
 using FWO.Config.Api;
-using SoPro.FancyTable.Components;
 
 namespace FWO.Ui.Services
 {

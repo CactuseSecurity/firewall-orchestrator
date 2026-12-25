@@ -3,7 +3,6 @@ using FWO.Basics;
 using FWO.Basics.OAuth;
 using FWO.Data.Ai;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;

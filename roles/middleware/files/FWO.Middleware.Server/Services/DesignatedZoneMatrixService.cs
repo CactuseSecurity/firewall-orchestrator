@@ -7,7 +7,6 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.NetworkTopology;
 using FWO.Data.Middleware;
-using FWO.Data.RulePositioning;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using NetTools;

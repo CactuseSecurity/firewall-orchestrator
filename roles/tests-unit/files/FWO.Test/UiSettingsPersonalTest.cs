@@ -1,6 +1,5 @@
 using Bunit;
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Basics.Enums;
 using FWO.Config.Api;
@@ -15,7 +14,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 

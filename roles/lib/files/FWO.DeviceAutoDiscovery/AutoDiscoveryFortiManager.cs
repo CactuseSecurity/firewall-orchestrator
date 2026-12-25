@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Logging;
 using MailKit.Security;

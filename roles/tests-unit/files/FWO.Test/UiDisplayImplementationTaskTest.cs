@@ -4,10 +4,8 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
-using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Reflection;
-using static FWO.Test.UiRequestCoverageTest;
 using static FWO.Test.UiRequestWorkflowTest;
 
 namespace FWO.Test

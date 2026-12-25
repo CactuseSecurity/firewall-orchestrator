@@ -6,7 +6,6 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using Microsoft.AspNetCore.Http;
 using NUnit.Framework;
-using System.Text;
 
 namespace FWO.Test
 {

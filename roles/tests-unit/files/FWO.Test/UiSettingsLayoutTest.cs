@@ -8,9 +8,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System;
 using System.Reflection;
-using System.Linq;
 using System.Security.Claims;
 
 namespace FWO.Test

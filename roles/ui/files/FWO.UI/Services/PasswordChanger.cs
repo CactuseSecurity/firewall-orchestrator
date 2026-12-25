@@ -2,9 +2,7 @@ using FWO.Config.Api;
 using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using RestSharp;
-using System;
 using System.Net;
-using System.Threading.Tasks;
 
 namespace FWO.Ui.Services
 {

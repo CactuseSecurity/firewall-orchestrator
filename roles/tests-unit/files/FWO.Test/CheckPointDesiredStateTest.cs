@@ -1,7 +1,6 @@
 using FWO.Data.DeviceSpecificSettings;
 using FWO.ExternalSystems.FirewallWrite;
 using NUnit.Framework;
-using RestSharp;
 using System.Net;
 using System.Text.Json.Nodes;
 using static FWO.Test.FirewallWriteTestSupport;

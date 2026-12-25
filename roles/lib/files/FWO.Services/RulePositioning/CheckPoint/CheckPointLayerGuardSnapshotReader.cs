@@ -4,7 +4,6 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
-using FWO.Services.RulePositioning;
 using NetTools;
 using Newtonsoft.Json;
 using CheckPointLayerGuardReadResult = FWO.Data.RulePositioning.PositioningResult<

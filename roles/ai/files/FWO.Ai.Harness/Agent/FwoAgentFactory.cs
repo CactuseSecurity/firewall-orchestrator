@@ -2,7 +2,6 @@ using FWO.Ai.Harness.Mcp;
 using FWO.Ai.Harness.Providers;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 
 namespace FWO.Ai.Harness.Agent;
 

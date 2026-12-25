@@ -7,7 +7,6 @@ using FWO.Data.Middleware;
 using FWO.Data.Modelling;
 using FWO.Logging;
 using FWO.Middleware.Client;
-using FWO.Services;
 using FWO.Services.EventMediator.Events;
 using FWO.Services.EventMediator.Interfaces;
 using FWO.Services.Labelling;

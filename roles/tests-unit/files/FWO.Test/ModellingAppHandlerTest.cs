@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
@@ -9,7 +8,6 @@ using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using Bunit;
 using NUnit.Framework;
-using System.Collections.Generic;
 using System.Reflection;
 
 namespace FWO.Test

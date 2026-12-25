@@ -1,13 +1,9 @@
 using FWO.Basics;
-using FWO.Data;
 using FWO.Data.Enums;
 using FWO.Services;
 using FWO.Services.EventMediator.Events;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {

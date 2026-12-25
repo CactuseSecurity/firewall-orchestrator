@@ -3,7 +3,6 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.OpenApi;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using NUnit.Framework;
 

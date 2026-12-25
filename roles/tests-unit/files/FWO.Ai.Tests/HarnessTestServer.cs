@@ -1,4 +1,3 @@
-using FWO.Ai.Harness.Agent;
 using FWO.Ai.Harness.Hosting;
 using FWO.Ai.Harness.Mcp;
 using FWO.Ai.Harness.Settings;

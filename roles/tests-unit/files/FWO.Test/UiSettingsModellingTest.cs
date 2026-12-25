@@ -5,20 +5,16 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
-using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Middleware.Client;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
-using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Linq;
 using System.Reflection;
-using System.Security.Claims;
 using System.Text.Json;
 
 namespace FWO.Test

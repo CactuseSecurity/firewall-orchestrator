@@ -1,4 +1,3 @@
-using FWO.Api.Client.ExceptionHandling;
 using FWO.Basics;
 using FWO.Logging;
 using GraphQL;

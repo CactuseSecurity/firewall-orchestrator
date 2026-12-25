@@ -1,7 +1,6 @@
 using Bunit;
 using FWO.Api.Client;
 using FWO.Config.Api;
-using FWO.Data;
 using FWO.Ui.Pages.Settings;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;

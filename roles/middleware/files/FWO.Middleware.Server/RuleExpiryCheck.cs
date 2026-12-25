@@ -1,9 +1,7 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Report;
 using Newtonsoft.Json;
 using System.Text.Json.Serialization;
 

@@ -1,4 +1,3 @@
-using FWO.Config.Api.DeviceSpecificSettings;
 using FWO.Data.DeviceSpecificSettings;
 using Newtonsoft.Json.Linq;
 

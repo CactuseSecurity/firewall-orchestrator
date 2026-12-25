@@ -4,7 +4,6 @@ using FWO.Data.Middleware;
 using FWO.Middleware.Server;
 using FWO.Middleware.Server.Controllers;
 using Microsoft.AspNetCore.Mvc;
-using Novell.Directory.Ldap;
 using NUnit.Framework;
 
 namespace FWO.Test

@@ -6,7 +6,6 @@ using FWO.Config.Api;
 using FWO.Data.Workflow;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
-using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;

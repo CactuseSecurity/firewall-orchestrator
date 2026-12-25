@@ -195,6 +195,38 @@
     box-shadow: var(--fwo-shadow-surface);
 }
 
+/* BlazorTable's icons are black images: the image is shifted out of view and its shape painted in a theme colour */
+.table img[src*=BlazorTable] {
+    object-position: -100vw;
+    background-color: var(--bs-primary);
+    mask: var(--fwo-table-icon) center / contain no-repeat;
+}
+
+/* the column menu opens inside the head, but on the surface colour */
+.table th img[src*=BlazorTable]:not(.popover img) {
+    background-color: var(--fwo-table-head-fg);
+}
+
+.table img[src$="BlazorTable/images/plus.png"] {
+    --fwo-table-icon: url("/_content/BlazorTable/images/plus.png");
+}
+
+.table img[src$="BlazorTable/images/minus.png"] {
+    --fwo-table-icon: url("/_content/BlazorTable/images/minus.png");
+}
+
+.table img[src$="BlazorTable/images/sort-asc.png"] {
+    --fwo-table-icon: url("/_content/BlazorTable/images/sort-asc.png");
+}
+
+.table img[src$="BlazorTable/images/sort-desc.png"] {
+    --fwo-table-icon: url("/_content/BlazorTable/images/sort-desc.png");
+}
+
+.table img[src$="BlazorTable/images/filter.png"] {
+    --fwo-table-icon: url("/_content/BlazorTable/images/filter.png");
+}
+
 /* ===== Forms ===== */
 
 .form-control,

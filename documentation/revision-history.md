@@ -5,6 +5,12 @@
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+- improve import rollback: an import that fails after it has already written data keeps its import_control record, so the error stays visible in the UI. Its rule label changes and its changelog entries are rolled back together with its data (importer may now delete the label change events and the `changelog_rule`, `changelog_object`, `changelog_service` and `changelog_user` rows of an import). Imports that fail before any data was written - a failed login above all - are still removed completely and remain visible only as a failed import attempt of the management.
+  - the importer repeats a failed rollback once after 5 seconds; if it fails again, the import is neither finished nor removed: it keeps the import lock, so that no later import builds on its partial data, the alert says that the rollback failed, and the import is rolled back as incomplete import on the import status page
+- full management rollback: rolls back the imports in batches of 200 per mutation call, newest first, and stops at the first failed batch; the older imports then stay intact
+- report import rollback failures instead of silently showing success
+- import status fix: the rollback of an incomplete import rolls back exactly the import shown, and only while it holds the import lock; before, it rolled back the newest rule import, also when a rule hit import was hanging, and left the lock in place
+- import status: counts at most 100 failed imports since the last successful import (shown as "100+"), since failed imports now stay recorded
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

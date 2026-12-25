@@ -16,6 +16,7 @@ from common import (
     has_importer_module,
     import_from_file,
     import_management,
+    release_kept_import_lock,
     roll_back_exception_handler,
     set_filename,
 )
@@ -83,7 +84,7 @@ class TestImportManagementExceptionHandling:
         _mock(api_call.complete_import).assert_called_once_with(import_state_controller.state, None)
         import_mocks["rollback"].assert_not_called()
 
-    def test_login_failure_deletes_import_and_rolls_back(
+    def test_login_failure_is_rolled_back_and_completed(
         self,
         import_mocks: dict[str, MagicMock],
         api_call: FwoApiCall,
@@ -91,12 +92,60 @@ class TestImportManagementExceptionHandling:
     ) -> None:
         error = FwLoginFailedError("login failed")
         import_mocks["inner"].side_effect = error
+        import_mocks["rollback"].return_value = False
+
+        _run_import_management(api_call)
+
+        # the rollback handler removes the record of an import that wrote no data, exactly once
+        import_mocks["rollback"].assert_called_once()
+        _mock(import_state_controller.delete_import).assert_not_called()
+        _mock(api_call.complete_import).assert_called_once_with(import_state_controller.state, error)
+
+    def test_early_failure_does_not_remove_the_deleted_record_again(
+        self,
+        import_mocks: dict[str, MagicMock],
+        api_call: FwoApiCall,
+        import_state_controller: ImportStateController,
+        mocker: MockerFixture,
+    ) -> None:
+        import_mocks["inner"].side_effect = FwLoginFailedError("login failed")
+        import_mocks["rollback"].return_value = False
+        # the record is gone, so the stamp finds no row
+        _mock(api_call.complete_import).return_value = False
+        mock_warning = mocker.patch("common.FWOLogger.warning")
+
+        _run_import_management(api_call)
+
+        _mock(import_state_controller.delete_import).assert_not_called()
+        mock_warning.assert_not_called()
+
+    def test_kept_record_that_cannot_be_stamped_is_removed(
+        self,
+        import_mocks: dict[str, MagicMock],
+        api_call: FwoApiCall,
+        import_state_controller: ImportStateController,
+    ) -> None:
+        import_mocks["inner"].side_effect = FwoImporterError("write failed")
+        import_mocks["rollback"].return_value = True
+        _mock(api_call.complete_import).return_value = False
 
         _run_import_management(api_call)
 
         _mock(import_state_controller.delete_import).assert_called_once()
-        import_mocks["rollback"].assert_called_once()
-        _mock(api_call.complete_import).assert_called_once_with(import_state_controller.state, error)
+
+    def test_unexpected_error_with_kept_record_that_cannot_be_stamped_is_removed(
+        self,
+        import_mocks: dict[str, MagicMock],
+        api_call: FwoApiCall,
+        import_state_controller: ImportStateController,
+    ) -> None:
+        import_mocks["inner"].side_effect = ValueError("unexpected")
+        import_mocks["unexpected"].return_value = True
+        _mock(api_call.complete_import).return_value = False
+
+        _run_import_management(api_call)
+
+        _mock(import_state_controller.delete_import).assert_called_once()
 
     @pytest.mark.parametrize(
         "error", [ImportRecursionLimitReachedError("deep"), FwoImporterErrorInconsistenciesError("inconsistent")]
@@ -381,6 +430,39 @@ class TestImportManagementInner:
         inner_mocks["config_importer"].import_management_set.assert_called_once()
 
 
+class TestReleaseKeptImportLock:
+    @pytest.mark.parametrize(
+        ("record_kept", "unlocked", "rollback_failed"),
+        [
+            (False, False, False),  # failure before data was written: the record is already deleted
+            (True, True, False),  # kept record was stamped: the lock is released
+            (True, False, True),  # rollback failed: the lock protects the partial data on purpose
+        ],
+    )
+    def test_keeps_the_record(
+        self,
+        record_kept: bool,
+        unlocked: bool,
+        rollback_failed: bool,
+        import_state_controller: ImportStateController,
+    ) -> None:
+        import_state_controller.state.rollback_failed = rollback_failed
+
+        release_kept_import_lock(import_state_controller, record_kept, unlocked)
+
+        _mock(import_state_controller.delete_import).assert_not_called()
+
+    def test_removes_kept_record_that_could_not_be_stamped(
+        self, import_state_controller: ImportStateController, mocker: MockerFixture
+    ) -> None:
+        mock_warning = mocker.patch("common.FWOLogger.warning")
+
+        release_kept_import_lock(import_state_controller, import_record_kept=True, import_unlocked=False)
+
+        _mock(import_state_controller.delete_import).assert_called_once()
+        assert "removing it to release the import lock" in mock_warning.call_args.args[0]
+
+
 class TestRollbackHandlers:
     def test_handle_unexpected_exception_rolls_back_with_importer(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
@@ -450,7 +532,63 @@ class TestRollbackHandlers:
 
         roll_back_exception_handler(import_state_controller, MagicMock(), ValueError("x"))
 
-        assert "Error during rollback" in mock_error.call_args.args[0]
+        assert any("Error during rollback" in call.args[0] for call in mock_error.call_args_list)
+
+    def test_handle_unexpected_exception_returns_whether_the_record_was_kept(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        mocker.patch("common.roll_back_exception_handler", return_value=True)
+
+        assert handle_unexpected_exception(import_state_controller, MagicMock(), ValueError("x")) is True
+
+    @pytest.mark.parametrize("shutdown_requested", [False, True])
+    @pytest.mark.parametrize("rollback_raises", [False, True])
+    def test_failed_rollback_of_written_data_keeps_the_record_locked(
+        self,
+        shutdown_requested: bool,
+        rollback_raises: bool,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        import_state_controller: ImportStateController,
+    ) -> None:
+        monkeypatch.setattr(fwo_globals, "shutdown_requested", shutdown_requested)
+        import_state_controller.state.rollback_required = True
+        mock_rollback = mocker.patch("common.FwConfigImportRollback")
+        if rollback_raises:
+            mock_rollback.return_value.rollback_current_import.side_effect = ConnectionError("api unreachable")
+        else:
+            mock_rollback.return_value.rollback_current_import.return_value = False
+
+        kept = roll_back_exception_handler(import_state_controller, MagicMock(), ValueError("x"))
+
+        assert kept is True
+        assert import_state_controller.state.rollback_failed is True
+        _mock(import_state_controller.delete_import).assert_not_called()
+
+    def test_failed_rollback_without_written_data_removes_the_record(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        import_state_controller.state.rollback_required = False
+        mock_rollback = mocker.patch("common.FwConfigImportRollback")
+        mock_rollback.return_value.rollback_current_import.return_value = False
+
+        kept = roll_back_exception_handler(import_state_controller, MagicMock(), ValueError("x"))
+
+        assert kept is False
+        assert import_state_controller.state.rollback_failed is False
+        _mock(import_state_controller.delete_import).assert_called_once()
+
+    def test_errors_while_removing_the_record_are_logged(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        mocker.patch("common.FwConfigImportRollback")
+        _mock(import_state_controller.delete_import).side_effect = ConnectionError("api unreachable")
+        mock_error = mocker.patch("common.FWOLogger.error")
+
+        kept = roll_back_exception_handler(import_state_controller, MagicMock(), ValueError("x"))
+
+        assert kept is False
+        assert "Error while removing the import" in mock_error.call_args.args[0]
 
 
 class TestConfigRetrieval:

@@ -46,6 +46,20 @@ namespace FWO.Ui.Pages.Monitoring
         }
 
         /// <summary>
+        /// Counts the failed rule imports since the last successful import, up to <see cref="ImportStatus.kMaxCountedErrors"/>.
+        /// </summary>
+        /// <param name="importStatus">The import status row to update.</param>
+        public static void CountErrorsSinceLastSuccess(ImportStatus importStatus)
+        {
+            long lastSuccess = importStatus.LastSuccessfulImport != null && importStatus.LastSuccessfulImport.Length > 0
+                ? importStatus.LastSuccessfulImport[0].ControlId
+                : 0;
+            ImportControl[] failedImports = importStatus.ErroneousImports ?? [];
+            importStatus.ErrorCount = failedImports.Count(import => import.ControlId > lastSuccess);
+            importStatus.ErrorCountCapped = importStatus.ErrorCount >= ImportStatus.kMaxCountedErrors;
+        }
+
+        /// <summary>
         /// Gets the CSS class for an import status row.
         /// </summary>
         /// <param name="importStatus">The import status row to display.</param>

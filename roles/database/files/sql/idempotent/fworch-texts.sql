@@ -721,6 +721,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Audit-Log: &Auml;nderungen von Administratoren an den Einstellungen werden im Audit-Log protokolliert, mit Loginname und DN des Benutzers. Globale Einstellungen zeigen den alten und neuen Wert; Passw&ouml;rter und andere vertrauliche Werte werden nicht protokolliert.</li>
     <li>Workflow: Ticket-IDs werden mit einem einstellbaren Pr&auml;fix angezeigt (Einstellungen - Anpassungen, Standard &quot;FWOT&quot;, z.B. FWOT123), auch in E-Mails und in an Firewalls oder externe Ticketsysteme &uuml;bergebenen Texten. Suche und Aufruf eines Tickets akzeptieren die ID mit und ohne Pr&auml;fix.</li>
     <li>Workflow-Planung: Beim Anlegen der Implementierungs-Auftr&auml;ge k&ouml;nnen mehrere Gateways gleichzeitig gew&auml;hlt werden (ein Auftrag je Gateway). Unter Einstellungen &gt; Gateways kann einem Gateway sein Cluster zugeordnet werden; Cluster-Mitglieder werden in Workflows nicht mehr als Gateway angeboten. Ein Hinweis zeigt an, wenn keine Zonen-Matrix f&uuml;r die Zonenspalten festgelegt ist.</li>
+    <li>Ein Import, der nach dem Schreiben von Daten fehlschl&auml;gt, bleibt nun mit seiner Fehlermeldung in der Import-&Uuml;bersicht sichtbar, statt vollst&auml;ndig entfernt zu werden.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -754,6 +755,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Audit log: Changes that administrators make to the settings are written to the audit log, with login name and DN of the user. Global settings show the old and the new value; passwords and other confidential values are not logged.</li>
     <li>Workflow: ticket ids are shown with a configurable prefix (Settings - Customizing, default &quot;FWOT&quot;, e.g. FWOT123), also in emails and in texts handed to firewalls or external ticket systems. Searching and opening a ticket accept the id with and without the prefix.</li>
     <li>Workflow planning: several gateways can be selected at once when creating implementation tasks (one task per gateway). Under Settings &gt; Gateways a gateway can be assigned to its cluster; cluster members are no longer offered as gateways in workflows. A hint shows when no zone matrix is set for the zone columns.</li>
+    <li>An import that fails after it has already written data now stays visible with its error message in the import monitoring view instead of being removed completely.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -7983,17 +7985,23 @@ INSERT INTO txt VALUES ('H5181', 'German',  'Aktualisieren: Aktualisiert die dar
 INSERT INTO txt VALUES ('H5181', 'English', 'Refresh: Updates the displayed data.');
 INSERT INTO txt VALUES ('H5182', 'German',  'Details: F&uuml;r das ausgew&auml;hlte Management wird hier eine genauere &Uuml;bersicht &uuml;ber die Import-Ids, Start/Stop-Zeiten,
     Dauer und Fehler des ersten, letzten erfolgreichen und letzten Imports gegeben, sowie die Anzahl der Fehler seit dem letzten erfolgreichen Import.
+    Gez&auml;hlt werden h&ouml;chstens 100 fehlgeschlagene Imports; &quot;100+&quot; bedeutet, dass es mehr sein k&ouml;nnen.
 ');
 INSERT INTO txt VALUES ('H5182', 'English', 'Details: For the selected management a detailed view on import ids, start/stop times,
     duration and errors of the first, last successful and last import, as well as the number of errors since the last successful import.
+    At most 100 failed imports are counted; &quot;100+&quot; means that there may be more.
 ');
 INSERT INTO txt VALUES ('H5183', 'German',  'Letzter Unvollendeter: Die Startzeit eines aktuell laufenden Imports falls vorhanden.
     L&auml;uft der Import schon l&auml;nger als 5 Minuten, wird eine Schaltfl&auml;che zum Zur&uuml;cksetzen angeboten. Sie soll f&uuml;r h&auml;ngengebliebene Imports genutzt werden.
     Da ein erfolgreicher Import einige Minuten dauern kann, sollte der Rollback nicht zu fr&uuml;h angestossen werden.
+    Zur&uuml;ckgesetzt wird genau der angezeigte Import, auch ein Regel-Treffer-Import, und nur, solange er noch nicht beendet ist.
+    Ein fehlgeschlagener Import, dessen Daten der Importer nicht zur&uuml;cksetzen konnte, bleibt hier unvollendet stehen und sperrt weitere Imports des Managements, bis er zur&uuml;ckgesetzt wird.
 ');
 INSERT INTO txt VALUES ('H5183', 'English', 'Last incomplete: The start time of an import actually running, if there is one.
     If the import is already running longer than 5 minutes, a button is displayed to rollback the import. This is intended to be used for hanging imports.
     As a successful import may take some minutes, be careful not to rollback too early.
+    Exactly the import shown is rolled back, also a rule hit import, and only as long as it has not finished.
+    A failed import whose data the importer could not roll back stays here as incomplete and blocks further imports of the management until it is rolled back.
 ');
 INSERT INTO txt VALUES ('H5184', 'German',  'Letzter Erfolg: Die Stopzeit des letzten erfolgreichen Imports.');
 INSERT INTO txt VALUES ('H5184', 'English', 'Last success: The stop time of the last successful import.');

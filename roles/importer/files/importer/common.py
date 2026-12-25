@@ -89,6 +89,8 @@ def import_management(
     config_importer = FwConfigImport()
     exception: BaseException | None = None
     shutdown_exception: BaseException | None = None
+    # a failed import whose data was written keeps its import_control row to stay visible in the ui
+    import_record_kept = False
 
     try:
         _import_management(
@@ -100,8 +102,9 @@ def import_management(
         )
     except FwLoginFailedError as e:
         exception = e
-        import_state.delete_import()  # delete whole import
-        roll_back_exception_handler(import_state, config_importer=config_importer, exc=e, error_text="")
+        import_record_kept = roll_back_exception_handler(
+            import_state, config_importer=config_importer, exc=e, error_text=""
+        )
     except (
         ImportRecursionLimitReachedError,
         FwoImporterErrorInconsistenciesError,
@@ -118,7 +121,7 @@ def import_management(
             handle_shutdown_exception(import_state, config_importer=config_importer, exc=e)
         else:
             exception = e
-            roll_back_exception_handler(
+            import_record_kept = roll_back_exception_handler(
                 import_state,
                 config_importer=config_importer,
                 exc=e,
@@ -127,17 +130,40 @@ def import_management(
         raise
     except (FwoApiWriteError, FwoImporterError) as e:
         exception = e
-        roll_back_exception_handler(import_state, config_importer=config_importer, exc=e, error_text="")
+        import_record_kept = roll_back_exception_handler(
+            import_state, config_importer=config_importer, exc=e, error_text=""
+        )
     except Exception as e:
         exception = e
-        handle_unexpected_exception(import_state=import_state, config_importer=config_importer, e=e)
+        import_record_kept = handle_unexpected_exception(
+            import_state=import_state, config_importer=config_importer, e=e
+        )
     finally:
         try:
             if shutdown_exception is None:
-                api_call.complete_import(import_state.state, exception)
+                import_unlocked = api_call.complete_import(import_state.state, exception)
+                release_kept_import_lock(import_state, import_record_kept, import_unlocked)
             ServiceProvider().dispose_service(Services.UID2ID_MAPPER, import_state.state.import_id)
         except Exception as e:
             FWOLogger.error(f"Error during import completion: {e!s}")
+
+
+def release_kept_import_lock(
+    import_state: ImportStateController, import_record_kept: bool, import_unlocked: bool
+) -> None:
+    """
+    Removes a kept import_control row whose stop_time could not be stamped.
+
+    Such a row holds the per management import lock and would block all further imports. Its data
+    has been rolled back, so dropping the row loses only the error record. A row whose rollback
+    failed stays locked on purpose: the lock protects its data until it is rolled back in the ui.
+    """
+    if not import_record_kept or import_unlocked or import_state.state.rollback_failed:
+        return
+    FWOLogger.warning(
+        f"could not stamp failed import {import_state.state.import_id!s}, removing it to release the import lock"
+    )
+    import_state.delete_import()
 
 
 def _import_management(
@@ -239,9 +265,11 @@ def handle_unexpected_exception(
     import_state: ImportStateController | None = None,
     config_importer: FwConfigImport | None = None,
     e: Exception | None = None,
-):
+) -> bool:
+    """Rolls back the import after an unexpected error. Returns whether its import_control row was kept."""
     if import_state is not None and config_importer is not None:
-        roll_back_exception_handler(import_state, config_importer=config_importer, exc=e)
+        return roll_back_exception_handler(import_state, config_importer=config_importer, exc=e)
+    return False
 
 
 def handle_shutdown_exception(
@@ -272,7 +300,15 @@ def roll_back_exception_handler(
     config_importer: FwConfigImport | None = None,
     exc: BaseException | None = None,
     error_text: str = "",
-):
+) -> bool:
+    """
+    Rolls back the data of a failed import and decides about its import_control row.
+
+    The row is kept for a genuine failure after data was written, so that the error stays visible.
+    If the rollback of such data fails, the row is kept as well, marked with rollback_failed and later
+    not stamped: it then keeps the import lock and protects the partial data until it is rolled back
+    in the ui. Otherwise the row is deleted. Returns whether the row was kept.
+    """
     try:
         if fwo_globals.shutdown_requested:
             FWOLogger.warning("Shutdown requested.")
@@ -282,15 +318,32 @@ def roll_back_exception_handler(
             FWOLogger.error(f"Exception: {type(exc).__name__}")
         else:
             FWOLogger.error("Exception: no exception provided")
+        rolled_back = True
         if config_importer is not None:
-            FwConfigImportRollback().rollback_current_import(
+            rolled_back = FwConfigImportRollback().rollback_current_import(
                 import_state=import_state.state, fwo_api_call=import_state.api_call
             )
         else:
             FWOLogger.info("No config_importer found, skipping rollback.")
-        import_state.delete_import()  # delete whole import
-    except Exception as rollbackError:
-        FWOLogger.error(f"Error during rollback: {type(rollbackError).__name__} - {rollbackError}")
+    except Exception as rollback_error:
+        FWOLogger.error(f"Error during rollback: {type(rollback_error).__name__} - {rollback_error}")
+        rolled_back = False
+
+    data_written = import_state.state.rollback_required
+    if data_written and not rolled_back:
+        import_state.state.rollback_failed = True
+        FWOLogger.error(
+            f"the data of import {import_state.state.import_id!s} could not be rolled back, "
+            "the import stays locked until it is rolled back in the ui"
+        )
+        return True
+    if data_written and not fwo_globals.shutdown_requested:
+        return True
+    try:
+        import_state.delete_import()
+    except Exception as delete_error:
+        FWOLogger.error(f"Error while removing the import: {type(delete_error).__name__} - {delete_error}")
+    return False
 
 
 def get_config_top_level(

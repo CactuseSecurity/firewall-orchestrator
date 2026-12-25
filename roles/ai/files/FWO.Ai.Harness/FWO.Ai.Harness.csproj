@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AGUI.Abstractions" Version="1.0.1" />
     <PackageReference Include="Anthropic" Version="13.25.0" />
     <PackageReference Include="Google.GenAI" Version="1.28.0" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.29.0" />

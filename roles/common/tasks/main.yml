@@ -171,6 +171,21 @@
     - name: include OS specific preparation tasks
       include_tasks: "os/{{ ansible_facts['os_family'] }}.yml"
 
+    # After the OS preparation, which updates the apt cache the check reads, and before the first task the
+    # running installation notices. Only where this run also executes roles/lib, which raises the runtime
+    # and enforces the minimum: the groups and tags are those of its two plays in site.yml.
+    - name: check that dotnet runtime {{ dotnet_min_runtime_version }} or newer is installed or available
+      include_tasks: validate-dotnet-runtime.yml
+      vars:
+        lib_role_tags: >-
+          {{ ['all', 'tagged']
+             + (['backend', 'csharp'] if 'middlewareserver' in group_names else [])
+             + (['frontend', 'csharp', 'ui'] if 'frontends' in group_names else []) }}
+      when:
+        - "['frontends', 'middlewareserver'] | intersect(group_names) | length > 0"
+        - lib_role_tags | intersect(ansible_run_tags) | length > 0
+        - "'csharp' not in ansible_skip_tags"
+
     # before Apache and the FWO services are (re)started, so they start with the new policy
     - name: add the post-quantum module to the system wide crypto policy
       include_tasks: crypto-policy-pq.yml

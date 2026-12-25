@@ -1,0 +1,73 @@
+query getFlowAccessesByFilter($where: flow_access_bool_exp!, $limit: Int, $offset: Int) {
+  flow_access(where: $where, limit: $limit, offset: $offset, order_by: { access_id: asc }) {
+    access_id
+    allows_traffic
+    access_sources(order_by: [{ nwobject: { name: asc } }, { nwobj_id: asc }]) {
+      nwobj_id
+      nwobject {
+        nwobj_id
+        name
+        ip_start
+        ip_end
+      }
+    }
+    access_source_grps(order_by: [{ nwgroup: { name: asc } }, { nwgrp_id: asc }]) {
+      nwgrp_id
+      nwgroup {
+        nwgrp_id
+        name
+        nwgroup_members {
+          nwobj_id
+        }
+      }
+    }
+    access_destinations(order_by: [{ nwobject: { name: asc } }, { nwobj_id: asc }]) {
+      nwobj_id
+      nwobject {
+        nwobj_id
+        name
+        ip_start
+        ip_end
+      }
+    }
+    access_destination_grps(order_by: [{ nwgroup: { name: asc } }, { nwgrp_id: asc }]) {
+      nwgrp_id
+      nwgroup {
+        nwgrp_id
+        name
+        nwgroup_members {
+          nwobj_id
+        }
+      }
+    }
+    access_services(order_by: [{ svcobject: { name: asc } }, { svcobj_id: asc }]) {
+      svcobj_id
+      svcobject {
+        svcobj_id
+        name
+        port_start
+        port_end
+        ip_proto_id
+      }
+    }
+    access_service_grps(order_by: [{ svcgroup: { name: asc } }, { svcgrp_id: asc }]) {
+      svcgrp_id
+      svcgroup {
+        svcgrp_id
+        name
+        svcgroup_members {
+          svcobj_id
+        }
+      }
+    }
+    access_timeobjects(order_by: [{ timeobject: { name: asc } }, { timeobj_id: asc }]) {
+      timeobj_id
+      timeobject {
+        timeobj_id
+        name
+        start_time
+        end_time
+      }
+    }
+  }
+}

@@ -17,6 +17,7 @@ internal class FlowControllerAuthorizationTest
     [TestCase(typeof(FlowCatalogController), nameof(FlowCatalogController.GetServiceObjectId))]
     [TestCase(typeof(FlowCatalogController), nameof(FlowCatalogController.GetTimeObjectId))]
     [TestCase(typeof(FlowCatalogController), nameof(FlowCatalogController.GetAddressObjectId))]
+    [TestCase(typeof(FlowAccessController), nameof(FlowAccessController.GetFlowsByFilter))]
     [TestCase(typeof(FlowComplianceController), nameof(FlowComplianceController.GetFlowComplianceState))]
     [TestCase(typeof(FlowComplianceController), nameof(FlowComplianceController.GetPolicyIds))]
     public void ReadOnlyFlowEndpoints_AllowAdminAndAuditor(Type controllerType, string methodName)

@@ -31,6 +31,7 @@ namespace FWO.Test
             (typeof(FlowCatalogController), nameof(FlowCatalogController.GetServiceObjects)),
             (typeof(FlowCatalogController), nameof(FlowCatalogController.GetServiceGroups)),
             (typeof(FlowCatalogController), nameof(FlowCatalogController.GetTimeObjects)),
+            (typeof(FlowAccessController), nameof(FlowAccessController.GetFlowsByFilter)),
             (typeof(WorkflowImplTaskTargetController), nameof(WorkflowImplTaskTargetController.GetImplTaskTargets)),
             (typeof(WorkflowTicketController), nameof(WorkflowTicketController.CreateTicket)),
             (typeof(PathAnalysisController), nameof(PathAnalysisController.ResolvePathDevices)),

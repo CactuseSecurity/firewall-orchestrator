@@ -5,6 +5,11 @@
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+- middleware REST API: new endpoint `flow/getFlowsByFilter` (admin, auditor), the counterpart of `Rule/GetRulesByFilter` for flows (#5769)
+  - selects by exactly one of `ownerId` (custom field mapping), `ipAddress` (with the optional filter `inField`, `action`, `minPrefixLength`) and `ruleUid`; pages with `options.limit` and `options.offset`, ordered by flow id
+  - returns active flows only, i.e. those with at least one current, enabled rule; an expired period does not matter
+  - per flow: source, destination and service resolved and unresolved, period, action, creation date, last hit, and the implementing rules (at most 1000) with UID, management, name, comment, owner and change id
+  - every request is written to the audit log like those of `GetRulesByFilter`, with the field `Endpoint` added
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

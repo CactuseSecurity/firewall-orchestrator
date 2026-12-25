@@ -17,10 +17,14 @@ ANY_IP_PROTOCOL_ID = -1
 DUMMY_IP = "0.0.0.0/32"
 DEFAULT_COLOR = "black"
 NAT_POSTFIX = "_NatNwObj"
-FWO_API_HTTP_IMPORT_TIMEOUT = 14400  # 4 hours
+# Apache in front of the FWO API gives up on a request after this time (ProxyTimeout in roles/api/templates/httpd.conf.j2)
+FWO_API_SERVER_TIMEOUT = 3600
+# a little longer than the server, so that the importer gets the error of the server instead of giving up at the same time
+FWO_API_HTTP_TIMEOUT = FWO_API_SERVER_TIMEOUT + 60
+FWO_HTTP_READ_TIMEOUT = 14400  # 4 hours, for firewall managers and the middleware
 FWO_HTTP_CONNECT_TIMEOUT = 60  # max seconds to establish a connection before giving up on a stalled endpoint
 # (connect, read) timeout tuple guarding outbound HTTP calls so a stalled endpoint cannot hang an importer worker
-FWO_HTTP_TIMEOUT = (FWO_HTTP_CONNECT_TIMEOUT, FWO_API_HTTP_IMPORT_TIMEOUT)
+FWO_HTTP_TIMEOUT = (FWO_HTTP_CONNECT_TIMEOUT, FWO_HTTP_READ_TIMEOUT)
 # limits for reading a config file from a URL or the local file system (direct import), so a large,
 # compressed or slow response cannot exhaust the importer's memory or block it for hours
 CONFIG_FILE_MAX_BYTES = 256 * 1024 * 1024  # decompressed; the database cannot store a much larger config anyway

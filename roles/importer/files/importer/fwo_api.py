@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import fwo_config
 import requests
 from fwo_config import read_tls_identity
-from fwo_const import FWO_API_HTTP_IMPORT_TIMEOUT, FWO_HTTP_TIMEOUT
+from fwo_const import FWO_API_HTTP_TIMEOUT, FWO_API_SERVER_TIMEOUT, FWO_HTTP_READ_TIMEOUT, FWO_HTTP_TIMEOUT
 from fwo_exceptions import FwoApiLoginFailedError, FwoApiServiceUnavailableError, FwoApiTimeoutError, FwoImporterError
 from fwo_log import FWOLogger
 from query_analyzer import QueryAnalyzer
@@ -428,7 +428,7 @@ class FwoApi:
         request_func = request_by_method.get(method.upper())
         if request_func is None:
             raise FwoImporterError(f"Unsupported HTTP method: {method}")
-        return request_func(url, json=params, timeout=int(FWO_API_HTTP_IMPORT_TIMEOUT))
+        return request_func(url, json=params, timeout=FWO_HTTP_READ_TIMEOUT)
 
     def _handle_endpoint_error_status(
         self,
@@ -475,7 +475,7 @@ class FwoApi:
                 raise FwoApiServiceUnavailableError("FWO API HTTP error 503 (FWO API died?)")
             if exception.response.status_code == 502:  # noqa: PLR2004
                 raise FwoApiTimeoutError(
-                    f"FWO API HTTP error 502 (might have reached timeout of {int(FWO_API_HTTP_IMPORT_TIMEOUT) / 60} minutes)"
+                    f"FWO API HTTP error 502 (might have reached timeout of {FWO_API_SERVER_TIMEOUT // 60} minutes)"
                 )
         raise exception
 
@@ -680,7 +680,7 @@ class FwoApi:
             9,
         )
 
-        r = session.post(self.fwo_api_url, data=json.dumps(query_payload), timeout=int(FWO_API_HTTP_IMPORT_TIMEOUT))
+        r = session.post(self.fwo_api_url, data=json.dumps(query_payload), timeout=FWO_API_HTTP_TIMEOUT)
 
         FWOLogger.debug("API response received", 10)
 

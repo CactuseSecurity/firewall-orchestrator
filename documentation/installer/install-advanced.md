@@ -144,6 +144,32 @@ e.g. if your hasura metadata file needs to be re-created from scratch, then use 
 ```console
 ./scripts/run-playbook-with-sudo.sh site.yml -e "api_no_metadata=yes"
 ```
+
+### Parameter "api_statement_timeout" to limit the run time of API database queries
+
+A database query keeps running when its caller has given up, because neither Hasura nor PostgreSQL stops it. The installer therefore limits every SQL statement of the API to `api_statement_timeout` seconds (default 3600; 0 switches the limit off). PostgreSQL cancels a statement that takes longer: a query returns an error, a change is rolled back.
+
+Apache, the C# API client and the importer wait about one hour at most, so a higher value only lets a statement finish in the background. To keep another value on upgrades, set it in the [host-wide installer settings](#host-wide-installer-settings):
+
+```yaml
+# /etc/fworch/fwo-install-settings.yml
+api_statement_timeout: 1800
+```
+
+On a distributed installation the file has to be on the host the installer is started from.
+
+- The limit applies to the database user of the API (`fwo_api`) only. Upgrade scripts, backups and maintenance as `postgres` or `dbadmin` are not limited.
+- It applies to a single SQL statement. Hasura sends one statement per top-level field of a GraphQL query, so a request with many fields can take longer in total.
+
+To stop a query earlier, look up its `pid` as database user `postgres` and cancel it. This ends the statement only, the API keeps running:
+
+```sql
+SELECT pid, now() - query_start AS runtime, left(query, 200) AS query
+FROM pg_stat_activity WHERE usename = 'fwo_api' AND state = 'active' ORDER BY query_start;
+
+SELECT pg_cancel_backend(<pid>);
+```
+
 ### Parameter "force_install" to force installation even though operating system packages are not up2date
 
 ```console

@@ -1,7 +1,6 @@
 using FWO.Basics.Exceptions;
 using FWO.Config.File;
 using FWO.Logging;
-using System.Net.Http;
 using System.Net.Security;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography.X509Certificates;

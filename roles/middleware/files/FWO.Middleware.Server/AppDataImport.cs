@@ -8,8 +8,6 @@ using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Logging;
 using FWO.Recert;
-using FWO.Services;
-using FWO.Services.Modelling;
 using FWO.Services.Labelling;
 using Novell.Directory.Ldap;
 using System.Data;

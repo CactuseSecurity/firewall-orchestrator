@@ -1,6 +1,5 @@
 using FWO.Data.Ai;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Text;
 

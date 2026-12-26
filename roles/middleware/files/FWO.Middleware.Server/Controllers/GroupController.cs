@@ -9,9 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Novell.Directory.Ldap;
-using System;
 using System.Collections.Concurrent;
-using System.Linq;
 
 namespace FWO.Middleware.Server.Controllers
 {

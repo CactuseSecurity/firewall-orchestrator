@@ -1,6 +1,5 @@
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
-using FWO.Data.Modelling;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.ExternalSystems.Tufin.SecureChange;
 using FWO.Services.DeviceSpecificSettings;

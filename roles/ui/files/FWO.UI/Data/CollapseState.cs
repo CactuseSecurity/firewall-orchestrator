@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-
 namespace FWO.Ui.Data
 {
     public delegate void NotifyCollapse(string? location); // optional location in rsb {tab}-{mgm/rule id}-{objtype} e.g. "report-m2-nwobj"

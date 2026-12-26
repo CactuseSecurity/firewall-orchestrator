@@ -5,6 +5,7 @@
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+- CI: the install jobs no longer fail on GitHub runners where port 443 is already in use (actions/runner-images#15496), see documentation/developer-docs/github/test-install-workflow.md
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

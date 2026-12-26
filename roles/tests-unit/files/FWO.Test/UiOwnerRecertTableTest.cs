@@ -4,10 +4,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Ui.Pages.Reporting.Reports;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
 
 namespace FWO.Test
 {

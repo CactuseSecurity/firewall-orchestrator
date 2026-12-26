@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using static FWO.Test.WorkflowConfigurationComponentTestSupport;
@@ -388,6 +389,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.replaceStateMatrixTransitionGroupTransitions, new object());
             EditStateMatrixTransitionGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "originalGroup", new StateMatrixTransitionGroup
             {
                 Transitions =
@@ -449,6 +451,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getWorkflowVisibilityGroups, new List<WorkflowVisibilityGroup>());
             EditStateMatrixTransitionGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "editGroup", new StateMatrixTransitionGroup
             {
                 Id = groupId,
@@ -483,6 +486,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getWorkflowVisibilityGroups, new List<WorkflowVisibilityGroup>());
             EditStateMatrixTransitionGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "editGroup", new StateMatrixTransitionGroup
             {
                 Name = "Group",
@@ -496,6 +500,25 @@ namespace FWO.Test
 
             JObject variables = JObject.FromObject(api.Calls.First(call => call.Query == RequestQueries.createStateMatrixTransitionGroup).Variables!);
             Assert.That((bool?)variables["exclusive"], Is.False);
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Save_AuditsTheCreatedGroupIfStoringItsTransitionsFails()
+        {
+            RecordingWorkflowApiConnection api = new();
+            api.Respond(RequestQueries.createStateMatrixTransitionGroup, new ReturnId { NewId = 15 });
+            api.FailOnCall(RequestQueries.replaceStateMatrixTransitionGroupTransitions, 1);
+            EditStateMatrixTransitionGroups component = new();
+            SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
+            SetField(component, "editGroup", new StateMatrixTransitionGroup { Name = "Group", Transitions = [new() { FromStateId = 1, ToStateId = 2 }] });
+            SetField(component, "originalGroup", new StateMatrixTransitionGroup());
+
+            string log = await ConsoleOutput.CaptureAsync(() => InvokeAsync(component, "Save"));
+
+            Assert.That(log, Does.Contain("Added transition group: Group (id=15)"));
+            Assert.That(log, Does.Not.Contain("Changed transitions"));
         }
 
         [Test]

@@ -37,7 +37,8 @@ class FwoApiCall:
         self.query_analyzer = QueryAnalyzer()
 
     def get_mgm_ids(self, query_variables: dict[str, list[Any]] | None = None) -> list[int]:
-        # from 9.0 do not import sub-managers separately
+        # a super manager imports its sub-managers (e.g. the domains of a Check Point MDS) in the same import, so only
+        # the managements without a super manager are listed
         if query_variables is None:
             query_variables = {}
         mgm_query = FwoApi.get_graphql_code([fwo_const.GRAPHQL_QUERY_PATH + "device/getManagementWithSubs.graphql"])

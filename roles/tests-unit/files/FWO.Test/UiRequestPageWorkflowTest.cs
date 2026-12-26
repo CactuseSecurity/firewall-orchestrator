@@ -1,31 +1,18 @@
-using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Flow;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services;
-using FWO.Services.EventMediator;
-using FWO.Services.EventMediator.Interfaces;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
-using FWO.Ui.Shared;
 using FWO.Ui.Services;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
-using System.Reflection;
 using System.Security.Claims;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {
@@ -102,6 +89,7 @@ namespace FWO.Test
         public async Task RequestPages_HandleInvalidTicketId_DoesNothing(Type pageType)
         {
             object component = Activator.CreateInstance(pageType)!;
+            SetMember(component, "userConfig", UiRequestCoverageTest.CreateUserConfig(Roles.Admin));
             SetMember(component, nameof(RequestPlannings.TicketId), "invalid");
 
             await Assert.DoesNotThrowAsync(() => UiRequestCoverageTest.InvokePrivateTask(pageType, component, "HandleTicketId"));
@@ -128,6 +116,7 @@ namespace FWO.Test
         public async Task RequestPages_HandleValidTicketIdWithoutDatabase_DoesNothing(Type pageType)
         {
             object component = Activator.CreateInstance(pageType)!;
+            SetMember(component, "userConfig", UiRequestCoverageTest.CreateUserConfig(Roles.Admin));
             SetMember(component, nameof(RequestPlannings.TicketId), "7");
             SetMember(component, "wfHandler", new WfHandler());
 
@@ -136,22 +125,36 @@ namespace FWO.Test
             Assert.That(GetMember<string>(component, nameof(RequestPlannings.TicketId)), Is.EqualTo("7"));
         }
 
-        [TestCase(typeof(RequestPlannings), WorkflowPhases.planning, "/request/implementations/7")]
-        [TestCase(typeof(RequestImplementations), WorkflowPhases.implementation, "/request/reviews/7")]
-        [TestCase(typeof(RequestApprovals), WorkflowPhases.approval, "/request/plannings/7")]
-        [TestCase(typeof(RequestReviews), WorkflowPhases.review, "/request/recertifications/7")]
-        [TestCase(typeof(RequestTickets), WorkflowPhases.request, "/request/approvals/7")]
-        public async Task RequestPages_HandleTicketId_NavigatesToNextPhase(Type pageType, WorkflowPhases phase, string expectedUri)
+        [TestCase(typeof(RequestPlannings), WorkflowPhases.planning, "/request/implementations/7", "7")]
+        [TestCase(typeof(RequestImplementations), WorkflowPhases.implementation, "/request/reviews/7", "7")]
+        [TestCase(typeof(RequestApprovals), WorkflowPhases.approval, "/request/plannings/7", "7")]
+        [TestCase(typeof(RequestReviews), WorkflowPhases.review, "/request/recertifications/7", "7")]
+        [TestCase(typeof(RequestTickets), WorkflowPhases.request, "/request/approvals/7", "7")]
+        [TestCase(typeof(RequestTickets), WorkflowPhases.request, "/request/approvals/7", "FWOT7")]
+        [TestCase(typeof(RequestPlannings), WorkflowPhases.planning, "/request/implementations/7", "fwot7")]
+        [TestCase(typeof(RequestTickets), WorkflowPhases.request, "/request/approvals/17", "17", "1")]
+        [TestCase(typeof(RequestApprovals), WorkflowPhases.approval, "/request/plannings/7", "T17", "T1")]
+        [TestCase(typeof(RequestApprovals), WorkflowPhases.approval, "/request/plannings/17", "17", "T1")]
+        public async Task RequestPages_HandleTicketId_NavigatesToNextPhase(Type pageType, WorkflowPhases phase, string expectedUri,
+            string linkedTicketId, string? ticketPrefix = null)
         {
+            long expectedTicketId = long.Parse(expectedUri[(expectedUri.LastIndexOf('/') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
             RequestPageTicketApiConn apiConnection = new()
             {
-                Ticket = new WfTicket { Id = 7, StateId = 12 }
+                Ticket = new WfTicket { Id = expectedTicketId, StateId = 12 }
             };
             WfHandler handler = CreateTicketRoutingHandler(apiConnection, phase);
             RequestPageNavigationManager navigationManager = new();
             object component = Activator.CreateInstance(pageType)!;
 
-            SetMember(component, nameof(RequestPlannings.TicketId), "7");
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Admin);
+            if (ticketPrefix != null)
+            {
+                // a prefix of digits only is not used, so a plain link keeps its number
+                userConfig.ReqTicketPrefix = ticketPrefix;
+            }
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, nameof(RequestPlannings.TicketId), linkedTicketId);
             SetMember(component, "wfHandler", handler);
             SetMember(component, "NavigationManager", navigationManager);
 

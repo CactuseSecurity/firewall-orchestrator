@@ -249,6 +249,39 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task TheIdFilterAcceptsTheTicketIdWithAndWithoutPrefix()
+        {
+            await using BunitContext context = CreateContext();
+            WfTicket wanted = BuildTicket(123, "wanted");
+            WfTicket other = BuildTicket(7, "other");
+            IRenderedComponent<ReportedTickets> component = Render(context, [wanted, other]);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            IRenderedComponent<Column<WfTicket>> column = component.FindComponents<Column<WfTicket>>()
+                .Single(candidate => candidate.Instance.Title == userConfig.GetText("id"));
+
+            async Task<Func<WfTicket, bool>> ApplyFilter(string text)
+            {
+                await component.InvokeAsync(() => column.Instance.ToggleFilter());
+                Assert.That(component.FindAll(".popover-body input[type=number]"), Is.Empty);
+                component.Find(".popover-body input.ticket-id-filter").Change(text);
+                component.Find(".popover-body button.btn-primary").Click();
+                return column.Instance.Filter.Compile();
+            }
+
+            Func<WfTicket, bool> prefixed = await ApplyFilter("FWOT123");
+            Func<WfTicket, bool> plain = await ApplyFilter("123");
+            Func<WfTicket, bool> otherText = await ApplyFilter("XY123");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(prefixed(wanted) && !prefixed(other), Is.True, "with prefix");
+                Assert.That(plain(wanted) && !plain(other), Is.True, "without prefix");
+                Assert.That(otherText(wanted) || otherText(other), Is.False, "other text matches no ticket");
+                Assert.That(column.Instance.Field.Compile()(wanted), Is.EqualTo(123L), "the column still sorts by the number");
+            });
+        }
+
+        [Test]
         public async Task WithoutTicketsNothingIsShown()
         {
             await using BunitContext context = CreateContext();
@@ -272,7 +305,7 @@ namespace FWO.Test
                 userConfig.GetText("id"), userConfig.GetText("name"), userConfig.GetText("tasks"), userConfig.GetText("requester"), userConfig.GetText("state"),
                 $"{userConfig.GetText("ticket")} {userConfig.GetText("created")}", $"{userConfig.GetText("ticket")} {userConfig.GetText("closed")}"
             }));
-            Assert.That(FirstRowCells(table).Take(5), Is.EqualTo(new List<string> { "1", "first", "1", "requester", "open" }));
+            Assert.That(FirstRowCells(table).Take(5), Is.EqualTo(new List<string> { "FWOT1", "first", "1", "requester", "open" }));
             Assert.That(table.QuerySelectorAll(":scope > tbody a[aria-expanded]"), Is.Empty);
         }
 

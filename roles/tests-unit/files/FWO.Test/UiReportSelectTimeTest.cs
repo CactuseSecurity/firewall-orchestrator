@@ -4,7 +4,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
-using FWO.Report.Filter;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;

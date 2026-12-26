@@ -51,8 +51,9 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <param name="naming">Configured connection marker and group label value format, by which the variance analysis names the
     /// connections and labels of its tasks; null for the defaults.</param>
     /// <param name="installationZone">Installation time zone, used for managements without own <c>managementTimeZone</c>; null for UTC.</param>
+    /// <param name="ticketIdPrefix">Configured ticket prefix shown before the ticket id in <c>@@TICKET_ID@@</c>; null for the plain number.</param>
     public sealed class ApiFirewallWriteDataSource(ApiConnection apiConnection, ModelledObjectNaming? naming = null,
-        TimeZoneInfo? installationZone = null) : IFirewallWriteDataSource
+        TimeZoneInfo? installationZone = null, string? ticketIdPrefix = null) : IFirewallWriteDataSource
     {
         private readonly ModelledObjectNaming objectNaming = naming ?? new ModelledObjectNaming(null, null);
 
@@ -131,6 +132,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 Settings = settings[0],
                 Rulebases = rulebases,
                 ManagementZone = FwoTime.Resolve(settings[0].ManagementTimeZone, installationZone ?? TimeZoneInfo.Utc),
+                TicketIdPrefix = TicketIdFormat.NormalizePrefix(ticketIdPrefix),
                 RuleLayerUids = ruleLayerUids,
                 GroupObjectType = isGroupTask && appLabel == null
                     ? DynamicIpLabel.ParseObjectType(requestTask?.GetAddInfoValue(AdditionalInfoKeys.GrpType))

@@ -83,6 +83,8 @@
 </PopUp>
 
 @code {
+    private const string kAuditTitle = "Workflow Action Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -290,6 +292,7 @@
         }
 
         actAction.Id = returnIds[0].NewId;
+        WriteActionAudit("Added");
         if (usingStatesEditor != null)
         {
             await usingStatesEditor.PersistPendingStateLinksAsync();
@@ -308,6 +311,7 @@
             DisplayMessageInUi(null, userConfig.GetText("save_action"), userConfig.GetText("E8011"), true);
             return;
         }
+        WriteActionAudit("Updated");
 
         if (usingStatesEditor != null)
         {
@@ -358,6 +362,17 @@
             externalParameters = externalParams
         };
         return (await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateAction, Variables)).UpdatedId;
+    }
+
+    /// <summary>
+    /// Writes a change of the edited action to the audit log. The external parameters are left out, as they may hold
+    /// connection details.
+    /// </summary>
+    /// <param name="change">What happened to the action, e.g. "Added".</param>
+    private void WriteActionAudit(string change)
+    {
+        Log.WriteAudit(kAuditTitle, $"{change} action: {actAction.Name} (id={actAction.Id}, type={actAction.ActionType}, scope={actAction.Scope}, " +
+            $"task type={actAction.TaskType}, phase={actAction.Phase}, event={actAction.Event})", userConfig.User.Name, userConfig.User.Dn);
     }
 
     private Task NotifyChanged() => OnChanged.HasDelegate ? OnChanged.InvokeAsync() : Task.CompletedTask;

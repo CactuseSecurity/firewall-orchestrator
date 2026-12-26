@@ -69,6 +69,15 @@ namespace FWO.Data.Workflow
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
 
+        /// <summary>
+        /// Whether an external request of the ticket of the task carried the provisioning on when the task was read, or
+        /// wrote this single task started by its own action: only then does the mark
+        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/> count, so that the marks a stopped provisioning left
+        /// behind need no cleanup. Read only, computed by the database (provisioning_running).
+        /// </summary>
+        [JsonProperty("provisioning_running"), JsonPropertyName("provisioning_running")]
+        public bool ProvisioningRunning { get; set; }
+
         /// <summary>Separates the uids stored under <see cref="AdditionalInfoKeys.ImplementedRuleUids"/>.</summary>
         public const char kRuleUidSeparator = ',';
 
@@ -100,6 +109,7 @@ namespace FWO.Data.Workflow
             RulePositioningTime = implTask.RulePositioningTime;
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
+            ProvisioningRunning = implTask.ProvisioningRunning;
         }
 
 
@@ -219,6 +229,40 @@ namespace FWO.Data.Workflow
                 return;
             }
             SetAddInfo(AdditionalInfoKeys.ImplementedRuleUids, string.Join(kRuleUidSeparator, uids));
+        }
+
+        /// <summary>
+        /// Whether the provisioning writes this task to the firewall itself, as stored in the additional info, see
+        /// <see cref="AdditionalInfoKeys.ImplementedAutomatically"/>; the mark counts only while the provisioning of the
+        /// ticket runs, see <see cref="ProvisioningRunning"/>. Additional info that is no JSON object of strings, e.g.
+        /// written by an integration over the API, holds no mark: the task is shown like any other, so that a malformed
+        /// task cannot break the page or the provisioning it is read in.
+        /// </summary>
+        public bool IsImplementedAutomatically()
+        {
+            try
+            {
+                return GetAddInfoBoolValue(AdditionalInfoKeys.ImplementedAutomatically) == true;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Stores in the additional info whether the provisioning writes this task to the firewall itself; false removes
+        /// the entry.
+        /// </summary>
+        /// <param name="implementedAutomatically">Whether the task is written automatically.</param>
+        public void SetImplementedAutomatically(bool implementedAutomatically)
+        {
+            if (implementedAutomatically)
+            {
+                SetAddInfo(AdditionalInfoKeys.ImplementedAutomatically, bool.TrueString.ToLowerInvariant());
+                return;
+            }
+            RemoveAddInfo(AdditionalInfoKeys.ImplementedAutomatically);
         }
 
         /// <summary>The distinct, non-empty uids of the existing rules the task names, in the order of its elements.</summary>

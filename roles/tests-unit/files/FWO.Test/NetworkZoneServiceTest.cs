@@ -21,6 +21,28 @@ namespace FWO.Test
         private static readonly IPAddressRange[] kDummyInternetZoneRanges = [IpOperations.GetIPAdressRange("8.8.8.0/24")];
 
         [Test]
+        public void DescribeChanges_ListsEveryKindOfChange()
+        {
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.IpRangesToAdd.Add(NetTools.IPAddressRange.Parse("10.0.0.0/24"));
+            changes.IpRangesToDelete.Add(NetTools.IPAddressRange.Parse("10.0.1.0/24"));
+            changes.SubzonesToAdd.Add(new NetworkZone { Id = 1, Name = "A" });
+            changes.SubzonesToDelete.Add(new NetworkZone { Id = 2, Name = "B" });
+            changes.SourceZonesToAdd.Add(new NetworkZone { Id = 3, Name = "C" });
+            changes.SourceZonesToDelete.Add(new NetworkZone { Id = 4, Name = "D" });
+            changes.DestinationZonesToAdd.Add(new NetworkZone { Id = 5, Name = "E" });
+            changes.DestinationZonesToDelete.Add(new NetworkZone { Id = 6, Name = "F" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(NetworkZoneService.DescribeChanges(changes), Is.EqualTo("added ip ranges [10.0.0.0/24]; removed ip ranges [10.0.1.0/24]; "
+                    + "added subzones [A (id=1)]; removed subzones [B (id=2)]; allowed sources [C (id=3)]; disallowed sources [D (id=4)]; "
+                    + "allowed destinations [E (id=5)]; disallowed destinations [F (id=6)]"));
+                Assert.That(NetworkZoneService.DescribeChanges(new()), Is.EqualTo("no changed ranges, subzones or communication"));
+            });
+        }
+
+        [Test]
         public void CalculateInternetZone_BasicZonesWithoutOverlaps_InternetZoneCalculatedCorrectly()
         {
             // Arrange

@@ -281,6 +281,8 @@
         }
     }
 
+    private const string kAuditTitle = "Sample Data";
+
     private async Task DeleteManagements()
     {
         // Todo: refresh necessary?
@@ -307,6 +309,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.deleteManagement, Variables) ).DeletedId;
             if (delId == management.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample management {management.Name} (id={management.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }
@@ -346,6 +349,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.deleteCredential, Variables) ).DeletedId;
             if (delId == credential.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample credential {credential.Name} (id={credential.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }
@@ -490,6 +494,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.deleteOwner, Variables) ).DeletedId;
             if (delId == owner.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample owner {owner.Name} (id={owner.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }

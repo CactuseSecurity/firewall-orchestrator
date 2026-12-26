@@ -1,4 +1,3 @@
-using FWO.Middleware.Server;
 using NUnit.Framework;
 
 namespace FWO.Test

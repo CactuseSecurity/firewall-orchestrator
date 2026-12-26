@@ -12,10 +12,8 @@ using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using static FWO.Test.WorkflowConfigurationComponentTestSupport;
@@ -179,6 +177,7 @@ namespace FWO.Test
             RecordingWorkflowApiConnection apiConnection = new();
             RecordingGlobalStateMatrix matrix = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", matrix);
             SetField(component, "workflowConfigurations", new List<WorkflowConfiguration>
             {
@@ -218,6 +217,7 @@ namespace FWO.Test
             SettingsStateMatrix component = new();
             RecordingWorkflowApiConnection apiConnection = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", new GlobalStateMatrix
             {
                 GlobalMatrix = new Dictionary<WorkflowPhases, StateMatrix>
@@ -259,6 +259,7 @@ namespace FWO.Test
             SettingsStateMatrix component = new();
             RecordingWorkflowApiConnection apiConnection = new();
             SetProperty(component, "apiConnection", apiConnection);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "actStateMatrix", new GlobalStateMatrix
             {
                 GlobalMatrix = new Dictionary<WorkflowPhases, StateMatrix>

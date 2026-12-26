@@ -21,6 +21,7 @@ def manager_mock(is_super_manager: bool = False) -> ManagementController:
         is_super_manager=is_super_manager,
         import_disabled=False,
         domain_uid="",
+        devices=[],
         build_fw_api_string=lambda: CP_URL,
     )
     return cast("ManagementController", mock)
@@ -46,7 +47,7 @@ def test_objects_session_is_logged_out_after_an_error() -> None:
         patch.object(fwcommon, "get_objects_per_type", side_effect=FwApiError("transport")),
         pytest.raises(FwApiError),
     ):
-        fwcommon.get_objects_per_domain(manager_mock(), {"objects": []}, ["hosts"], {})
+        fwcommon.get_objects_per_domain(manager_mock(), {"objects": []}, ["hosts"], {}, {})
 
     assert logout.call_args_list == [call(CP_URL, "sid-objects")]
 
@@ -78,15 +79,16 @@ def test_super_manager_logs_out_both_sessions_after_an_error() -> None:
 
 
 def test_rules_sessions_are_logged_out_after_an_error() -> None:
+    managers = [manager_mock(is_super_manager=True), manager_mock()]
     with (
-        patch.object(fwcommon, "create_ordered_manager_list", return_value=[manager_mock(is_super_manager=True)]),
+        patch.object(fwcommon, "create_ordered_manager_list", return_value=managers),
         patch.object(fwcommon, "handle_super_manager", return_value=([], None, None, "sid-global")),
         patch.object(cp_getter, "login", return_value="sid-manager"),
         patch.object(cp_getter, "logout") as logout,
         patch.object(cp_getter, "get_policy_structure", side_effect=FwApiError("transport")),
         pytest.raises(FwApiError),
     ):
-        fwcommon.get_rules({"domains": [{}]}, import_state_mock())
+        fwcommon.get_rules({"domains": [{}, {}]}, import_state_mock())
 
     assert logged_out_sessions(logout) == ["sid-manager", "sid-global"]
 

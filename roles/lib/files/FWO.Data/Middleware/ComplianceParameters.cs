@@ -17,7 +17,13 @@ namespace FWO.Data.Middleware
     {
         public string FileName { get; set; } = "";
         public string Data { get; set; } = "";
+        /// <summary>
+        /// Not used any more: the audit log names the caller of the request's JWT. Kept so that existing clients keep working.
+        /// </summary>
         public string UserName { get; set; } = "";
+        /// <summary>
+        /// Not used any more: the audit log names the caller of the request's JWT. Kept so that existing clients keep working.
+        /// </summary>
         public string UserDn { get; set; } = "";
     }
 }

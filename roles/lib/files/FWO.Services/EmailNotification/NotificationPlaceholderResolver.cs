@@ -18,6 +18,11 @@ namespace FWO.Services
         /// Carries the values required to resolve notification placeholders.
         /// Callers populate the data they have; the resolver decides how to render it.
         /// </summary>
+        /// <summary>How workflow placeholder values are formatted.</summary>
+        /// <param name="Zone">Time zone that defines the calendar day of the request date; UTC if not given.</param>
+        /// <param name="TicketIdPrefix">Ticket prefix shown before the ticket id (e.g. FWOT123); the plain number if not given.</param>
+        public sealed record WorkflowPlaceholderFormat(TimeZoneInfo? Zone = null, string? TicketIdPrefix = null);
+
         public sealed record NotificationPlaceholderValues
         {
             public FwoOwner Application { get; init; } = new();
@@ -79,11 +84,11 @@ namespace FWO.Services
         /// <param name="owner">Owner of the workflow object, if known.</param>
         /// <param name="placeholderData">Additional values, e.g. of the interface a request is about.</param>
         /// <param name="isHtmlBody">True when the text is an HTML body, so that every value is HTML-encoded and links are rendered as anchors.</param>
-        /// <param name="zone">Time zone that defines the calendar day of the request date, UTC if not given.</param>
+        /// <param name="format">Time zone of the request date and ticket prefix of the ticket id; UTC and no prefix if not given.</param>
         /// <param name="triggeringObject">Workflow object the action was triggered for, if it differs from <paramref name="statefulObject"/>,
         /// e.g. the request task of an action whose other values are taken from the ticket. Its ids and titles fill the ticket and task placeholders.</param>
         public static string ReplaceWorkflowPlaceholders(string text, WfStatefulObject statefulObject, FwoOwner? owner,
-            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false, TimeZoneInfo? zone = null,
+            NotificationPlaceholderData? placeholderData = null, bool isHtmlBody = false, WorkflowPlaceholderFormat? format = null,
             WfStatefulObject? triggeringObject = null)
         {
             NotificationPlaceholderValues values = new()
@@ -91,9 +96,9 @@ namespace FWO.Services
                 Application = owner ?? GetWorkflowOwner(statefulObject) ?? new(),
                 RequesterName = GetRequesterName(statefulObject),
                 Reason = GetWorkflowReason(statefulObject),
-                RequestDate = GetWorkflowRequestDate(statefulObject, zone ?? TimeZoneInfo.Utc)
+                RequestDate = GetWorkflowRequestDate(statefulObject, format?.Zone ?? TimeZoneInfo.Utc)
             };
-            values = ApplyWorkflowObjectIdentifiers(values, statefulObject, triggeringObject ?? statefulObject);
+            values = ApplyWorkflowObjectIdentifiers(values, statefulObject, triggeringObject ?? statefulObject, format?.TicketIdPrefix);
             values = ApplyWorkflowPlaceholderData(values, placeholderData);
             return ReplaceNotificationPlaceholders(text, values, isHtmlBody);
         }
@@ -283,7 +288,7 @@ namespace FWO.Services
         /// (e.g. the request task of a ticket action) stays empty.
         /// </summary>
         private static NotificationPlaceholderValues ApplyWorkflowObjectIdentifiers(NotificationPlaceholderValues values,
-            WfStatefulObject contextObject, WfStatefulObject triggeringObject)
+            WfStatefulObject contextObject, WfStatefulObject triggeringObject, string? ticketIdPrefix)
         {
             WfTicket? ticket = triggeringObject as WfTicket ?? contextObject as WfTicket;
             WfImplTask? implTask = triggeringObject as WfImplTask;
@@ -305,7 +310,7 @@ namespace FWO.Services
 
             return values with
             {
-                TicketId = FormatId(ticketId),
+                TicketId = TicketIdFormat.Format(ticketId, ticketIdPrefix),
                 TicketTitle = ticket?.Title ?? "",
                 ReqTaskId = FormatId(reqTaskId),
                 ReqTaskTitle = knownReqTask?.Title ?? "",

@@ -1,4 +1,3 @@
-@using System.Text.Json
 @using FWO.Data.Logging
 @using FWO.Services.Logging
 @using FWO.Services
@@ -76,6 +75,8 @@
                         MatrixId = returnIds[0].InsertedId,
                         MatrixName = MatrixName,
                         UserId = userConfig.User.DbId.ToString(),
+                        UserName = userConfig.User.Name,
+                        UserDn = userConfig.User.Dn,
                         Origin = ChangeLogOrigin.UiSettings
                     });
                     _ = RefreshParent(new(){ Id = returnIds[0].InsertedId, Name = MatrixName, CriterionType = CriterionType.Matrix.ToString() });

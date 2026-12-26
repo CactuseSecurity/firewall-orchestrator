@@ -1,11 +1,9 @@
-using System.Linq;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Basics.Exceptions;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
@@ -18,11 +16,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using Novell.Directory.Ldap;
 using NUnit.Framework;
-using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
-using System.Threading;
 using FWO.Test.Helpers;
 
 namespace FWO.Test

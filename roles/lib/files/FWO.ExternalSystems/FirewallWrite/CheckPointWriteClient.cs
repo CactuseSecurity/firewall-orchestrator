@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
-    /// Check Point management API session: login (into the domain of an MDS management), session id header, discard on
+    /// Check Point management API session: login (into the domain of an MDS management, into Global for the MDS itself), session id header, discard on
     /// error and logout. Object creation that fails only because of a duplicate address warning, or a service whose port
     /// another service already uses, is retried with ignore-warnings, and an object that already exists as requested
     /// counts as created, like the existing Check Point ticket handling does.
@@ -53,6 +53,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kInternalErrorPrefix = "generic_internal";
         private static readonly List<string> CheckPointAuthenticationCodes = ["login", "wrong_session", "session_expired", "unauthorized", "permission"];
 
+        // domain of the global objects and policies of a Multi-Domain Server; the MDS level itself is System Data, which no policy uses
+        private const string kGlobalDomain = "Global";
         private const string kShowTask = "show-task";
         private const string kTaskId = "task-id";
         private const string kTaskStatusInProgress = "in progress";
@@ -78,7 +80,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             (string user, string password) = ExportCredentials();
             JsonObject body = new() { ["user"] = user, ["password"] = password };
-            string domain = !string.IsNullOrWhiteSpace(Management.DomainUid) ? Management.DomainUid : Management.ConfigPath ?? "";
+            string domain = LoginDomain(Management);
             if (!string.IsNullOrWhiteSpace(domain))
             {
                 body["domain"] = domain;
@@ -92,6 +94,26 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 throw LoginFailure(response, "Check Point");
             }
+        }
+
+        /// <summary>
+        /// The domain a session logs into: the domain of the management (uid, else name). A Multi-Domain Server itself has
+        /// none in FWO; its session goes to the Global domain, which holds its global objects and policies, because objects
+        /// written on the MDS level land in System Data, where no policy can use them. A stand-alone management logs in
+        /// without domain.
+        /// </summary>
+        public static string LoginDomain(Management management)
+        {
+            ArgumentNullException.ThrowIfNull(management);
+            if (!string.IsNullOrWhiteSpace(management.DomainUid))
+            {
+                return management.DomainUid;
+            }
+            if (!string.IsNullOrWhiteSpace(management.ConfigPath))
+            {
+                return management.ConfigPath;
+            }
+            return management.DeviceType?.Id == FirewallVendors.kCheckPointMds ? kGlobalDomain : "";
         }
 
         /// <inheritdoc/>

@@ -213,6 +213,11 @@ namespace FWO.Services.Workflow
 
         private async Task<long> SaveTicketToDb(WfStatefulObject ticket)
         {
+            // in the request phase all request tasks follow the saved ticket, see UpdateRequestTasksAndTicket
+            if (Phase == WorkflowPhases.request && await RefusesTicketWithTasksBeyondCaller(ticket))
+            {
+                return 0;
+            }
             string? promotionComment = TakeOptComment(ticket);
             using IDisposable stateChangeCommentScope = BeginStateChangeComment(promotionComment);
             int previousTicketStateId = ActTicket.StateId;

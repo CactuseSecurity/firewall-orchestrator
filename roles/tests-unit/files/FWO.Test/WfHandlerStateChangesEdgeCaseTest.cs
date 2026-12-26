@@ -2,7 +2,6 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Workflow;
-using FWO.Services;
 using FWO.Services.Workflow;
 using NUnit.Framework;
 using System.Security.Claims;
@@ -188,7 +187,8 @@ namespace FWO.Test
             handler.SetReqTaskEnv(selectedTask);
             UiUser currentHandler = new() { DbId = 4, Name = "handler" };
 
-            await InvokePrivateAsync(handler, "PromoteLaggingBundledRequestTasks", kApprovalPending, currentHandler);
+            // no hidden followers: without visibility the bundle follows as a whole
+            await InvokePrivateAsync(handler, "PromoteLaggingBundledRequestTasks", kApprovalPending, currentHandler, null);
 
             Assert.Multiple(() =>
             {

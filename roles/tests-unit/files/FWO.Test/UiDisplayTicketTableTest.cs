@@ -297,7 +297,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DisplayTicketTable_ShowsClosedOnlyInOverview()
+        public async Task DisplayTicketTable_PhaseTables_DoNotShowTheClosedColumn()
         {
             await using BunitContext context = new();
             WfHandler handler = CreateWorkflowHandler(WorkflowPhases.approval, WfTaskType.access.ToString(), new WfTicket { Id = 1 });
@@ -306,12 +306,6 @@ namespace FWO.Test
             IRenderedComponent<DisplayTicketTable> approvalComponent = RenderDisplayTicketTable(
                 context, handler, WorkflowPhases.approval, new WfStateDict());
             List<string> approvalHeaders = approvalComponent.FindAll("thead th")
-                .Select(header => header.TextContent.Trim().ToLowerInvariant())
-                .ToList();
-
-            typeof(DisplayTicketTable).GetProperty(nameof(DisplayTicketTable.Overview))!.SetValue(approvalComponent.Instance, true);
-            approvalComponent.Render();
-            List<string> overviewHeaders = approvalComponent.FindAll("thead th")
                 .Select(header => header.TextContent.Trim().ToLowerInvariant())
                 .ToList();
 
@@ -325,7 +319,6 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(approvalHeaders, Does.Not.Contain("closed"));
-                Assert.That(overviewHeaders, Does.Contain("closed"));
                 Assert.That(lastPhaseHeaders, Does.Not.Contain("closed"));
             });
         }
@@ -400,9 +393,8 @@ namespace FWO.Test
             Assert.That(canEdit, Is.False);
         }
 
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        public void DisplayTicketTable_ReadOnlyMode_OpensEditOnPhasePagesButNotOnOverview(bool overview, bool expectedEdit)
+        [Test]
+        public void DisplayTicketTable_ReadOnlyMode_OpensEditOnPhasePages()
         {
             WfHandler handler = new()
             {
@@ -414,30 +406,12 @@ namespace FWO.Test
                 }
             };
             DisplayTicketTable component = CreateTicketTable(handler, WorkflowPhases.approval);
-            typeof(DisplayTicketTable).GetProperty(nameof(DisplayTicketTable.Overview))!.SetValue(component, overview);
             MethodInfo? method = typeof(DisplayTicketTable).GetMethod("CanEditTicketInPhase", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(method, Is.Not.Null);
 
             bool canEdit = (bool)method!.Invoke(component, [new WfTicket { StateId = 60 }])!;
 
-            Assert.That(canEdit, Is.EqualTo(expectedEdit));
-        }
-
-        [Test]
-        public void DisplayTicketTable_CanOpenChangeDialogs_HidesRequestDialogOnReadOnlyOverview()
-        {
-            DisplayTicketTable component = new();
-            SetMember(component, nameof(DisplayTicketTable.WfHandler), new WfHandler { ReadOnlyMode = true });
-
-            bool onPhasePage = UiRequestCoverageTest.InvokePrivateBool(component, "CanOpenChangeDialogs");
-            SetMember(component, nameof(DisplayTicketTable.Overview), true);
-            bool onOverview = UiRequestCoverageTest.InvokePrivateBool(component, "CanOpenChangeDialogs");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(onPhasePage, Is.True);
-                Assert.That(onOverview, Is.False);
-            });
+            Assert.That(canEdit, Is.True);
         }
 
         [Test]

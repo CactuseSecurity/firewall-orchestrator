@@ -188,35 +188,67 @@ def get_obj_domain_uid(obj: dict[str, Any]) -> str:
     return "DUMMY"  # TODO: set domain uid correctly (updatable objects?)
 
 
-# return name of nw_objects element where obj_uid = uid
-def resolve_svc_uid_to_name(uid: str, svc_objects: list[dict[str, Any]]) -> str:
-    for obj in svc_objects:
-        if obj["svc_uid"] == uid:
-            return obj["svc_name"]
-    raise FwoImporterErrorInconsistenciesError("Service object member uid " + uid + " not found")
+def build_svc_name_index(
+    svc_objects: list[dict[str, Any]], global_svc_objects: list[dict[str, Any]] | None = None
+) -> dict[str, str]:
+    """
+    Return the service names by uid, for resolving group members.
+
+    The services of the super manager (global_svc_objects) come first, so that a service of the domain itself wins
+    over a global one with the same uid.
+    """
+    name_index: dict[str, str] = {obj["svc_uid"]: obj["svc_name"] for obj in global_svc_objects or []}
+    name_index.update({obj["svc_uid"]: obj["svc_name"] for obj in svc_objects})
+    return name_index
 
 
-def add_member_names_for_svc_group(idx: int, svc_objects: list[dict[str, Any]]) -> None:
-    member_names = ""
-    group = svc_objects.pop(idx)
+def add_member_names_for_svc_group(group: dict[str, Any], name_index: dict[str, str]) -> None:
+    """
+    Set the member names of a service group from its member refs.
 
-    if "svc_member_refs" in group and group["svc_member_refs"] is not None:
-        svc_member_refs = group["svc_member_refs"].split(LIST_DELIMITER)
-        for ref in svc_member_refs:
-            member_name = resolve_svc_uid_to_name(ref, svc_objects)
-            member_names += member_name + LIST_DELIMITER
-        group["svc_member_names"] = member_names[:-1]
+    Raises:
+        FwoImporterErrorInconsistenciesError: A member is neither a service of the domain nor of its super manager.
 
-    svc_objects.insert(idx, group)
+    """
+    member_refs: str | None = group.get("svc_member_refs")
+    if member_refs is None:
+        return
+
+    member_names: list[str] = []
+    for ref in member_refs.split(LIST_DELIMITER):
+        member_name = name_index.get(ref)
+        if member_name is None:
+            raise FwoImporterErrorInconsistenciesError("Service object member uid " + ref + " not found")
+        member_names.append(member_name)
+    group["svc_member_names"] = LIST_DELIMITER.join(member_names)
 
 
-def normalize_service_objects(full_config: dict[str, Any], config2import: dict[str, Any], import_id: int) -> None:
+def normalize_service_objects(
+    full_config: dict[str, Any],
+    config2import: dict[str, Any],
+    import_id: int,
+    global_svc_objects: list[dict[str, Any]] | None = None,
+) -> None:
+    """
+    Normalize the service objects of a native config.
+
+    Args:
+        full_config: Native config of one manager.
+        config2import: Normalized config the service objects are written to.
+        import_id: Id of the current import.
+        global_svc_objects: Normalized service objects of the super manager, if the manager is a domain of one. Its
+            groups may have members that are predefined or global services, which are part of the super manager
+            config only.
+
+    """
     svc_objects: list[dict[str, Any]] = []
     for obj_dict in full_config["objects"]:
         collect_svc_objects(obj_dict, svc_objects)
     for obj in svc_objects:
         obj.update({"control_id": import_id})
-    for idx in range(len(svc_objects) - 1):
-        if svc_objects[idx]["svc_typ"] == "group":
-            add_member_names_for_svc_group(idx, svc_objects)
+
+    name_index = build_svc_name_index(svc_objects, global_svc_objects)
+    for svc_object in svc_objects:
+        if svc_object["svc_typ"] == "group":
+            add_member_names_for_svc_group(svc_object, name_index)
     config2import.update({"service_objects": svc_objects})

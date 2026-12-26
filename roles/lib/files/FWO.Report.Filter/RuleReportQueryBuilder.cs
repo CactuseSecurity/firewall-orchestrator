@@ -1,6 +1,5 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Data;
 using FWO.Data.Report;
 
 namespace FWO.Report.Filter

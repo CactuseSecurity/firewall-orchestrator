@@ -414,6 +414,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.replaceWorkflowVisibilityGroupMembers, new object());
             EditWorkflowVisibilityGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "originalGroup", GroupWithMembers(8, "cn=keep", "cn=remove"));
             SetField(component, "editGroup", GroupWithMembers(8, "CN=KEEP", " cn=add "));
 
@@ -453,6 +454,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getWorkflowVisibilityGroups, new List<WorkflowVisibilityGroup>());
             EditWorkflowVisibilityGroups component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetField(component, "editGroup", new WorkflowVisibilityGroup
             {
                 Id = groupId,

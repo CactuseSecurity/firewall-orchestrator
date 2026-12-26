@@ -173,7 +173,7 @@ else
             currentConfig.MatrixAllowNestedZones = configData.MatrixAllowNestedZones;
             currentConfig.SortMatrixByID = configData.SortMatrixByID;
 
-            await globalConfig.WriteToDatabase(currentConfig, ApiConnection);
+            await globalConfig.WriteToDatabase(currentConfig, ApiConnection, actingUser: userConfig.User);
 
             configData = currentConfig;
 

@@ -5,7 +5,6 @@ using FWO.Config.Api;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Logging;
-using System.Collections.Generic;
 
 namespace FWO.Services.Workflow
 {
@@ -36,7 +35,7 @@ namespace FWO.Services.Workflow
         public async Task<List<WfTicket>> FetchTickets(StateMatrix stateMatrix, List<int>? ownerIds = null, bool allStates = false, bool fullTickets = false,
             Func<WfTicket, bool>? ticketFilter = null, List<long>? ownerTicketIds = null)
         {
-            List<WfTicket> tickets = [];
+            List<WfTicket> tickets;
             try
             {
                 int fromState = allStates ? 0 : stateMatrix.LowestInputState;
@@ -78,6 +77,8 @@ namespace FWO.Services.Workflow
             }
             catch (Exception exception)
             {
+                // nothing is shown rather than the tickets before the owner or ticket filter, which the user may not see
+                tickets = [];
                 DisplayMessageInUi(exception, UserConfig.GetText("fetch_requests"), "", true);
             }
             return tickets;
@@ -175,7 +176,7 @@ namespace FWO.Services.Workflow
         public async Task<List<WfTicket>> GetTicketsByParameters(string taskType, int startState, int endState, DateTime? createdFrom, DateTime? createdUntil,
             Func<WfTicket, bool>? ticketFilter = null)
         {
-            List<WfTicket> tickets = [];
+            List<WfTicket> tickets;
             try
             {
                 var Variables = new
@@ -191,6 +192,8 @@ namespace FWO.Services.Workflow
             }
             catch (Exception exception)
             {
+                // nothing is shown rather than the tickets before the ticket filter, which the user may not see
+                tickets = [];
                 DisplayMessageInUi(exception, UserConfig.GetText("fetch_requests"), "", true);
             }
             return tickets;

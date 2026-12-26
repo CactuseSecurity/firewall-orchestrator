@@ -1,6 +1,5 @@
 using FWO.Logging;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using System.Collections.Concurrent;
 

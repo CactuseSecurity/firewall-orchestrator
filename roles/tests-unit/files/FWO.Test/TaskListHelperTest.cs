@@ -1,4 +1,3 @@
-using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services;
 using FWO.Services.Workflow;
@@ -6,7 +5,6 @@ using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
 using NUnit.Framework;
-using SoPro.FancyTable.Components;
 using System.Net;
 using System.Text;
 
@@ -423,7 +421,7 @@ internal sealed class TaskListHelperTest
         Assert.Multiple(() =>
         {
             Assert.That(title, Does.Contain("Firewall change"));
-            Assert.That(title, Does.Contain(": 7"));
+            Assert.That(title, Does.Contain(": FWOT7,"));
             Assert.That(title, Does.Contain("Planning"));
             Assert.That(title, Does.Contain("alice"));
         });

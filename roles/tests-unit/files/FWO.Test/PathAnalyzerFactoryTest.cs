@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Basics;
-using FWO.NetworkTopology;
 using FWO.Services.PathAnalysis;
 using NUnit.Framework;
 

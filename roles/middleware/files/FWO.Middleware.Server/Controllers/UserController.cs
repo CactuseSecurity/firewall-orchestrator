@@ -22,6 +22,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public class UserController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly List<Ldap> ldaps;
         private readonly ApiConnection apiConnection;
         private readonly UserSessionRevocation sessionRevocation;
@@ -156,7 +159,7 @@ namespace FWO.Middleware.Server.Controllers
             bool userAdded = targetLdap != null && await targetLdap.AddUser(parameters.UserDn, parameters.Password, email);
             if (userAdded)
             {
-                Log.WriteAudit("AddUser", $"user {parameters.UserDn} successfully added to Ldap Id: {targetLdap!.Id} Name: {targetLdap.Host()}");
+                Log.WriteAudit("AddUser", $"user {parameters.UserDn} successfully added to Ldap Id: {targetLdap!.Id} Name: {targetLdap.Host()}", Caller.Name, Caller.Dn);
             }
             if (userAdded)
             {
@@ -183,7 +186,7 @@ namespace FWO.Middleware.Server.Controllers
                 catch (Exception exception)
                 {
                     userId = 0;
-                    Log.WriteAudit("AddUser", $"Adding User {parameters.UserDn} locally failed: {exception.Message}");
+                    Log.WriteAudit("AddUser", $"Adding User {parameters.UserDn} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
                 }
             }
             return userId;
@@ -212,7 +215,7 @@ namespace FWO.Middleware.Server.Controllers
             if (userLdap != null && userLdap.IsWritable() && await userLdap.UpdateUser(user.Dn, email))
             {
                 userUpdated = true;
-                Log.WriteAudit("UpdateUser", $"User {user.Dn} updated in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}");
+                Log.WriteAudit("UpdateUser", $"User {user.Dn} updated in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}", Caller.Name, Caller.Dn);
             }
             if (userUpdated)
             {
@@ -229,7 +232,7 @@ namespace FWO.Middleware.Server.Controllers
                 catch (Exception exception)
                 {
                     userUpdated = false;
-                    Log.WriteAudit("UpdateUser", $"Updating User Id: {parameters.UserId} Dn: {user.Dn} locally failed: {exception.Message}");
+                    Log.WriteAudit("UpdateUser", $"Updating User Id: {parameters.UserId} Dn: {user.Dn} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
                 }
             }
             return userUpdated;
@@ -394,6 +397,8 @@ namespace FWO.Middleware.Server.Controllers
                         return StatusCode(StatusCodes.Status424FailedDependency, kResetRevocationWarning);
                     }
                 }
+                Log.WriteAudit("ResetPassword", errorMsg == "" ? $"Password of user {user.Dn} reset in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}"
+                    : $"Resetting the password of user {user.Dn} in Ldap Id: {userLdap.Id} failed: {errorMsg}", Caller.Name, Caller.Dn);
             }
 
             // Return status and result
@@ -437,7 +442,7 @@ namespace FWO.Middleware.Server.Controllers
 
             if (userRemoved)
             {
-                await sessionRevocation.RevokeSessionsOfUser(user.DbId, $"Removed user {user.Dn} from all groups and roles");
+                await sessionRevocation.RevokeSessionsOfUser(user.DbId, $"Removed user {user.Dn} from all groups and roles", Caller);
             }
 
             // Return status and result
@@ -488,7 +493,7 @@ namespace FWO.Middleware.Server.Controllers
                 catch (Exception exception)
                 {
                     userDeleted = false;
-                    Log.WriteAudit("DeleteUser", $"Deleting User Id: {parameters.UserId} Dn: {user.Dn} locally failed: {exception.Message}");
+                    Log.WriteAudit("DeleteUser", $"Deleting User Id: {parameters.UserId} Dn: {user.Dn} locally failed: {exception.Message}", Caller.Name, Caller.Dn);
                 }
             }
             return userDeleted;
@@ -512,19 +517,19 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception)
             {
-                Log.WriteAudit("DeleteUser", $"Could not read the directory binding of user Id: {user.DbId} Dn: {user.Dn}: {exception.Message}");
+                Log.WriteAudit("DeleteUser", $"Could not read the directory binding of user Id: {user.DbId} Dn: {user.Dn}: {exception.Message}", Caller.Name, Caller.Dn);
                 return false;
             }
 
             LdapUserDeletion deletion = await userLdap.DeleteUser(user.Dn, directoryObjectId);
             if (deletion == LdapUserDeletion.Deleted)
             {
-                Log.WriteAudit("DeleteUser", $"User {user.Dn} deleted from Ldap Id: {userLdap.Id} Name: {userLdap.Host()}");
+                Log.WriteAudit("DeleteUser", $"User {user.Dn} deleted from Ldap Id: {userLdap.Id} Name: {userLdap.Host()}", Caller.Name, Caller.Dn);
             }
             else if (deletion == LdapUserDeletion.NotBound)
             {
                 Log.WriteAudit("DeleteUser", $"Directory entry {user.Dn} in Ldap Id: {userLdap.Id} is not the directory object of local user Id: {user.DbId} " +
-                    "and is kept. Only the local user is deleted.");
+                    "and is kept. Only the local user is deleted.", Caller.Name, Caller.Dn);
             }
             return deletion != LdapUserDeletion.Failed;
         }
@@ -589,7 +594,7 @@ namespace FWO.Middleware.Server.Controllers
             }
             catch (Exception exception)
             {
-                Log.WriteAudit("UpdateUser", $"Could not get users: {exception.Message}");
+                Log.WriteAudit("UpdateUser", $"Could not get users: {exception.Message}", Caller.Name, Caller.Dn);
                 return null;
             }
         }

@@ -63,8 +63,9 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="userIds">Ids of the local users.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessions(List<int> userIds, string reason)
+        public async Task<int> RevokeSessions(List<int> userIds, string reason, AuditActor? actor = null)
         {
             if (userIds.Count == 0)
             {
@@ -73,7 +74,7 @@ namespace FWO.Middleware.Server
 
             try
             {
-                return await RevokeAllSessions(userIds, reason);
+                return await RevokeAllSessions(userIds, reason, actor);
             }
             catch (Exception exception)
             {
@@ -88,11 +89,12 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="userId">Id of the local user.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessionsOfUser(int userId, string reason)
+        public async Task<int> RevokeSessionsOfUser(int userId, string reason, AuditActor? actor = null)
         {
             List<int> userIds = [userId];
-            return await RevokeSessions(userIds, reason);
+            return await RevokeSessions(userIds, reason, actor);
         }
 
         /// <summary>
@@ -100,7 +102,7 @@ namespace FWO.Middleware.Server
         /// even if the first response was lost. Never repeat the directory write.
         /// </summary>
         /// <returns>The number of rows updated, or null if revocation could not be confirmed.</returns>
-        public async Task<int?> RevokeOtherSessionsOfUser(int userId, string keptRefreshToken, string reason)
+        public async Task<int?> RevokeOtherSessionsOfUser(int userId, string keptRefreshToken, string reason, AuditActor? actor = null)
         {
             for (int attempt = 1; attempt <= kPasswordRevocationAttempts; attempt++)
             {
@@ -108,13 +110,15 @@ namespace FWO.Middleware.Server
                 {
                     if (string.IsNullOrEmpty(keptRefreshToken))
                     {
-                        return await RevokeAllSessions([userId], reason);
+                        return await RevokeAllSessions([userId], reason, actor);
                     }
 
                     string keptTokenHash = AuthManager.GenerateTokenHash(keptRefreshToken);
                     ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeOtherRefreshTokensOfUser,
                         new { userId, keptTokenHash, revokedAt = DateTime.UtcNow });
-                    Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} other session(s) of local user id {userId}.");
+                    AuditActor auditActor = actor ?? AuditActor.None;
+                    Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} other session(s) of local user id {userId}.",
+                        auditActor.Name, auditActor.Dn);
                     return revoked.AffectedRows;
                 }
                 catch (Exception exception) when (attempt < kPasswordRevocationAttempts)
@@ -132,11 +136,13 @@ namespace FWO.Middleware.Server
         /// <summary>
         /// Updates all live tokens of the given users, propagating errors to the caller.
         /// </summary>
-        private async Task<int> RevokeAllSessions(List<int> userIds, string reason)
+        private async Task<int> RevokeAllSessions(List<int> userIds, string reason, AuditActor? actor)
         {
             ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokensOfUsers,
                 new { userIds, revokedAt = DateTime.UtcNow });
-            Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.");
+            AuditActor auditActor = actor ?? AuditActor.None;
+            Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.",
+                auditActor.Name, auditActor.Dn);
             return revoked.AffectedRows;
         }
 
@@ -145,10 +151,11 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="dns">User or group dns.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessionsOfDns(IEnumerable<string> dns, string reason)
+        public async Task<int> RevokeSessionsOfDns(IEnumerable<string> dns, string reason, AuditActor? actor = null)
         {
-            return await RevokeSessions(await ResolveLocalUserIds(dns), reason);
+            return await RevokeSessions(await ResolveLocalUserIds(dns), reason, actor);
         }
     }
 }

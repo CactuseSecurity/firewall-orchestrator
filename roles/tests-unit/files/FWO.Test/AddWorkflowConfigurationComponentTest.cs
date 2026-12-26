@@ -164,6 +164,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.createWorkflowConfiguration, new ReturnId { NewId = 91 });
             AddWorkflowConfiguration component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetProperty(component, nameof(AddWorkflowConfiguration.ExistingConfigurations), new List<WorkflowConfiguration> { sourceConfiguration });
             SetProperty(component, nameof(AddWorkflowConfiguration.Display), true);
             SetField(component, "selectedSourceConfigurationId", sourceConfiguration.Id);
@@ -191,6 +192,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.createWorkflowConfiguration, new ReturnId { NewId = 92 });
             AddWorkflowConfiguration component = new();
             SetProperty(component, "apiConnection", api);
+            SetProperty(component, "userConfig", new SimulatedUserConfig());
             SetProperty(component, nameof(AddWorkflowConfiguration.StateIds), new List<int> { 8, 4 });
             SetProperty(component, nameof(AddWorkflowConfiguration.Display), true);
             SetField(component, "name", "Blank");

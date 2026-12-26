@@ -1,4 +1,5 @@
 using FWO.Api.Client;
+using FWO.Config.Api;
 using FWO.Data;
 using FWO.NetworkTopology;
 using FWO.Middleware.Server.Requests;
@@ -16,18 +17,29 @@ namespace FWO.Middleware.Server.Services;
 /// </summary>
 public sealed class PathAnalysisService
 {
-    private readonly PathAnalyzerFactory pathAnalyzerFactory;
     private readonly ApiConnection apiConnection;
+    private readonly GlobalConfig globalConfig;
 
     /// <summary>
     /// Initializes a new instance of the type.
     /// </summary>
-    /// <param name="pathAnalyzerFactory">Selects the analyzer for the requested or the configured algorithm.</param>
-    /// <param name="apiConnection">Connection of the middleware server, which reads the gateways ignored in workflows.</param>
-    public PathAnalysisService(PathAnalyzerFactory pathAnalyzerFactory, ApiConnection apiConnection)
+    /// <param name="apiConnection">Connection of the middleware server, which reads the settings, runs the analysis
+    /// and reads the gateways ignored in workflows.</param>
+    /// <param name="globalConfig">Config loaded at the start of the middleware. Its settings are not used, as they may
+    /// have changed since; see <see cref="ReadCurrentConfigAsync"/>.</param>
+    public PathAnalysisService(ApiConnection apiConnection, GlobalConfig globalConfig)
     {
-        this.pathAnalyzerFactory = pathAnalyzerFactory;
         this.apiConnection = apiConnection;
+        this.globalConfig = globalConfig;
+    }
+
+    /// <summary>
+    /// Reads the settings as they are stored now, so that a changed path analysis algorithm or designated zone matrix
+    /// applies without a restart of the middleware. The caller disposes the returned config.
+    /// </summary>
+    public Task<GlobalConfig> ReadCurrentConfigAsync()
+    {
+        return globalConfig.WithCurrentConfigItemsAsync(apiConnection);
     }
 
     /// <summary>
@@ -36,13 +48,15 @@ public sealed class PathAnalysisService
     /// setting ignoreInWorkflows) are left out, as the path analysis decides which gateways get implementation tasks.
     /// </summary>
     /// <param name="request">The validated request; the controller rejects invalid requests before calling this.</param>
+    /// <param name="currentConfig">Settings read by <see cref="ReadCurrentConfigAsync"/>, which supply the configured
+    /// algorithm and zone matrix where the request names none.</param>
     /// <returns>
     /// The devices found, each listed once and in no particular order, together with the algorithm and zone
     /// matrix the analysis actually used, whether requested or taken from the configuration.
     /// </returns>
     /// <exception cref="ZoneMatrixUnavailableException">The requested or designated zone matrix does not exist or holds no configured zones.</exception>
     /// <exception cref="ConfigException">No zone matrix was requested and none is designated; the validator normally rejects this beforehand.</exception>
-    public async Task<ResolvePathDevicesResponse> ResolvePathDevicesAsync(ResolvePathDevicesRequest request)
+    public async Task<ResolvePathDevicesResponse> ResolvePathDevicesAsync(ResolvePathDevicesRequest request, GlobalConfig currentConfig)
     {
         PathAnalysisRequest pathAnalysisRequest = new()
         {
@@ -56,7 +70,7 @@ public sealed class PathAnalysisService
                 ? requestedId
                 : null;
 
-        IPathAnalyzer analyzer = pathAnalyzerFactory.Create(algorithmId);
+        IPathAnalyzer analyzer = new PathAnalyzerFactory(apiConnection, currentConfig).Create(algorithmId);
         PathAnalysisResult result = await analyzer.AnalyzeAsync(pathAnalysisRequest);
         WorkflowIgnoreList ignoredInWorkflows = result.Devices.Count > 0 ? await WorkflowIgnoreList.LoadAll(apiConnection) : WorkflowIgnoreList.None;
         List<PathDevice> workflowDevices = [.. result.Devices.Where(device => !ignoredInWorkflows.IsGatewayIgnored(device.Id))];

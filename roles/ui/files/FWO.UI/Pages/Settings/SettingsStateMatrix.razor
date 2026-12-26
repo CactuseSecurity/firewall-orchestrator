@@ -325,6 +325,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "State Matrix Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -511,6 +513,7 @@ else
         try
         {
             await apiConnection.SendQueryAsync<object>(RequestQueries.setActiveWorkflowConfiguration, new { configurationId = selectedConfiguration.Id });
+            Log.WriteAudit(kAuditTitle, $"Activated workflow configuration: {selectedConfiguration.Name} (id={selectedConfiguration.Id})", userConfig.User.Name, userConfig.User.Dn);
             foreach (WorkflowConfiguration configuration in workflowConfigurations)
             {
                 configuration.IsActive = configuration.Id == selectedConfiguration.Id;
@@ -548,6 +551,7 @@ else
                 DisplayMessageInUi(null, userConfig.GetText("delete_configuration"), userConfig.GetText("active_configuration_cannot_be_deleted"), true);
                 return;
             }
+            Log.WriteAudit(kAuditTitle, $"Deleted workflow configuration: {selectedConfiguration.Name} (id={selectedConfiguration.Id})", userConfig.User.Name, userConfig.User.Dn);
             await RefreshConfigurations();
             await InitMatrix();
         }
@@ -752,6 +756,7 @@ else
                 transitionGroupId = selectedTransitionGroupId,
                 sortOrder
             });
+            Log.WriteAudit(kAuditTitle, $"Linked transition group id={selectedTransitionGroupId} to phase {linkTransitionGroupPhase} (phase matrix id={binding.PhaseMatrixId})", userConfig.User.Name, userConfig.User.Dn);
             LinkTransitionGroupMode = false;
             await RefreshTransitionGroups();
         }
@@ -783,6 +788,7 @@ else
                 phaseMatrixId = binding.PhaseMatrixId,
                 transitionGroupId = transitionGroupToUnlink.Id
             });
+            Log.WriteAudit(kAuditTitle, $"Unlinked transition group {transitionGroupToUnlink.Name} (id={transitionGroupToUnlink.Id}) from phase {unlinkTransitionGroupPhase} (phase matrix id={binding.PhaseMatrixId})", userConfig.User.Name, userConfig.User.Dn);
             await RefreshTransitionGroups();
         }
         catch (Exception exception)
@@ -813,6 +819,7 @@ else
         try
         {
             await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.deleteStateMatrixTransitionGroup, new { id = transitionGroupToDelete.Id });
+            Log.WriteAudit(kAuditTitle, $"Deleted transition group: {transitionGroupToDelete.Name} (id={transitionGroupToDelete.Id})", userConfig.User.Name, userConfig.User.Dn);
             await RefreshTransitionGroups();
         }
         catch (Exception exception)
@@ -832,6 +839,7 @@ else
         {
             SaveMatrixMode = false;
             await actStateMatrix.Save(apiConnection);
+            Log.WriteAudit(kAuditTitle, $"Saved state matrix of task type {actTaskType} in workflow configuration {SelectedConfiguration?.Name ?? ""}", userConfig.User.Name, userConfig.User.Dn);
             DisplayMessageInUi(null, userConfig.GetText("save_settings"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)

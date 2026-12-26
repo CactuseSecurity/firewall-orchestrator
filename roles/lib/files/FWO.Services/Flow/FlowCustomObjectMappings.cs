@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Logging;
 
 namespace FWO.Services.Flow
 {
@@ -13,6 +14,9 @@ namespace FWO.Services.Flow
     /// </summary>
     public static class FlowCustomObjectMappings
     {
+        /// <summary>Title of the audit log entries of mapping changes.</summary>
+        public const string kAuditTitle = "Flow Object Mapping Settings";
+
         /// <summary>
         /// Maps the normalized object to the flow object.
         /// </summary>
@@ -89,10 +93,14 @@ namespace FWO.Services.Flow
         /// <param name="objectId">Id of the network object, service or time object.</param>
         /// <param name="managementId">Management the normalized object belongs to.</param>
         /// <param name="row">The flow object to map to.</param>
-        public static async Task AssignAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId, int managementId, FlowCustomObjectRow row)
+        /// <param name="actingUser">User who maps the object, named in the audit log.</param>
+        public static async Task AssignAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, long objectId, int managementId, FlowCustomObjectRow row,
+            UiUser? actingUser = null)
         {
             bool hasOtherLeading = await HasOtherLeadingAsync(apiConnection, kind, managementId, row.FlowObjectId, objectId);
             await SetMappingAsync(apiConnection, kind, objectId, row.FlowObjectId, !hasOtherLeading);
+            WriteAudit($"Mapped {kind} id={objectId} of management id={managementId} to flow object {row.Name} " +
+                $"(id={row.FlowObjectId}){(hasOtherLeading ? " as additional object" : " as leading object")}", actingUser);
         }
 
         /// <summary>
@@ -114,12 +122,20 @@ namespace FWO.Services.Flow
         /// Makes the mapped object the leading one of its management for the flow object. The previous leading object is
         /// reset in the same transaction. Nothing changes if the object is no longer mapped to the flow object.
         /// </summary>
-        public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
+        /// <param name="apiConnection">GraphQL API connection.</param>
+        /// <param name="kind">Kind of the mapping.</param>
+        /// <param name="row">The flow object.</param>
+        /// <param name="mapping">The mapped object that becomes leading.</param>
+        /// <param name="actingUser">User who makes the change, named in the audit log.</param>
+        public static async Task MakeLeadingAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping,
+            UiUser? actingUser = null)
         {
             List<CurrentMapping> current = await GetCurrentMappingsAsync(apiConnection, kind, mapping.ManagementId, row.FlowObjectId);
             if (current.Exists(currentMapping => currentMapping.ObjectId == mapping.ObjectId))
             {
                 await SetLeadingAsync(apiConnection, kind, mapping.ManagementId, mapping.ObjectId, row.FlowObjectId);
+                WriteAudit($"Made {kind} {mapping.ObjectName} (id={mapping.ObjectId}) of management id={mapping.ManagementId} " +
+                    $"the leading object of flow object {row.Name} (id={row.FlowObjectId})", actingUser);
             }
         }
 
@@ -129,7 +145,13 @@ namespace FWO.Services.Flow
         /// from the database first; nothing changes if the object is no longer mapped to the flow object.
         /// </summary>
         /// <returns>The managements to synchronize again: the one of the object and those of the affected rules and groups.</returns>
-        public static async Task<List<int>> RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping)
+        /// <param name="apiConnection">GraphQL API connection.</param>
+        /// <param name="kind">Kind of the mapping.</param>
+        /// <param name="row">The flow object.</param>
+        /// <param name="mapping">The mapping to remove.</param>
+        /// <param name="actingUser">User who removes the mapping, named in the audit log.</param>
+        public static async Task<List<int>> RemoveAsync(ApiConnection apiConnection, FlowObjectMappingKind kind, FlowCustomObjectRow row, FlowObjectMappingRow mapping,
+            UiUser? actingUser = null)
         {
             List<CurrentMapping> current = await GetCurrentMappingsAsync(apiConnection, kind, mapping.ManagementId, row.FlowObjectId);
             CurrentMapping? removed = current.Find(currentMapping => currentMapping.ObjectId == mapping.ObjectId);
@@ -140,6 +162,8 @@ namespace FWO.Services.Flow
             // read before the removal: afterwards the reset rules and groups cannot be told apart from other unmapped ones
             List<Management> dependents = await GetDependentsAsync(apiConnection, kind, mapping.ObjectId);
             await RemoveMappingAsync(apiConnection, kind, mapping.ObjectId);
+            WriteAudit($"Removed mapping of {kind} {mapping.ObjectName} (id={mapping.ObjectId}) of management id={mapping.ManagementId} " +
+                $"to flow object {row.Name} (id={row.FlowObjectId})", actingUser);
             CurrentMapping? successor = removed.IsLeading ? current.Find(currentMapping => currentMapping.ObjectId != mapping.ObjectId) : null;
             if (successor != null)
             {
@@ -147,6 +171,14 @@ namespace FWO.Services.Flow
             }
             await PromoteSoleRemainingGroupsAsync(apiConnection, kind, dependents);
             return dependents.Select(management => management.Id).Prepend(mapping.ManagementId).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// Writes a mapping change to the audit log, naming the acting user with login name and DN if known.
+        /// </summary>
+        private static void WriteAudit(string text, UiUser? actingUser)
+        {
+            Log.WriteAudit(kAuditTitle, text, actingUser?.Name ?? "", actingUser?.Dn ?? "");
         }
 
         /// <summary>

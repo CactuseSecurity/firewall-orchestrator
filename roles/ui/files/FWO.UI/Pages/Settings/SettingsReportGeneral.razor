@@ -245,7 +245,7 @@ else
                 }
                 configData.ReportTypeVisibilityByRole = ReportTypeRoleVisibilityConfig.Serialize(savedReportTypeVisibilityByRole);
 
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else
@@ -305,7 +305,7 @@ else
 
             configData.ReportSchedulerConfig = "";
             legacyReportSchedulerConfigs = [];
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             ShowMigrateSchedulerConfigDialog = false;
             DisplayMessageInUi(null, userConfig.GetText("migrate_scheduler_config"),
                 $"{migratedConfigCount} {userConfig.GetText("scheduler_config_migrated")}", false);

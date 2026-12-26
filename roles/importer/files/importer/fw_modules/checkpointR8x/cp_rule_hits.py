@@ -4,7 +4,9 @@ Rule hit import for Check Point: reads the last hit of every access rule per gat
 The regular import does not request hits. Here the access layers of each gateway's policy are fetched with
 hits-settings.target set to the gateway, so Check Point reports the hits of that gateway only. Layers shared by
 several gateways are therefore fetched once per gateway.
-Global layers of a multi-domain server are not covered, as their hits are only counted in the domains.
+Global layers of a multi-domain server are not covered, as their rules belong to the MDS while their hits are only
+counted in the domains. A domain imported on its own holds the global rules of its policy itself, so their hits are
+read with its other layers.
 """
 
 from __future__ import annotations
@@ -12,14 +14,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from fw_modules.checkpointR8x import cp_getter
-from fw_modules.checkpointR8x.fwcommon import (
+from fw_modules.checkpointR8x.cp_policy_layers import (
     add_ordered_layers_to_native_config,
-    create_ordered_manager_list,
+    get_global_layer_uids,
     get_ordered_layer_uids,
     get_policy_for_device,
     get_rules_params,
     initialize_device_config,
 )
+from fw_modules.checkpointR8x.fwcommon import create_ordered_manager_list
 from fwo_log import FWOLogger
 from models.rule_hit import RuleHit
 
@@ -82,12 +85,21 @@ def get_rule_hits_of_manager(
             continue
         device_config = initialize_device_config(device)
         ordered_layer_uids = get_ordered_layer_uids(policy, device_config, manager_details.get_domain_string())
+        if not import_state.mgm_details.is_super_manager:
+            ordered_layer_uids = [
+                *ordered_layer_uids[:1],
+                *get_global_layer_uids(policy, device_config),
+                *ordered_layer_uids[1:],
+            ]
         if len(ordered_layer_uids) <= 1:
             FWOLogger.warning(f"rule hit import - no ordered layers found for gateway {device['uid']}, skipping")
             continue
 
-        # a fresh container per gateway: layers fetched for another gateway carry that gateway's hits
-        native_rulebases: dict[str, Any] = {"rulebases": [], "nat_rulebases": [], "objects": []}
+        # a fresh container per gateway: layers fetched for another gateway carry that gateway's hits; the policy
+        # heading the ordered layers is no rulebase, so it is entered as an empty one instead of being fetched
+        # (Check Point answers "PolicyPackage incompatible with RulebaseEntity"), as the regular import does
+        policy_rulebase: dict[str, Any] = {"uid": policy["uid"], "name": policy["name"], "chunks": []}
+        native_rulebases: dict[str, Any] = {"rulebases": [policy_rulebase], "nat_rulebases": [], "objects": []}
         add_ordered_layers_to_native_config(
             ordered_layer_uids,
             get_rule_hits_params(import_state, device["uid"]),

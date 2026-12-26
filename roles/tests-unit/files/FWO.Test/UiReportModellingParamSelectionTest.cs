@@ -1,6 +1,5 @@
 using Bunit;
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
@@ -12,9 +11,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Reflection;
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {

@@ -373,7 +373,7 @@
             }
             workInProgress = true;
             editableConfig.SetAiSettings(aiSettings);
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             AiSettingsApplyMessage applyMessage = await aiSettingsApplyService.ApplyAsync();
             DisplayMessageInUi(null, userConfig.GetText("save_ai_settings"), applyMessage.GetText(userConfig), applyMessage.IsWarning);
         }

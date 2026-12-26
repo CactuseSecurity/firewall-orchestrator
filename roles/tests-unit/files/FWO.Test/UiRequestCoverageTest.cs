@@ -1,5 +1,4 @@
 using Bunit;
-using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
@@ -201,6 +200,7 @@ namespace FWO.Test
         public async Task RequestTickets_HandleTicketId_IgnoresInvalidTicketIds()
         {
             RequestTickets component = new();
+            SetMember(component, "userConfig", CreateUserConfig(Roles.Admin));
             SetMember(component, "TicketId", "not-a-number");
 
             await Assert.DoesNotThrowAsync(async () => await InvokePrivateTask(typeof(RequestTickets), component, "HandleTicketId"));

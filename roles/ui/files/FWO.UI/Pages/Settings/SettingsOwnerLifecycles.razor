@@ -187,7 +187,7 @@ else
             OwnerLifeCycleStates.Add(actLifeCycleState);
             Log.WriteAudit(
                 Title: $"LifeCycle Settings",
-                Text: $"Added LifeCycle: {actLifeCycleState.Name}");
+                Text: $"Added LifeCycle: {actLifeCycleState.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
         }
     }
 
@@ -213,7 +213,7 @@ else
             }
             Log.WriteAudit(
                 Title: $"LifeCycle Settings",
-                Text: $"Edited LifeCycle: {actLifeCycleState.Name}");
+                Text: $"Edited LifeCycle: {actLifeCycleState.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
         }
     }
 
@@ -240,7 +240,7 @@ else
 
             Log.WriteAudit(
                 Title: $"LifeCycle Settings",
-                Text: $"Deleted LifeCycle: {actLifeCycleState.Name}");
+                Text: $"Deleted LifeCycle: {actLifeCycleState.Name}", UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
         }
         catch (Exception exception)
         {

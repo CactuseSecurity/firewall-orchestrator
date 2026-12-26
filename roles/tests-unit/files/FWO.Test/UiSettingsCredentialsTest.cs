@@ -6,12 +6,10 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
-using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Ai;
 using FWO.Data.Middleware;
 using FWO.Middleware.Client;
-using FWO.Middleware.Server;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
@@ -22,15 +20,9 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
-using Microsoft.IdentityModel.Tokens;
 using NSubstitute;
 using NUnit.Framework;
-using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
 using System.Reflection;
-using System.Security.Claims;
-using System.Security.Authentication;
-using System.Security.Cryptography;
 
 namespace FWO.Test
 {

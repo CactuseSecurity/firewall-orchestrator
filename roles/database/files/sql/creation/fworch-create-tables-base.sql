@@ -36,6 +36,7 @@ Create table "device" -- contains an entry for each firewall gateway
 	"clearing_import_ran" Boolean NOT NULL Default FALSE,
 	"force_initial_import" Boolean NOT NULL Default FALSE,
 	"hide_in_gui" Boolean NOT NULL Default false,
+	"cluster_dev_id" Integer, -- the cluster this gateway is a member of; NULL for clusters and stand-alone gateways
  primary key ("dev_id")
 );
 

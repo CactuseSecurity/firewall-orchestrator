@@ -5,6 +5,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
+using FWO.Logging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,6 +21,7 @@ namespace FWO.Middleware.Server.Controllers
     {
         private readonly ApiConnection apiConnection;
         private readonly Func<long, Task<bool>> startProvisioning;
+        private AuditActor Caller => AuditActor.FromClaims(User);
 
         /// <summary>
 		/// Constructor needing jwt writer, ldap list and connection
@@ -111,12 +113,25 @@ namespace FWO.Middleware.Server.Controllers
                     ExtRequestState = parameters.ExtRequestState,
                     ImplTaskId = parameters.ImplTaskId
                 };
-                return await extRequestHandler.PatchState(extRequest);
+                bool patched = await extRequestHandler.PatchState(extRequest);
+                Log.WriteAudit("Patch External Request State", BuildPatchStateAuditText(parameters, patched), Caller.Name, Caller.Dn);
+                return patched;
             }
             else
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Describes a state change of an external request for the audit log, on one line: the requested state comes
+        /// from the caller, so control characters are removed.
+        /// </summary>
+        internal static string BuildPatchStateAuditText(ExternalRequestPatchStateParameters parameters, bool patched)
+        {
+            string state = string.Concat(parameters.ExtRequestState.Where(character => !char.IsControl(character)));
+            return $"{(patched ? "Set" : "Could not set")} state of external request id={parameters.ExtRequestId} "
+                + $"(ticket id={parameters.TicketId}, task {parameters.TaskNumber}) to {state}";
         }
 
         /// <summary>Starts the provisioning of a ticket in the middleware; returns whether it could be started.</summary>

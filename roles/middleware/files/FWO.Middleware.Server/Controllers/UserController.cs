@@ -301,7 +301,7 @@ namespace FWO.Middleware.Server.Controllers
                 {
                     // a session of the old password must not survive the change; only the caller's own session is kept
                     string keptRefreshToken = IsCallerUser(User, user.DbId) ? currentRefreshToken : "";
-                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}");
+                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, keptRefreshToken, $"Changed password of user {user.Dn}", Caller);
                     await UiUserHandler.UpdateUserPasswordChanged(apiConnection, user.DbId);
                     if (revoked == null)
                     {
@@ -384,9 +384,11 @@ namespace FWO.Middleware.Server.Controllers
             if (userLdap.IsWritable())
             {
                 errorMsg = await userLdap.SetPassword(user.Dn, parameters.NewPassword);
+                Log.WriteAudit("ResetPassword", errorMsg == "" ? $"Password of user {user.Dn} reset in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}"
+                    : $"Resetting the password of user {user.Dn} in Ldap Id: {userLdap.Id} failed: {errorMsg}", Caller.Name, Caller.Dn);
                 if (errorMsg == "")
                 {
-                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, "", $"Reset password of user {user.Dn}");
+                    int? revoked = await sessionRevocation.RevokeOtherSessionsOfUser(user.DbId, "", $"Reset password of user {user.Dn}", Caller);
                     List<string> userDnList = [user.Dn];
                     List<string> roles = [.. await userLdap.GetRoles(userDnList)]; // TODO: Group roles are not included
                                                                                    // the demo user (currently auditor) can't be forced to change password as he is not allowed to do it. Everyone else has to change it though
@@ -397,8 +399,6 @@ namespace FWO.Middleware.Server.Controllers
                         return StatusCode(StatusCodes.Status424FailedDependency, kResetRevocationWarning);
                     }
                 }
-                Log.WriteAudit("ResetPassword", errorMsg == "" ? $"Password of user {user.Dn} reset in Ldap Id: {userLdap.Id} Name: {userLdap.Host()}"
-                    : $"Resetting the password of user {user.Dn} in Ldap Id: {userLdap.Id} failed: {errorMsg}", Caller.Name, Caller.Dn);
             }
 
             // Return status and result

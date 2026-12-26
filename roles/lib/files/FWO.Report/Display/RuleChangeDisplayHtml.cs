@@ -4,9 +4,6 @@ using FWO.Data;
 using FWO.Encoders;
 using FWO.Logging;
 using FWO.Report;
-using Microsoft.AspNetCore.Components;
-using System.Data;
-using System.Data.Common;
 
 namespace FWO.Ui.Display
 {

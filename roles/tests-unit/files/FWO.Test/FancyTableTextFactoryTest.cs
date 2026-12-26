@@ -1,6 +1,5 @@
 using FWO.Ui.Services;
 using NUnit.Framework;
-using SoPro.FancyTable.Components;
 
 namespace FWO.Test
 {

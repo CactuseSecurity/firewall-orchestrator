@@ -1,5 +1,4 @@
 using FWO.Data.Workflow;
-using SoPro.FancyTable.Components;
 using System.Text.Json;
 
 namespace FWO.Ui.Services

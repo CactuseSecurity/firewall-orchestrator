@@ -3,7 +3,6 @@ using FWO.Middleware.Client;
 using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
 using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;

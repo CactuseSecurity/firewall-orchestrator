@@ -5,7 +5,6 @@ using FWO.Config.Api;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Logging;
-using System.Collections.Generic;
 
 namespace FWO.Services.Workflow
 {

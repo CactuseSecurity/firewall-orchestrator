@@ -1,7 +1,6 @@
 using FWO.Compliance.RulePositioning;
 using FWO.Data;
 using FWO.Data.Middleware;
-using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using NUnit.Framework;

@@ -1,7 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
-using FWO.Data.RulePositioning;
 using DesignatedZoneMatrixReadResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Compliance.RulePositioning.DesignatedZoneMatrixReadValue,
     FWO.Compliance.RulePositioning.DesignatedZoneMatrixReadFailureCategory>;

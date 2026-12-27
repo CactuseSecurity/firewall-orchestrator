@@ -1,0 +1,24 @@
+[
+  {
+    "name": "clientssl",
+    "partition": "Common",
+    "defaultsFrom": "none",
+    "cert": "/Common/default.crt",
+    "key": "/Common/default.key",
+    "ciphers": "DEFAULT",
+    "passphrase": "none",
+    "renegotiation": "enabled",
+    "serverName": "none"
+  },
+  {
+    "name": "web_shop_clientssl",
+    "partition": "Common",
+    "defaultsFrom": "/Common/clientssl",
+    "cert": "/Common/shop.example.crt",
+    "key": "/Common/shop.example.key",
+    "ciphers": "ECDHE:!SSLv3:!TLSv1",
+    "passphrase": "$M$mock$encrypted-passphrase",
+    "renegotiation": "enabled",
+    "serverName": "none"
+  }
+]

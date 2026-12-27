@@ -1,0 +1,11 @@
+[
+  {
+    "name": "backup_server",
+    "partition": "Common",
+    "description": "Backup target\nowner: 234",
+    "enabled": true,
+    "originatingAddress": "10.0.9.9",
+    "translationAddress": "192.0.2.99",
+    "trafficGroup": "/Common/traffic-group-1"
+  }
+]

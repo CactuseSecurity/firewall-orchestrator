@@ -1,0 +1,34 @@
+[
+  {
+    "name": "external_self",
+    "partition": "Common",
+    "address": "192.0.2.2/24",
+    "floating": "disabled",
+    "trafficGroup": "/Common/traffic-group-local-only",
+    "vlan": "/Common/external"
+  },
+  {
+    "name": "internal_self",
+    "partition": "Common",
+    "description": "owner = 123",
+    "address": "10.0.0.2%1/16",
+    "allowService": [
+      "default"
+    ],
+    "floating": "disabled",
+    "trafficGroup": "/Common/traffic-group-local-only",
+    "vlan": "/Common/internal"
+  },
+  {
+    "name": "ha_self",
+    "partition": "Common",
+    "address": "10.255.0.2/30",
+    "allowService": [
+      "tcp:443",
+      "udp:1026"
+    ],
+    "floating": "disabled",
+    "trafficGroup": "/Common/traffic-group-local-only",
+    "vlan": "/Common/ha"
+  }
+]

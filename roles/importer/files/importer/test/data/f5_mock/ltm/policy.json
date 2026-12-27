@@ -1,0 +1,119 @@
+[
+  {
+    "name": "content_switch",
+    "partition": "Common",
+    "status": "published",
+    "strategy": "/Common/first-match",
+    "requires": [
+      "http"
+    ],
+    "controls": [
+      "forwarding"
+    ],
+    "rulesReference": {
+      "items": [
+        {
+          "name": "payroll",
+          "ordinal": 0,
+          "conditionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "datagroup": "/Common/payroll_hosts",
+                "equals": true,
+                "httpHost": true,
+                "host": true,
+                "request": true
+              }
+            ]
+          },
+          "actionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "forward": true,
+                "select": true,
+                "request": true,
+                "pool": "/Common/payroll_pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "other",
+          "ordinal": 1,
+          "actionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "httpReply": true,
+                "redirect": true,
+                "request": true,
+                "location": "https://intranet.example/"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "content_switch",
+    "partition": "Common",
+    "subPath": "Drafts",
+    "status": "draft",
+    "strategy": "/Common/first-match",
+    "requires": [
+      "http"
+    ],
+    "controls": [
+      "forwarding"
+    ],
+    "rulesReference": {
+      "items": [
+        {
+          "name": "payroll",
+          "ordinal": 0,
+          "conditionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "datagroup": "/Common/payroll_hosts",
+                "equals": true,
+                "httpHost": true,
+                "host": true,
+                "request": true
+              }
+            ]
+          },
+          "actionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "forward": true,
+                "select": true,
+                "request": true,
+                "pool": "/Common/unused_pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "other",
+          "ordinal": 1,
+          "actionsReference": {
+            "items": [
+              {
+                "name": "0",
+                "httpReply": true,
+                "redirect": true,
+                "request": true,
+                "location": "https://intranet.example/"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+]

@@ -8,20 +8,20 @@ for example proxy or load balancer rules (#5786). This page explains the data mo
 Every importer module delivers its items as `models.generic_config.GenericConfigItem`. The core fields mean the same
 for all device types, so reports and the recertification page show the same columns for all of them:
 
-| Field | Content | Skyhigh rule | F5 virtual server (example) |
+| Field | Content | Skyhigh rule | F5 virtual server |
 |---|---|---|---|
-| `uid` (required) | stable unique ID within the management | rule ID | `fullPath` |
+| `uid` (required) | stable unique ID within the management | rule ID | `virtual:<fullPath>` |
 | `name` | display name | rule name | name |
 | `scope` | where the item lives on the device | rule set > group path | partition / folder |
 | `order` | position; without it the position in the delivered list is used | - | - |
 | `enabled` | in effect, including everything inherited | rule set, groups and rule enabled | enabled / disabled |
-| `match` | readable form of what the item applies to | effective condition | destination address:port |
-| `action` | readable form of what the item does | block, redirect, ... | pool |
+| `match` | readable form of what the item applies to | effective condition | destination address:port, protocol, restrictions |
+| `action` | readable form of what the item does | block, redirect, ... | pool, otherwise iRules and policies |
 | `description` | free text | description | description |
-| `owner` | owner name or external app ID | `owner:` tag in the description | tag or metadata |
+| `owner` | owner name or external app ID | `owner:` tag in the description | metadata entry `owner`, otherwise `owner:` tag |
 | `last_used` | last use (timestamps without time zone are taken as UTC) | - | - |
-| `attributes` | vendor-specific normalized values | rule set, rule and group condition | e.g. `pool`, `profiles` |
-| `raw` | original object of the device | rule element of the export | object from the device API |
+| `attributes` | vendor-specific normalized values | rule set, rule and group condition | `kind`, `pool`, `members`, `irules`, ... |
+| `raw` | original object of the device | rule element of the export | virtual server and all objects it uses |
 
 The item without `order` and `last_used` is stored as `config_line`. The reports show uid, name, owner, scope, enabled,
 match and action as columns; the details of an item show the whole config line.
@@ -91,8 +91,10 @@ importer assigns the default owner of the device type, if one is set:
    - changed item (config line, name, owner or `owner_by_default`): new version, the old one gets `removed`
    - vanished item: `removed`
    - order and last-used value only: updated in place
-3. All writes go in one mutation (`generic/updateGenericConfigItems.graphql`). A failed import is rolled back by
-   `import/rollbackImport.graphql`. Recertification data is never touched by the import.
+3. The writes go in one mutation (`generic/updateGenericConfigItems.graphql`), or in several of about 20 MB each if the
+   changed items are larger; the old and the new version of an item are always in the same one. A failed or interrupted
+   import is rolled back by `import/rollbackImport.graphql`. The active items are read in pages of 200. Recertification
+   data is never touched by the import.
 
 ## Firewall and generic device types
 
@@ -120,7 +122,7 @@ Generic device types are kept apart from firewall device types by their `stm_dev
 
 1. Add the device type to `stm_dev_typ` and its key configuration to `generic.device_type_key_config`
    (`fworch-fill-stm.sql` for fresh installs, a new upgrade script for existing ones). Generic device types use
-   the next free `dev_typ_id` above 1000 (Skyhigh Web Gateway is 1001); ids up to 1000 are reserved for firewall
+   the next free `dev_typ_id` above 1000 (Skyhigh Web Gateway is 1001, F5 BIG-IP is 1002); ids up to 1000 are reserved for firewall
    device types. Check constraints on `generic.device_type_key_config` and `generic.responsible_type_dev_type`
    refuse ids up to 1000.
 2. Create `roles/importer/files/importer/fw_modules/<name><version>/` with a `fwcommon.py` whose class derives from
@@ -128,8 +130,13 @@ Generic device types are kept apart from firewall device types by their `stm_dev
    core fields of `GenericConfigItem`.
    Use the management's import credential and `import_state.state.verify_certs` for the device connection.
 3. Map the package name to the class in `common.get_generic_importer_module_factories`, not in
-   `get_importer_module_factories` (firewall modules only).
-4. Add unit tests with sample data under `roles/importer/files/importer/test/`.
+   `get_importer_module_factories` (firewall modules only). If the package name does not follow from name and version of
+   the device type, add it to `common.SHARED_PACKAGE_DEVICE_TYPES`.
+4. Leave out values that change without a configuration change, and secrets. `utils/generic_items.py` reads the
+   `owner:` tag of a description, `utils/secret_redaction.py` keeps credentials out of error messages.
+5. Add unit tests with sample data under `roles/importer/files/importer/test/`. `test/mock_servers/https_mock.py` is the
+   base for a mock of the device API; add it to `demo_device_mocks` (`inventory/group_vars/all.yml`) to run it on demo
+   installations.
 
 No UI or report change is needed: reports and the recertification page show the core fields and the reportable
 attributes from the key configuration.
@@ -147,6 +154,7 @@ login with basic auth, list the top-level rule sets, export each rule set and lo
 - `raw` is the rule element of the rule set export as parsed by xmltodict. Referenced lists appear with their
   name only, not with their entries.
 - The owner is taken from a line `owner: <external app id>` in the rule description.
+
 Links to other hosts in the rule set list are ignored, as the session cookie would be sent there.
 
 ### Testing without a Skyhigh gateway
@@ -167,19 +175,92 @@ and the password, and either trust the certificate or switch off the certificate
 The mock only proves that the module matches our reading of the documentation; it does not replace a test against
 a real gateway.
 
-### Demo installations
+## F5 BIG-IP (device type 1002)
 
-With demo data (`add_demo_data`, set by `testkeys=yes`) the installer sets this up without further steps:
+The module `f5bigip15ff` reads the local traffic configuration (LTM) of a BIG-IP with TMOS 15 or later through iControl
+REST (`https://<host>:<port>/mgmt/`): token login, reading the collections page by page, deleting the token. It changes
+nothing on the device. Use an import credential with the role `auditor` for all partitions; a role limited to some
+partitions gives only the items of these.
 
-- every importer host runs the mock as service `fworch-skyhigh-mock` on `127.0.0.1:4712`
-  (`demo_skyhigh_mock_*` in `inventory/group_vars/all.yml`), with a server certificate of the internal CA
-  (profile `skyhigh-mock-server`), so the default certificate check of firewall connections passes,
-- the management `skyhigh_demo` (credential `credential_skyhigh_demo`) imports from it,
-- the sample rules carry the owner tags of the demo owners (`ownerF_demo` = `123`, `ownerD_demo` = `234`),
-- main responsibles may recertify Skyhigh items, and both demo tenants see the management, so `user1_demo`
+| Kind | `uid` | `match` | `action` |
+|---|---|---|---|
+| virtual server | `virtual:<fullPath>` | destination, protocol, restrictions to sources and VLANs, e.g. `10.1.2.3%2:443 tcp from 10.0.0.0/8` | `pool <path>`; without pool the forwarding type, or iRules and policies |
+| self IP address | `self-ip:<fullPath>` | address and VLAN | port lockdown, e.g. `allow tcp:443` |
+| route | `route:<fullPath>` | network | gateway, pool, interface or `blackhole` |
+| SNAT | `snat:<fullPath>` | origins and VLANs | translation |
+| NAT | `nat:<fullPath>` | originating address | translation |
+
+- A virtual server is one item with everything it uses. A change of a used object, e.g. of a shared iRule, gives a new
+  version of each virtual server using it. Objects that no virtual server or route uses are not imported.
+- `enabled` is only true if the virtual server and its virtual address are enabled.
+- `scope` is the partition with the folder, e.g. `Common` or `Common/shop.app`.
+- `attributes` hold `kind` and, for a virtual server, `protocol`, `pool`, `members` (of the pool, marked if disabled or
+  forced offline), `irules`, `policies`, `snat` and `metadata`.
+- `raw` holds, for a virtual server, `virtual`, `virtual_address`, `pool` (with members, their nodes and monitors),
+  `further_pools`, `irules` (`code_lines`, one entry per line), `policies` (published ones, no drafts), `profiles`,
+  `persistence`, `snatpool` and `datagroups`. Virtual servers with address or port lists also have
+  `traffic_matching_criteria`, `address_lists` and `port_lists`; `match` then names the lists.
+- `further_pools` are the pools a policy selects, clone pools, the last hop pool, and the pools named in the code of an
+  iRule. The same way, `datagroups` are the internal data groups that a policy compares with or an iRule names. Searching
+  the code is a heuristic: names built at run time are not found, and a name in a comment counts as well.
+- Profiles, monitors and persistence profiles only list the `settings` that differ from the built-in one they are derived
+  from, including those of a custom parent in between. A change of a built-in profile itself (e.g. of `/Common/http`) is
+  not visible.
+- Values that change without a configuration change are left out: `generation`, links, time stamps, the state found by
+  health checks, and pool members created by resolving a host name.
+
+Not imported: AFM, ASM, APM and GTM, `sys` settings, content of external data groups, the default port lockdown list
+(`net self-allow`), procedures an iRule calls from another iRule, certificate expiry and the last use. The two units
+of a sync-failover pair have the same configuration: import only one of them, otherwise each item has to be
+recertified twice.
+
+### Owner
+
+The owner of an item is an external app ID, taken from the first of these places:
+
+1. the metadata entry `owner` of the object (virtual servers and SNATs):
+   `tmsh modify ltm virtual web_shop metadata add { owner { value 123 } }`; in an AS3 declaration, the
+   services take `"metadata": { "owner": { "value": "123" } }`,
+2. a line `owner: 123` in its description; NATs, self IP addresses and routes have no metadata.
+
+Otherwise the item gets the default owner of the device type, see *Default owner*.
+
+### Secrets
+
+Everyone who sees an item in a report sees its whole `raw` value. The importer replaces the values of settings whose
+name points to a secret (password, passphrase, secret, pre-shared key, token, ...), all values encrypted by the device
+(`$M$...`), metadata entries, data group records and inserted headers with such a name, and credentials in the requests
+of health checks by `***`. A changed secret is therefore not visible.
+
+**iRule code and descriptions are stored as they are.** Do not write credentials into them.
+
+### Testing without a BIG-IP
+
+`test/mock_servers/f5_icontrol_mock.py` mocks the iControl REST calls the module uses, following the F5 documentation.
+It serves the objects in `test/data/f5_mock/` (see the README there) and changes the volatile values in every answer. Start
+it like the Skyhigh mock, with the module `test.mock_servers.f5_icontrol_mock` and the password in `F5_MOCK_PASSWORD`
+(default port 4713). The integration test `roles/tests-integration/tasks/test-f5-import.yml` imports from it on demo
+installations.
+
+The module has not been tested against a real BIG-IP yet. To check there first: whether one request for the policies
+returns their rules with conditions and actions, the destination of IPv6 wildcard virtual servers, the `origins` of a
+SNAT, and whether the role `auditor` may read all collections.
+
+## Demo installations
+
+With demo data (`add_demo_data`, set by `testkeys=yes`) the installer sets up both device types without further steps:
+
+- every importer host runs the mocks as services `fworch-skyhigh-mock` (`127.0.0.1:4712`) and `fworch-f5-mock`
+  (`127.0.0.1:4713`), see `demo_device_mocks` in `inventory/group_vars/all.yml`, with a server certificate of the internal CA
+  (profile `demo-mock-server`), so the default certificate check of firewall connections passes,
+- the managements `skyhigh_demo` and `f5_demo` (credentials `credential_skyhigh_demo` and `credential_f5_demo`) import
+  from them,
+- the sample objects carry the owner tags of the demo owners (`ownerF_demo` = `123`, `ownerD_demo` = `234`); `ownerF_demo`
+  is the default owner of the F5 device type, so it gets the F5 items without a matching tag,
+- main responsibles may recertify both device types, and both demo tenants see the managements, so `user1_demo`
   recertifies the items of `ownerF_demo` and `user2_demo` those of `ownerD_demo`.
 
-Installations without demo data remove a mock service left from an earlier demo installation.
+Installations without demo data remove mock services left from an earlier demo installation.
 
 ## Switching the feature on and off
 

@@ -1,0 +1,24 @@
+[
+  {
+    "name": "cookie",
+    "partition": "Common",
+    "defaultsFrom": "none",
+    "cookieEncryption": "disabled",
+    "cookieEncryptionPassphrase": "none",
+    "cookieName": "none",
+    "expiration": "0",
+    "method": "insert",
+    "timeout": "180"
+  },
+  {
+    "name": "web_shop_cookie",
+    "partition": "Common",
+    "defaultsFrom": "/Common/cookie",
+    "cookieEncryption": "required",
+    "cookieEncryptionPassphrase": "$M$mock$encrypted-passphrase",
+    "cookieName": "SHOPLB",
+    "expiration": "0",
+    "method": "insert",
+    "timeout": "180"
+  }
+]

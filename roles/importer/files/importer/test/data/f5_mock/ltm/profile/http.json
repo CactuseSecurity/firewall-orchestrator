@@ -1,0 +1,35 @@
+[
+  {
+    "name": "http",
+    "partition": "Common",
+    "defaultsFrom": "none",
+    "acceptXff": "disabled",
+    "encryptCookieSecret": "none",
+    "insertXforwardedFor": "disabled",
+    "maxHeaderCount": 64,
+    "serverAgentName": "BigIP",
+    "headerInsert": "none"
+  },
+  {
+    "name": "corporate_http",
+    "partition": "Common",
+    "defaultsFrom": "/Common/http",
+    "acceptXff": "disabled",
+    "encryptCookieSecret": "none",
+    "insertXforwardedFor": "disabled",
+    "maxHeaderCount": 64,
+    "serverAgentName": "none",
+    "headerInsert": "none"
+  },
+  {
+    "name": "web_shop_http",
+    "partition": "Common",
+    "defaultsFrom": "/Common/corporate_http",
+    "acceptXff": "disabled",
+    "encryptCookieSecret": "$M$mock$encrypted-cookie-secret",
+    "insertXforwardedFor": "enabled",
+    "maxHeaderCount": 64,
+    "serverAgentName": "none",
+    "headerInsert": "X-Api-Key: mock-key-value"
+  }
+]

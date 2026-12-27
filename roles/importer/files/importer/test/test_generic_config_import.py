@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
 
 import pytest
 from fwo_exceptions import FwoApiWriteError, FwoImporterError
+from model_controllers import generic_config_import
 from model_controllers.generic_config_import import (
     GenericConfigImport,
     build_owner_lookup,
@@ -14,11 +16,13 @@ from model_controllers.generic_config_import import (
     import_generic_config,
     is_new_version,
     normalize_items,
+    split_changes,
     warn_about_undetermined_owners,
 )
 from models.generic_config import (
     GenericConfigItem,
     GenericConfigItemRecord,
+    GenericItemChanges,
     GenericKeyConfig,
     GenericOwnerMapping,
     GenericOwnerRef,
@@ -331,6 +335,49 @@ def _api_results(
     ]
 
 
+class TestSplitChanges:
+    @staticmethod
+    def _changes() -> GenericItemChanges:
+        # r1 is new, r2 and r3 changed, r4 vanished, r5 only moved
+        existing = [_record(number, _item(f"r{number}"), order=0) for number in (2, 3, 4)]
+        moved = _record(5, _item("r5"), order=99)
+        delivered = _normalize(_item("r1"), _item("r2", name="new"), _item("r3", name="new"), _item("r5"))
+        return calculate_changes([*existing, moved], delivered, MGM_ID, IMPORT_ID)
+
+    def test_small_changes_are_one_write(self) -> None:
+        changes = self._changes()
+
+        parts = list(split_changes(changes))
+
+        assert len(parts) == 1
+        assert parts[0].new_items == changes.new_items
+        assert sorted(parts[0].removed_ids) == sorted(changes.removed_ids) == [2, 3, 4]
+        assert parts[0].in_place_updates == changes.in_place_updates
+        assert len(changes.in_place_updates) == 1
+
+    def test_old_and_new_version_are_in_the_same_part(self, mocker: MockerFixture) -> None:
+        mocker.patch.object(generic_config_import, "MAX_WRITE_CHARS", 1)
+
+        parts = list(split_changes(self._changes()))
+
+        assert [[item["item_uid"] for item in part.new_items] for part in parts] == [["r1"], ["r2"], ["r3"]]
+        assert [part.removed_ids for part in parts] == [[4], [2], [3]]
+        assert [len(part.in_place_updates) for part in parts] == [1, 0, 0]
+
+    def test_parts_are_filled_up_to_the_limit(self, mocker: MockerFixture) -> None:
+        changes = calculate_changes([], _normalize(*[_item(f"r{number}") for number in range(5)]), MGM_ID, IMPORT_ID)
+        size = len(json.dumps(changes.new_items[0]))
+        mocker.patch.object(generic_config_import, "MAX_WRITE_CHARS", 2 * size)
+
+        assert [len(part.new_items) for part in split_changes(changes)] == [2, 2, 1]
+
+    def test_no_part_without_changes(self) -> None:
+        assert list(split_changes(GenericItemChanges())) == []
+
+    def test_removals_without_new_items_are_written(self) -> None:
+        assert [part.removed_ids for part in split_changes(GenericItemChanges(removed_ids=[1]))] == [[1]]
+
+
 class TestGenericConfigImport:
     @pytest.fixture
     def generic_state(self, import_state_controller: ImportStateController) -> ImportStateController:
@@ -361,7 +408,24 @@ class TestGenericConfigImport:
         assert statistics.generic_item_add_count == 1
         assert statistics.generic_item_delete_count == 1
         assert generic_state.state.stats.get_total_change_number() == 2
+        assert generic_state.state.rollback_required is True
         assert generic_state.state.stats.get_rule_change_number() == 0
+
+    def test_stored_items_are_read_page_by_page(
+        self, generic_state: ImportStateController, mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(generic_config_import, "READ_PAGE_SIZE", 2)
+        records = [_record(number, _item(f"r{number}")).model_dump(mode="json") for number in (3, 5, 8)]
+        pages = [{"data": {"generic_config_item": page}} for page in (records[:2], records[2:])]
+        self._call_mock(generic_state).side_effect = pages
+
+        items = GenericConfigImport(generic_state).get_existing_items(MGM_ID)
+
+        assert [item.id for item in items] == [3, 5, 8]
+        assert [call.kwargs["query_variables"] for call in self._call_mock(generic_state).call_args_list] == [
+            {"mgmId": MGM_ID, "afterId": 0, "limit": 2},
+            {"mgmId": MGM_ID, "afterId": 5, "limit": 2},
+        ]
 
     def test_no_write_without_changes(self, generic_state: ImportStateController) -> None:
         existing = [_record(1, _item("r1")).model_dump(mode="json")]
@@ -370,6 +434,7 @@ class TestGenericConfigImport:
         GenericConfigImport(generic_state).import_items([_item("r1")])
 
         assert self._call_mock(generic_state).call_count == 3
+        assert generic_state.state.rollback_required is False
 
     def test_owner_lookup_skipped_without_owners(self, generic_state: ImportStateController) -> None:
         results = _api_results([])

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "default",
+    "partition": "Common",
+    "network": "default",
+    "gw": "192.0.2.1",
+    "mtu": 0
+  },
+  {
+    "name": "to_partner",
+    "partition": "Common",
+    "network": "203.0.113.0/24",
+    "pool": "/Common/legacy_pool",
+    "mtu": 0
+  },
+  {
+    "name": "blocked",
+    "partition": "Common",
+    "network": "198.51.100.0/24",
+    "blackhole": true,
+    "mtu": 0
+  }
+]

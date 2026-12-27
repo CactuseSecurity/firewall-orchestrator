@@ -1,5 +1,6 @@
-# the demo owner data also lets main responsibles (type 1) recertify the proxy rules of the
-# Skyhigh demo management (device type 1001, generic recertification)
+# the demo owner data also lets main responsibles (type 1) recertify the items of the Skyhigh and F5 demo
+# managements (device types 1001 and 1002, generic recertification); F5 items without a matching owner tag go to
+# ownerF_demo as default owner of the F5 device type
 - name: adding demo owner data
 
   postgresql_query:
@@ -28,7 +29,17 @@
             ON CONFLICT DO NOTHING;
 
         INSERT INTO generic.responsible_type_dev_type (owner_responsible_type_id, dev_typ_id)
-            VALUES    (1, 1001)
+            VALUES    (1, 1001), (1, 1002)
+            ON CONFLICT DO NOTHING;
+
+        INSERT INTO device_specific_config_node (node_type, object_key, parent_id, display_name)
+            SELECT    'device_type', stm_dev_typ.dev_typ_id::text, global_node.id, stm_dev_typ.dev_typ_name || ' ' || stm_dev_typ.dev_typ_version
+            FROM stm_dev_typ CROSS JOIN device_specific_config_node global_node
+            WHERE stm_dev_typ.dev_typ_id = 1002 AND global_node.node_type = 'global'
+            ON CONFLICT DO NOTHING;
+        INSERT INTO device_specific_config_value (node_id, config_key, config_value)
+            SELECT    id, 'defaultOwner', to_jsonb((SELECT id FROM owner WHERE name='ownerF_demo'))
+            FROM device_specific_config_node WHERE node_type = 'device_type' AND object_key = '1002'
             ON CONFLICT DO NOTHING;
 
         INSERT INTO owner_network (owner_id, name, ip, ip_end)

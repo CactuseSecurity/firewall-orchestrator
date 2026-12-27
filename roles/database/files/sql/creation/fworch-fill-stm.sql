@@ -176,10 +176,15 @@ insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufac
 -- generic (non-firewall) device types: ids above 1000, keep firewall device types below 1000
 insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
     VALUES (1001,'Skyhigh Web Gateway','12ff','Skyhigh Security','',false,true,false) ON CONFLICT DO NOTHING;
+insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
+    VALUES (1002,'F5 BIG-IP','15ff','F5','',false,true,false) ON CONFLICT DO NOTHING;
 
 -- keys of the config items delivered by the importer module of each generic device type
 insert into generic.device_type_key_config (dev_typ_id, owner_match, has_last_used, reportable_fields)
-    VALUES (1001, 'ext_id', false, '{}') ON CONFLICT (dev_typ_id) DO NOTHING;
+    VALUES
+        (1001, 'ext_id', false, '{}'),
+        (1002, 'ext_id', false, '{kind,protocol,pool,members,irules,policies,snat}')
+    ON CONFLICT (dev_typ_id) DO NOTHING;
 
 -- management types whose importer module reads rule hits (supports_rule_hits() of the importer module):
 -- Check Point R8x (9), FortiADOM 5ff (11), FortiManager 5ff (12), Check Point MDS R8x (13)

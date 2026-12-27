@@ -125,13 +125,18 @@ CREATE INDEX IF NOT EXISTS idx_generic_recertification_config_item_id ON generic
 CREATE INDEX IF NOT EXISTS idx_generic_owner_recertification_owner_id ON generic.owner_recertification (owner_id);
 CREATE INDEX IF NOT EXISTS idx_generic_responsible_type_dev_type_dev_typ_id ON generic.responsible_type_dev_type (dev_typ_id);
 
--- Skyhigh Web Gateway as first generic device type; generic (non-firewall) device types use ids above 1000,
+-- Skyhigh Web Gateway and F5 BIG-IP as first generic device types; generic (non-firewall) device types use ids above 1000,
 -- firewall device types stay below 1000
 insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
     VALUES (1001,'Skyhigh Web Gateway','12ff','Skyhigh Security','',false,true,false) ON CONFLICT DO NOTHING;
+insert into stm_dev_typ (dev_typ_id,dev_typ_name,dev_typ_version,dev_typ_manufacturer,dev_typ_predef_svc,dev_typ_is_multi_mgmt,dev_typ_is_mgmt,is_pure_routing_device)
+    VALUES (1002,'F5 BIG-IP','15ff','F5','',false,true,false) ON CONFLICT DO NOTHING;
 
 insert into generic.device_type_key_config (dev_typ_id, owner_match, has_last_used, reportable_fields)
-    VALUES (1001, 'ext_id', false, '{}') ON CONFLICT (dev_typ_id) DO NOTHING;
+    VALUES
+        (1001, 'ext_id', false, '{}'),
+        (1002, 'ext_id', false, '{kind,protocol,pool,members,irules,policies,snat}')
+    ON CONFLICT (dev_typ_id) DO NOTHING;
 
 -- make the generic report types (61 items, 62 recertification, 63 unused items) available
 -- without touching any other customized entry of the list

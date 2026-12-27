@@ -13,7 +13,7 @@
         + ([product_name ~ '-ui'] if 'frontends' in group_names else [])
         + ([product_name ~ '-importer-api'] if 'importers' in group_names else [])
         + ([ai_mcp_service_name, ai_harness_service_name] if ai_server_on_host | bool else [])
-        + ([demo_skyhigh_mock_service_name] if 'importers' in group_names and add_demo_data | bool else [])
+        + (demo_device_mocks | map(attribute='service_name') | list if 'importers' in group_names and add_demo_data | bool else [])
       }}
     enabled_unit_states:
       - enabled
@@ -169,7 +169,8 @@
           product_name ~ '-importer-api': fworch_importer_memory_max,
           ai_mcp_service_name: fworch_ai_mcp_memory_max,
           ai_harness_service_name: fworch_ai_harness_memory_max,
-          demo_skyhigh_mock_service_name: demo_skyhigh_mock_memory_max}[item.item] | trim }}
+          demo_skyhigh_mock_service_name: demo_device_mock_memory_max,
+          demo_f5_mock_service_name: demo_device_mock_memory_max}[item.item] | trim }}
   loop: "{{ templated_unit_files.results }}"
   loop_control:
     label: "{{ item.item }}"

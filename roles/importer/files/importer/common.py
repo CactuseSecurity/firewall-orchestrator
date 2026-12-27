@@ -10,6 +10,7 @@ from fw_modules.azure2022ff.fwcommon import Azure2022ffCommon
 from fw_modules.checkpointR8x.fwcommon import CheckpointR8xCommon
 from fw_modules.ciscoasa9.fwcommon import CiscoAsa9Common
 from fw_modules.ciscofirepowerdomain7ff.fwcommon import CiscoFirepowerDomain7ffCommon
+from fw_modules.f5bigip15ff.fwcommon import F5BigIp15ffCommon
 from fw_modules.fortiadom5ff.fwcommon import FortiAdom5ffCommon
 from fw_modules.fortiosmanagementREST.fwcommon import FortiosManagementRESTCommon
 from fw_modules.generic.fwcommon import GenericFirewallCommon
@@ -238,6 +239,7 @@ CONFIG_FILE_ONLY_MODULES: frozenset[str] = frozenset({"genericfirewallmanagement
 PALO_ALTO_PACKAGE_NAME = "paloaltomanagement2023ff"
 NSX_PACKAGE_NAME = "nsx4ff"
 CISCO_FIREPOWER_PACKAGE_NAME = "ciscofirepowerdomain7ff"
+F5_BIG_IP_PACKAGE_NAME = "f5bigip15ff"
 # device types (name, version) served by one package: the managers and sub-managers of a vendor
 SHARED_PACKAGE_DEVICE_TYPES: dict[tuple[str, str], str] = {
     ("Palo Alto Firewall", "2023ff"): PALO_ALTO_PACKAGE_NAME,
@@ -246,6 +248,7 @@ SHARED_PACKAGE_DEVICE_TYPES: dict[tuple[str, str], str] = {
     ("NSX", "REST"): NSX_PACKAGE_NAME,
     ("Cisco Firepower Management Center", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
     ("Cisco Firepower Domain", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
+    ("F5 BIG-IP", "15ff"): F5_BIG_IP_PACKAGE_NAME,
 }
 
 
@@ -371,6 +374,7 @@ def get_importer_module_factories() -> dict[str, Callable[[], FwCommon]]:
 def get_generic_importer_module_factories() -> dict[str, Callable[[], GenericConfigCommon]]:
     """Return the importer modules of generic (non-firewall) device types by package name."""
     return {
+        F5_BIG_IP_PACKAGE_NAME: F5BigIp15ffCommon,
         "skyhighwebgateway12ff": SkyhighWebGateway12ffCommon,
     }
 

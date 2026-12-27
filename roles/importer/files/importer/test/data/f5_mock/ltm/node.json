@@ -1,0 +1,102 @@
+[
+  {
+    "name": "10.0.0.11",
+    "partition": "Common",
+    "address": "10.0.0.11",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  },
+  {
+    "name": "10.0.0.12",
+    "partition": "Common",
+    "address": "10.0.0.12",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  },
+  {
+    "name": "10.0.0.31",
+    "partition": "Common",
+    "address": "10.0.0.31",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  },
+  {
+    "name": "10.0.0.41",
+    "partition": "Common",
+    "address": "10.0.0.41",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  },
+  {
+    "name": "10.0.0.99",
+    "partition": "Common",
+    "address": "10.0.0.99",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  },
+  {
+    "name": "static01",
+    "partition": "Common",
+    "address": "10.0.0.21",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "disabled"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up",
+    "description": "Static content server"
+  },
+  {
+    "name": "api.partner.example",
+    "partition": "partner",
+    "address": "any6",
+    "connectionLimit": 0,
+    "ephemeral": "false",
+    "fqdn": {
+      "autopopulate": "enabled",
+      "tmName": "api.partner.example"
+    },
+    "monitor": "default",
+    "ratio": 1,
+    "session": "monitor-enabled",
+    "state": "up"
+  }
+]

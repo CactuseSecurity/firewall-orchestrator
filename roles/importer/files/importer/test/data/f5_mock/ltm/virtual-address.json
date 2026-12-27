@@ -1,0 +1,52 @@
+[
+  {
+    "name": "10.1.2.3",
+    "partition": "Common",
+    "address": "10.1.2.3",
+    "arp": "enabled",
+    "enabled": "yes",
+    "icmpEcho": "enabled",
+    "mask": "255.255.255.255",
+    "trafficGroup": "/Common/traffic-group-1"
+  },
+  {
+    "name": "10.1.2.4",
+    "partition": "Common",
+    "address": "10.1.2.4",
+    "arp": "enabled",
+    "enabled": "yes",
+    "icmpEcho": "enabled",
+    "mask": "255.255.255.255",
+    "trafficGroup": "/Common/traffic-group-1"
+  },
+  {
+    "name": "10.1.2.5",
+    "partition": "Common",
+    "address": "10.1.2.5",
+    "arp": "enabled",
+    "enabled": "yes",
+    "icmpEcho": "enabled",
+    "mask": "255.255.255.255",
+    "trafficGroup": "/Common/traffic-group-1"
+  },
+  {
+    "name": "0.0.0.0",
+    "partition": "Common",
+    "address": "any",
+    "arp": "disabled",
+    "enabled": "yes",
+    "icmpEcho": "enabled",
+    "mask": "any",
+    "trafficGroup": "/Common/traffic-group-1"
+  },
+  {
+    "name": "2001:db8::10%2",
+    "partition": "partner",
+    "address": "2001:db8::10%2",
+    "arp": "enabled",
+    "enabled": "yes",
+    "icmpEcho": "enabled",
+    "mask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "trafficGroup": "/Common/traffic-group-1"
+  }
+]

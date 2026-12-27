@@ -1,5 +1,9 @@
-query getActiveGenericConfigItems($mgmId: Int!) {
-  generic_config_item(where: { mgm_id: { _eq: $mgmId }, removed: { _is_null: true } }) {
+query getActiveGenericConfigItems($mgmId: Int!, $afterId: bigint!, $limit: Int!) {
+  generic_config_item(
+    where: { mgm_id: { _eq: $mgmId }, removed: { _is_null: true }, id: { _gt: $afterId } }
+    order_by: { id: asc }
+    limit: $limit
+  ) {
     id
     item_uid
     item_name

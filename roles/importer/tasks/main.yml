@@ -139,12 +139,12 @@
         daemon_reload: true
       become: true
 
-    - name: run the Skyhigh mock of the demo data
-      include_tasks: demo-skyhigh-mock.yml
+    - name: run the device mocks of the demo data
+      include_tasks: demo-device-mocks.yml
       when: add_demo_data | bool
 
-    - name: remove the Skyhigh mock of earlier demo data
-      include_tasks: remove-demo-skyhigh-mock.yml
+    - name: remove the device mocks of earlier demo data
+      include_tasks: remove-demo-device-mocks.yml
       when: not add_demo_data | bool
 
     - name: finalize handler for datarecovery

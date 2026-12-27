@@ -17,6 +17,7 @@ Recertification data is never touched here.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this type at runtime
 from typing import TYPE_CHECKING, Any
 
@@ -35,8 +36,16 @@ from models.generic_config import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from model_controllers.import_state_controller import ImportStateController
     from models.fw_common import GenericConfigCommon
+
+
+# The items of a load balancer contain the code and lists they use, i.e. some 100 kB each. Items are therefore written
+# and read in parts, as the memory the API needs grows with the size of a single request or answer.
+MAX_WRITE_CHARS = 20_000_000
+READ_PAGE_SIZE = 200
 
 
 def build_owner_lookup(owners: list[GenericOwnerRef], owner_match: str) -> dict[str, int]:
@@ -168,6 +177,7 @@ def calculate_changes(
             changes.added += 1
         elif is_new_version(existing, item):
             changes.removed_ids.append(existing.id)
+            changes.replaced_ids[uid] = existing.id
             changes.new_items.append(to_insert_object(item, mgm_id, import_id, existing.first_seen))
             changes.changed += 1
         elif needs_in_place_update(existing, item):
@@ -185,6 +195,33 @@ def calculate_changes(
             changes.removed_ids.append(existing.id)
             changes.deleted += 1
     return changes
+
+
+def split_changes(changes: GenericItemChanges) -> Iterator[GenericItemChanges]:
+    """
+    Split the writes into parts of at most MAX_WRITE_CHARS (or a single larger item).
+
+    Each part is one transaction and holds a new version together with the removal of the old one. The first part also
+    holds the vanished items and the updates in place. If a later part fails, the rollback of the import undoes them.
+    """
+    replaced_ids = set(changes.replaced_ids.values())
+    part = GenericItemChanges(
+        removed_ids=[item_id for item_id in changes.removed_ids if item_id not in replaced_ids],
+        in_place_updates=changes.in_place_updates,
+    )
+    part_size = 0
+    for new_item in changes.new_items:
+        size = len(json.dumps(new_item))
+        if part.new_items and part_size + size > MAX_WRITE_CHARS:
+            yield part
+            part, part_size = GenericItemChanges(), 0
+        part.new_items.append(new_item)
+        part_size += size
+        replaced_id = changes.replaced_ids.get(new_item["item_uid"])
+        if replaced_id is not None:
+            part.removed_ids.append(replaced_id)
+    if part.new_items or part.removed_ids or part.in_place_updates:
+        yield part
 
 
 class GenericConfigImport:
@@ -225,21 +262,31 @@ class GenericConfigImport:
         )
 
     def get_existing_items(self, mgm_id: int) -> list[GenericConfigItemRecord]:
-        data = self._call("generic/getActiveGenericConfigItems.graphql", {"mgmId": mgm_id})
-        return [GenericConfigItemRecord(**item) for item in data["generic_config_item"]]
+        """Read all active items page by page; no other import of the management runs at the same time."""
+        items: list[GenericConfigItemRecord] = []
+        while True:
+            data = self._call(
+                "generic/getActiveGenericConfigItems.graphql",
+                {"mgmId": mgm_id, "afterId": items[-1].id if items else 0, "limit": READ_PAGE_SIZE},
+            )
+            page = data["generic_config_item"]
+            items.extend(GenericConfigItemRecord(**item) for item in page)
+            if len(page) < READ_PAGE_SIZE:
+                return items
 
     def write_changes(self, changes: GenericItemChanges, import_id: int) -> None:
-        if not changes.new_items and not changes.removed_ids and not changes.in_place_updates:
-            return
-        self._call(
-            "generic/updateGenericConfigItems.graphql",
-            {
-                "importId": import_id,
-                "removedIds": changes.removed_ids,
-                "newItems": changes.new_items,
-                "inPlaceUpdates": changes.in_place_updates,
-            },
-        )
+        for part in split_changes(changes):
+            # from now on a shutdown has to undo the parts written so far as well
+            self.import_state.state.rollback_required = True
+            self._call(
+                "generic/updateGenericConfigItems.graphql",
+                {
+                    "importId": import_id,
+                    "removedIds": part.removed_ids,
+                    "newItems": part.new_items,
+                    "inPlaceUpdates": part.in_place_updates,
+                },
+            )
 
     def import_items(self, items: list[GenericConfigItem]) -> GenericItemChanges:
         """Bring the stored config items of the management in line with the delivered ones."""

@@ -113,10 +113,16 @@ class NormalizedGenericItem(BaseModel):
 
 
 class GenericItemChanges(BaseModel):
-    """Writes needed to bring generic.config_item of one management up to date."""
+    """
+    Writes needed to bring generic.config_item of one management up to date.
+
+    removed_ids holds the ids of all versions to be marked removed. replaced_ids holds those of them which get a new
+    version, by item uid: both have to be written together, as an item has only one active version.
+    """
 
     new_items: list[dict[str, Any]] = []
     removed_ids: list[int] = []
+    replaced_ids: dict[str, int] = {}
     in_place_updates: list[dict[str, Any]] = []
     added: int = 0
     changed: int = 0

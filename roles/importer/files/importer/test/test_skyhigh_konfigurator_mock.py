@@ -11,16 +11,15 @@ import requests
 from fw_modules.skyhighwebgateway12ff.fwcommon import SkyhighWebGateway12ffCommon
 from fw_modules.skyhighwebgateway12ff.skyhigh_getter import SkyhighRestClient
 from fwo_exceptions import FwLoginFailedError, FwoGenericConfigError, FwoImporterError
+from test.mock_servers.https_mock import MockServerConfig, MockServerHandle, parse_mock_args
 from test.mock_servers.skyhigh_konfigurator_mock import (
     DEFAULT_PORT,
+    MOCK,
     REST_PREFIX,
     SAMPLE_DATA_DIR,
     KonfiguratorState,
-    MockServerConfig,
-    MockServerHandle,
     build_ruleset_feed,
     main,
-    parse_args,
     read_ruleset,
     read_rulesets,
     start_mock_server,
@@ -38,13 +37,13 @@ PASSWORD = "mock-secret"  # noqa: S105 - test credential of the mock
 
 
 @pytest.fixture
-def mock_server(tmp_path: Path) -> Iterator[MockServerHandle]:
+def mock_server(tmp_path: Path) -> Iterator[MockServerHandle[KonfiguratorState]]:
     handle = start_mock_server(MockServerConfig(password=PASSWORD, user=USER, port=0, certificate_dir=tmp_path))
     yield handle
     handle.stop()
 
 
-def _client(handle: MockServerHandle) -> SkyhighRestClient:
+def _client(handle: MockServerHandle[KonfiguratorState]) -> SkyhighRestClient:
     return SkyhighRestClient(handle.base_url, str(handle.certificate_file))
 
 
@@ -105,7 +104,7 @@ class TestSessionHandling:
 
 class TestAgainstTheModule:
     def test_module_reads_all_rules_and_logs_out(
-        self, mock_server: MockServerHandle, import_state_controller: ImportStateController
+        self, mock_server: MockServerHandle[KonfiguratorState], import_state_controller: ImportStateController
     ) -> None:
         mgm_details = import_state_controller.state.mgm_details
         mgm_details.hostname = "127.0.0.1"
@@ -132,19 +131,19 @@ class TestAgainstTheModule:
         assert by_uid["10021"].match == "urlfilter.categories atLeastOneInList Malicious Categories"
         assert mock_server.server.state.sessions == set()
 
-    def test_wrong_password_is_rejected(self, mock_server: MockServerHandle) -> None:
+    def test_wrong_password_is_rejected(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         client = _client(mock_server)
 
         with pytest.raises(FwLoginFailedError, match="401"):
             client.login(USER, "wrong")
 
-    def test_calls_need_a_session(self, mock_server: MockServerHandle) -> None:
+    def test_calls_need_a_session(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         client = _client(mock_server)
 
         with pytest.raises(FwoGenericConfigError, match="401"):
             client.get_rulesets()
 
-    def test_session_ends_with_logout(self, mock_server: MockServerHandle) -> None:
+    def test_session_ends_with_logout(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         client = _client(mock_server)
         client.login(USER, PASSWORD)
         session_cookie = client.session.cookies.get("JSESSIONID")
@@ -168,7 +167,9 @@ class TestAgainstTheModule:
             ("GET", REST_PREFIX + "login", 404),
         ],
     )
-    def test_unknown_calls(self, mock_server: MockServerHandle, method: str, path: str, expected: int) -> None:
+    def test_unknown_calls(
+        self, mock_server: MockServerHandle[KonfiguratorState], method: str, path: str, expected: int
+    ) -> None:
         client = _client(mock_server)
         client.login(USER, PASSWORD)
         base = mock_server.base_url[: -len(REST_PREFIX)]
@@ -177,7 +178,7 @@ class TestAgainstTheModule:
 
         assert response.status_code == expected
 
-    def test_invalid_session_cookie(self, mock_server: MockServerHandle) -> None:
+    def test_invalid_session_cookie(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         response = requests.get(
             mock_server.base_url + "rulesets",
             headers={"Cookie": 'JSESSIONID="unterminated'},
@@ -186,14 +187,14 @@ class TestAgainstTheModule:
         )
         assert response.status_code == 401
 
-    def test_certificate_is_checked(self, mock_server: MockServerHandle) -> None:
+    def test_certificate_is_checked(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         client = SkyhighRestClient(mock_server.base_url, True)
 
         with pytest.raises(FwLoginFailedError, match="SSLError"):
             client.login(USER, PASSWORD)
 
 
-def _handshake(handle: MockServerHandle, version: ssl.TLSVersion) -> str:
+def _handshake(handle: MockServerHandle[KonfiguratorState], version: ssl.TLSVersion) -> str:
     """Connect with exactly one TLS version, verifying certificate and host name; returns the negotiated version."""
     client_context = ssl.create_default_context(cafile=handle.certificate_file)
     client_context.minimum_version = version
@@ -206,12 +207,12 @@ def _handshake(handle: MockServerHandle, version: ssl.TLSVersion) -> str:
 
 
 class TestTransportSecurity:
-    def test_minimum_tls_version_is_set(self, mock_server: MockServerHandle) -> None:
+    def test_minimum_tls_version_is_set(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         tls_socket = cast("ssl.SSLSocket", mock_server.server.socket)
 
         assert tls_socket.context.minimum_version == ssl.TLSVersion.TLSv1_2
 
-    def test_tls_1_2_is_accepted(self, mock_server: MockServerHandle) -> None:
+    def test_tls_1_2_is_accepted(self, mock_server: MockServerHandle[KonfiguratorState]) -> None:
         assert _handshake(mock_server, ssl.TLSVersion.TLSv1_2) == "TLSv1.2"
 
 
@@ -219,7 +220,7 @@ class TestCommandLine:
     def test_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SKYHIGH_MOCK_PASSWORD", "from-env")
 
-        config = parse_args([])
+        config = parse_mock_args(MOCK, [])
 
         assert config.port == DEFAULT_PORT
         assert config.password == "from-env"  # noqa: S105

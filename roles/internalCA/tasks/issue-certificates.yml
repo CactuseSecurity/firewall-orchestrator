@@ -168,12 +168,12 @@
         | length > 0
       }}
 
-- name: Record renewal of the Skyhigh mock server identity of the demo data
+- name: Record renewal of the device mock server identity of the demo data
   set_fact:
-    internalca_skyhigh_mock_identity_changed: >-
+    internalca_demo_mock_identity_changed: >-
       {{
         internalca_installed_certificates.results
-        | selectattr('item.item.name', 'equalto', 'skyhigh-mock-server')
+        | selectattr('item.item.name', 'equalto', 'demo-mock-server')
         | selectattr('changed')
         | list
         | length > 0

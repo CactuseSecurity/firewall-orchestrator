@@ -1,0 +1,271 @@
+[
+  {
+    "name": "web_shop_https",
+    "partition": "Common",
+    "enabled": true,
+    "ipProtocol": "tcp",
+    "source": "0.0.0.0/0",
+    "sourceAddressTranslation": {
+      "type": "automap"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "vlansDisabled": true,
+    "mask": "255.255.255.255",
+    "description": "Web shop",
+    "destination": "/Common/10.1.2.3:443",
+    "metadata": [
+      {
+        "name": "owner",
+        "persist": "true",
+        "value": "123"
+      }
+    ],
+    "pool": "/Common/web_shop_pool",
+    "poolReference": {
+      "link": "https://localhost/mgmt/tm/ltm/pool/~Common~web_shop_pool?ver=15.1.10"
+    },
+    "rules": [
+      "/Common/block_and_route"
+    ],
+    "rulesReference": [
+      {
+        "link": "https://localhost/mgmt/tm/ltm/rule/~Common~block_and_route?ver=15.1.10"
+      }
+    ],
+    "persist": [
+      {
+        "name": "web_shop_cookie",
+        "partition": "Common",
+        "tmDefault": "yes",
+        "nameReference": {
+          "link": "https://localhost/mgmt/tm/ltm/persistence/cookie/~Common~web_shop_cookie?ver=15.1.10"
+        }
+      }
+    ],
+    "fallbackPersistence": "/Common/source_addr",
+    "creationTime": "2026-01-12T08:15:00Z",
+    "lastModifiedTime": "2026-11-02T09:30:00Z",
+    "policiesReference": {
+      "items": []
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "tcp",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=15.1.10"
+          }
+        },
+        {
+          "name": "web_shop_http",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/http/~Common~web_shop_http?ver=15.1.10"
+          }
+        },
+        {
+          "name": "web_shop_clientssl",
+          "partition": "Common",
+          "context": "clientside",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/client-ssl/~Common~web_shop_clientssl?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "payroll_http",
+    "partition": "Common",
+    "subPath": "payroll.app",
+    "enabled": true,
+    "ipProtocol": "tcp",
+    "source": "0.0.0.0/0",
+    "sourceAddressTranslation": {
+      "type": "none"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "vlansDisabled": true,
+    "mask": "255.255.255.255",
+    "description": "Payroll portal <img src=x onerror=\"alert('description')\">\nowner: 234",
+    "destination": "/Common/10.1.2.4:80",
+    "policiesReference": {
+      "items": [
+        {
+          "name": "content_switch",
+          "partition": "Common",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/policy/~Common~content_switch?ver=15.1.10"
+          }
+        }
+      ]
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "tcp",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=15.1.10"
+          }
+        },
+        {
+          "name": "http",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/http/~Common~http?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "legacy_ftp",
+    "partition": "Common",
+    "ipProtocol": "tcp",
+    "source": "0.0.0.0/0",
+    "sourceAddressTranslation": {
+      "type": "none"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "vlansDisabled": true,
+    "mask": "255.255.255.255",
+    "disabled": true,
+    "destination": "/Common/10.1.2.5:21",
+    "pool": "/Common/legacy_pool",
+    "policiesReference": {
+      "items": []
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "tcp",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "outbound",
+    "partition": "Common",
+    "enabled": true,
+    "ipProtocol": "any",
+    "source": "10.20.0.0/16",
+    "sourceAddressTranslation": {
+      "type": "none"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "mask": "any",
+    "ipForward": true,
+    "destination": "/Common/0.0.0.0:0",
+    "vlans": [
+      "/Common/internal"
+    ],
+    "vlansEnabled": true,
+    "policiesReference": {
+      "items": []
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "fastL4",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/fastl4/~Common~fastL4?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "partner_api",
+    "partition": "partner",
+    "enabled": true,
+    "ipProtocol": "tcp",
+    "source": "::%2/0",
+    "sourceAddressTranslation": {
+      "type": "snat",
+      "pool": "/partner/partner_snatpool"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "vlansDisabled": true,
+    "mask": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "metadata": [
+      {
+        "name": "owner",
+        "persist": "true",
+        "value": "234"
+      },
+      {
+        "name": "api_token",
+        "persist": "true",
+        "value": "mock-token-value"
+      }
+    ],
+    "destination": "/partner/2001:db8::10%2.8443",
+    "pool": "/partner/partner_pool",
+    "policiesReference": {
+      "items": []
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "tcp",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "intranet",
+    "partition": "Common",
+    "enabled": true,
+    "ipProtocol": "tcp",
+    "source": "0.0.0.0/0",
+    "sourceAddressTranslation": {
+      "type": "none"
+    },
+    "translateAddress": "enabled",
+    "translatePort": "enabled",
+    "vlansDisabled": true,
+    "mask": "255.255.255.255",
+    "description": "owner: 999",
+    "destination": "/Common/0.0.0.0:0",
+    "trafficMatchingCriteria": "/Common/intranet_VS_TMC_OBJ",
+    "pool": "/Common/legacy_pool",
+    "policiesReference": {
+      "items": []
+    },
+    "profilesReference": {
+      "items": [
+        {
+          "name": "tcp",
+          "partition": "Common",
+          "context": "all",
+          "nameReference": {
+            "link": "https://localhost/mgmt/tm/ltm/profile/tcp/~Common~tcp?ver=15.1.10"
+          }
+        }
+      ]
+    }
+  }
+]

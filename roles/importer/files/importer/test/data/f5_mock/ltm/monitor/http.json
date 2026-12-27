@@ -1,0 +1,28 @@
+[
+  {
+    "name": "http",
+    "partition": "Common",
+    "adaptive": "disabled",
+    "destination": "*:*",
+    "interval": 5,
+    "password": "none",
+    "recv": "none",
+    "send": "GET /\\r\\n",
+    "timeout": 16,
+    "username": "none"
+  },
+  {
+    "name": "web_shop_monitor",
+    "partition": "Common",
+    "defaultsFrom": "/Common/http",
+    "description": "Shop health check",
+    "adaptive": "disabled",
+    "destination": "*:*",
+    "interval": 10,
+    "password": "$M$mock$encrypted-password",
+    "recv": "OK",
+    "send": "GET /health HTTP/1.1\\r\\nHost: shop.example\\r\\nAuthorization: Basic bW9jazptb2Nr\\r\\nConnection: close\\r\\n\\r\\n",
+    "timeout": 31,
+    "username": "monitor"
+  }
+]

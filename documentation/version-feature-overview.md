@@ -15,7 +15,7 @@ For a feature-centric, thematically grouped view see
 ---
 
 ### 10.6.0 - unreleased
-- Recertification of generic (non-firewall) config items such as proxy rules: items are imported with versions, reported (items, recertification, unused items) and recertified one by one or per owner, limited to the device types assigned to the owner responsible type. Items that name no existing owner go to the default owner that can be set per device type. Generic device types use ids above 1000; the first one is Skyhigh Web Gateway.
+- Recertification of generic (non-firewall) config items such as proxy rules (Skyhigh Web Gateway) or load balancer configurations (F5 BIG-IP): items are imported with versions, reported (items, recertification, unused items) and recertified one by one or per owner, limited to the device types assigned to the owner responsible type. Items that name no existing owner go to the default owner that can be set per device type. Generic device types use ids above 1000.
 - The default owner of firewall rules, who recertifies the rules without an owner in rule-by-rule recertification, can be any active owner instead of only the super-owner.
 
 ### 10.3.0 - Unreleased

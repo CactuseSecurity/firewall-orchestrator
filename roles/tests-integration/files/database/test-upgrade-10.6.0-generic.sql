@@ -1,7 +1,7 @@
 -- Test of the generic schema of upgrade/10.6.0.sql (#5786). The test task inserts the upgrade file at each
 -- run-upgrade marker below. The first two show that the upgrade can be repeated on a fresh as well as on an
 -- upgraded installation. This probes: the generic tables, constraints and indexes have the same names as in the
--- creation scripts, the Skyhigh device type and its key configuration exist once, the generic report types are
+-- creation scripts, the Skyhigh and F5 device types and their key configurations exist once, the generic report types are
 -- available, an existing module list is left unchanged while a missing or empty one is pinned to the modules before
 -- 10.6.0 (so the generic recertification module stays off), the mark of the default owner is added to an existing table
 -- (#5807), only one active version per item is possible, invalid
@@ -60,6 +60,15 @@ BEGIN
     IF (SELECT count(*) FROM generic.device_type_key_config
         WHERE dev_typ_id = 1001 AND owner_match = 'ext_id' AND NOT has_last_used AND reportable_fields = '{}') <> 1 THEN
         RAISE EXCEPTION 'Skyhigh key configuration missing, duplicated or unexpected';
+    END IF;
+    IF (SELECT count(*) FROM stm_dev_typ WHERE dev_typ_id = 1002 AND dev_typ_name = 'F5 BIG-IP' AND dev_typ_version = '15ff') <> 1 THEN
+        RAISE EXCEPTION 'F5 device type missing';
+    END IF;
+    -- the attributes of an F5 item that are shown after the core columns (#5808)
+    IF (SELECT count(*) FROM generic.device_type_key_config
+        WHERE dev_typ_id = 1002 AND owner_match = 'ext_id' AND NOT has_last_used
+            AND reportable_fields = '{kind,protocol,pool,members,irules,policies,snat}') <> 1 THEN
+        RAISE EXCEPTION 'F5 key configuration missing, duplicated or unexpected';
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'generic' AND table_name = 'device_type_key_config'

@@ -1,0 +1,35 @@
+[
+  {
+    "name": "mail_out",
+    "partition": "Common",
+    "origins": [
+      {
+        "name": "10.0.5.25/32"
+      }
+    ],
+    "translation": "/Common/192.0.2.25",
+    "vlansDisabled": true,
+    "sourcePort": "preserve",
+    "metadata": [
+      {
+        "name": "owner",
+        "persist": "true",
+        "value": "123"
+      }
+    ]
+  },
+  {
+    "name": "servers_out",
+    "partition": "Common",
+    "automap": true,
+    "origins": [
+      {
+        "name": "10.0.0.0/16"
+      }
+    ],
+    "vlans": [
+      "/Common/internal"
+    ],
+    "vlansEnabled": true
+  }
+]

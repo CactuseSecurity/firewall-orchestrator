@@ -76,8 +76,8 @@
           END IF; 
         END $do$
 
-  # both demo tenants see the Skyhigh demo management, each recertifies the proxy rules of its own owner
-  - name: add Skyhigh demo management mapping for the demo tenants
+  # both demo tenants see the Skyhigh and F5 demo managements, each recertifies the items of its own owner
+  - name: add Skyhigh and F5 demo management mapping for the demo tenants
     postgresql_query:
       db: "{{ fworch_db_name }}"
       query: >
@@ -85,7 +85,7 @@
           SELECT tenant.tenant_id, management.mgm_id, TRUE
           FROM tenant CROSS JOIN management
           WHERE tenant.tenant_name IN ('tenant1{{ sample_postfix }}', 'tenant2{{ sample_postfix }}')
-            AND management.mgm_name = '{{ demo_skyhigh_name }}'
+            AND management.mgm_name IN ('{{ demo_skyhigh_name }}', '{{ demo_f5_name }}')
             AND NOT EXISTS (
               SELECT 1 FROM tenant_to_management existing
               WHERE existing.tenant_id = tenant.tenant_id AND existing.management_id = management.mgm_id)

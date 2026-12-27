@@ -11,7 +11,6 @@ from fw_modules.skyhighwebgateway12ff.skyhigh_parser import (
     RulesetEntry,
     collect_rules,
     combine_conditions,
-    extract_owner,
     format_condition,
     format_parameter_value,
     get_text,
@@ -184,15 +183,3 @@ class TestFormatting:
     )
     def test_get_text(self, element: dict[str, Any], expected: str) -> None:
         assert get_text(element, "d") == expected
-
-    @pytest.mark.parametrize(
-        ("description", "expected"),
-        [
-            ("owner: APP-1", "APP-1"),
-            ("first line\n  OWNER = APP-2 trailing", "APP-2"),
-            ("the owner is APP-3", None),
-            ("", None),
-        ],
-    )
-    def test_extract_owner(self, description: str, expected: str | None) -> None:
-        assert extract_owner(description) == expected

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import common
 import pytest
 from fw_modules.checkpointR8x.fwcommon import CheckpointR8xCommon
+from fw_modules.f5bigip15ff.fwcommon import F5BigIp15ffCommon
 from fw_modules.skyhighwebgateway12ff.fwcommon import SkyhighWebGateway12ffCommon
 from fwo_const import MAX_FIREWALL_DEV_TYP_ID
 from fwo_exceptions import FwoImporterError
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 MGM_ID = 3
 IMPORT_ID = 77
 SKYHIGH_DEV_TYP_ID = 1001
+F5_DEV_TYP_ID = 1002
 CHECKPOINT_DEV_TYP_ID = 9
 
 
@@ -40,6 +42,12 @@ class TestModuleSelection:
         assert common.has_importer_module(import_state_controller.state)
         assert isinstance(common.get_generic_module(import_state_controller.state), SkyhighWebGateway12ffCommon)
         assert isinstance(common.get_module(import_state_controller.state), SkyhighWebGateway12ffCommon)
+
+    def test_f5_package_name(self, import_state_controller: ImportStateController) -> None:
+        _set_device_type(import_state_controller, F5_DEV_TYP_ID, "F5 BIG-IP", "15ff")
+
+        assert common.get_module_package_name(import_state_controller.state) == "f5bigip15ff"
+        assert isinstance(common.get_generic_module(import_state_controller.state), F5BigIp15ffCommon)
 
     def test_firewall_types_have_no_generic_module(self, import_state_controller: ImportStateController) -> None:
         _set_device_type(import_state_controller, CHECKPOINT_DEV_TYP_ID, "Check Point", "R8x")

@@ -68,6 +68,25 @@ namespace FWO.Test
             Assert.That(row.Values, Has.None.Contains("only in the details"));
         }
 
+        /// <summary>
+        /// All report types and the recertification page use the same owner column, so an item that only has the default
+        /// owner is marked everywhere.
+        /// </summary>
+        [TestCase(ReportType.GenericItems)]
+        [TestCase(ReportType.GenericRecertification)]
+        [TestCase(ReportType.GenericUnusedItems)]
+        public void Owner_IsMarkedWhenAssignedByDefault(ReportType reportType)
+        {
+            GenericConfigItem item = CreateItem();
+            Assert.That(Render(reportType, item)[T("owner")], Is.EqualTo("App"));
+
+            item.OwnerByDefault = true;
+            Assert.That(Render(reportType, item)[T("owner")], Is.EqualTo($"App ({T("generic_owner_by_default")})"));
+
+            item.Owner = null; // the owner was deleted after the last import
+            Assert.That(Render(reportType, item)[T("owner")], Is.Empty);
+        }
+
         [Test]
         public void FormatEnabled_HandlesBothJsonReadersAndMissingValues()
         {

@@ -63,6 +63,7 @@ remains effective and is shown as a dormant override that can be cleared there.
 | modellingConnectionIdField | enum | Name | Global, device type, manager | Global to manager |
 | modellingConnectionIdTemplate | string | FWOC{ID} | Global, device type, manager | Global to manager |
 | templates | string | {} | Device type | Device type |
+| defaultOwner | integer (owner ID) | undefined | Device type | Device type (generic device types only) |
 | provisioningExcludedObjectTypes | string array | [] | Global, device type, manager | Global to manager |
 | resolveServiceGroups | boolean | true | Global, device type, manager | Global to manager, not for Guardicore |
 
@@ -157,7 +158,8 @@ a provisioned object that carries the ID of the modelling connection, formatted 
 managements of a level; it replaces the former column `management.importer_hostname`.
 The importer resolves it for each management along Global > device type > management
 (query `deviceSpecificSettings/getImporterSettings.graphql`; the Hasura role `importer`
-may read only `importerHostName` and `sshLegacyKeyExchange`). An importer imports a management if the effective value is
+may read only the keys of this query: `commonServiceRulesetNameFormat`, `defaultOwner`, `importerHostName`,
+`managementTimeZone` and `sshLegacyKeyExchange`). An importer imports a management if the effective value is
 empty or equals its own host name. The compiled default is empty, so with a single
 importer nothing has to be configured; with several distributed importers set the host
 on the levels that each importer is responsible for.
@@ -166,6 +168,15 @@ on the levels that each importer is responsible for.
 `diffie-hellman-group14-sha1` in addition to the OpenSSH defaults. It is off by default since
 9.8.6; before, every ASA connection offered it. A device that offers nothing else fails with an
 error naming this setting.
+
+`defaultOwner` is the owner of the generic config items of a device type that name no owner, or one that does not exist
+(`documentation/developer-docs/importer/generic-config-items.md`, *Default owner*). The settings page offers it only for
+generic device types (IDs above 1000) and only while the module `GenericRecertification` is available. It selects active
+owners; a stored owner that was deactivated later stays visible, but the importer does not use it. There is no foreign key:
+the pages that delete owners refuse to delete a default owner
+(`DeviceSpecificSettingsManager.GetLevelsUsingDefaultOwnerAsync`). Owner IDs differ between installations, so export
+packages and snapshots hold the external app ID of the owner, or its name if it has none; an import refuses a value that
+fits no owner or more than one.
 
 ## Automatic completion of the planning
 

@@ -109,6 +109,24 @@ def test_most_specific_legacy_key_exchange_setting_wins(nodes: list[dict[str, An
     assert settings.get("sshLegacyKeyExchange") == expected
 
 
+def test_default_owner_of_the_device_type_reaches_the_management(
+    mocker: MockerFixture, management_controller: ManagementController
+) -> None:
+    mocker.patch.object(ManagementController, "decrypt_additional_credentials")
+    device_type_node = {"node_type": "device_type", "values": [{"config_key": "defaultOwner", "config_value": 7}]}
+    management_json = _management_json() | {"hostname": "https://example.invalid/config"}
+    api = MagicMock()
+    api.call.side_effect = [
+        {"data": {"management": [management_json]}},
+        {"data": {"device_specific_config_node": [device_type_node]}},
+    ]
+
+    details = management_controller.get_mgm_details(api, k_mgm_id)
+
+    assert ManagementController.from_json(details).default_owner_id == 7
+    assert ManagementController.from_json(_management_json()).default_owner_id is None
+
+
 def test_legacy_key_exchange_is_off_unless_set_to_true() -> None:
     assert ManagementController.from_json(_management_json()).ssh_legacy_key_exchange is False
     assert ManagementController.from_json(_management_json(legacy_kex="true")).ssh_legacy_key_exchange is False

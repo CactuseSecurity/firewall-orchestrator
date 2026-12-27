@@ -3,5 +3,6 @@ query getOwnersForGenericMapping {
     id
     name
     app_id_external
+    active
   }
 }

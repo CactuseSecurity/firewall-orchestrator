@@ -205,7 +205,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ]
                   },
                   "comment": ""
@@ -226,7 +227,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -247,7 +249,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -268,7 +271,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -289,7 +293,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {
                       "_and": [
@@ -349,7 +354,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {
                       "_and": [
@@ -418,7 +424,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {
                       "_or": [
@@ -469,7 +476,8 @@
                       "last_used",
                       "first_seen",
                       "created",
-                      "removed"
+                      "removed",
+                      "owner_by_default"
                     ],
                     "filter": {},
                     "allow_aggregations": true
@@ -541,7 +549,10 @@
                         {
                           "config_item": {
                             "owner_id": {
-                              "_in": "x-hasura-recertifiable-owners"
+                              "_ceq": [
+                                "$",
+                                "owner_id"
+                              ]
                             }
                           }
                         },
@@ -569,7 +580,10 @@
                             {
                               "owner_recertification": {
                                 "owner_id": {
-                                  "_in": "x-hasura-recertifiable-owners"
+                                  "_ceq": [
+                                    "$",
+                                    "owner_id"
+                                  ]
                                 }
                               }
                             }
@@ -13367,6 +13381,7 @@
                       "config_key": {
                         "_in": [
                           "commonServiceRulesetNameFormat",
+                          "defaultOwner",
                           "importerHostName",
                           "managementTimeZone",
                           "sshLegacyKeyExchange"
@@ -21889,7 +21904,8 @@
                     "columns": [
                       "id",
                       "name",
-                      "app_id_external"
+                      "app_id_external",
+                      "active"
                     ],
                     "filter": {}
                   },

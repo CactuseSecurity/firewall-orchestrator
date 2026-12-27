@@ -210,6 +210,12 @@ public class GlobalDeviceSpecificSettings
     public string Templates { get; set; } = "{}";
 
     /// <summary>
+    /// ID of the owner that gets the generic config items of the device type whose owner cannot be determined; null while
+    /// undefined.
+    /// </summary>
+    public int? DefaultOwner { get; set; }
+
+    /// <summary>
     /// The modelling object types that can be excluded from the variance analysis and from provisioning: the groups the
     /// variance analysis requests. App servers, networks and services are members of these groups and cannot be excluded.
     /// </summary>

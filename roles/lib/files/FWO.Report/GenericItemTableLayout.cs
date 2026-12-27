@@ -29,7 +29,7 @@ namespace FWO.Report
             [
                 new(userConfig.GetText("uid"), item => item.ItemUid),
                 new(userConfig.GetText("name"), item => item.ItemName ?? ""),
-                new(userConfig.GetText("owner"), item => item.Owner?.Name ?? ""),
+                new(userConfig.GetText("owner"), item => FormatOwner(item, userConfig)),
                 new(userConfig.GetText("scope"), item => GenericConfigLine.GetDisplayValue(item.ConfigLine, GenericConfigLine.kScopeField)),
                 new(userConfig.GetText("enabled"), item => FormatEnabled(item, userConfig)),
                 new(userConfig.GetText("generic_match"), item => GenericConfigLine.GetDisplayValue(item.ConfigLine, GenericConfigLine.kMatchField)),
@@ -42,6 +42,15 @@ namespace FWO.Report
             }
             columns.AddRange(BuildTypeSpecificColumns(reportType, userConfig));
             return columns;
+        }
+
+        /// <summary>
+        /// Owner of an item, marked if the item only has the default owner of its device type. Empty without owner.
+        /// </summary>
+        public static string FormatOwner(GenericConfigItem item, UserConfig userConfig)
+        {
+            string ownerName = item.Owner?.Name ?? "";
+            return item.OwnerByDefault && ownerName != "" ? $"{ownerName} ({userConfig.GetText("generic_owner_by_default")})" : ownerName;
         }
 
         /// <summary>

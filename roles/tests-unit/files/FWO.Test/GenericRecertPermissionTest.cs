@@ -50,6 +50,23 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Whoever sees the owner of an item also sees whether it is only the default owner; only the importer sets the mark.
+        /// </summary>
+        [Test]
+        public void DefaultOwnerMark_IsReadWithTheOwnerAndWrittenByTheImporterOnly()
+        {
+            JsonElement configItems = ReadTable("config_item")!.Value;
+            List<string> markReaders = RolesWithColumn(configItems, "select_permissions", "owner_by_default");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(markReaders, Is.EquivalentTo(RolesWithColumn(configItems, "select_permissions", "owner_id")).And.Not.Empty);
+                Assert.That(RolesWithColumn(configItems, "insert_permissions", "owner_by_default"), Is.EqualTo(new List<string> { kImporter }));
+                Assert.That(RolesWithColumn(configItems, "update_permissions", "owner_by_default"), Is.Empty);
+            });
+        }
+
         [Test]
         public void Decisions_AreAppendOnlyForUserRoles()
         {
@@ -79,7 +96,9 @@ namespace FWO.Test
                 });
             }
             string itemCheck = JsonSerializer.Serialize(Permission(ReadTable("recertification")!.Value, "insert_permissions", kRecertifier).GetProperty("check"));
-            Assert.That(itemCheck, Does.Contain("\"config_item\":{\"owner_id\":{\"_in\":\"x-hasura-recertifiable-owners\"}}"));
+            // the decision names the owner of its item and of its owner recertification, and that owner is recertifiable
+            Assert.That(itemCheck, Does.Contain("{\"config_item\":{\"owner_id\":{\"_ceq\":[\"$\",\"owner_id\"]}}}"));
+            Assert.That(itemCheck, Does.Contain("{\"owner_recertification\":{\"owner_id\":{\"_ceq\":[\"$\",\"owner_id\"]}}}"));
             Assert.That(itemCheck, Does.Contain("{\"config_item\":{\"recert_responsibles\":{\"owner_responsible_id\":{\"_in\":\"" + kResponsiblesClaim + "\"}}}}"));
         }
 
@@ -208,6 +227,17 @@ namespace FWO.Test
         private static List<string> Columns(JsonElement permission)
         {
             return [.. permission.GetProperty("columns").EnumerateArray().Select(column => column.GetString() ?? "")];
+        }
+
+        private static List<string> RolesWithColumn(JsonElement tableEntry, string permissionKind, string column)
+        {
+            if (!tableEntry.TryGetProperty(permissionKind, out JsonElement permissions))
+            {
+                return [];
+            }
+            return [.. permissions.EnumerateArray()
+                .Where(permission => permission.GetProperty("permission").GetProperty("columns").EnumerateArray().Any(entry => entry.GetString() == column))
+                .Select(permission => permission.GetProperty("role").GetString() ?? "")];
         }
 
         private static JsonElement? ReadTable(string tableName)

@@ -370,6 +370,18 @@ public sealed class DeviceSpecificSettingsManager
     }
 
     /// <summary>
+    /// Names of the device types whose default owner is the given owner. The database cannot prevent deleting such an
+    /// owner, as the settings reference it by value.
+    /// </summary>
+    /// <param name="ownerId">The owner.</param>
+    public async Task<List<string>> GetLevelsUsingDefaultOwnerAsync(int ownerId)
+    {
+        List<DeviceSpecificConfigNodeData> nodes = await apiConnection.SendQueryAsync<List<DeviceSpecificConfigNodeData>>(
+            DeviceSpecificSettingsQueries.getNodesUsingDefaultOwner, new { ownerId });
+        return [.. nodes.Select(node => node.DisplayName)];
+    }
+
+    /// <summary>
     /// Merges the values stored on the levels of a path, Global first, looking every level's node up by its
     /// scope type and object key.
     /// </summary>

@@ -10,6 +10,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getOverridesByNodeIds;
         public static readonly string getAllNodes;
         public static readonly string getNodesUsingCredential;
+        public static readonly string getNodesUsingDefaultOwner;
         public static readonly string upsertNode;
         public static readonly string applyPatch;
         public static readonly string deleteOverrides;
@@ -30,6 +31,7 @@ namespace FWO.Api.Client.Queries
                 getOverridesByNodeIds = GetQueryText("deviceSpecificSettings/getOverridesByNodeIds.graphql");
                 getAllNodes = GetQueryText("deviceSpecificSettings/getAllNodes.graphql");
                 getNodesUsingCredential = GetQueryText("deviceSpecificSettings/getNodesUsingCredential.graphql");
+                getNodesUsingDefaultOwner = GetQueryText("deviceSpecificSettings/getNodesUsingDefaultOwner.graphql");
                 upsertNode = GetQueryText("deviceSpecificSettings/upsertNode.graphql");
                 applyPatch = GetQueryText("deviceSpecificSettings/applyPatch.graphql");
                 deleteOverrides = GetQueryText("deviceSpecificSettings/deleteOverrides.graphql");

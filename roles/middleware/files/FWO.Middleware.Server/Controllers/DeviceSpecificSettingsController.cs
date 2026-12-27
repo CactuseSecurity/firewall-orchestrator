@@ -36,8 +36,8 @@ public class DeviceSpecificSettingsController(ApiConnection apiConnection, Devic
     /// <remarks>
     /// One entry per stored level with at least one override, addressed by device type name and version, management name
     /// or management and gateway name. Settings referencing other objects hold the object's name (<c>scCredential</c> the
-    /// credential name); secrets are never exported. Levels whose object no longer exists are left out and logged. The
-    /// package holds at most 10000 levels and is at most 1 MiB large as file, so that it can always be imported again;
+    /// credential name, <c>defaultOwner</c> the external app ID of the owner or, without one, its name); secrets are never
+    /// exported. Levels whose object no longer exists are left out and logged. The package holds at most 10000 levels and is at most 1 MiB large as file, so that it can always be imported again;
     /// larger settings answer 409.
     /// </remarks>
     [HttpGet]

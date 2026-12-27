@@ -6,6 +6,7 @@ fragment genericConfigItemDetails on generic_config_item {
   item_order
   config_line
   owner_id
+  owner_by_default
   last_used
   first_seen
   created

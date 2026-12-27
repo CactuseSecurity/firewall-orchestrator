@@ -3,13 +3,17 @@
 -- upgraded installation. This probes: the generic tables, constraints and indexes have the same names as in the
 -- creation scripts, the Skyhigh device type and its key configuration exist once, the generic report types are
 -- available, an existing module list is left unchanged while a missing or empty one is pinned to the modules before
--- 10.6.0 (so the generic recertification module stays off), only one active version per item is possible, invalid
+-- 10.6.0 (so the generic recertification module stays off), the mark of the default owner is added to an existing table
+-- (#5807), only one active version per item is possible, invalid
 -- key configurations are rejected, and a device type can be assigned to a responsible type only once.
 -- The transaction is always rolled back.
 \set ON_ERROR_STOP 1
 BEGIN;
 
 -- @run-upgrade-10.6.0
+
+-- an installation of the development version 10.5.0 has the table without the mark of the default owner
+ALTER TABLE generic.config_item DROP COLUMN owner_by_default;
 
 -- @run-upgrade-10.6.0
 
@@ -37,6 +41,12 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = expected.name);
     IF missing IS NOT NULL THEN
         RAISE EXCEPTION 'generic constraints missing: %', missing;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'generic' AND table_name = 'config_item' AND column_name = 'owner_by_default'
+            AND is_nullable = 'NO' AND column_default = 'false') THEN
+        RAISE EXCEPTION 'mark of the default owner missing in generic.config_item';
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'generic' AND indexname = 'uidx_generic_config_item_active_uid') THEN

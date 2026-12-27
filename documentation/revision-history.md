@@ -11,7 +11,8 @@
   - recertification page: recertify single generic items or all generic items of an owner
   - the daily recertification check includes due generic items in the rule recertification notification
   - generic items can only be recertified through a responsible of the item's owner whose responsible type is assigned the item's device type (settings, #5788), so the device types apply per owner; new JWT claim `x-hasura-generic-recert-responsibles` (the user's owner responsibles that may recertify generic items); without assignment no generic items can be recertified
-  - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction
+  - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction; a decision must name the owner of its item
+  - default owner per generic device type (#5807): new device specific setting `defaultOwner`. The importer assigns generic items without an owner tag, or with a tag that matches no owner, to this owner and marks them (`generic.config_item.owner_by_default`); reports and the recertification page show the mark. Without the setting these items stay without owner. An owner set as default cannot be deleted in the UI; export packages and snapshots name the owner by external app ID or name
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
 ## 10.3.4 - Unreleased

@@ -219,6 +219,15 @@ else
     {
         try
         {
+            // the items without owner would lose their default owner, the database cannot prevent this (reference in the device specific settings)
+            List<string> deviceTypes = await new DeviceSpecificSettingsManager(apiConnection).GetLevelsUsingDefaultOwnerAsync(ActOwner.Id);
+            if (deviceTypes.Count > 0)
+            {
+                DeleteOwnerMode = false;
+                DisplayMessageInUi(null, userConfig.GetText("delete_owner"),
+                    $"{userConfig.GetText("E5135")} ({ActOwner.Name}: {string.Join(", ", deviceTypes)})", true);
+                return;
+            }
             await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.deleteOwner, new { id = ActOwner.Id });
             Owners.Remove(ActOwner);
             DeleteOwnerMode = false;
@@ -250,7 +259,7 @@ else
             await DeleteOwner();
         }
         CleanupMode = false;
-        ShowCleanupButton = false;
+        AnalyseSampleOwners(); // owners that could not be deleted remain
         StateHasChanged();
     }
 

@@ -3,6 +3,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Config.Api.Data;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
@@ -626,6 +627,49 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>The settings reference the default owner by ID without a foreign key, so the page has to protect it.</summary>
+        [Test]
+        public async Task DeleteOwner_KeepsTheDefaultOwnerOfADeviceType()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            apiConn.DeviceTypesByDefaultOwner[2] = ["Skyhigh Web Gateway 12ff"];
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2)));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete"))[0].Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeletedOwnerIds, Is.Empty);
+                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners"), Has.Count.EqualTo(3));
+                Assert.That(GetPrivateField<bool>(page.Instance, "DeleteOwnerMode"), Is.False);
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(message => message.Error
+                    && message.Message == $"{userConfig.GetText("E5135")} (Payments: Skyhigh Web Gateway 12ff)"));
+            });
+        }
+
+        [Test]
+        public async Task RemoveSampleData_KeepsOfferingTheCleanupForAProtectedOwner()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            apiConn.DeviceTypesByDefaultOwner[3] = ["Skyhigh Web Gateway 12ff"];
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Has.Count.EqualTo(1)));
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("remove_sample_data")).Single().Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeletedOwnerIds, Is.Empty);
+                Assert.That(GetPrivateField<bool>(page.Instance, "CleanupMode"), Is.False);
+                Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Has.Count.EqualTo(1));
+            });
+        }
+
         [Test]
         public async Task RemoveSampleDataButton_ConfirmDeletesSampleOwners()
         {
@@ -727,6 +771,9 @@ namespace FWO.Test
             public List<OwnerLifeCycleState> LifeCycleStates { get; set; } = [];
             public List<OwnerResponsibleType> ResponsibleTypes { get; set; } = [];
             public List<int> DeletedOwnerIds { get; } = [];
+
+            /// <summary>Names of the device types by the ID of their default owner.</summary>
+            public Dictionary<int, List<string>> DeviceTypesByDefaultOwner { get; } = [];
             public string? ThrowOnQuery { get; set; }
             public TaskCompletionSource<bool>? PendingFetch { get; set; }
 
@@ -756,6 +803,12 @@ namespace FWO.Test
                 if (query == OwnerQueries.getOwnerResponsibleTypes)
                 {
                     return (QueryResponseType)(object)ResponsibleTypes;
+                }
+                if (query == DeviceSpecificSettingsQueries.getNodesUsingDefaultOwner)
+                {
+                    int ownerId = (int)variables!.GetType().GetProperty("ownerId")!.GetValue(variables)!;
+                    return (QueryResponseType)(object)DeviceTypesByDefaultOwner.GetValueOrDefault(ownerId, [])
+                        .ConvertAll(name => new DeviceSpecificConfigNodeData { DisplayName = name });
                 }
                 if (query == OwnerQueries.deleteOwner)
                 {

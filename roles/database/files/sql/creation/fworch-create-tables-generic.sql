@@ -20,6 +20,8 @@ create table generic.device_type_key_config
 
 -- one rule-like config item per row, versioned by import like firewall.rule
 -- item_order and last_used are updated in place, all other changes create a new version
+-- owner_by_default: the owner is the default owner of the device type (device specific setting defaultOwner),
+-- because the item has no owner tag or its tag matches no owner
 create table generic.config_item
 (
 	id BIGSERIAL PRIMARY KEY,
@@ -32,7 +34,8 @@ create table generic.config_item
 	last_used TIMESTAMP WITH TIME ZONE,
 	first_seen TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 	created BIGINT NOT NULL,
-	removed BIGINT
+	removed BIGINT,
+	owner_by_default BOOLEAN NOT NULL DEFAULT false
 );
 
 -- recertification decisions per item; append-only

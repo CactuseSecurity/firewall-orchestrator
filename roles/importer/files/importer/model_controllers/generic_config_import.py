@@ -9,6 +9,9 @@ This step maps them to generic.config_item and brings the stored items up to dat
 - a vanished item is marked removed,
 - order and last-used value are updated in place, as they change without the item changing.
 
+An item whose owner cannot be determined (no owner tag, or a tag that matches no owner) gets the default owner of its
+device type (device specific setting defaultOwner) and is marked with owner_by_default.
+
 Recertification data is never touched here.
 """
 
@@ -26,6 +29,7 @@ from models.generic_config import (
     GenericConfigItemRecord,
     GenericItemChanges,
     GenericKeyConfig,
+    GenericOwnerMapping,
     GenericOwnerRef,
     NormalizedGenericItem,
 )
@@ -45,10 +49,24 @@ def build_owner_lookup(owners: list[GenericOwnerRef], owner_match: str) -> dict[
     return lookup
 
 
-def normalize_item(item: GenericConfigItem, owner_lookup: dict[str, int], position: int) -> NormalizedGenericItem:
+def find_default_owner(owners: list[GenericOwnerRef], default_owner_id: int | None) -> int | None:
+    """Return the id of the configured default owner, or None if there is no usable one."""
+    if default_owner_id is None:
+        return None
+    if any(owner.id == default_owner_id and owner.active for owner in owners):
+        return default_owner_id
+    FWOLogger.warning(
+        f"generic import: the default owner with id {default_owner_id} does not exist or is not active - "
+        "items without a matching owner stay unassigned"
+    )
+    return None
+
+
+def normalize_item(item: GenericConfigItem, owner_mapping: GenericOwnerMapping, position: int) -> NormalizedGenericItem:
     """Map one delivered item to the columns of generic.config_item."""
-    owner_id = owner_lookup.get(item.owner) if item.owner else None
-    if item.owner and owner_id is None:
+    matched_owner_id = owner_mapping.owner_ids.get(item.owner) if item.owner else None
+    owner_id = matched_owner_id if matched_owner_id is not None else owner_mapping.default_owner_id
+    if item.owner and matched_owner_id is None:
         FWOLogger.debug(f"generic import: no owner found for '{item.owner}' of item {item.uid}")
     return NormalizedGenericItem(
         item_uid=item.uid,
@@ -56,19 +74,48 @@ def normalize_item(item: GenericConfigItem, owner_lookup: dict[str, int], positi
         item_order=item.order if item.order is not None else position,
         config_line=item.to_config_line(),
         owner_id=owner_id,
+        owner_by_default=matched_owner_id is None and owner_id is not None,
         last_used=item.last_used,
     )
 
 
-def normalize_items(items: list[GenericConfigItem], owner_lookup: dict[str, int]) -> dict[str, NormalizedGenericItem]:
+def normalize_items(
+    items: list[GenericConfigItem], owner_mapping: GenericOwnerMapping
+) -> dict[str, NormalizedGenericItem]:
     """Normalize all delivered items; of several items with the same uid only the first one is kept."""
     normalized: dict[str, NormalizedGenericItem] = {}
     for position, item in enumerate(items):
         if item.uid in normalized:
             FWOLogger.warning(f"generic import: duplicate config item uid '{item.uid}' - keeping the first one")
             continue
-        normalized[item.uid] = normalize_item(item, owner_lookup, position)
+        normalized[item.uid] = normalize_item(item, owner_mapping, position)
     return normalized
+
+
+def warn_about_undetermined_owners(
+    items: dict[str, NormalizedGenericItem], owner_mapping: GenericOwnerMapping, management_name: str
+) -> None:
+    """Log how many items name no owner and how many name one that does not exist, as these are different mistakes."""
+    without_tag = 0
+    without_match = 0
+    for item in items.values():
+        if item.owner_id is not None and not item.owner_by_default:
+            continue
+        if item.config_line.get("owner"):
+            without_match += 1
+        else:
+            without_tag += 1
+    if without_tag == 0 and without_match == 0:
+        return
+    consequence = (
+        "they stay without owner and cannot be recertified"
+        if owner_mapping.default_owner_id is None
+        else f"they are assigned to the default owner with id {owner_mapping.default_owner_id}"
+    )
+    FWOLogger.warning(
+        f"generic import of management {management_name}: {without_tag} items have no owner tag, "
+        f"the tag of {without_match} items matches no owner - {consequence}"
+    )
 
 
 def is_new_version(existing: GenericConfigItemRecord, item: NormalizedGenericItem) -> bool:
@@ -76,6 +123,7 @@ def is_new_version(existing: GenericConfigItemRecord, item: NormalizedGenericIte
     return (
         existing.item_name != item.item_name
         or existing.owner_id != item.owner_id
+        or existing.owner_by_default != item.owner_by_default
         or existing.config_line != item.config_line
     )
 
@@ -91,6 +139,7 @@ def to_insert_object(
         "item_order": item.item_order,
         "config_line": item.config_line,
         "owner_id": item.owner_id,
+        "owner_by_default": item.owner_by_default,
         "last_used": item.last_used.isoformat() if item.last_used else None,
         "created": import_id,
     }
@@ -163,12 +212,17 @@ class GenericConfigImport:
             )
         return GenericKeyConfig(**configs[0])
 
-    def get_owner_lookup(self, key_config: GenericKeyConfig, items: list[GenericConfigItem]) -> dict[str, int]:
-        if not any(item.owner for item in items):
-            return {}
+    def get_owner_mapping(self, key_config: GenericKeyConfig, items: list[GenericConfigItem]) -> GenericOwnerMapping:
+        """Read the owners the items refer to, and check the default owner of the device type if one is set."""
+        default_owner_id = self.import_state.state.mgm_details.default_owner_id
+        if not items or (default_owner_id is None and not any(item.owner for item in items)):
+            return GenericOwnerMapping()
         data = self._call("generic/getOwnersForGenericMapping.graphql", {})
         owners = [GenericOwnerRef(**owner) for owner in data["owner"]]
-        return build_owner_lookup(owners, key_config.owner_match)
+        return GenericOwnerMapping(
+            owner_ids=build_owner_lookup(owners, key_config.owner_match),
+            default_owner_id=find_default_owner(owners, default_owner_id),
+        )
 
     def get_existing_items(self, mgm_id: int) -> list[GenericConfigItemRecord]:
         data = self._call("generic/getActiveGenericConfigItems.graphql", {"mgmId": mgm_id})
@@ -192,7 +246,9 @@ class GenericConfigImport:
         state = self.import_state.state
         mgm_details = state.mgm_details
         key_config = self.get_key_config(mgm_details.device_type_name, mgm_details.device_type_version)
-        normalized = normalize_items(items, self.get_owner_lookup(key_config, items))
+        owner_mapping = self.get_owner_mapping(key_config, items)
+        normalized = normalize_items(items, owner_mapping)
+        warn_about_undetermined_owners(normalized, owner_mapping, mgm_details.name)
         changes = calculate_changes(
             self.get_existing_items(mgm_details.mgm_id), normalized, mgm_details.mgm_id, state.import_id
         )

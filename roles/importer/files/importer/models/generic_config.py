@@ -71,6 +71,19 @@ class GenericOwnerRef(BaseModel):
     id: int
     name: str
     app_id_external: str | None = None
+    active: bool = True
+
+
+class GenericOwnerMapping(BaseModel):
+    """
+    How the owner of a config item is determined.
+
+    owner_ids maps the owner values of the items (name or external app id) to owner ids. Items without an owner value,
+    or with one that matches no owner, get default_owner_id (None: they stay without owner).
+    """
+
+    owner_ids: dict[str, int] = {}
+    default_owner_id: int | None = None
 
 
 class GenericConfigItemRecord(BaseModel):
@@ -82,6 +95,7 @@ class GenericConfigItemRecord(BaseModel):
     item_order: int | None = None
     config_line: dict[str, Any]
     owner_id: int | None = None
+    owner_by_default: bool = False
     last_used: datetime | None = None
     first_seen: datetime
 
@@ -94,6 +108,7 @@ class NormalizedGenericItem(BaseModel):
     item_order: int
     config_line: dict[str, Any]
     owner_id: int | None = None
+    owner_by_default: bool = False
     last_used: datetime | None = None
 
 

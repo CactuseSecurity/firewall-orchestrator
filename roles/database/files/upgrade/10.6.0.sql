@@ -26,8 +26,12 @@ CREATE TABLE IF NOT EXISTS generic.config_item
 	last_used TIMESTAMP WITH TIME ZONE,
 	first_seen TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 	created BIGINT NOT NULL,
-	removed BIGINT
+	removed BIGINT,
+	owner_by_default BOOLEAN NOT NULL DEFAULT false
 );
+
+-- systems that installed the development version 10.5.0 of the generic tables do not have this column yet
+ALTER TABLE generic.config_item ADD COLUMN IF NOT EXISTS owner_by_default BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS generic.recertification
 (

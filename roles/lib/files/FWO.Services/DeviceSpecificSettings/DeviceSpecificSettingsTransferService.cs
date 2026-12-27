@@ -18,7 +18,7 @@ public sealed class DeviceSpecificSettingsTransferService
     private readonly TimeProvider timeProvider;
 
     /// <summary>Creates the service.</summary>
-    /// <param name="apiConnection">Connection used to read device types, managements and credentials.</param>
+    /// <param name="apiConnection">Connection used to read device types, managements, credentials and owners.</param>
     /// <param name="manager">Reads and writes the settings; uses its own connection.</param>
     /// <param name="fwoVersion">FWO version written into exported packages.</param>
     /// <param name="timeProvider">Clock for the export time; the system clock if null.</param>
@@ -64,7 +64,8 @@ public sealed class DeviceSpecificSettingsTransferService
         List<DeviceType> deviceTypes = await apiConnection.SendQueryAsync<List<DeviceType>>(DeviceQueries.getDeviceTypeDetails) ?? [];
         List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementDetailsWithoutSecrets) ?? [];
         List<Credential> credentials = await apiConnection.SendQueryAsync<List<Credential>>(DeviceQueries.getCredentialsWithoutSecrets) ?? [];
-        return new DeviceSpecificSettingsTransferContext(deviceTypes, managements, credentials,
+        List<FwoOwner> owners = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwnerReferences) ?? [];
+        return new DeviceSpecificSettingsTransferContext(deviceTypes, managements, credentials, owners,
             await manager.GetAllNodesWithValuesAsync(), fwoVersion);
     }
 

@@ -181,5 +181,24 @@ namespace FWO.Test
             Assert.That(json, Has.Count.EqualTo(3));
             Assert.That(json.First(item => item["uid"]!.ToString() == "r1")["config_line"]!["action"]!.ToString(), Is.EqualTo(kPayload));
         }
+
+        /// <summary>The export names the plain owner, so consumers get the default assignment as a separate value.</summary>
+        [Test]
+        public async Task ExportToJson_TellsWhetherTheOwnerIsTheDefaultOwner()
+        {
+            ReportGenericItems report = await Generate(ReportType.GenericItems);
+            GenericConfigItem markedItem = report.ReportData.GenericItems.First(item => item.ItemUid == "r1");
+            markedItem.Owner = new GenericItemOwner { Id = 7, Name = "Proxy Team" };
+            markedItem.OwnerByDefault = true;
+
+            Dictionary<string, JToken> itemsByUid = JArray.Parse(report.ExportToJson()).ToDictionary(item => item["uid"]!.ToString());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(itemsByUid["r1"]["owner"]!.ToString(), Is.EqualTo("Proxy Team"));
+                Assert.That(itemsByUid["r1"]["owner_by_default"]!.Value<bool>(), Is.True);
+                Assert.That(itemsByUid.Values.Count(item => item["owner_by_default"]!.Value<bool>()), Is.EqualTo(1));
+            });
+        }
     }
 }

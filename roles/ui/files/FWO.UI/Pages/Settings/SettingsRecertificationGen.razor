@@ -15,6 +15,13 @@
 </div>
 @(userConfig.GetText("U5311"))
 <hr />
+@if (userConfig.IsModuleAvailable(Module.GenericRecertification))
+{
+    <p id="defaultOwnerHint" class="small">
+        @(userConfig.GetText("recert_default_owner_hint"))
+        <a href="/settings/devicespecificsettings">@(userConfig.GetText("dss_settings"))</a>
+    </p>
+}
 
 @if (configData != null)
 {

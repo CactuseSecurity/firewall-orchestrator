@@ -97,6 +97,7 @@ namespace FWO.Report
                 uid = item.ItemUid,
                 name = item.ItemName,
                 owner = item.Owner?.Name,
+                owner_by_default = item.OwnerByDefault,
                 first_seen = item.FirstSeen,
                 last_used = item.LastUsed,
                 next_recert_date = item.NextRecertDate,

@@ -78,6 +78,12 @@ namespace FWO.Data.Generic
         [JsonProperty("owner_id"), JsonPropertyName("owner_id")]
         public int? OwnerId { get; set; }
 
+        /// <summary>
+        /// Whether the item got the default owner of its device type, because it has no owner tag or its tag matches no owner.
+        /// </summary>
+        [JsonProperty("owner_by_default"), JsonPropertyName("owner_by_default")]
+        public bool OwnerByDefault { get; set; }
+
         [JsonProperty("last_used"), JsonPropertyName("last_used")]
         public DateTime? LastUsed { get; set; }
 

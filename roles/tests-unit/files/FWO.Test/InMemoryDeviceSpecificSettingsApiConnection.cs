@@ -106,7 +106,7 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
     /// <summary>Owner ids of request tasks by id, for getRequestTaskAdditionalInfo.</summary>
     public Dictionary<long, List<int>> RequestTaskOwners { get; } = [];
 
-    /// <summary>Owners with name and external app id, returned for the owners of request tasks; others only have their id.</summary>
+    /// <summary>Owners with name and external app id, returned by getOwnerReferences and for the owners of request tasks; others only have their id.</summary>
     public List<FwoOwner> Owners { get; } = [];
 
     /// <summary>App servers by owner id, for getAppServersForOwner.</summary>
@@ -239,6 +239,8 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
             _ when query == DeviceSpecificSettingsQueries.deleteSnapshot => DeleteSnapshot(variables),
             _ when query == DeviceQueries.getDeviceTypeDetails => DeviceTypes,
             _ when query == DeviceQueries.getCredentialsWithoutSecrets => Credentials,
+            _ when query == OwnerQueries.getOwnerReferences => Owners,
+            _ when query == DeviceSpecificSettingsQueries.getNodesUsingDefaultOwner => GetNodesUsingDefaultOwner(variables),
             _ when query == DeviceQueries.getManagementDetailsWithoutSecrets => Managements,
             _ when query == DeviceQueries.getManagementHierarchy => Managements,
             _ when query == DeviceQueries.getDeviceDetails => Gateways,
@@ -263,6 +265,13 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
         };
 
         return (T)result!;
+    }
+
+    /// <summary>The nodes whose default owner is the owner of the variables.</summary>
+    private List<DeviceSpecificConfigNodeData> GetNodesUsingDefaultOwner(object? variables)
+    {
+        JValue ownerId = new(RequiredProperty<int>(RequiredVariables(variables), "ownerId"));
+        return [.. Nodes.Where(node => JToken.DeepEquals(ReadValue(node.Id, DeviceSpecificSettingKeys.DefaultOwner), ownerId))];
     }
 
     /// <summary>Applies upserts and removals of several nodes; the removal filter is either an empty node id list or an _or list.</summary>

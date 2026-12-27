@@ -20,6 +20,7 @@ from models.management import Management
 IMPORTER_SETTING_LEVELS: list[str] = ["management", "device_type", "global"]
 IMPORTER_HOST_NAME_SETTING_KEY: str = "importerHostName"
 SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY: str = "sshLegacyKeyExchange"
+DEFAULT_OWNER_SETTING_KEY: str = "defaultOwner"
 
 
 @dataclass
@@ -141,6 +142,7 @@ class ManagementController(Management):
             ssh_legacy_key_exchange=json_dict.get("sshLegacyKeyExchange", False) is True,
         )
         management.management_time_zone = json_dict.get("managementTimeZone") or "UTC"
+        management.default_owner_id = json_dict.get("defaultOwnerId")
         management.cloud_tenant_id = json_dict.get("cloudTenantId")
         management.cloud_subscription_id = json_dict.get("cloudSubscriptionId")
         return management
@@ -232,6 +234,7 @@ class ManagementController(Management):
         management["importerHostname"] = host_name.strip() if isinstance(host_name, str) else ""
         management["managementTimeZone"] = settings.get("managementTimeZone", "UTC")
         management["sshLegacyKeyExchange"] = settings.get(SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY) is True
+        management["defaultOwnerId"] = settings.get(DEFAULT_OWNER_SETTING_KEY)
         return management
 
     @staticmethod

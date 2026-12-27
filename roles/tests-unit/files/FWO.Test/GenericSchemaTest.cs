@@ -59,6 +59,24 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// The mark of the default owner is part of new tables and is added to tables of an earlier development version.
+        /// </summary>
+        [Test]
+        public void ConfigItems_StoreWhetherTheOwnerIsTheDefaultOwner()
+        {
+            const string kColumn = "owner_by_default BOOLEAN NOT NULL DEFAULT false";
+            string creation = ReadFile(kTablesFile);
+            string upgrade = ReadFile(kUpgradeFile);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(creation, Does.Contain($"removed BIGINT,\n\t{kColumn}\n);"));
+                Assert.That(upgrade, Does.Contain($"removed BIGINT,\n\t{kColumn}\n);"));
+                Assert.That(upgrade, Does.Contain($"ALTER TABLE generic.config_item ADD COLUMN IF NOT EXISTS {kColumn};"));
+            });
+        }
+
         [Test]
         public void Views_AreDefinedAndInstalled()
         {

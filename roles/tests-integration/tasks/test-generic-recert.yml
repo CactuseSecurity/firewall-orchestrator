@@ -11,7 +11,8 @@
 #   device types, at login and at token refresh, and is an empty set without assignment.
 # The fixtures (owners, two responsible types, two managements, items) are created for the first sample user and
 # removed again in any case: the user is responsible for owner A through a type allowing the proxy device type and
-# for owner B through a recertifying type without generic device types.
+# for owner B through a recertifying type without generic device types. Item d has no owner tag, so the importer assigned
+# it to owner A as the default owner of the proxy device type (#5807).
 
 - name: "generic recert: names of the fixtures"
   set_fact:
@@ -31,6 +32,11 @@
     generic_update_recert: >-
       mutation changeGenericRecertification($id: bigint!) {
         update_generic_recertification(where: {id: {_eq: $id}}, _set: {recertified: false}) { affected_rows } }
+    generic_read_default_owner: >-
+      query readDefaultOwner($mgmIds: [Int!]!) {
+        device_specific_config_value(where: {config_key: {_eq: "defaultOwner"}}) { config_value }
+        owner(limit: 1) { id active }
+        generic_config_item(where: {mgm_id: {_in: $mgmIds}, owner_by_default: {_eq: true}}) { item_uid } }
     generic_read_items: >-
       query readGenericItems($mgmIds: [Int!]!) {
         generic_config_item(where: {mgm_id: {_in: $mgmIds}}, order_by: {item_uid: asc}) { item_uid } }
@@ -105,10 +111,11 @@
                      ({{ generic_other_dev_typ_id }}, '{{ generic_fixture }}_other', (SELECT min(id) FROM credential), '127.0.0.1', true);
             INSERT INTO import_control (import_type_id, mgm_id, stop_time, successful_import)
               SELECT 1, mgm_id, now(), true FROM management WHERE mgm_name LIKE '{{ generic_fixture }}_%';
-            INSERT INTO generic.config_item (mgm_id, item_uid, item_name, config_line, owner_id, created)
+            INSERT INTO generic.config_item (mgm_id, item_uid, item_name, config_line, owner_id, created, owner_by_default)
               SELECT management.mgm_id, item.uid, item.uid, '{}'::jsonb, owner.id,
-                     (SELECT max(control_id) FROM import_control WHERE import_control.mgm_id = management.mgm_id)
-              FROM (VALUES ('a', '_proxy', '_A'), ('b', '_proxy', '_B'), ('c', '_other', '_A')) AS item(uid, mgm_suffix, owner_suffix)
+                     (SELECT max(control_id) FROM import_control WHERE import_control.mgm_id = management.mgm_id), item.by_default
+              FROM (VALUES ('a', '_proxy', '_A', false), ('b', '_proxy', '_B', false), ('c', '_other', '_A', false),
+                           ('d', '_proxy', '_A', true)) AS item(uid, mgm_suffix, owner_suffix, by_default)
               JOIN management ON management.mgm_name = '{{ generic_fixture }}' || item.mgm_suffix
               JOIN owner ON owner.name = '{{ generic_fixture }}' || item.owner_suffix;
           END $do$
@@ -179,7 +186,7 @@
       vars:
         generic_case_name: "{{ item.name }}"
         generic_case_role: recertifier
-        generic_case_session: "{{ generic_recertifier_session }}"
+        generic_case_session: "{{ generic_recertifier_session | combine(item.session | default({})) }}"
         generic_case_query: "{{ item.query | default(generic_insert_recert) }}"
         generic_case_vars: "{{ item.vars }}"
         generic_case_expect: "{{ item.expect }}"
@@ -187,6 +194,16 @@
         - name: "recertifier recertifies an item of its owner and device type"
           vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['a'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
           expect: ok
+        - name: "responsible of the default owner recertifies an item without owner tag"
+          vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['d'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
+          expect: ok
+        - name: "a decision on an item of the default owner cannot be recorded under another owner"
+          vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['d'] }}", owner_id: "{{ generic_ids.owner_b }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
+          expect: rejected
+        - name: "responsible of another owner cannot recertify an item without owner tag"
+          session: "{{ {'x-hasura-recertifiable-owners': '{' ~ generic_ids.owner_b ~ '}'} }}"
+          vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['d'] }}", owner_id: "{{ generic_ids.owner_a }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
+          expect: rejected
         - name: "recertifier cannot recertify an item of its other owner whose responsible type allows no generic device type"
           vars: {recertifications: [{config_item_id: "{{ generic_ids['items']['b'] }}", owner_id: "{{ generic_ids.owner_b }}", user_dn: "{{ generic_user_dn }}", recertified: true}]}
           expect: rejected
@@ -275,11 +292,11 @@
         - name: "recertifier reads the items of its owners"
           role: recertifier
           session: "{{ generic_recertifier_session }}"
-          expected: [a, b, c]
+          expected: [a, b, c, d]
         - name: "reporter reads the items of its visible managements"
           role: reporter
           session: "{{ generic_recertifier_session | combine({'x-hasura-visible-managements': '{' ~ generic_ids.mgm_proxy ~ '}'}) }}"
-          expected: [a, b]
+          expected: [a, b, d]
         - name: "reporter without visible managements reads no items"
           role: reporter
           session: "{{ generic_recertifier_session | combine({'x-hasura-visible-managements': '{}'}) }}"
@@ -306,11 +323,27 @@
         generic_case_vars: {mgmIds: ["{{ generic_ids.mgm_proxy }}", "{{ generic_ids.mgm_other }}"]}
         generic_case_expect: ok
 
-    - name: "generic recert: two decisions for item a give one latest decision"
+    - name: "generic recert: each decided item has one latest decision, also item a with two decisions"
       assert:
         that:
-          - generic_case_result.json.data.generic_latest_recertification | map(attribute='item_uid') | list == ['a']
+          - generic_case_result.json.data.generic_latest_recertification | map(attribute='item_uid') | list == ['a', 'd']
         fail_msg: "unexpected latest decisions: {{ generic_case_result.content | default('-') }}"
+
+    - name: "generic recert: the importer reads the default owner setting"
+      include_tasks: test-generic-recert-case.yml
+      vars:
+        generic_case_name: "importer reads the default owner, whether owners are active and the marked items"
+        generic_case_role: importer
+        generic_case_session: {}
+        generic_case_query: "{{ generic_read_default_owner }}"
+        generic_case_vars: {mgmIds: ["{{ generic_ids.mgm_proxy }}", "{{ generic_ids.mgm_other }}"]}
+        generic_case_expect: ok
+
+    - name: "generic recert: only the item without owner tag is marked"
+      assert:
+        that:
+          - generic_case_result.json.data.generic_config_item | map(attribute='item_uid') | list == ['d']
+        fail_msg: "unexpected marked items: {{ generic_case_result.content | default('-') }}"
 
     - name: "generic recert: remove the device type of the responsible type"
       postgresql_query:

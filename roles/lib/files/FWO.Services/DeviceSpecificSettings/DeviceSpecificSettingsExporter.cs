@@ -111,16 +111,17 @@ public static class DeviceSpecificSettingsExporter
         foreach ((DeviceSpecificSettingKey key, JToken value) in storedNode.Values.OrderBy(entry => entry.Key.DatabaseKey, StringComparer.Ordinal))
         {
             JToken exportedValue = value;
-            if (key == DeviceSpecificSettingKeys.ScCredential)
+            if (DeviceSpecificSettingsTransferContext.IsReference(key))
             {
-                Credential? credential = value.Type == JTokenType.Integer ? context.FindCredential(value.Value<int>()) : null;
-                if (credential is null)
+                string? referenceName = context.FindReferenceName(key, value);
+                if (referenceName is null)
                 {
+                    string objectKind = key == DeviceSpecificSettingKeys.ScCredential ? "credential" : "owner";
                     warnings.Add($"Setting '{key.DatabaseKey}' of level '{storedNode.Scope.DisplayName}' was left out: "
-                        + $"credential {value.ToString(Newtonsoft.Json.Formatting.None)} no longer exists.");
+                        + $"{objectKind} {value.ToString(Newtonsoft.Json.Formatting.None)} no longer exists.");
                     continue;
                 }
-                exportedValue = new JValue(credential.Name);
+                exportedValue = new JValue(referenceName);
             }
             values[key.DatabaseKey] = DeviceSpecificSettingsPackageJson.ToJsonElement(exportedValue);
         }

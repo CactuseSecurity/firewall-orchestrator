@@ -10,14 +10,17 @@ from model_controllers.generic_config_import import (
     GenericConfigImport,
     build_owner_lookup,
     calculate_changes,
+    find_default_owner,
     import_generic_config,
     is_new_version,
     normalize_items,
+    warn_about_undetermined_owners,
 )
 from models.generic_config import (
     GenericConfigItem,
     GenericConfigItemRecord,
     GenericKeyConfig,
+    GenericOwnerMapping,
     GenericOwnerRef,
     NormalizedGenericItem,
 )
@@ -25,12 +28,15 @@ from pydantic import ValidationError
 
 if TYPE_CHECKING:
     from model_controllers.import_state_controller import ImportStateController
+    from pytest_mock import MockerFixture
 
 UTC = timezone.utc
 MGM_ID = 3
 IMPORT_ID = 42
 FIRST_SEEN = datetime(2026, 1, 1, tzinfo=UTC)
 KEY_CONFIG = GenericKeyConfig(dev_typ_id=1001, owner_match="ext_id")
+DEFAULT_OWNER_ID = 9
+OWNER_IDS = {"APP-1": 7, "APP-2": 8}
 
 
 def _item(
@@ -55,7 +61,11 @@ def _item(
 
 
 def _record(
-    record_id: int, item: GenericConfigItem, owner_id: int | None = 7, order: int = 0
+    record_id: int,
+    item: GenericConfigItem,
+    owner_id: int | None = 7,
+    order: int = 0,
+    owner_by_default: bool = False,
 ) -> GenericConfigItemRecord:
     return GenericConfigItemRecord(
         id=record_id,
@@ -64,13 +74,20 @@ def _record(
         item_order=order,
         config_line=item.to_config_line(),
         owner_id=owner_id,
+        owner_by_default=owner_by_default,
         last_used=item.last_used,
         first_seen=FIRST_SEEN,
     )
 
 
 def _normalize(*items: GenericConfigItem) -> dict[str, NormalizedGenericItem]:
-    return normalize_items(list(items), {"APP-1": 7, "APP-2": 8})
+    return normalize_items(list(items), GenericOwnerMapping(owner_ids=OWNER_IDS))
+
+
+def _normalize_with_default(
+    *items: GenericConfigItem, default_owner_id: int = DEFAULT_OWNER_ID
+) -> dict[str, NormalizedGenericItem]:
+    return normalize_items(list(items), GenericOwnerMapping(owner_ids=OWNER_IDS, default_owner_id=default_owner_id))
 
 
 class TestGenericConfigItem:
@@ -137,6 +154,107 @@ class TestNormalization:
     @pytest.mark.parametrize(("order", "expected"), [(17, 17), (None, 1)])
     def test_order_with_fallback_to_position(self, order: int | None, expected: int) -> None:
         assert _normalize(_item("r0"), _item("r1", order=order))["r1"].item_order == expected
+
+
+class TestDefaultOwner:
+    @pytest.mark.parametrize("owner", [None, "", "UNKNOWN"])
+    def test_item_without_tag_or_match_gets_the_default_owner(self, owner: str | None) -> None:
+        item = _normalize_with_default(_item("r1", owner=owner))["r1"]
+
+        assert item.owner_id == DEFAULT_OWNER_ID
+        assert item.owner_by_default is True
+
+    @pytest.mark.parametrize("owner", [None, "UNKNOWN"])
+    def test_item_stays_unassigned_without_default_owner(self, owner: str | None) -> None:
+        item = _normalize(_item("r1", owner=owner))["r1"]
+
+        assert item.owner_id is None
+        assert item.owner_by_default is False
+
+    def test_matching_tag_wins_over_the_default_owner(self) -> None:
+        item = _normalize_with_default(_item("r1", owner="APP-2"))["r1"]
+
+        assert item.owner_id == 8
+        assert item.owner_by_default is False
+
+    def test_tag_of_the_default_owner_is_not_marked(self) -> None:
+        item = _normalize_with_default(_item("r1", owner="APP-1"), default_owner_id=7)["r1"]
+
+        assert item.owner_id == 7
+        assert item.owner_by_default is False
+
+    def test_default_owner_is_written(self) -> None:
+        changes = calculate_changes([], _normalize_with_default(_item("r1", owner=None)), MGM_ID, IMPORT_ID)
+
+        assert changes.new_items[0]["owner_id"] == DEFAULT_OWNER_ID
+        assert changes.new_items[0]["owner_by_default"] is True
+
+    def test_unchanged_default_assignment_needs_no_write(self) -> None:
+        item = _item("r1", owner=None)
+        existing = _record(1, item, owner_id=DEFAULT_OWNER_ID, owner_by_default=True)
+
+        changes = calculate_changes([existing], _normalize_with_default(item), MGM_ID, IMPORT_ID)
+
+        assert not changes.new_items
+        assert not changes.removed_ids
+
+    def test_changed_default_owner_gives_new_version(self) -> None:
+        item = _item("r1", owner=None)
+        existing = _record(1, item, owner_id=DEFAULT_OWNER_ID, owner_by_default=True)
+
+        changes = calculate_changes([existing], _normalize_with_default(item, default_owner_id=8), MGM_ID, IMPORT_ID)
+
+        assert changes.changed == 1
+        assert changes.new_items[0]["owner_id"] == 8
+        assert changes.new_items[0]["first_seen"] == FIRST_SEEN.isoformat()
+
+    def test_mark_is_removed_when_the_tag_later_matches_the_default_owner(self) -> None:
+        item = _item("r1", owner="APP-1")
+        existing = _record(1, item, owner_id=7, owner_by_default=True)  # APP-1 did not exist at the last import
+
+        changes = calculate_changes([existing], _normalize_with_default(item, default_owner_id=7), MGM_ID, IMPORT_ID)
+
+        assert changes.changed == 1
+        assert changes.new_items[0]["owner_id"] == 7
+        assert changes.new_items[0]["owner_by_default"] is False
+
+    @pytest.mark.parametrize(
+        ("default_owner_id", "expected", "warned"),
+        [(None, None, False), (1, 1, False), (2, None, True), (3, None, True)],
+    )
+    def test_only_an_existing_active_owner_is_used(
+        self, mocker: MockerFixture, default_owner_id: int | None, expected: int | None, warned: bool
+    ) -> None:
+        warning = mocker.patch("model_controllers.generic_config_import.FWOLogger.warning")
+        owners = [GenericOwnerRef(id=1, name="Active"), GenericOwnerRef(id=2, name="Inactive", active=False)]
+
+        assert find_default_owner(owners, default_owner_id) == expected
+        assert warning.called is warned
+
+    @pytest.mark.parametrize(
+        ("default_owner_id", "consequence"),
+        [(None, "stay without owner"), (DEFAULT_OWNER_ID, "assigned to the default owner with id 9")],
+    )
+    def test_warning_counts_missing_and_unmatched_tags(
+        self, mocker: MockerFixture, default_owner_id: int | None, consequence: str
+    ) -> None:
+        warning = mocker.patch("model_controllers.generic_config_import.FWOLogger.warning")
+        mapping = GenericOwnerMapping(owner_ids=OWNER_IDS, default_owner_id=default_owner_id)
+        items = [_item("r1"), _item("r2", owner=None), _item("r3", owner="X"), _item("r4", owner="Y")]
+
+        warn_about_undetermined_owners(normalize_items(items, mapping), mapping, "proxy")
+
+        message = warning.call_args.args[0]
+        assert "1 items have no owner tag" in message
+        assert "the tag of 2 items matches no owner" in message
+        assert consequence in message
+
+    def test_no_warning_when_every_owner_is_found(self, mocker: MockerFixture) -> None:
+        warning = mocker.patch("model_controllers.generic_config_import.FWOLogger.warning")
+
+        warn_about_undetermined_owners(_normalize(_item("r1")), GenericOwnerMapping(owner_ids=OWNER_IDS), "proxy")
+
+        warning.assert_not_called()
 
 
 class TestCalculateChanges:
@@ -261,6 +379,24 @@ class TestGenericConfigImport:
         changes = GenericConfigImport(generic_state).import_items([_item("r1", owner=None)])
 
         assert changes.new_items[0]["owner_id"] is None
+
+    def test_default_owner_of_the_device_type_is_used(self, generic_state: ImportStateController) -> None:
+        generic_state.state.mgm_details.default_owner_id = 7
+        self._call_mock(generic_state).side_effect = _api_results([])
+
+        changes = GenericConfigImport(generic_state).import_items([_item("r1", owner=None)])
+
+        assert changes.new_items[0]["owner_id"] == 7
+        assert changes.new_items[0]["owner_by_default"] is True
+
+    def test_unknown_default_owner_leaves_the_items_unassigned(self, generic_state: ImportStateController) -> None:
+        generic_state.state.mgm_details.default_owner_id = 99
+        self._call_mock(generic_state).side_effect = _api_results([])
+
+        changes = GenericConfigImport(generic_state).import_items([_item("r1", owner=None)])
+
+        assert changes.new_items[0]["owner_id"] is None
+        assert changes.new_items[0]["owner_by_default"] is False
 
     def test_missing_key_config_fails_import(self, generic_state: ImportStateController) -> None:
         self._call_mock(generic_state).side_effect = _api_results([], [])

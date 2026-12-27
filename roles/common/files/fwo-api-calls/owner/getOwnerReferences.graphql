@@ -1,0 +1,9 @@
+# What it takes to name and select an owner, without the rest of ownerDetails.
+query getOwnerReferences {
+  owner_list: owner(order_by: [{ name: asc }, { app_id_external: asc }, { id: asc }]) {
+    id
+    name
+    app_id_external
+    active
+  }
+}

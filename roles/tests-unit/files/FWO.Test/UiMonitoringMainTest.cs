@@ -527,6 +527,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DeleteOwners_KeepsTheDefaultOwnerOfADeviceType()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent();
+            MonitoringMain monitoring = setup.Component;
+            List<(string Message, bool ErrorFlag)> messages = [];
+            SetPrivateProperty(monitoring, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, _, message, errorFlag) =>
+                messages.Add((message, errorFlag))));
+            setup.ApiConn.DeviceTypesByDefaultOwner[3] = ["Skyhigh Web Gateway 12ff"];
+            setup.ApiConn.Owners.Clear();
+            setup.ApiConn.Owners.Add(new FwoOwner { Id = 3, Name = "default_demo" });
+            setup.ApiConn.Owners.Add(new FwoOwner { Id = 4, Name = "other_demo" });
+
+            await InvokePrivateTask(monitoring, "DeleteOwners");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.ApiConn.OwnerDeleteQueryCalls, Is.EqualTo(1));
+                Assert.That(GetPrivateField<int>(monitoring, "deletedSampleOwners"), Is.EqualTo(1));
+                Assert.That(messages, Is.EqualTo(new List<(string, bool)>
+                {
+                    ($"{setup.UserConfig.GetText("E5135")} (default_demo: Skyhigh Web Gateway 12ff)", true)
+                }));
+            });
+        }
+
+        [Test]
         public async Task ApiFailures_ReportErrorsAndKeepCleanupInactive()
         {
             await using MonitoringMainTestSetup setup = RenderComponent();
@@ -677,6 +703,9 @@ namespace FWO.Test
         public int ManagementDeleteQueryCalls { get; private set; }
         public int CredentialDeleteQueryCalls { get; private set; }
         public Dictionary<int, List<string>> LevelsUsingCredential { get; } = [];
+
+        /// <summary>Names of the device types by the ID of their default owner.</summary>
+        public Dictionary<int, List<string>> DeviceTypesByDefaultOwner { get; } = [];
         public int UserDeleteQueryCalls { get; private set; }
         public int TenantDeleteQueryCalls { get; private set; }
         public int OwnerDeleteQueryCalls { get; private set; }
@@ -728,6 +757,14 @@ namespace FWO.Test
             {
                 OwnerQueryCalls++;
                 return Task.FromResult((QueryResponseType)(object)new List<FwoOwner>(Owners));
+            }
+
+            if (query == DeviceSpecificSettingsQueries.getNodesUsingDefaultOwner)
+            {
+                int ownerId = Convert.ToInt32(variables?.GetType().GetProperty("ownerId")?.GetValue(variables) ?? 0);
+                List<DeviceSpecificConfigNodeData> nodes = DeviceTypesByDefaultOwner.GetValueOrDefault(ownerId, [])
+                    .ConvertAll(name => new DeviceSpecificConfigNodeData { DisplayName = name });
+                return Task.FromResult((QueryResponseType)(object)nodes);
             }
 
             if (query == DeviceSpecificSettingsQueries.getNodesUsingCredential)

@@ -43,6 +43,21 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>The default owner is a device specific setting, so the page only points to it, and only while it can be set.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task SettingsRecertificationGen_PointsToTheDefaultOwnerOfGenericDevices(bool isModuleAvailable)
+        {
+            await using BunitContext context = CreateContext(new SettingsRecertificationTestApiConnection(), CreateGlobalConfig());
+            context.Services.GetRequiredService<UserConfig>().AvailableModules =
+                JsonSerializer.Serialize(new List<FWO.Basics.Module> { isModuleAvailable ? FWO.Basics.Module.GenericRecertification : FWO.Basics.Module.Report });
+
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context);
+
+            List<string?> links = [.. wrapper.FindAll("#defaultOwnerHint a").Select(link => link.GetAttribute("href"))];
+            Assert.That(links, isModuleAvailable ? Is.EqualTo(new List<string> { "/settings/devicespecificsettings" }) : Is.Empty);
+        }
+
         [Test]
         public void SettingsRecertificationGen_PrepareRecCheckParams_NormalizesDayOfMonth()
         {

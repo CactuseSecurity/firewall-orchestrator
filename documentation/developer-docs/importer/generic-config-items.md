@@ -56,16 +56,36 @@ The due date of an item is computed when reading, from the latest decision (`Gen
 
 Key configuration columns:
 
-- `owner_match` (`name` or `ext_id`): the `owner` of an item is mapped to an owner by owner name or external app ID
+- `owner_match` (`name` or `ext_id`): the `owner` of an item is mapped to an owner by owner name or external app ID,
+  see *Default owner* for items without a match
 - `has_last_used`: the device type delivers `last_used`; only then its items appear in the unused items report
 - `reportable_fields`: keys (or dot-separated paths) of `attributes` shown as additional report columns, after the core columns
+
+### Default owner
+
+An item without owner cannot be recertified by anyone. If an item has no `owner`, or one that matches no owner, the
+importer assigns the default owner of the device type, if one is set:
+
+- The default owner is the device specific setting `defaultOwner` (owner ID, device type level only), selected in
+  Settings > Device specific settings at the device type (`documentation/developer-docs/device-specific-settings.md`).
+  It applies to all managements of the device type. There is no default per management and no IP-based owner matching.
+- `generic.config_item.owner_by_default` marks these items. Without it, they could not be told apart from items whose
+  tag names the same owner. The owner column of the reports and of the recertification page shows the mark, the JSON
+  export contains `owner_by_default`.
+- The setting takes effect at the next import. A changed owner or mark creates a new version of the item, e.g. when the
+  owner named by the tag is created later. The recertification state of the item is kept.
+- An owner that does not exist or is inactive is not used; the importer logs a warning and leaves the items unassigned.
+- The importer logs a warning with the number of items without tag and of items whose tag matches no owner.
+- An owner that is set as default cannot be deleted in the UI, as the setting references it by value.
+- The responsible types of the default owner need the device type assigned as well (`generic.responsible_type_dev_type`),
+  otherwise its responsibles cannot recertify these items.
 
 ## Import
 
 1. The importer module returns all items of the management (`GenericConfigCommon.get_config_items`).
 2. `model_controllers/generic_config_import.py` maps them to `generic.config_item` and compares with the active items:
    - new item: new row
-   - changed item (config line, name or owner): new version, the old one gets `removed`
+   - changed item (config line, name, owner or `owner_by_default`): new version, the old one gets `removed`
    - vanished item: `removed`
    - order and last-used value only: updated in place
 3. All writes go in one mutation (`generic/updateGenericConfigItems.graphql`). A failed import is rolled back by
@@ -166,7 +186,9 @@ settings > Available Modules). Without it:
 - the generic items section on the recertification page is not shown,
 - the generic report types (61-63) cannot be selected, whatever `availableReportTypes` or a per-role override says,
 - the daily recertification check adds no generic items to its notifications,
-- Settings > Responsibles neither shows nor changes the generic device types of the responsible types.
+- Settings > Responsibles neither shows nor changes the generic device types of the responsible types,
+- Settings > Device specific settings does not show the default owner of the device types, but a stored one stays in
+  effect.
 
 Fresh installations offer the module. The upgrade to 10.6.0 leaves an existing module list unchanged, so the module
 stays off until an admin enables it; a missing or empty list (meaning "all modules") is pinned to the modules 1-6.
@@ -178,7 +200,8 @@ Import and storage of the items, and their GraphQL permissions, do not depend on
 - `recertifier` may only add decisions for items and owners in `x-hasura-recertifiable-owners`, with `user_dn` equal
   to its own DN (`x-hasura-uuid`), and only if one of the owner responsibles in `x-hasura-generic-recert-responsibles`
   belongs to the item's owner and its responsible type allows the item's device type
-  (`config_item.recert_responsibles`). `recert_date` is set by the database; there is no writable due date.
+  (`config_item.recert_responsibles`). The decision must name the item's owner, and an owner recertification it belongs
+  to must be of the same owner. `recert_date` is set by the database; there is no writable due date.
 - An owner recertification needs a responsible of this owner in `x-hasura-generic-recert-responsibles`; its item
   decisions are inserted with it (nested insert), so a rejected decision rejects the whole owner recertification.
 - `x-hasura-generic-recert-responsibles` is derived at login and token refresh: the IDs of the owner responsibles of
@@ -195,6 +218,6 @@ needs them yet. A future endpoint has to follow the REST rules (`fwo-rest-api`: 
 `X-Has-More`, bounded inputs) and must not widen what a caller may see.
 
 The permissions are checked against a running installation by the integration test
-`roles/tests-integration/tasks/test-generic-recert.yml` (decisions per owner, device type and DN, owner
+`roles/tests-integration/tasks/test-generic-recert.yml` (decisions per owner, device type and DN, the default owner, owner
 recertifications in one transaction, read filters per role, the latest decision per item, and the responsibles
 claim at login and token refresh).

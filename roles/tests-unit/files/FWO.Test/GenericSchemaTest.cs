@@ -11,7 +11,7 @@ namespace FWO.Test
     internal class GenericSchemaTest
     {
         private static readonly string kSqlDirectory = Path.Combine("roles", "database", "files", "sql");
-        private static readonly string kUpgradeFile = Path.Combine("roles", "database", "files", "upgrade", "10.5.0.sql");
+        private static readonly string kUpgradeFile = Path.Combine("roles", "database", "files", "upgrade", "10.6.0.sql");
         private static readonly string kCleanupFile = Path.Combine(kSqlDirectory, "maintenance", "fworch-cleanup.sql");
         private static readonly string kTablesFile = Path.Combine(kSqlDirectory, "creation", "fworch-create-tables-generic.sql");
         private static readonly string kIndicesFile = Path.Combine(kSqlDirectory, "creation", "fworch-create-indices.sql");

@@ -1,6 +1,6 @@
 # Firewall Orchestrator Revision History
 
-## 10.5.0 - 08.12.2026
+## 10.6.0 - Unreleased
 - recertification of generic (non-firewall) config items such as proxy rules (#5786)
   - new database schema `generic`: per device type key configuration, versioned config items, item and owner recertification
   - config items have the same core fields for all device types (uid, name, scope, enabled, match, action, description, owner, last use), vendor-specific values in `attributes` and the original object in `raw`
@@ -14,8 +14,6 @@
   - the due date of a generic item is computed from its latest decision (database-set date plus the owner's interval) and not stored; decertified items that are still active stay due until they are removed or recertified; an owner recertification and its item decisions are written in one transaction
   - demo data: Skyhigh Web Gateway mock (Konfigurator REST API) on every importer host and demo management `skyhigh_demo` with sample proxy rules of the demo owners (#5789)
 
-## 10.3.0 - 17.12.2026
-## 10.3.1 - Unreleased
 ## 10.3.4 - Unreleased
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime

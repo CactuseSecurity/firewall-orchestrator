@@ -232,7 +232,8 @@ else
         List<int> selectedDevTypIds = [.. actDevTypes.Select(keyConfig => keyConfig.DevTypId)];
         await new GenericRecertScopeService(apiConnection).SetDevTypes(actType.Id, selectedDevTypIds);
         Log.WriteAudit(Title: "Responsible Types Settings",
-            Text: $"Generic recertification device types of responsible type {actType.Name}: {GenericRecertScopeService.DisplayDevTypes(selectedDevTypIds, genericDevTypes)}");
+            Text: $"Generic recertification device types of responsible type {actType.Name}: {GenericRecertScopeService.DisplayDevTypes(selectedDevTypIds, genericDevTypes)}",
+            UserName: userConfig.User.Name, UserDN: userConfig.User.Dn);
     }
 
     private void EditResponsibleType(OwnerResponsibleType type)

@@ -109,6 +109,46 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// The registry itself must let only a few requests queue for one token. Its place count is
+        /// per token, so another token is not affected, and a place is free again after a release.
+        /// </summary>
+        [Test]
+        [CancelAfter(kTestTimeoutMs)]
+        public async Task TryAcquireAsync_BeyondMaxCallersPerToken_RefusesOnlyThatTokenAtOnce(CancellationToken cancellationToken)
+        {
+            string lockKey = NewLockKey();
+            string otherLockKey = NewLockKey();
+            IDisposable holder = (await RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken))!;
+            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, RefreshTokenLockRegistry.kMaxCallersPerToken - 1)
+                .Select(_ => RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), cancellationToken))];
+            bool allWaitersQueued = waiters.All(waiter => !waiter.IsCompleted);
+
+            Task<IDisposable?> refused = RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), cancellationToken);
+            bool refusedAtOnce = refused.IsCompleted;
+            IDisposable? refusedLease = await refused;
+            IDisposable? otherLease = await RefreshTokenLockRegistry.TryAcquireAsync(otherLockKey, TimeSpan.FromSeconds(1), cancellationToken);
+            otherLease?.Dispose();
+
+            holder.Dispose();
+            int servedWaiters = 0;
+            foreach (Task<IDisposable?> waiter in waiters)
+            {
+                using IDisposable? waiterLease = await waiter;
+                servedWaiters += waiterLease == null ? 0 : 1;
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(allWaitersQueued, Is.True);
+                Assert.That(refusedAtOnce, Is.True);
+                Assert.That(refusedLease, Is.Null);
+                Assert.That(otherLease, Is.Not.Null);
+                Assert.That(servedWaiters, Is.EqualTo(RefreshTokenLockRegistry.kMaxCallersPerToken - 1));
+                Assert.That(RefreshTokenLockRegistry.IsTracked(lockKey), Is.False);
+            });
+        }
+
         private static string NewLockKey()
         {
             // The registry is process-wide, so every test uses its own key.

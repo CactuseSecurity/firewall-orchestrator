@@ -1,7 +1,9 @@
 using NUnit.Framework;
+using System.Diagnostics;
 using System.Net.Http.Json;
 using FWO.Data.Middleware;
 using FWO.Logging;
+using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Services;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
@@ -23,7 +25,10 @@ namespace FWO.Test
         // High enough that the requests genuinely overlap on the single-use token, but not above the
         // number of requests the refresh lock lets wait for one token: further ones are refused with
         // 503 by design and would be miscounted as failures to reach the API.
-        private const int kConcurrentRefreshRequests = KeyedAsyncLock<string>.kDefaultMaxCallersPerKey;
+        private const int kConcurrentRefreshRequests = RefreshTokenLockRegistry.kMaxCallersPerToken;
+        // Far more requests for one token than the refresh lock lets wait.
+        private const int kRefreshBurstRequests = 32;
+        private const string kRefreshInProgressAnswer = "Another refresh with this token is still in progress";
         private const int kConcurrentDistinctRefreshRequests = 8;
         // A burst this size can lose a call to a transport blip, which is a failure to
         // complete rather than a second token being spent. Tolerated, but bounded: without
@@ -273,6 +278,49 @@ namespace FWO.Test
                 Assert.Warn($"{upstreamFailureCount} of {kConcurrentRefreshRequests} concurrent refresh requests " +
                     $"could not reach the API and answered 503. Responses:{Environment.NewLine}{report}");
             }
+        }
+
+        /// <summary>
+        /// A burst of requests with the same token, far above the number the refresh lock lets
+        /// wait, must still rotate the token exactly once and be answered without running into
+        /// the timeout of the lock. The surplus requests are refused with a retryable 503.
+        /// </summary>
+        [Test]
+        [Category("Authentication")]
+        [Category("TokenRefresh")]
+        [CancelAfter(kConcurrentRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WithBurstForSameToken_IsAnsweredWithoutLockTimeout(CancellationToken cancellationToken)
+        {
+            TokenPair initialTokens = await GetValidTokenPair(cancellationToken);
+            RefreshTokenRequest refreshRequest = new() { RefreshToken = initialTokens.RefreshToken };
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            HttpResponseMessage[] responses = await Task.WhenAll(Enumerable
+                .Range(0, kRefreshBurstRequests)
+                .Select(_ => client!.PostAsJsonAsync("/api/AuthenticationToken/Refresh", refreshRequest, cancellationToken)));
+            stopwatch.Stop();
+
+            string[] outcomes = await Task.WhenAll(responses
+                .Select(async response => $"{(int)response.StatusCode} {response.StatusCode}: " +
+                    $"{(await response.Content.ReadAsStringAsync(cancellationToken)).Trim()}"));
+            string report = string.Join(Environment.NewLine, outcomes);
+
+            int successCount = responses.Count(response => response.IsSuccessStatusCode);
+            int unauthorizedCount = responses.Count(response => response.StatusCode == HttpStatusCode.Unauthorized);
+            int unavailableCount = responses.Count(response => response.StatusCode == HttpStatusCode.ServiceUnavailable);
+            int refusedCount = outcomes.Count(outcome => outcome.Contains(kRefreshInProgressAnswer, StringComparison.Ordinal));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(successCount, Is.EqualTo(1),
+                    $"Exactly one request of the burst must succeed. Responses:{Environment.NewLine}{report}");
+                Assert.That(unauthorizedCount + unavailableCount, Is.EqualTo(kRefreshBurstRequests - 1),
+                    $"Every other request must be answered with 401 or 503. Responses:{Environment.NewLine}{report}");
+                Assert.That(unavailableCount - refusedCount, Is.LessThanOrEqualTo(kMaxToleratedUpstreamFailures),
+                    $"At most {kMaxToleratedUpstreamFailures} requests may fail to reach the API. Responses:{Environment.NewLine}{report}");
+                Assert.That(stopwatch.Elapsed, Is.LessThan(AuthenticationTokenController.kRefreshLockTimeout),
+                    $"No request may wait until the refresh lock times out. Responses:{Environment.NewLine}{report}");
+            });
         }
 
         /// <summary>

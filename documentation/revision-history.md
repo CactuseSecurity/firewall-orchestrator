@@ -6,6 +6,7 @@
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
 - CI: the install jobs no longer fail on GitHub runners where port 443 is already in use (actions/runner-images#15496), see documentation/developer-docs/github/test-install-workflow.md
+- middleware: at most 8 requests wait for the refresh of the same token (before: 32); further ones are answered at once with a retryable 503
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

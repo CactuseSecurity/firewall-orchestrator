@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fw_modules.f5bigip15ff.f5_address import format_endpoint, get_folder, split_port
 from fw_modules.f5bigip15ff.f5_cleaner import clean_object, get_changed_settings, has_value
+from utils.generic_items import as_dict
 from utils.vendor_normalization import dict_list
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ def path_list(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
     return [
-        str(cast("dict[str, Any]", entry).get("name", "")) if isinstance(entry, dict) else str(entry)
+        str(as_dict(entry).get("name", "")) if isinstance(entry, dict) else str(entry)
         for entry in cast("list[object]", value)
     ]
 
@@ -92,7 +93,7 @@ def is_published(policy: dict[str, Any]) -> bool:
 def format_member(member: dict[str, Any]) -> str:
     """Write a cleaned pool member as '<address or host name>:<port>', with a note if it gets no new connections."""
     name, port = split_port(str(member.get("name", "")))
-    fqdn = cast("dict[str, Any]", member.get("fqdn") or {})
+    fqdn = as_dict(member.get("fqdn"))
     host = str(fqdn.get("tmName") or member.get("address") or name)
     endpoint = format_endpoint(host, port)
     if member.get("state") == FORCED_OFFLINE:
@@ -168,7 +169,7 @@ class SectionBuilder:
                 for member in sorted(dict_list(cleaned.get("members")), key=entry_path)
                 if str(member.get("ephemeral")).lower() != TRUE_STRING
             ]
-            nodes = [cast("dict[str, Any]", member["node"]) for member in members if "node" in member]
+            nodes = [as_dict(member["node"]) for member in members if "node" in member]
             return {**cleaned, "members": members, "monitors": self.monitors([cleaned, *members, *nodes])}
 
         return self._cached("pool", path, self.native_config.pools, build)

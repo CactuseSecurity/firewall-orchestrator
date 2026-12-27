@@ -6,6 +6,17 @@ namespace FWO.Data
 {
     public class FwoOwner : FwoOwnerBase
     {
+        /// <summary>
+        /// Id of the seeded super-owner. It is the default owner of a new installation, has no rules or networks of its own
+        /// and cannot be deleted, so there is always an owner that can take over the rules without owner.
+        /// </summary>
+        public const int kSuperOwnerId = 0;
+
+        /// <summary>
+        /// Id of an owner that still has to be created in the database, as 0 is the id of the super-owner.
+        /// </summary>
+        public const int kNewOwnerId = -1;
+
         [JsonProperty("id"), JsonPropertyName("id")]
         public int Id { get; set; }
 
@@ -91,10 +102,10 @@ namespace FWO.Data
 
         /// <summary>
         /// Indicates whether this owner still has to be created in the database.
-        /// The default super-owner has Id 0 but already exists, so it is never considered new.
+        /// The super-owner has Id 0 but already exists, so it is never considered new, whether it is the default owner or not.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
-        public bool IsNew => Id <= 0 && !IsDefault;
+        public bool IsNew => Id <= kNewOwnerId;
 
         public FwoOwner()
         { }

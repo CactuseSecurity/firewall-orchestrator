@@ -79,6 +79,8 @@ importer assigns the default owner of the device type, if one is set:
 - An owner that is set as default cannot be deleted in the UI, as the setting references it by value.
 - The responsible types of the default owner need the device type assigned as well (`generic.responsible_type_dev_type`),
   otherwise its responsibles cannot recertify these items.
+- Firewall rules without owner have a default owner of their own, `owner.is_default` (Settings > Further
+  settings > Recertification). It is independent of the default owners of the generic device types.
 
 ## Import
 

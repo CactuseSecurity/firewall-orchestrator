@@ -115,6 +115,7 @@ For a chronological, version-by-version listing (8.0 onwards) see
 | Owner additional_info JSONB field with owner edit UI | 9.0 (9.0.19) |
 | Generalized owner responsibles with configurable responsible types | 9.0.1 |
 | `allow_write_access` on responsible types (controls modelling & recertification) | 9.0.1 |
+| Selectable default owner of firewall rules without owner | 10.6.0 |
 
 ## Reporting
 

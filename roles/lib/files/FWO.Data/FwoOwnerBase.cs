@@ -18,6 +18,9 @@ namespace FWO.Data
         [JsonProperty("owner_responsibles"), JsonPropertyName("owner_responsibles")]
         public List<OwnerResponsible> OwnerResponsibles { get; set; } = [];
 
+        /// <summary>
+        /// The default owner, at most one, takes over the firewall rules without owner in addition to its own rules.
+        /// </summary>
         [JsonProperty("is_default"), JsonPropertyName("is_default")]
         public bool IsDefault { get; set; } = false;
 

@@ -479,12 +479,10 @@
         deletedSampleOwners = 0;
         foreach (var owner in owners.Where(o => o.Name.EndsWith(GlobalConst.k_demo)))
         {
-            // the items without owner would lose their default owner, the database cannot prevent this (reference in the device specific settings)
-            List<string> deviceTypes = await new DeviceSpecificSettingsManager(apiConnection).GetLevelsUsingDefaultOwnerAsync(owner.Id);
-            if (deviceTypes.Count > 0)
+            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).GetBlockingReason(owner);
+            if (blockingReason != null)
             {
-                DisplayMessageInUi(null, userConfig.GetText("delete_owner"),
-                    $"{userConfig.GetText("E5135")} ({owner.Name}: {string.Join(", ", deviceTypes)})", true);
+                DisplayMessageInUi(null, userConfig.GetText("delete_owner"), blockingReason, true);
                 continue;
             }
             if (await DeleteOwner(owner))

@@ -39,6 +39,16 @@
   become_user: postgres
 
 # the probe runs in a single transaction that is always rolled back
+- name: test that any owner can be the default owner of the rules without owner (#5807)
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: "{{ lookup('file', 'database/test-default-rule-owner.sql') }}"
+  register: test_default_rule_owner
+  changed_when: false
+  become: true
+  become_user: postgres
+
+# the probe runs in a single transaction that is always rolled back
 - name: test the authenticated secret encryption and the migration of legacy secrets (#5476)
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
   args:

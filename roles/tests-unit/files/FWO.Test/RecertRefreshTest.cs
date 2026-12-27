@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Recert;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -48,6 +49,20 @@ namespace FWO.Test
                 Assert.That(failed, Is.True);
                 Assert.That(apiConnection.CountQuery(RecertQueries.addRecertEntries), Is.EqualTo(0));
             });
+        }
+
+        /// <summary>Without a usable default owner nobody recertifies the rules without owner, which only the log can tell.</summary>
+        [TestCase(true, true, "")]
+        [TestCase(true, false, "The default owner Default (id=3) of the rules without owner is inactive.")]
+        [TestCase(false, true, "There is no default owner")]
+        public async Task RecalcRecerts_WarnsAboutAMissingOrInactiveDefaultOwner(bool isDefault, bool isActive, string expectedWarning)
+        {
+            RecordingRecertRefreshApiConnection apiConnection = new();
+            apiConnection.Owners.Add(new FwoOwner { Id = 3, Name = "Default", IsDefault = isDefault, Active = isActive });
+
+            string log = await ConsoleOutput.CaptureAsync(() => RecertRefresh.RecalcRecerts(apiConnection));
+
+            Assert.That(log, expectedWarning.Length > 0 ? Does.Contain(expectedWarning) : Does.Not.Contain("default owner"));
         }
 
         [Test]

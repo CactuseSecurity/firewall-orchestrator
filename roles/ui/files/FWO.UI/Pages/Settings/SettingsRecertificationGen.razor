@@ -55,6 +55,18 @@
                     <input id="cbx_comment_required" type="checkbox" role="switch" class="form-check-input" @bind="configData!.CommentRequired" />
                 </div>
             </SettingsRow>
+            @if (selectableOwners.Count > 0)
+            {
+                <SettingsRow LabelKey="recert_default_rule_owner" TooltipKey="H5421a">
+                    <div class="settings-input-md">
+                        <Dropdown ElementType="FwoOwner" ElementToString="OwnerLabel" @bind-SelectedElement="selectedDefaultOwner" Elements="selectableOwners">
+                            <ElementTemplate Context="owner">
+                                @OwnerLabel(owner)
+                            </ElementTemplate>
+                        </Dropdown>
+                    </div>
+                </SettingsRow>
+            }
         }
         else
         {
@@ -225,6 +237,8 @@ else
     private DayOfWeek? selectedDayOfWeek;
     private WfPriority? selectedPriority;
     private WfState? selectedState;
+    private List<FwoOwner> selectableOwners = [];
+    private FwoOwner? selectedDefaultOwner;
     private bool recertCalcInProgress = false;
 
     protected override async Task OnInitializedAsync()
@@ -243,6 +257,39 @@ else
         {
             DisplayMessageInUi(exception, userConfig.GetText("read_config"), userConfig.GetText("E5301"), false);
         }
+        await LoadDefaultOwner();
+    }
+
+    private async Task LoadDefaultOwner()
+    {
+        try
+        {
+            selectableOwners = await new DefaultRuleOwnerHandler(apiConnection, userConfig).LoadSelectableOwners();
+            selectedDefaultOwner = selectableOwners.Find(owner => owner.IsDefault);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("recert_default_rule_owner"), "", true);
+        }
+    }
+
+    private async Task SaveDefaultOwner()
+    {
+        if (selectedDefaultOwner is null || selectedDefaultOwner.IsDefault)
+        {
+            return;
+        }
+        FwoOwner? previousDefault = selectableOwners.Find(owner => owner.IsDefault);
+        await new DefaultRuleOwnerHandler(apiConnection, userConfig).SetDefaultOwner(selectedDefaultOwner, previousDefault);
+        foreach (FwoOwner owner in selectableOwners)
+        {
+            owner.IsDefault = owner == selectedDefaultOwner;
+        }
+    }
+
+    private string OwnerLabel(FwoOwner owner)
+    {
+        return owner.Active ? owner.Display("") : $"{owner.Display("")} ({userConfig.GetText("inactive")})";
     }
 
     private async Task Save()
@@ -255,6 +302,7 @@ else
                 configData.RecDeleteRuleInitState = selectedState?.Id ?? 0;
                 PrepareRecCheckParams();
                 await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
+                await SaveDefaultOwner();
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else

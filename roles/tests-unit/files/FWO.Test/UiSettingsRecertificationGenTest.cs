@@ -43,6 +43,61 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task SettingsRecertificationGen_SelectsAnyActiveOwnerAsDefaultOwnerOfFirewallRules()
+        {
+            List<string> messages = [];
+            SettingsRecertificationTestApiConnection apiConnection = new() { Owners = CreateOwners() };
+            await using BunitContext context = CreateContext(apiConnection, CreateGlobalConfig(), Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            wrapper.WaitForAssertion(() => Assert.That(wrapper.FindComponents<Dropdown<FwoOwner>>(), Has.Count.EqualTo(1)));
+            IRenderedComponent<Dropdown<FwoOwner>> dropdown = wrapper.FindComponent<Dropdown<FwoOwner>>();
+            string? initialSelection = dropdown.Find("input").GetAttribute("value");
+            await wrapper.InvokeAsync(() => dropdown.Find("input").Focus());
+            List<string> expectedOptions = ["Payments (APP-2)", "super-owner (NONE)"];
+            List<string> options = [.. dropdown.FindAll("button.dropdown-item").Select(button => button.TextContent.Trim())];
+
+            await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
+            List<int> changesWithoutSelection = [.. apiConnection.DefaultOwnerChanges];
+            await wrapper.InvokeAsync(() => dropdown.FindAll("button.dropdown-item").Single(button => button.TextContent.Trim() == "Payments (APP-2)").Click());
+            await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
+            await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(initialSelection, Is.EqualTo("super-owner (NONE)"));
+                Assert.That(options, Is.EquivalentTo(expectedOptions));
+                Assert.That(changesWithoutSelection, Is.Empty);
+                Assert.That(apiConnection.DefaultOwnerChanges, Is.EqualTo(new List<int> { 2 }));
+                Assert.That(messages, Has.Count.EqualTo(3).And.All.EndsWith("|False"));
+            });
+        }
+
+        [Test]
+        public async Task SettingsRecertificationGen_ReportsOwnersThatCannotBeLoadedAndKeepsTheOtherSettings()
+        {
+            List<string> messages = [];
+            SettingsRecertificationTestApiConnection apiConnection = new() { Owners = null };
+            await using BunitContext context = CreateContext(apiConnection, CreateGlobalConfig(), Roles.Admin);
+            context.ComponentFactories.AddStub<EditNotifications>();
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderComponent(context, messages);
+            UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+            wrapper.WaitForElement("#recertificationPeriod");
+
+            await wrapper.InvokeAsync(() => wrapper.Find("#recertificationPeriod").Change("400"));
+            await wrapper.InvokeAsync(() => FindButton(wrapper, userConfig.GetText("save")).Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages[0], Is.EqualTo($"{userConfig.GetText("recert_default_rule_owner")}||True"));
+                Assert.That(wrapper.FindComponents<Dropdown<FwoOwner>>(), Is.Empty);
+                Assert.That(GetConfigValue(apiConnection.LastUpsertConfigItems, "recertificationPeriod"), Is.EqualTo("400"));
+                Assert.That(apiConnection.DefaultOwnerChanges, Is.Empty);
+            });
+        }
+
         /// <summary>The default owner is a device specific setting, so the page only points to it, and only while it can be set.</summary>
         [TestCase(true)]
         [TestCase(false)]
@@ -269,6 +324,16 @@ namespace FWO.Test
             });
         }
 
+        private static List<FwoOwner> CreateOwners()
+        {
+            return
+            [
+                new() { Id = 3, Name = "Closed", ExtAppId = "APP-3", Active = false },
+                new() { Id = 2, Name = "Payments", ExtAppId = "APP-2" },
+                new() { Id = FwoOwner.kSuperOwnerId, Name = "super-owner", ExtAppId = "NONE", IsDefault = true }
+            ];
+        }
+
         private static List<string> OpenAllDropdowns(IRenderedComponent<CascadingAuthenticationState> wrapper)
         {
             List<string> openedMarkups = [];
@@ -400,6 +465,9 @@ namespace FWO.Test
         {
             public List<ConfigItem> LastUpsertConfigItems { get; private set; } = [];
             public List<WfState> States { get; set; } = [];
+            /// <summary>Owners offered as default owner; null lets the query fail.</summary>
+            public List<FwoOwner>? Owners { get; set; } = [];
+            public List<int> DefaultOwnerChanges { get; } = [];
             /// <summary>
             /// Holds back the owner query of a recertification refresh, which then fails.
             /// </summary>
@@ -415,6 +483,17 @@ namespace FWO.Test
                 if (query == OwnerQueries.getOwners)
                 {
                     return FailAfterOwnersGate<QueryResponseType>();
+                }
+
+                if (query == OwnerQueries.getOwnerReferences && Owners != null)
+                {
+                    return Task.FromResult((QueryResponseType)(object)Owners);
+                }
+
+                if (query == OwnerQueries.setDefaultOwner)
+                {
+                    DefaultOwnerChanges.Add((int)variables!.GetType().GetProperty("id")!.GetValue(variables)!);
+                    return Task.FromResult((QueryResponseType)(object)new List<ReturnId> { new() { AffectedRows = 1 }, new() { AffectedRows = 1 } });
                 }
 
                 if (query == ConfigQueries.upsertConfigItems)

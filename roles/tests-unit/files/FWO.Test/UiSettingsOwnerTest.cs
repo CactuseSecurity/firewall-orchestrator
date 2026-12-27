@@ -442,7 +442,7 @@ namespace FWO.Test
                 Assert.That(FindButtons(page, userConfig.GetText("remove_sample_data")), Has.Count.EqualTo(1));
                 Assert.That(FindButtons(page, userConfig.GetText("details")), Has.Count.EqualTo(3));
                 Assert.That(FindButtons(page, userConfig.GetText("edit")), Has.Count.EqualTo(3));
-                // the default owner cannot be deleted
+                // the super-owner cannot be deleted
                 Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2));
                 Assert.That(FindButtons(page, userConfig.GetText("delete")).All(button => !button.HasAttribute("disabled")), Is.True);
                 Assert.That(GetPrivateField<List<Tenant>>(page.Instance, "Tenants").Single().Name, Is.EqualTo("Shared Services"));
@@ -548,7 +548,7 @@ namespace FWO.Test
             {
                 Assert.That(editor.Instance.Parameters.Get(x => x.Display), Is.True);
                 Assert.That(editor.Instance.Parameters.Get(x => x.Readonly), Is.False);
-                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).Id, Is.EqualTo(0));
+                Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).IsNew, Is.True);
                 Assert.That(editor.Instance.Parameters.Get(x => x.ActOwner).OwnerResponsibles, Is.Not.Null);
             });
             await page.InvokeAsync(() => editor.Instance.Parameters.Get(x => x.OnCancel).InvokeAsync());
@@ -650,6 +650,29 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>An ordinary owner can be the default owner of the firewall rules; the super-owner stays protected as fallback.</summary>
+        [Test]
+        public async Task DeleteOwner_KeepsTheDefaultOwnerOfFirewallRules()
+        {
+            SettingsOwnerTestApiConn apiConn = CreateApiConn();
+            await using BunitContext context = CreatePageContext(apiConn, new TenantMiddlewareHandler(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
+            IRenderedComponent<SettingsOwner> page = RenderPage(context);
+            page.WaitForAssertion(() => Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2)));
+            // selected in the recertification settings after the page was loaded
+            apiConn.Owners.ForEach(owner => owner.IsDefault = owner.Name == "Payments");
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete"))[0].Click());
+
+            await page.InvokeAsync(() => FindButtons(page, userConfig.GetText("delete")).Last().Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.DeletedOwnerIds, Is.Empty);
+                Assert.That(FindButtons(page, userConfig.GetText("delete")), Has.Count.EqualTo(2));
+                Assert.That(messages, Has.Some.Matches<(Exception? Exception, string Title, string Message, bool Error)>(message => message.Error
+                    && message.Message == $"{userConfig.GetText("E5136")} (Payments)"));
+            });
+        }
+
         [Test]
         public async Task RemoveSampleData_KeepsOfferingTheCleanupForAProtectedOwner()
         {
@@ -687,7 +710,7 @@ namespace FWO.Test
             {
                 Assert.That(apiConn.DeletedOwnerIds, Is.EqualTo(new List<int> { 3 }));
                 Assert.That(GetPrivateField<bool>(page.Instance, "CleanupMode"), Is.False);
-                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners").Select(owner => owner.Id).ToList(), Is.EqualTo(new List<int> { 1, 2 }));
+                Assert.That(GetPrivateField<List<FwoOwner>>(page.Instance, "Owners").Select(owner => owner.Id).ToList(), Is.EqualTo(new List<int> { FwoOwner.kSuperOwnerId, 2 }));
             });
         }
 
@@ -709,13 +732,13 @@ namespace FWO.Test
 
         private static SettingsOwnerTestApiConn CreateApiConn()
         {
-            FwoOwner defaultOwner = new() { Id = 1, Name = "Default", IsDefault = true };
+            FwoOwner superOwner = new() { Id = FwoOwner.kSuperOwnerId, Name = "Default", IsDefault = true };
             FwoOwner payments = new() { Id = 2, Name = "Payments", OwnerLifeCycleStateId = 5, TenantId = 7, ExtAppId = "APP-2" };
             payments.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kUserDn);
             FwoOwner sample = new() { Id = 3, Name = $"Sample{GlobalConst.k_demo}" };
             return new SettingsOwnerTestApiConn
             {
-                Owners = [defaultOwner, payments, sample],
+                Owners = [superOwner, payments, sample],
                 LifeCycleStates = [new OwnerLifeCycleState { Id = 5, Name = "Production", ActiveState = true }],
                 ResponsibleTypes =
                 [
@@ -792,7 +815,7 @@ namespace FWO.Test
 
             private QueryResponseType Answer<QueryResponseType>(string query, object? variables)
             {
-                if (query == OwnerQueries.getOwners)
+                if (query == OwnerQueries.getOwners || query == OwnerQueries.getOwnerReferences)
                 {
                     return (QueryResponseType)(object)Owners.Select(owner => new FwoOwner(owner)).ToList();
                 }

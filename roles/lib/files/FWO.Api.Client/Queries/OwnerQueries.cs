@@ -13,6 +13,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getOwnersFiltered;
         public static readonly string getApplicationIdentifiers;
         public static readonly string getOwnerReferences;
+        public static readonly string setDefaultOwner;
         public static readonly string getOwnersWithNetworks;
         public static readonly string getOwnersForRuleOwnerCustomField;
         public static readonly string getOwnersForRuleOwnerIpBased;
@@ -79,6 +80,7 @@ namespace FWO.Api.Client.Queries
                 getOwnersFiltered = ownerDetailsWithLifecycleStateFragment + GetQueryText("owner/getOwnersFiltered.graphql");
                 getApplicationIdentifiers = GetQueryText("owner/getApplicationIdentifiers.graphql");
                 getOwnerReferences = GetQueryText("owner/getOwnerReferences.graphql");
+                setDefaultOwner = GetQueryText("owner/setDefaultOwner.graphql");
                 getOwnersWithNetworks = ownerDetailsFragment + GetQueryText("owner/getOwnersWithNetworks.graphql");
                 getOwnersForRuleOwnerCustomField = GetQueryText("owner/getOwnersForRuleOwnerCustomField.graphql");
                 getOwnersForRuleOwnerIpBased = GetQueryText("owner/getOwnersForRuleOwnerIpBased.graphql");

@@ -55,7 +55,7 @@
                         @if (userConfig.AllowManualOwnerAdmin)
                         {
                             <button type="button" class="btn btn-sm btn-warning" @onclick="async () => await EditOwner(context)">@(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))</button>
-                            @if (!context.IsDefault)
+                            @if (context.Id != FwoOwner.kSuperOwnerId)
                             {
                                 <ExecutionModeAuthorizeView Roles="@Roles.Admin" Context="ctx">
                                     <Authorized Context="authState">
@@ -176,7 +176,7 @@ else
 
     private async Task AddOwner()
     {
-        await EditOwner(new FwoOwner());
+        await EditOwner(new FwoOwner { Id = FwoOwner.kNewOwnerId });
     }
 
     private async Task DisplayOwner(FwoOwner owner)
@@ -219,13 +219,11 @@ else
     {
         try
         {
-            // the items without owner would lose their default owner, the database cannot prevent this (reference in the device specific settings)
-            List<string> deviceTypes = await new DeviceSpecificSettingsManager(apiConnection).GetLevelsUsingDefaultOwnerAsync(ActOwner.Id);
-            if (deviceTypes.Count > 0)
+            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).GetBlockingReason(ActOwner);
+            if (blockingReason != null)
             {
                 DeleteOwnerMode = false;
-                DisplayMessageInUi(null, userConfig.GetText("delete_owner"),
-                    $"{userConfig.GetText("E5135")} ({ActOwner.Name}: {string.Join(", ", deviceTypes)})", true);
+                DisplayMessageInUi(null, userConfig.GetText("delete_owner"), blockingReason, true);
                 return;
             }
             await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.deleteOwner, new { id = ActOwner.Id });

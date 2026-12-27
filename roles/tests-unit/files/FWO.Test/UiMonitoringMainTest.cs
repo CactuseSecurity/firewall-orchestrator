@@ -527,7 +527,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DeleteOwners_KeepsTheDefaultOwnerOfADeviceType()
+        public async Task DeleteOwners_KeepsTheDefaultOwners()
         {
             await using MonitoringMainTestSetup setup = RenderComponent();
             MonitoringMain monitoring = setup.Component;
@@ -538,6 +538,7 @@ namespace FWO.Test
             setup.ApiConn.Owners.Clear();
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 3, Name = "default_demo" });
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 4, Name = "other_demo" });
+            setup.ApiConn.Owners.Add(new FwoOwner { Id = 5, Name = "rules_demo", IsDefault = true });
 
             await InvokePrivateTask(monitoring, "DeleteOwners");
 
@@ -547,7 +548,8 @@ namespace FWO.Test
                 Assert.That(GetPrivateField<int>(monitoring, "deletedSampleOwners"), Is.EqualTo(1));
                 Assert.That(messages, Is.EqualTo(new List<(string, bool)>
                 {
-                    ($"{setup.UserConfig.GetText("E5135")} (default_demo: Skyhigh Web Gateway 12ff)", true)
+                    ($"{setup.UserConfig.GetText("E5135")} (default_demo: Skyhigh Web Gateway 12ff)", true),
+                    ($"{setup.UserConfig.GetText("E5136")} (rules_demo)", true)
                 }));
             });
         }
@@ -756,6 +758,11 @@ namespace FWO.Test
             if (typeof(QueryResponseType) == typeof(List<FwoOwner>) && query == OwnerQueries.getOwners)
             {
                 OwnerQueryCalls++;
+                return Task.FromResult((QueryResponseType)(object)new List<FwoOwner>(Owners));
+            }
+
+            if (query == OwnerQueries.getOwnerReferences)
+            {
                 return Task.FromResult((QueryResponseType)(object)new List<FwoOwner>(Owners));
             }
 

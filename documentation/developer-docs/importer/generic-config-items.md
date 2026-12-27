@@ -76,7 +76,8 @@ importer assigns the default owner of the device type, if one is set:
   owner named by the tag is created later. The recertification state of the item is kept.
 - An owner that does not exist or is inactive is not used; the importer logs a warning and leaves the items unassigned.
 - The importer logs a warning with the number of items without tag and of items whose tag matches no owner.
-- An owner that is set as default cannot be deleted in the UI, as the setting references it by value.
+- An owner that is set as default cannot be deleted in the UI while the device type has managements, as the setting
+  references it by value. Without managements, deleting the owner also removes the setting.
 - The responsible types of the default owner need the device type assigned as well (`generic.responsible_type_dev_type`),
   otherwise its responsibles cannot recertify these items.
 - Firewall rules without owner have a default owner of their own, `owner.is_default` (Settings > Further

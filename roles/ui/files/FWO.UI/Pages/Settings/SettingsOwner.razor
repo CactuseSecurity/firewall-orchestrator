@@ -219,7 +219,7 @@ else
     {
         try
         {
-            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).GetBlockingReason(ActOwner);
+            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).PrepareDeletion(ActOwner);
             if (blockingReason != null)
             {
                 DeleteOwnerMode = false;

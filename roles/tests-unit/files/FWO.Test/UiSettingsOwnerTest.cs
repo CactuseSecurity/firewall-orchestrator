@@ -831,7 +831,11 @@ namespace FWO.Test
                 {
                     int ownerId = (int)variables!.GetType().GetProperty("ownerId")!.GetValue(variables)!;
                     return (QueryResponseType)(object)DeviceTypesByDefaultOwner.GetValueOrDefault(ownerId, [])
-                        .ConvertAll(name => new DeviceSpecificConfigNodeData { DisplayName = name });
+                        .ConvertAll(name => new DeviceSpecificConfigNodeData { ObjectKey = "1001", DisplayName = name });
+                }
+                if (query == DeviceQueries.getAllManagementNames)
+                {
+                    return (QueryResponseType)(object)new List<Management> { new() { Id = 1, DeviceType = new DeviceType { Id = 1001 } } };
                 }
                 if (query == OwnerQueries.deleteOwner)
                 {

@@ -370,15 +370,29 @@ public sealed class DeviceSpecificSettingsManager
     }
 
     /// <summary>
-    /// Names of the device types whose default owner is the given owner. The database cannot prevent deleting such an
-    /// owner, as the settings reference it by value.
+    /// The nodes of the device types whose default owner is the given owner; their object key is the ID of the device
+    /// type. The database cannot prevent deleting such an owner, as the settings reference it by value.
     /// </summary>
     /// <param name="ownerId">The owner.</param>
-    public async Task<List<string>> GetLevelsUsingDefaultOwnerAsync(int ownerId)
+    public Task<List<DeviceSpecificConfigNodeData>> GetNodesUsingDefaultOwnerAsync(int ownerId)
     {
-        List<DeviceSpecificConfigNodeData> nodes = await apiConnection.SendQueryAsync<List<DeviceSpecificConfigNodeData>>(
+        return apiConnection.SendQueryAsync<List<DeviceSpecificConfigNodeData>>(
             DeviceSpecificSettingsQueries.getNodesUsingDefaultOwner, new { ownerId });
-        return [.. nodes.Select(node => node.DisplayName)];
+    }
+
+    /// <summary>
+    /// Removes the default owner from the node of a device type.
+    /// </summary>
+    /// <param name="nodeId">The node, see <see cref="GetNodesUsingDefaultOwnerAsync"/>.</param>
+    public async Task ClearDefaultOwnerAsync(long nodeId)
+    {
+        await apiConnection.SendQueryAsync<ReturnId>(
+            DeviceSpecificSettingsQueries.deleteOverrides,
+            new
+            {
+                nodeId,
+                configKeys = new List<string> { DeviceSpecificSettingKeys.DefaultOwner.DatabaseKey }
+            });
     }
 
     /// <summary>

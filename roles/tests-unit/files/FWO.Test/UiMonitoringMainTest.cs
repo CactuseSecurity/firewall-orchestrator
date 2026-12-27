@@ -535,6 +535,7 @@ namespace FWO.Test
             SetPrivateProperty(monitoring, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, _, message, errorFlag) =>
                 messages.Add((message, errorFlag))));
             setup.ApiConn.DeviceTypesByDefaultOwner[3] = ["Skyhigh Web Gateway 12ff"];
+            setup.ApiConn.Managements.Add(new Management { Id = 2, Name = "proxy", DeviceType = new DeviceType { Id = MonitoringMainTestApiConn.kProxyTypeId } });
             setup.ApiConn.Owners.Clear();
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 3, Name = "default_demo" });
             setup.ApiConn.Owners.Add(new FwoOwner { Id = 4, Name = "other_demo" });
@@ -551,6 +552,29 @@ namespace FWO.Test
                     ($"{setup.UserConfig.GetText("E5135")} (default_demo: Skyhigh Web Gateway 12ff)", true),
                     ($"{setup.UserConfig.GetText("E5136")} (rules_demo)", true)
                 }));
+            });
+        }
+
+        /// <summary>The demo data makes a demo owner the default owner of a device type that only demo managements use.</summary>
+        [Test]
+        public async Task RemoveSampleData_DeletesTheDefaultOwnerOfTheDemoManagements()
+        {
+            await using MonitoringMainTestSetup setup = RenderComponent();
+            setup.UserConfig.User.Roles.Add(Roles.Admin);
+            MonitoringMain monitoring = setup.Component;
+            setup.ApiConn.Managements.Clear();
+            setup.ApiConn.Managements.Add(new Management { Id = 1, Name = "proxy_demo", DeviceType = new DeviceType { Id = MonitoringMainTestApiConn.kProxyTypeId } });
+            setup.ApiConn.Owners.Clear();
+            setup.ApiConn.Owners.Add(new FwoOwner { Id = 3, Name = "default_demo" });
+            setup.ApiConn.DeviceTypesByDefaultOwner[3] = ["Skyhigh Web Gateway 12ff"];
+
+            await InvokePrivateTask(monitoring, "DeleteManagements");
+            await InvokePrivateTask(monitoring, "DeleteOwners");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(setup.ApiConn.ClearDefaultOwnerCalls, Is.EqualTo(1));
+                Assert.That(GetPrivateField<int>(monitoring, "deletedSampleOwners"), Is.EqualTo(1));
             });
         }
 
@@ -693,6 +717,9 @@ namespace FWO.Test
 
     internal sealed class MonitoringMainTestApiConn : SimulatedApiConnection
     {
+        /// <summary>Skyhigh Web Gateway, a device type whose items can have a default owner.</summary>
+        public const int kProxyTypeId = 1001;
+
         public List<long> AcknowledgedAlertIds { get; } = [];
         public int AcknowledgeAllCalls { get; private set; }
         public int AckAllAffectedRows { get; set; } = 1;
@@ -711,6 +738,7 @@ namespace FWO.Test
         public int UserDeleteQueryCalls { get; private set; }
         public int TenantDeleteQueryCalls { get; private set; }
         public int OwnerDeleteQueryCalls { get; private set; }
+        public int ClearDefaultOwnerCalls { get; private set; }
         public List<Management> Managements { get; } = [new Management { Id = 1, Name = "mgm_demo" }];
         public List<Credential> Credentials { get; } = [new Credential { Id = 2, Name = "cred_demo" }];
         public List<UiUser> Users { get; } = [new UiUser { DbId = 3, Name = "user_demo", LdapConnection = new UiLdapConnection { Id = 13 } }];
@@ -770,7 +798,7 @@ namespace FWO.Test
             {
                 int ownerId = Convert.ToInt32(variables?.GetType().GetProperty("ownerId")?.GetValue(variables) ?? 0);
                 List<DeviceSpecificConfigNodeData> nodes = DeviceTypesByDefaultOwner.GetValueOrDefault(ownerId, [])
-                    .ConvertAll(name => new DeviceSpecificConfigNodeData { DisplayName = name });
+                    .ConvertAll(name => new DeviceSpecificConfigNodeData { ObjectKey = kProxyTypeId.ToString(), DisplayName = name });
                 return Task.FromResult((QueryResponseType)(object)nodes);
             }
 
@@ -807,6 +835,7 @@ namespace FWO.Test
                 {
                     ManagementDeleteQueryCalls++;
                     int id = Convert.ToInt32(variables?.GetType().GetProperty("id")?.GetValue(variables) ?? 0);
+                    Managements.RemoveAll(management => management.Id == id);
                     return Task.FromResult((QueryResponseType)(object)new ReturnId { DeletedId = id });
                 }
 
@@ -815,6 +844,12 @@ namespace FWO.Test
                     CredentialDeleteQueryCalls++;
                     int id = Convert.ToInt32(variables?.GetType().GetProperty("id")?.GetValue(variables) ?? 0);
                     return Task.FromResult((QueryResponseType)(object)new ReturnId { DeletedId = id });
+                }
+
+                if (query == DeviceSpecificSettingsQueries.deleteOverrides)
+                {
+                    ClearDefaultOwnerCalls++;
+                    return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 1 });
                 }
 
                 if (query == OwnerQueries.deleteOwner)

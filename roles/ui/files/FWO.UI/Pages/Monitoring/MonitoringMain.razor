@@ -479,7 +479,7 @@
         deletedSampleOwners = 0;
         foreach (var owner in owners.Where(o => o.Name.EndsWith(GlobalConst.k_demo)))
         {
-            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).GetBlockingReason(owner);
+            string? blockingReason = await new OwnerDeletionGuard(apiConnection, userConfig).PrepareDeletion(owner);
             if (blockingReason != null)
             {
                 DisplayMessageInUi(null, userConfig.GetText("delete_owner"), blockingReason, true);

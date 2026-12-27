@@ -173,8 +173,9 @@ error naming this setting.
 (`documentation/developer-docs/importer/generic-config-items.md`, *Default owner*). The settings page offers it only for
 generic device types (IDs above 1000) and only while the module `GenericRecertification` is available. It selects active
 owners; a stored owner that was deactivated later stays visible, but the importer does not use it. There is no foreign key:
-the pages that delete owners refuse to delete a default owner
-(`DeviceSpecificSettingsManager.GetLevelsUsingDefaultOwnerAsync`). Owner IDs differ between installations, so export
+the pages that delete owners refuse to delete the default owner of a device type that has managements. The settings page
+does not show device types without managements, so their setting is removed together with the owner
+(`OwnerDeletionGuard.PrepareDeletion`). Owner IDs differ between installations, so export
 packages and snapshots hold the external app ID of the owner, or its name if it has none; an import refuses a value that
 fits no owner or more than one.
 

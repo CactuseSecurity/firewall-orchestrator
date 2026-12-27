@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Services.DeviceSpecificSettings;
@@ -117,13 +118,30 @@ internal class DeviceSpecificSettingsDefaultOwnerTest
         api.SetValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner, (int?)kOwnerWithAppId.Id);
         DeviceSpecificSettingsManager manager = new(api);
 
-        List<string> levelsOfDefaultOwner = await manager.GetLevelsUsingDefaultOwnerAsync(kOwnerWithAppId.Id);
-        List<string> levelsOfOtherOwner = await manager.GetLevelsUsingDefaultOwnerAsync(kOwnerWithoutAppId.Id);
+        List<DeviceSpecificConfigNodeData> nodesOfDefaultOwner = await manager.GetNodesUsingDefaultOwnerAsync(kOwnerWithAppId.Id);
+        List<DeviceSpecificConfigNodeData> nodesOfOtherOwner = await manager.GetNodesUsingDefaultOwnerAsync(kOwnerWithoutAppId.Id);
 
         Assert.Multiple(() =>
         {
-            Assert.That(levelsOfDefaultOwner, Is.EqualTo(new List<string> { $"{kProxyName} {kProxyVersion}" }));
-            Assert.That(levelsOfOtherOwner, Is.Empty);
+            Assert.That(nodesOfDefaultOwner.Select(node => (node.Id, node.ObjectKey)),
+                Is.EqualTo(new List<(long, string)> { (kProxyNodeId, kProxyTypeId.ToString()) }));
+            Assert.That(nodesOfOtherOwner, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ClearDefaultOwner_KeepsTheOtherSettingsOfTheDeviceType()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateInstallation(kProxyTypeId, kOwnerWithAppId);
+        api.SetValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner, (int?)kOwnerWithAppId.Id);
+        api.SetValue(kProxyNodeId, DeviceSpecificSettingKeys.Templates, "template");
+
+        await new DeviceSpecificSettingsManager(api).ClearDefaultOwnerAsync(kProxyNodeId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(api.ReadValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner), Is.Null);
+            Assert.That(api.ReadValue(kProxyNodeId, DeviceSpecificSettingKeys.Templates)?.Value<string>(), Is.EqualTo("template"));
         });
     }
 

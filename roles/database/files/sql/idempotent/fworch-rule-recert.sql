@@ -15,12 +15,12 @@
 -- "view_rule_with_owner"
 CREATE OR REPLACE FUNCTION recert_owner_responsible_for_rule (i_owner_id INTEGER, i_rule_id BIGINT) RETURNS BOOLEAN AS $$
 DECLARE
-	b_default_owner BOOLEAN := EXISTS (SELECT 1 FROM owner WHERE id=i_owner_id AND is_default);
+	b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
 BEGIN
-	RETURN EXISTS (
-		SELECT 1 FROM view_rule_with_owner
+	PERFORM rule_id FROM view_rule_with_owner
 		WHERE rule_id=i_rule_id AND (owner_id=i_owner_id OR (b_default_owner AND owner_id IS NULL))
-	);
+		LIMIT 1;
+	RETURN FOUND;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -31,7 +31,7 @@ CREATE OR REPLACE FUNCTION recert_refresh_one_owner_one_mgm
 DECLARE
 	r_rule   RECORD;
 	i_recert_entry_id BIGINT;
-	b_default_owner BOOLEAN := EXISTS (SELECT 1 FROM owner WHERE id=i_owner_id AND is_default);
+	b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
 	installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
 	t_rule_created date;
 	t_current_next_recert_date date;
@@ -156,7 +156,7 @@ CREATE OR REPLACE FUNCTION recert_get_one_owner_one_mgm(
 RETURNS SETOF recertification AS
 $$
 DECLARE
-    b_default_owner BOOLEAN := EXISTS (SELECT 1 FROM owner WHERE id=i_owner_id AND is_default);
+    b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
     i_recert_interval INTEGER;
     installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
 BEGIN

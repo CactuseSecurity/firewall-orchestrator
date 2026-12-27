@@ -4,7 +4,8 @@
 <ManagementEditor @bind-Display="Editor.DisplayManagementEditor" SelectedManagement="@Editor.SelectedManagement"
     Managements="@Editor.Managements" Saved="Editor.SaveManagement" />
 <DeviceEditor @bind-Display="Editor.DisplayDeviceEditor" SelectedDevice="@Editor.SelectedDevice"
-    Devices="@Editor.AvailableDevices()" Saved="Editor.SaveDevice" />
+    Devices="@Editor.AvailableDevices()" Saved="Editor.SaveDevice" Multiselect="@Editor.MultipleDevices"
+    SelectedDevices="@Editor.SelectedDevices" SavedDevices="Editor.SaveDevices" />
 <TextEditor @bind-Display="Editor.DisplayFreeTextEditor" Text="@Editor.FreeText" TextKey="free_text"
     Multiline="true" Saved="Editor.SaveFreeText" />
 <TextEditor @bind-Display="Editor.DisplayNameEditor" Text="@Editor.Name" TextKey="name"

@@ -1,12 +1,16 @@
+using System.Collections.Frozen;
 using System.Reflection;
 using System.Text.Json;
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
-using FWO.Services.PathAnalysis;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -109,8 +113,48 @@ internal class PathAnalysisControllerTest
     }
 
     /// <summary>
+    /// Verifies the configured algorithm is read on every call: after an administrator switches from forEachDevice,
+    /// which analyses no path, to networkZoneTree, the next call analyses the path without a restart.
+    /// </summary>
+    [Test]
+    public async Task ResolvePathDevices_FollowsAnAlgorithmChangedAfterTheServiceStarted()
+    {
+        PathAnalysisEndpointApiConnection apiConnection = new(PathAnalysisTestData.CreateApiConnection(),
+            CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmForEachDevice));
+        PathAnalysisController controller = CreateController(apiConnection);
+
+        ActionResult<ResolvePathDevicesResponse> before = await controller.ResolvePathDevices(Deserialize(Request()));
+        apiConnection.StoredConfigItems = StoredConfigRows.Of(CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree));
+        ActionResult<ResolvePathDevicesResponse> after = await controller.ResolvePathDevices(Deserialize(Request()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(before.Result, Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(after.Result, Is.InstanceOf<OkObjectResult>());
+            ResolvePathDevicesResponse response = (ResolvePathDevicesResponse)((OkObjectResult)after.Result!).Value!;
+            Assert.That(response.Algorithm, Is.EqualTo(PathAnalysisAlgorithmNames.kNetworkZoneTree));
+            Assert.That(response.Devices.Select(device => device.Name), Is.EquivalentTo(kAllPathDeviceNames));
+        });
+    }
+
+    /// <summary>Verifies settings that cannot be read are a server failure, not a validation error.</summary>
+    [Test]
+    public async Task ResolvePathDevices_WithUnreadableSettings_ReturnsServerError()
+    {
+        PathAnalysisEndpointApiConnection apiConnection = new(PathAnalysisTestData.CreateApiConnection(),
+            CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree))
+        {
+            FailConfigRead = true
+        };
+
+        ActionResult<ResolvePathDevicesResponse> result = await CreateController(apiConnection).ResolvePathDevices(Deserialize(Request()));
+
+        Assert.That(((ObjectResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+    }
+
+    /// <summary>
     /// Verifies a valid request returns the devices on the path together with the algorithm and the matrix the
-    /// defaults resolved to.
+    /// defaults resolved to. The config loaded at the start holds neither, so both come from the settings stored now.
     /// </summary>
     [Test]
     public async Task ResolvePathDevices_WithDefaults_ReturnsDevicesAlgorithmAndDesignatedMatrix()
@@ -220,8 +264,7 @@ internal class PathAnalysisControllerTest
         Device core = IgnoreInWorkflowsTestData.AddGateway(settings, management, PathAnalysisTestData.kCoreDeviceId, PathAnalysisTestData.kCoreName);
         IgnoreInWorkflowsTestData.SetIgnored(settings, core, true);
 
-        ResolvePathDevicesResponse response = await CreateService(PathAnalysisTestData.CreateApiConnection(), settings)
-            .ResolvePathDevicesAsync(Deserialize(Request()));
+        ResolvePathDevicesResponse response = await ResolveWithServiceAsync(Deserialize(Request()), settings);
 
         Assert.That(response.Devices.Select(device => device.Name),
             Is.EquivalentTo((List<string>)[PathAnalysisTestData.kAccessAName, PathAnalysisTestData.kAccessBName]));
@@ -287,7 +330,7 @@ internal class PathAnalysisControllerTest
     {
         ResolvePathDevicesRequest request = Deserialize("""{"sources":[null],"destinations":[{"ipNetwork":"10.2.0.0/24"}]}""");
 
-        Assert.That(async () => await CreateService(PathAnalysisTestData.CreateApiConnection()).ResolvePathDevicesAsync(request),
+        Assert.That(async () => await ResolveWithServiceAsync(request),
             Throws.InstanceOf<InvalidOperationException>());
     }
 
@@ -297,7 +340,7 @@ internal class PathAnalysisControllerTest
     {
         ResolvePathDevicesRequest request = Deserialize("""{"sources":[{"ipRange":["10.1.0.1"]}],"destinations":[{"ipNetwork":"10.2.0.0/24"}]}""");
 
-        Assert.That(async () => await CreateService(PathAnalysisTestData.CreateApiConnection()).ResolvePathDevicesAsync(request),
+        Assert.That(async () => await ResolveWithServiceAsync(request),
             Throws.InstanceOf<InvalidOperationException>().With.Message.Contains("requires exactly two entries in 'ipRange'"));
     }
 
@@ -308,20 +351,28 @@ internal class PathAnalysisControllerTest
         return (ResolvePathDevicesResponse)((OkObjectResult)result.Result!).Value!;
     }
 
-    private static PathAnalysisController CreateController(PathAnalysisMatrixApiConnection apiConnection,
+    private static PathAnalysisController CreateController(PathAnalysisMatrixApiConnection matrixConnection,
         long configuredAlgorithmId = GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree)
     {
-        SimulatedGlobalConfig globalConfig = CreateGlobalConfig(configuredAlgorithmId);
-        return new PathAnalysisController(new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig),
-            new InMemoryDeviceSpecificSettingsApiConnection()), globalConfig);
+        return CreateController(new PathAnalysisEndpointApiConnection(matrixConnection, CreateGlobalConfig(configuredAlgorithmId)));
     }
 
-    private static PathAnalysisService CreateService(PathAnalysisMatrixApiConnection apiConnection,
+    /// <summary>
+    /// Creates the controller as the middleware does, with the config loaded at its start, which here holds only
+    /// defaults (no algorithm, no designated matrix): every configured value comes from the rows stored now.
+    /// </summary>
+    private static PathAnalysisController CreateController(PathAnalysisEndpointApiConnection apiConnection)
+    {
+        return new PathAnalysisController(new PathAnalysisService(apiConnection, new SimulatedGlobalConfig()));
+    }
+
+    /// <summary>Runs the service directly, bypassing the validation of the controller.</summary>
+    private static Task<ResolvePathDevicesResponse> ResolveWithServiceAsync(ResolvePathDevicesRequest request,
         InMemoryDeviceSpecificSettingsApiConnection? settingsConnection = null)
     {
-        SimulatedGlobalConfig globalConfig = CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree);
-        return new PathAnalysisService(new PathAnalyzerFactory(apiConnection, globalConfig),
-            settingsConnection ?? new InMemoryDeviceSpecificSettingsApiConnection());
+        SimulatedGlobalConfig currentConfig = CreateGlobalConfig(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree);
+        PathAnalysisEndpointApiConnection apiConnection = new(PathAnalysisTestData.CreateApiConnection(), currentConfig, settingsConnection);
+        return new PathAnalysisService(apiConnection, new SimulatedGlobalConfig()).ResolvePathDevicesAsync(request, currentConfig);
     }
 
     private static SimulatedGlobalConfig CreateGlobalConfig(long configuredAlgorithmId)
@@ -341,5 +392,44 @@ internal class PathAnalysisControllerTest
     private static ResolvePathDevicesRequest Deserialize(string json)
     {
         return JsonSerializer.Deserialize<ResolvePathDevicesRequest>(json)!;
+    }
+
+    /// <summary>
+    /// The one connection the middleware gives the endpoint, simulated: it answers the config query with the stored
+    /// rows, the zone matrix queries with <see cref="PathAnalysisMatrixApiConnection"/> and every other query, i.e. the
+    /// gateways ignored in workflows, with <see cref="InMemoryDeviceSpecificSettingsApiConnection"/>.
+    /// </summary>
+    private sealed class PathAnalysisEndpointApiConnection(PathAnalysisMatrixApiConnection matrixConnection,
+        GlobalConfig storedSettings, InMemoryDeviceSpecificSettingsApiConnection? settingsConnection = null) : SimulatedApiConnection
+    {
+        private static readonly FrozenSet<string> kMatrixQueries = FrozenSet.Create(
+            NetworkZoneQueries.getNetworkZonesForMatrix,
+            NetworkZoneQueries.getIpRangesForMatrix,
+            NetworkZoneQueries.getNetworkZoneDeviceIpRangeRoot,
+            NetworkZoneQueries.getNetworkZoneDeviceIpRangeInternet);
+
+        private readonly InMemoryDeviceSpecificSettingsApiConnection settings = settingsConnection ?? new();
+
+        /// <summary>Global config rows the database holds now.</summary>
+        public ConfigItem[] StoredConfigItems { get; set; } = StoredConfigRows.Of(storedSettings);
+
+        /// <summary>Whether reading the settings fails, as for an unreachable api.</summary>
+        public bool FailConfigRead { get; set; }
+
+        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
+            string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+        {
+            if (query == ConfigQueries.getConfigItemsByUser)
+            {
+                if (FailConfigRead)
+                {
+                    throw new InvalidOperationException("Simulated config query failure.");
+                }
+                return Task.FromResult((QueryResponseType)(object)StoredConfigItems);
+            }
+            return kMatrixQueries.Contains(query)
+                ? matrixConnection.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions)
+                : settings.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
+        }
     }
 }

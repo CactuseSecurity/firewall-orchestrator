@@ -50,7 +50,9 @@ main() {
         pip install "${pip_install_options[@]}" -r scripts/requirements.txt || return $?
     fi
     pip install "${pip_install_options[@]}" ansible || return $?
-    ansible-galaxy collection install -r installer/collections/requirements.yml -p installer/collections --force || return $?
+    # --no-cache: with the response cache on, ansible-galaxy cannot retry a failed request and
+    # reports KeyError 'results' instead of the timeout or HTTP error that caused it.
+    ansible-galaxy collection install -r installer/collections/requirements.yml -p installer/collections --force --no-cache || return $?
 }
 
 main "$@"

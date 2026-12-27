@@ -61,8 +61,9 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="userIds">Ids of the local users.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessions(List<int> userIds, string reason)
+        public async Task<int> RevokeSessions(List<int> userIds, string reason, AuditActor? actor = null)
         {
             if (userIds.Count == 0)
             {
@@ -73,7 +74,9 @@ namespace FWO.Middleware.Server
             {
                 ReturnId revoked = await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.revokeRefreshTokensOfUsers,
                     new { userIds, revokedAt = DateTime.UtcNow });
-                Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.");
+                AuditActor auditActor = actor ?? AuditActor.None;
+                Log.WriteAudit(kLogTitle, $"{reason}: ended {revoked.AffectedRows} session(s) of local user id(s) {string.Join(", ", userIds)}.",
+                    auditActor.Name, auditActor.Dn);
                 return revoked.AffectedRows;
             }
             catch (Exception exception)
@@ -89,11 +92,12 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="userId">Id of the local user.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessionsOfUser(int userId, string reason)
+        public async Task<int> RevokeSessionsOfUser(int userId, string reason, AuditActor? actor = null)
         {
             List<int> userIds = [userId];
-            return await RevokeSessions(userIds, reason);
+            return await RevokeSessions(userIds, reason, actor);
         }
 
         /// <summary>
@@ -101,10 +105,11 @@ namespace FWO.Middleware.Server
         /// </summary>
         /// <param name="dns">User or group dns.</param>
         /// <param name="reason">Change that reduced the permissions, for the audit log.</param>
+        /// <param name="actor">User who made the change, named in the audit log.</param>
         /// <returns>The number of revoked refresh tokens.</returns>
-        public async Task<int> RevokeSessionsOfDns(IEnumerable<string> dns, string reason)
+        public async Task<int> RevokeSessionsOfDns(IEnumerable<string> dns, string reason, AuditActor? actor = null)
         {
-            return await RevokeSessions(await ResolveLocalUserIds(dns), reason);
+            return await RevokeSessions(await ResolveLocalUserIds(dns), reason, actor);
         }
     }
 }

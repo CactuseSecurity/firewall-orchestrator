@@ -1,5 +1,4 @@
 using FWO.Config.Api;
-using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using static FWO.Ui.Services.TaskListHelper;
@@ -307,7 +306,10 @@ namespace FWO.Ui.Services
                 [kRequestTask] = ReadOnly(ApprovalTaskDetailsEditorService.TaskIds(taskGroup)),
                 [ApprovalTaskListRowBuilder.kTitle] = ReadOnly(implementationTask.Title),
                 [ApprovalTaskListRowBuilder.kTaskType] = ReadOnly(string.IsNullOrWhiteSpace(implementationTask.TaskType) ? "" : userConfig.GetText(implementationTask.TaskType)),
-                [ApprovalTaskListRowBuilder.kState] = ReadOnly(states.GetName(implementationTask.StateId)),
+                [ApprovalTaskListRowBuilder.kState] = ReadOnly(states.GetName(implementationTask.StateId)) with
+                {
+                    Badges = implActions.IsImplementedAutomatically(implementationTask) ? [TaskListHelper.ImplementedAutomaticallyBadge(userConfig)] : null
+                },
                 [ApprovalTaskListRowBuilder.kHandler] = ReadOnly(implementationTask.CurrentHandler?.Name),
                 [ApprovalTaskListRowBuilder.kAssigned] = ReadOnly(implementationTask.AssignedGroup),
                 [ApprovalTaskListRowBuilder.kOwner] = ReadOnly(context.DisplayLogic.Owners([requestTask])),

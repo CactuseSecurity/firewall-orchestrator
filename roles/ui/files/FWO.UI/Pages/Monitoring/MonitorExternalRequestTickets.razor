@@ -44,7 +44,12 @@
                     @ownerTicket.Owner.Display(userConfig.GetText("common_service"))
                 </Template>
             </Column>
-            <Column TableItem="OwnerTicket" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.Ticket.Id)" Sortable="true" Filterable="true" />
+            <Column TableItem="OwnerTicket" Title="@(userConfig.GetText("ticket"))" Field="@(x => x.Ticket.Id)" Sortable="true" Filterable="true">
+                <CustomIFilters><TicketIdFilter TableItem="OwnerTicket" /></CustomIFilters>
+                <Template>
+                    @userConfig.FormatTicketId(context.Ticket.Id)
+                </Template>
+            </Column>
             <Column TableItem="OwnerTicket" Title="@(userConfig.GetText("state"))" Field="@(x => x.Ticket.StateId)" Sortable="true" Filterable="true" >
                 <Template>
                     @(statesDict.Name[context.Ticket.StateId] ?? context.Ticket.StateId.ToString())
@@ -63,7 +68,7 @@ else
     <Loading/>
 }
 
-<PopUp Title="@(userConfig.GetText("ticket") + ": " + actOwnerTicket.Ticket.Id)" Show="@DetailsMode" Size=PopupSize.XLarge OnClose="Close">
+<PopUp Title="@(userConfig.GetText("ticket") + ": " + userConfig.FormatTicketId(actOwnerTicket.Ticket.Id))" Show="@DetailsMode" Size=PopupSize.XLarge OnClose="Close">
     <Body>
         @if (DetailsMode)
         {
@@ -74,7 +79,7 @@ else
                 </div>
                 <div class="form-group row">
                     <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("ticket")):</label>
-                    <label class="col-sm-8">@actOwnerTicket.Ticket.Id</label>
+                    <label class="col-sm-8">@userConfig.FormatTicketId(actOwnerTicket.Ticket.Id)</label>
                 </div>
                 <div class="form-group row">
                     <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("state")):</label>
@@ -110,9 +115,9 @@ else
         </div>
     </Footer>
 </PopUp>
-<Confirm @bind-Display="ReInitMode" AllowedRoles="@Roles.Admin" Message="@(userConfig.GetText("U9019") + actOwnerTicket.Ticket.Id + "?")"
+<Confirm @bind-Display="ReInitMode" AllowedRoles="@Roles.Admin" Message="@(userConfig.GetText("U9019") + userConfig.FormatTicketId(actOwnerTicket.Ticket.Id) + "?")"
     PerformAction="ReInitTicket" Title="@(userConfig.GetText("confirm"))" />
-<Confirm @bind-Display="CloseTicketMode" AllowedRoles="@Roles.Admin" Message="@(userConfig.GetText("U9025") + actOwnerTicket.Ticket.Id + "?")"
+<Confirm @bind-Display="CloseTicketMode" AllowedRoles="@Roles.Admin" Message="@(userConfig.GetText("U9025") + userConfig.FormatTicketId(actOwnerTicket.Ticket.Id) + "?")"
     PerformAction="CloseTicket" Title="@(userConfig.GetText("confirm"))" />
 <InProgress Display="workInProgress" />
 

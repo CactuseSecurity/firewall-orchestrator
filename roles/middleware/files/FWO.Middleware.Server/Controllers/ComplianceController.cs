@@ -1,12 +1,10 @@
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
-using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -38,7 +36,9 @@ namespace FWO.Middleware.Server.Controllers
             {
                 using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
                 ZoneMatrixDataImport matrixDataImport = new(apiConnection, globalConfig);
-                return await matrixDataImport.Run(parameters.FileName, parameters.Data, parameters.UserName, parameters.UserDn);
+                // the audit log names the caller of the JWT, not the user named in the request body
+                AuditActor caller = AuditActor.FromClaims(User);
+                return await matrixDataImport.Run(parameters.FileName, parameters.Data, caller.Name, caller.Dn);
             }
             catch (Exception exception)
             {

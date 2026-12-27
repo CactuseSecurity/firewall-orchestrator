@@ -1,7 +1,5 @@
 using FWO.Basics.Exceptions;
-using FWO.Config.Api;
 using FWO.Data;
-using FWO.ExternalSystems.Tufin.SecureChange;
 using FWO.Middleware.Server;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
@@ -217,6 +215,7 @@ namespace FWO.Test
 
         [TestCase("", null)]
         [TestCase("{}", null)]
+        [TestCase("null", null)]
         [TestCase("{\"ManagementId\":[]}", null)]
         [TestCase("{\"ManagementId\":[23,42]}", 23)]
         public void GetManagementId_ReturnsTheFirstConfiguredManagement(string queryVariables, int? expectedId)

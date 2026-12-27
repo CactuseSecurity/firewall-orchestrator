@@ -13,6 +13,7 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Collections;
 using System.Reflection;
@@ -957,7 +958,8 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task SetTicketState_UpdatesTicketStateAndReloadsRows()
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task SetTicketState_WritesTheStateThroughWfDbAccessWithHistory()
         {
             MonitorModellingRequests component = new();
             FwoOwner owner = new() { Id = 7, Name = "App" };
@@ -972,6 +974,7 @@ namespace FWO.Test
                     Priority = 3,
                     CompletionDate = new DateTime(2026, 5, 17)
                 },
+                CopyTicketOnRead = true,
                 Owners = [owner],
                 LatestTickets =
                 [
@@ -989,15 +992,18 @@ namespace FWO.Test
             SetPrivateField(component, "SelectedTicketStateId", 8);
             SetAuthenticationState(component, Roles.Admin);
 
-            Task task = (Task)GetPrivateMethod("SetTicketState").Invoke(component, null)!;
-            await task;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("SetTicketState").Invoke(component, null)!);
 
-            object updateVars = apiConn.Variables[1];
+            object updateVars = apiConn.Calls.Single(call => call.Query == RequestQueries.updateTicketStateIfUnchanged).Variables!;
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.Queries, Does.Contain(RequestQueries.getTicketById));
-                Assert.That(apiConn.Queries, Does.Contain(RequestQueries.updateTicketState));
+                Assert.That(apiConn.Queries, Does.Not.Contain(RequestQueries.updateTicketState));
+                Assert.That(log, Does.Contain("Set state of ticket id=77 of owner App (id=7) from "));
+                Assert.That(log, Does.Contain(" to Closed by User: admin1 (DN: uid=admin1,dc=fworch)"));
+                Assert.That(apiConn.Queries, Does.Contain(ModellingQueries.addHistoryEntry));
                 Assert.That(GetVariable<long>(updateVars, "id"), Is.EqualTo(77));
+                Assert.That(GetVariable<int>(updateVars, "expectedState"), Is.EqualTo(5));
                 Assert.That(GetVariable<int>(updateVars, "state"), Is.EqualTo(8));
                 Assert.That(GetVariable<DateTime?>(updateVars, "closed"), Is.EqualTo(new DateTime(2026, 5, 17)));
                 Assert.That(GetVariable<DateOnly?>(updateVars, "deadline"), Is.EqualTo(DateOnly.FromDateTime(new DateTime(2026, 6, 1))));
@@ -1007,6 +1013,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task SetRequestImplementationStatus_UpdatesTicketObjectsAndReloadsRows()
         {
             MonitorModellingRequests component = new();
@@ -1023,10 +1030,11 @@ namespace FWO.Test
             SetPrivateField(component, "SelectedImplementationStatus", "Implemented");
             SetPrivateProperty(component, "ChangeImplementationStatusMode", true);
 
-            await (Task)GetPrivateMethod("SetRequestImplementationStatus").Invoke(component, null)!;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("SetRequestImplementationStatus").Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Set implementation status of the objects of ticket id=77 of owner App (id=7) to Implemented by User: admin1"));
                 Assert.That(api.Queries, Does.Contain(RequestQueries.getTicketById));
                 Assert.That(api.Queries, Does.Contain(ModellingQueries.getWorkflowConnectionsByTicketId));
                 Assert.That(GetPrivateProperty<bool>(component, "ChangeImplementationStatusMode"), Is.False);
@@ -1034,6 +1042,25 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task ResetOwnerRequestStatus_AuditsAFailure()
+        {
+            MonitorModellingRequests component = new();
+            FwoOwner owner = new() { Id = 7, Name = "App" };
+            MonitorModellingRequestsApiConn api = new() { Owners = [owner], FailQuery = MonitorQueries.deleteOwnerTickets };
+            SetInjectedApiConnection(component, api);
+            SetInjectedUserConfig(component, new MonitorModellingRequestsUserConfig());
+            SetPrivateField(component, "ResetRow", CreateRequestStatusRow(owner, 77, "Requested"));
+            SetAuthenticationState(component, Roles.Admin);
+
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!);
+
+            Assert.That(log, Does.Contain("Reset the modelling request state of owner App (id=7) and deleted its tickets "
+                + "(failed, some of the changes may already be stored) by User: admin1"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ResetOwnerRequestStatus_DeletesTicketsAndReplacesRow()
         {
             MonitorModellingRequests component = new();
@@ -1047,10 +1074,11 @@ namespace FWO.Test
             SetPrivateField(component, "Rows", CreateRequestStatusList(row));
             SetPrivateProperty(component, "ResetMode", true);
 
-            await (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("ResetOwnerRequestStatus").Invoke(component, null)!);
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Reset the modelling request state of owner App (id=7) and deleted its tickets by User: admin1"));
                 Assert.That(api.Queries, Does.Contain(MonitorQueries.deleteOwnerTickets));
                 Assert.That(GetPrivateProperty<bool>(component, "ResetMode"), Is.False);
                 Assert.That(GetRowProperty<long>(GetPrivateField<IList>(component, "Rows")[0]!, "TicketId"), Is.Zero);
@@ -1113,6 +1141,8 @@ namespace FWO.Test
     {
         public MonitorModellingRequestsUserConfig()
         {
+            User.Name = "admin1";
+            User.Dn = "uid=admin1,dc=fworch";
             ModIntegrationStateMarker = ModIntegrationStateConfig.DefaultMarker;
             ModIntegrationStates = ModIntegrationStateConfig.ToConfigValue(
             [
@@ -1140,6 +1170,7 @@ namespace FWO.Test
     {
         public List<string> Queries { get; } = [];
         public List<object> Variables { get; } = [];
+        public List<(string Query, object? Variables)> Calls { get; } = [];
         public List<FwoOwner> Owners { get; set; } = [];
         public List<OwnerTicket> LatestTickets { get; set; } = [];
         public List<WfState> States { get; } = [];
@@ -1152,6 +1183,8 @@ namespace FWO.Test
         public List<ModellingServiceGroup> ServiceGroups { get; } = [];
         public Dictionary<int, ModellingServiceGroup> ServiceGroupsById { get; } = [];
         public WfTicket Ticket { get; set; } = new();
+        /// <summary>True to return a fresh copy of the ticket on each read, as the API does.</summary>
+        public bool CopyTicketOnRead { get; set; }
         public string? FailQuery { get; set; }
 
         private static T GetVariable<T>(object variables, string name)
@@ -1167,6 +1200,7 @@ namespace FWO.Test
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
+            Calls.Add((query, variables));
             if (query == FailQuery)
             {
                 throw new InvalidOperationException("query failed");
@@ -1246,11 +1280,20 @@ namespace FWO.Test
             }
             if (typeof(QueryResponseType) == typeof(WfTicket) && query == RequestQueries.getTicketById)
             {
-                return Task.FromResult((QueryResponseType)(object)Ticket);
+                WfTicket ticket = CopyTicketOnRead ? Newtonsoft.Json.JsonConvert.DeserializeObject<WfTicket>(Newtonsoft.Json.JsonConvert.SerializeObject(Ticket))! : Ticket;
+                return Task.FromResult((QueryResponseType)(object)ticket);
+            }
+            if (typeof(QueryResponseType) == typeof(ReturnId) && query == RequestQueries.updateTicketStateIfUnchanged)
+            {
+                return Task.FromResult((QueryResponseType)(object)new ReturnId { AffectedRows = 1 });
             }
             if (typeof(QueryResponseType) == typeof(ReturnId))
             {
                 return Task.FromResult((QueryResponseType)(object)new ReturnId());
+            }
+            if (typeof(QueryResponseType) == typeof(ReturnIdWrapper))
+            {
+                return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
             }
 
             throw new NotImplementedException();

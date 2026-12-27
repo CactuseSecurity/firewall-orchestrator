@@ -15279,6 +15279,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15320,6 +15321,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15348,6 +15350,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15389,6 +15392,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15417,6 +15421,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15444,6 +15449,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15485,6 +15491,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15526,6 +15533,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15567,6 +15575,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15608,6 +15617,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15636,6 +15646,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -15677,6 +15688,7 @@
                       "package_uid",
                       "dev_id",
                       "dev_typ_id",
+                      "cluster_dev_id",
                       "mgm_id",
                       "dev_comment",
                       "dev_create",
@@ -39203,6 +39215,17 @@
                   }
                 }
               ],
+              "computed_fields": [
+                {
+                  "name": "provisioning_running",
+                  "definition": {
+                    "function": {
+                      "name": "impltask_provisioning_running",
+                      "schema": "public"
+                    }
+                  }
+                }
+              ],
               "insert_permissions": [
                 {
                   "role": "approver",
@@ -39391,6 +39414,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -39426,6 +39452,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }
@@ -39463,6 +39492,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -39498,6 +39530,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -39536,6 +39571,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -39573,6 +39611,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -39608,6 +39649,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   },
@@ -39646,6 +39690,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   },
                   "comment": ""
@@ -39683,6 +39730,9 @@
                       "rule_positioning_time",
                       "implementation_action"
                     ],
+                    "computed_fields": [
+                      "provisioning_running"
+                    ],
                     "filter": {}
                   }
                 },
@@ -39718,6 +39768,9 @@
                       "rule_positioning_attempts",
                       "rule_positioning_time",
                       "implementation_action"
+                    ],
+                    "computed_fields": [
+                      "provisioning_running"
                     ],
                     "filter": {}
                   }

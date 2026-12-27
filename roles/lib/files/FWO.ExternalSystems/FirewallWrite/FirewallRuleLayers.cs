@@ -11,7 +11,10 @@ namespace FWO.ExternalSystems.FirewallWrite
         [JsonProperty("rules"), JsonPropertyName("rules")]
         public List<Rule> Rules { get; set; } = [];
 
-        /// <summary>The current section links of the management, from the parent rulebase to the section.</summary>
+        /// <summary>
+        /// The current section links of the management, from the parent rulebase to the section, and the Check Point links
+        /// below the placeholder of a global policy, which chain the sections after it like a section.
+        /// </summary>
         [JsonProperty("sectionLinks"), JsonPropertyName("sectionLinks")]
         public List<RulebaseLink> SectionLinks { get; set; } = [];
     }
@@ -19,7 +22,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// <summary>
     /// Determines the layer of existing rules from the imported configuration, which a rule to modify or delete is
     /// addressed in. The import stores a section as rulebase of its own below its layer, so a rule in a section is traced
-    /// back along the section links to the layer above.
+    /// back along the section links to the layer above. In a Check Point global layer, the placeholder rule for the domain
+    /// rules is a rulebase of its own as well, and the sections after it hang below it.
     /// </summary>
     public static class FirewallRuleLayers
     {

@@ -223,7 +223,8 @@ else
         try
         {
             List<int> stateIds = SelectedStateIds.Count == 0 ? [.. allStates.Select(state => state.Id)] : SelectedStateIds;
-            WorkflowTicketQuery query = WorkflowTicketQueryBuilder.Build(request, SelectedTaskTypes, stateIds, StateNames);
+            WorkflowTicketQuery query = WorkflowTicketQueryBuilder.Build(request, SelectedTaskTypes, stateIds, StateNames,
+                userConfig.ReqTicketPrefix);
             bool countCached = ticketCountCache.TryGet(query.Where, out int ticketCount);
 
             List<WfTicket> fetchedTickets = [];

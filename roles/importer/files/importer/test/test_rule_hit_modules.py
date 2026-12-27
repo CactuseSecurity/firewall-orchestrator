@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from common import get_module
 from fw_modules.checkpointR8x import cp_const
-from fw_modules.checkpointR8x.fwcommon import get_rules_params
+from fw_modules.checkpointR8x.cp_policy_layers import get_rules_params
 from fw_modules.ciscoasa9.fwcommon import CiscoAsa9Common
 from fw_modules.fortiadom5ff.fwcommon import FortiAdom5ffCommon
 from fwo_exceptions import FwoImporterError, RuleHitsNotSupportedError

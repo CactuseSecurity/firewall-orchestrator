@@ -61,6 +61,63 @@ namespace FWO.Test
         }
 
         [Test]
+        public void FromLinks_DomainImportedWithoutItsMdsSkipsTheGlobalLayer()
+        {
+            // a domain imported on its own links the global layer as local ordered layer of its package
+            const int kGlobalLayerId = 20;
+            List<RulebaseLink> links =
+            [
+                Link(kLinkTypePolicy, kPackageId, "Domain Package"),
+                Link(kLinkTypeOrdered, kGlobalLayerId, "Global Network", kPackageId),
+                Link(kLinkTypeDomain, kLayerId, "Domain Layer", kGlobalLayerId),
+                Link(kLinkTypeOrdered, kSecondLayerId, "Second Layer", kLayerId)
+            ];
+            FirewallGatewayRulebases rulebases = FirewallGatewayRulebases.FromLinks(links);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rulebases.PolicyName, Is.EqualTo("Domain Package"));
+                Assert.That(rulebases.FirstLayerName, Is.EqualTo("Domain Layer"));
+            }
+        }
+
+        /// <summary>
+        /// A global policy with two layers has a placeholder in each, so the gateway has two domain links. Their rows come in no
+        /// order, so the first layer is not guessed from the row order: both orders give the same, ambiguous result.
+        /// </summary>
+        [Test]
+        public void FromLinks_SeveralGlobalLayersLeaveTheFirstLayerAmbiguousInAnyRowOrder()
+        {
+            const int kGlobalLayerId = 20;
+            const int kSecondGlobalLayerId = 21;
+            List<RulebaseLink> links =
+            [
+                Link(kLinkTypePolicy, 1, "Global Package", isGlobal: true),
+                Link(kLinkTypePolicy, kPackageId, "Domain Package"),
+                Link(kLinkTypeDomain, kLayerId, "Local1", kGlobalLayerId),
+                Link(kLinkTypeDomain, kSecondLayerId, "Local2", kSecondGlobalLayerId)
+            ];
+            List<RulebaseLink> swappedLinks = [links[0], links[1], links[3], links[2]];
+            FirewallGatewayRulebases rulebases = FirewallGatewayRulebases.FromLinks(links);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(rulebases, Is.EqualTo(new FirewallGatewayRulebases("Domain Package", null, true)));
+                Assert.That(FirewallGatewayRulebases.FromLinks(swappedLinks), Is.EqualTo(rulebases));
+            }
+        }
+
+        [Test]
+        public void FromLinks_SeveralDomainLinksToTheSameLayerAreNotAmbiguous()
+        {
+            List<RulebaseLink> links =
+            [
+                Link(kLinkTypePolicy, kPackageId, "Domain Package"),
+                Link(kLinkTypeDomain, kLayerId, "Domain Layer", 1),
+                Link(kLinkTypeDomain, kLayerId, "Domain Layer", 2)
+            ];
+            Assert.That(FirewallGatewayRulebases.FromLinks(links), Is.EqualTo(new FirewallGatewayRulebases("Domain Package", "Domain Layer")));
+        }
+
+        [Test]
         public void FromLinks_WithoutLinksKnowsNothing()
         {
             List<RulebaseLink> onlyGlobal = [Link(kLinkTypePolicy, 1, "Global Package", isGlobal: true)];

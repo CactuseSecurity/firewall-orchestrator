@@ -5,6 +5,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server.Controllers;
@@ -621,6 +622,11 @@ internal class GetTicketEndpointTest
             if (query == RequestQueries.getStates)
             {
                 return Task.FromResult((QueryResponseType)(object)kStates);
+            }
+            if (query == ConfigQueries.getConfigItemsByUser)
+            {
+                // no stored rows: every setting is at its default, so the workflow is not visibility based
+                return Task.FromResult((QueryResponseType)(object)Array.Empty<ConfigItem>());
             }
             throw new NotImplementedException(query);
         }

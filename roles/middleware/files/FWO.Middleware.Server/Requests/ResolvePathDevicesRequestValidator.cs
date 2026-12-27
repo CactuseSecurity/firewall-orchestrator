@@ -1,6 +1,7 @@
 using FWO.Middleware.Server.Responses;
 using FWO.Data;
 using FWO.Basics;
+using System.Globalization;
 
 namespace FWO.Middleware.Server.Requests;
 
@@ -90,8 +91,10 @@ public static class ResolvePathDevicesRequestValidator
 
         if (algorithm == null && !PathAnalysisAlgorithmNames.AnalysesPath(configuredAlgorithmId))
         {
+            string configuredName = PathAnalysisAlgorithmNames.GetName(configuredAlgorithmId)
+                ?? configuredAlgorithmId.ToString(CultureInfo.InvariantCulture);
             result.Errors.Add(AggregatedRequestKeyValidation.BuildError(path,
-                $"No default path analysis algorithm is configured. Specify '{path}' with one of: {allowedNames}."));
+                $"The configured path analysis algorithm '{configuredName}' analyses no path. Specify '{path}' with one of: {allowedNames}."));
         }
         else if (algorithm != null && !PathAnalysisAlgorithmNames.Requestable.Contains(algorithm, StringComparer.OrdinalIgnoreCase))
         {

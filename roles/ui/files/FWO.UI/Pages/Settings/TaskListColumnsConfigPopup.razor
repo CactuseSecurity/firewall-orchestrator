@@ -169,7 +169,7 @@
             TaskListColumnConfig config = TaskListColumnConfig.Parse(editableConfig.ReqTaskListColumns);
             config.Phases[Phase.ToString()] = phaseConfig;
             editableConfig.ReqTaskListColumns = config.ToConfigValue();
-            await globalConfig.WriteToDatabase(editableConfig, apiConnection);
+            await globalConfig.WriteToDatabase(editableConfig, apiConnection, actingUser: userConfig.User);
             await ConfigValueChanged.InvokeAsync(editableConfig.ReqTaskListColumns);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             await Close();

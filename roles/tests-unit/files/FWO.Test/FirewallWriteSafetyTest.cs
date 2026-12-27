@@ -162,6 +162,38 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Below a global policy with several layers the first layer of the domain is ambiguous: a new rule without layer in
+        /// its position is refused before anything is sent instead of going into the vendor's default layer.
+        /// </summary>
+        [Test]
+        public async Task CheckPoint_AmbiguousFirstLayerSendsNoNewRule()
+        {
+            GatewayDeviceSpecificSettings settings = new() { FwWriteInstallPolicy = true };
+            FirewallGatewayRulebases rulebases = new("Domain Package", null, true);
+            (FirewallWriter writer, FirewallSimulation simulation) = Writer(ContextWithoutRulebaseNames(settings, rulebases));
+            ModifyFirewallResult result = await writer.ModifyFirewall(AccessTask(1, Network("src", null),
+                Network("dst", null, field: ElemFieldType.destination), Service("https", 6, 443)));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Error?.Kind, Is.EqualTo(FirewallWriteErrorKind.Configuration));
+                Assert.That(result.Message, Does.Contain("several first layers"));
+                Assert.That(simulation.Requests, Is.Empty);
+            }
+        }
+
+        /// <summary>The layer of the rule position resolves an ambiguous first layer.</summary>
+        [Test]
+        public void CheckPoint_AmbiguousFirstLayerTakesTheLayerOfTheRulePosition()
+        {
+            FirewallGatewayRulebases rulebases = new("Domain Package", null, true);
+            FirewallWriteContext context = ContextWithoutRulebaseNames(new GatewayDeviceSpecificSettings(), rulebases);
+            FirewallRulePlacement placement = new(FirewallRuleAnchor.Bottom, LayerUid: "Local2");
+            IReadOnlyDictionary<string, FirewallPlaceholderValue> values = ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), context, placement);
+            Assert.That(values[FirewallWritePlaceholders.LayerName].Value, Is.EqualTo("Local2"));
+        }
+
         [Test]
         public async Task InstallWithoutGatewaySendsNothing()
         {

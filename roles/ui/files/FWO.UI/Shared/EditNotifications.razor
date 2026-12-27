@@ -688,12 +688,14 @@
                 if(AddNotifMode)
                 {
                     actNotification = await NotificationMutationHelper.AddAsync(apiConnection, Client, actNotification);
+                    WriteNotificationAudit("Added");
                     Notifications.Add(actNotification);
                     await AddNotificationId(actNotification.Id);
                 }
                 else
                 {
                     actNotification = await NotificationMutationHelper.UpdateAsync(apiConnection, Client, actNotification);
+                    WriteNotificationAudit("Updated");
                     Notifications[Notifications.FindIndex(x => x.Id == actNotification.Id)] = actNotification;
                 }
                 Close();
@@ -703,6 +705,16 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText(EditNotifString), "", true);
         }
+    }
+
+    /// <summary>
+    /// Writes a stored change of the current notification to the audit log.
+    /// </summary>
+    /// <param name="change">What happened to the notification, e.g. "Added".</param>
+    private void WriteNotificationAudit(string change)
+    {
+        Log.WriteAudit("Notification Settings", $"{change} notification: {actNotification.Name} (id={actNotification.Id}, client={Client}, " +
+            $"channel={actNotification.Channel}, active={actNotification.Active})", userConfig.User.Name, userConfig.User.Dn);
     }
 
     private void SyncAddresses()
@@ -859,6 +871,7 @@
         {
             await RemoveNotificationId(notificationId);
             await NotificationMutationHelper.DeleteAsync(apiConnection, notificationId);
+            WriteNotificationAudit("Deleted");
             Notifications.Remove(actNotification);
             DeleteNotifMode = false;
             StateHasChanged();
@@ -897,6 +910,7 @@
             if(updatedNotifications > 0)
             {
                 actNotification.LastSent = null;
+                WriteNotificationAudit("Reset last sent time of");
             }
             ResetNotifMode = false;
             StateHasChanged();

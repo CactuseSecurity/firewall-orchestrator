@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Novell.Directory.Ldap;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using System.Reflection;
 using System.Security.Claims;
@@ -506,6 +507,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ResetPasswordReturnsOkWithoutWritableLdapOfTheUser()
         {
             UserControllerTestApiConnection apiConnection = new()
@@ -518,13 +520,15 @@ namespace FWO.Test
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
-            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            ActionResult<string> result = null!;
+            string log = await ConsoleOutput.CaptureAsync(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
                 NewPassword = "new-long-enough-password"
-            });
+            }));
 
             Assert.That(result.Result, Is.TypeOf<OkResult>());
+            Assert.That(log, Does.Not.Contain("ResetPassword"), "nothing was changed, so nothing is audited");
             Assert.That(apiConnection.UserQueryCount, Is.EqualTo(1));
             Assert.That(apiConnection.ReturnIdQueryCount, Is.Zero);
         }
@@ -676,6 +680,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ResetPasswordWithoutLdapIdChangesOnlyTheDirectoryOfTheUser()
         {
             RecordingLdapClient ownClient = new();
@@ -687,15 +692,18 @@ namespace FWO.Test
                 apiConnection,
                 PrincipalWithRoles(Roles.Admin));
 
-            ActionResult<string> result = await controller.ResetPassword(new UserResetPasswordParameters
+            ActionResult<string> result = null!;
+            string log = await ConsoleOutput.CaptureAsync(async () => result = await controller.ResetPassword(new UserResetPasswordParameters
             {
                 UserId = 42,
                 NewPassword = "new-long-enough-password"
-            });
+            }));
 
             Assert.Multiple(() =>
             {
                 Assert.That(result.Result, Is.TypeOf<OkResult>());
+                Assert.That(log, Does.Contain($"Password of user {CreateUser(42).Dn} reset in Ldap Id: {kUserLdapId}"));
+                Assert.That(log, Does.Contain("by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(ownClient.ModifyCalls, Has.Count.EqualTo(1));
                 Assert.That(otherClient.ModifyCalls, Is.Empty);
             });
@@ -1045,7 +1053,9 @@ namespace FWO.Test
         {
             List<Claim> claims =
             [
-                new("x-hasura-user-id", "1")
+                new("x-hasura-user-id", "1"),
+                new(AuditActor.kNameClaim, "admin1"),
+                new(AuditActor.kDnClaim, "uid=admin1,dc=fworch")
             ];
             claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
             return new ClaimsPrincipal(new ClaimsIdentity(

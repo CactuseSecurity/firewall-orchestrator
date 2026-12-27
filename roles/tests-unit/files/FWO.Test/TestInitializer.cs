@@ -1,9 +1,5 @@
-using System;
 using System.Globalization;
-using System.IO;
-using FWO.Basics;
 using NUnit.Framework;
-using NUnit.Framework.Legacy;
 
 
 namespace FWO.Test

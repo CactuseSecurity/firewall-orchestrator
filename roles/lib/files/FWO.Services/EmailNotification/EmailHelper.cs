@@ -6,10 +6,8 @@ using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Mail;
 using FWO.Middleware.Client;
-using System;
 using Microsoft.AspNetCore.Http;
 using System.Text.RegularExpressions;
-using System.Linq;
 using FWO.Basics;
 using FWO.Encoders;
 using FWO.Logging;
@@ -148,11 +146,12 @@ namespace FWO.Services
                 ? null
                 : await GetWorkflowActionRecipients(notification.RecipientBcc, notification.EmailAddressBcc, statefulObject, owner, ScopedUserBcc, ScopedUserEmailBcc, userGrpDn);
             WfStatefulObject placeholderContext = placeholderObject ?? statefulObject;
-            TimeZoneInfo installationZone = userConfig.InstallationZone();
+            // the ticket id is shown with the ticket prefix, e.g. FWOT123
+            NotificationPlaceholderResolver.WorkflowPlaceholderFormat format = new(userConfig.InstallationZone(), userConfig.ReqTicketPrefix);
             string subject = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(notification.EmailSubject, placeholderContext, owner, placeholderData,
-                zone: installationZone, triggeringObject: statefulObject);
+                format: format, triggeringObject: statefulObject);
             string body = NotificationPlaceholderResolver.ReplaceWorkflowPlaceholders(BuildWorkflowActionBody(notification, workflowContent, placeholderData), placeholderContext, owner,
-                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody, zone: installationZone, triggeringObject: statefulObject);
+                placeholderData, isHtmlBody: notification.Layout == NotificationLayout.HtmlInBody, format: format, triggeringObject: statefulObject);
             FormFile? attachment = await NotificationEmailLayoutHelper.BuildAttachment(notification.Layout, workflowContent, subject);
             int logId = await LogNotificationIfConfigured(notification, tos, ccs, bccs, subject);
             if (!NotificationLoggingMode.ShouldSend(notification.Logging))

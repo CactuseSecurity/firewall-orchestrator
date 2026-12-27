@@ -156,7 +156,7 @@
             }
 
             bool ruleOwnerReinitializeNeeded = ownerMappingSourceHandler.ApplyTo(ConfigData);
-            await globalConfig.WriteToDatabase(ConfigData, apiConnection);
+            await globalConfig.WriteToDatabase(ConfigData, apiConnection, actingUser: userConfig.User);
             ownerMappingSourceHandler.TakeOverStoredSettings(ConfigData);
 
             if (ruleOwnerReinitializeNeeded)

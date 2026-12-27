@@ -10,6 +10,7 @@ using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -18,7 +19,6 @@ using NetTools;
 using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography;
-using System.Threading;
 
 namespace FWO.Test
 {
@@ -169,6 +169,63 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task StartInitialComplianceCheck_NamesTheCallerInTheAuditLog()
+        {
+            ComplianceCheckStatusTracker tracker = new();
+            DefaultHttpContext httpContext = new()
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                    new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+                ], "jwt"))
+            };
+            ComplianceCheckController controller = new(new DummyApiConnection(), tracker)
+            {
+                ControllerContext = new ControllerContext { HttpContext = httpContext }
+            };
+            ActionResult<ComplianceCheckStartResult> result = null!;
+
+            string log = await ConsoleOutput.CaptureAsync(() =>
+            {
+                result = controller.StartInitialComplianceCheck();
+                return Task.CompletedTask;
+            });
+
+            ComplianceCheckStartResult startResult = (ComplianceCheckStartResult)((AcceptedResult)result.Result!).Value!;
+            using CancellationTokenSource cancellationTokenSource = new(TimeSpan.FromSeconds(5));
+            await tracker.WaitForTerminalStatusAsync(startResult.JobId, cancellationTokenSource.Token);
+            Assert.That(log, Does.Contain($"Started initial compliance check (job id {startResult.JobId}) by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Post_NamesTheCallerOfTheJwtNotTheUserOfTheRequestBody()
+        {
+            ComplianceController controller = CreateComplianceControllerWithHttpContext(out DefaultHttpContext httpContext);
+            httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(AuditActor.kNameClaim, "jdoe"),
+                new System.Security.Claims.Claim(AuditActor.kDnClaim, "uid=jdoe,dc=fworch")
+            ], "jwt"));
+
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Post(new ImportMatrixParameters
+            {
+                FileName = "matrix.json",
+                Data = "not json",
+                UserName = "someone-else",
+                UserDn = "uid=someone-else,dc=fworch"
+            }));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Run import from matrix.json by User: jdoe (DN: uid=jdoe,dc=fworch)"));
+                Assert.That(log, Does.Not.Contain("someone-else"));
+            });
+        }
+
+        [Test]
         public async Task Get_ReturnsServerErrorInsteadOfAnEmptyReportWhenReportGenerationFails()
         {
             ComplianceController controller = CreateComplianceController();
@@ -241,7 +298,7 @@ namespace FWO.Test
                     Description = "Demilitarized zone",
                     IPRanges = [new IPAddressRange(IPAddress.Parse("10.0.0.0"), IPAddress.Parse("10.0.0.255"))]
                 }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -302,7 +359,7 @@ namespace FWO.Test
                     new NetworkZone { Id = 10, Name = "A" },
                     new NetworkZone { Id = 20, Name = "B" }
                 ]);
-            return new ComplianceZoneController(CreateZoneService(apiConnection, 12), globalConfig)
+            return new ComplianceZoneController(CreateZoneService(apiConnection), globalConfig)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -320,7 +377,7 @@ namespace FWO.Test
                 [new ConfigItem { Key = "designatedZoneMatrix", Value = "12", User = 0 }],
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             _ = await controller.GetDesignatedZoneMatrixZones();
 
@@ -337,7 +394,7 @@ namespace FWO.Test
                 [new ConfigItem { Key = "designatedZoneMatrix", Value = "12", User = 0 }],
                 [],
                 [new NetworkZone { Id = 99, Name = "DMZ" }]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -373,7 +430,7 @@ namespace FWO.Test
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }],
                 throwOnNetworkZoneQuery: true);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.GetDesignatedZoneMatrixZones();
 
@@ -403,7 +460,7 @@ namespace FWO.Test
                         IPRanges = [new IPAddressRange(IPAddress.Parse("10.0.1.1"), IPAddress.Parse("10.0.1.1"))]
                     }
                 ]);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -460,7 +517,7 @@ namespace FWO.Test
                 [new ComplianceCriterion { Id = 12, Name = "Designated Matrix" }],
                 [new NetworkZone { Id = 99, Name = "DMZ" }],
                 throwOnNetworkZoneQuery: true);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -495,7 +552,7 @@ namespace FWO.Test
                 }
             ];
             DummyApiConnection apiConnection = new(configItems, matrices, zones);
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
             List<ResolveZonesForObjectsRequest.ObjectRequest> requestedObjects =
             [
                 new ResolveZonesForObjectsRequest.LeafObjectRequest
@@ -530,7 +587,7 @@ namespace FWO.Test
                 matrices,
                 zones,
                 networkZoneQueryException: new ArgumentException("Zone query argument rejected."));
-            ComplianceZoneController controller = new(CreateZoneService(apiConnection, 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(apiConnection), new SimulatedGlobalConfig());
             List<ResolveZonesForObjectsRequest.ObjectRequest> requestedObjects =
             [
                 new ResolveZonesForObjectsRequest.LeafObjectRequest
@@ -553,7 +610,7 @@ namespace FWO.Test
         [Test]
         public async Task ResolveZonesForObjects_ReturnsBadRequestWhenValidationFails()
         {
-            ComplianceZoneController controller = new(CreateZoneService(new DummyApiConnection(), 12), new SimulatedGlobalConfig());
+            ComplianceZoneController controller = new(CreateZoneService(new DummyApiConnection()), new SimulatedGlobalConfig());
 
             ActionResult<List<ComplianceDesignatedZoneResponse>> result = await controller.ResolveZonesForObjects(new ResolveZonesForObjectsRequest
             {
@@ -708,14 +765,13 @@ namespace FWO.Test
             return (T)value!;
         }
 
-        private static DesignatedZoneMatrixService CreateZoneService(ApiConnection apiConnection, int matrixId = 0)
+        /// <summary>
+        /// Creates the zone service as the middleware does, with the config loaded at its start, which here holds only
+        /// defaults: the designated zone matrix comes from the config rows the connection stores.
+        /// </summary>
+        private static DesignatedZoneMatrixService CreateZoneService(ApiConnection apiConnection)
         {
-            SimulatedGlobalConfig globalConfig = new()
-            {
-                DesignatedZoneMatrixId = matrixId
-            };
-
-            return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), globalConfig);
+            return new DesignatedZoneMatrixService(new DesignatedZoneMatrixReader(apiConnection), new SimulatedGlobalConfig(), apiConnection);
         }
 
     }

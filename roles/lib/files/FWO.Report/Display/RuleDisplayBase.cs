@@ -7,7 +7,6 @@ using FWO.Data.Report;
 using FWO.Config.Api;
 using FWO.Encoders;
 using FWO.Report;
-using FWO.Report.Filter;
 
 namespace FWO.Ui.Display
 {

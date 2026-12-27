@@ -121,12 +121,13 @@ else
     /// <returns>True if the page navigates to another phase.</returns>
     private async Task<bool> HandleTicketId()
     {
-        if(long.TryParse(TicketId, out long ticketId))
+        // a link may carry the ticket id with or without the ticket prefix
+        if(userConfig.TryParseTicketId(TicketId, out long ticketId))
         {
             string newPhase = await wfHandler.HandleInjectedTicketId(WorkflowPhases.review, ticketId);
             if(newPhase != "")
             {
-                NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{TicketId}");
+                NavigationManager.NavigateTo($"/request/{newPhase.ToString()}s/{ticketId}");
                 return true;
             }
             else

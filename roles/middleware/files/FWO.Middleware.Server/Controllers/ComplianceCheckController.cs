@@ -22,6 +22,8 @@ public class ComplianceCheckController(
     ApiConnection apiConnection,
     ComplianceCheckStatusTracker complianceCheckStatusTracker) : ControllerBase
 {
+    private AuditActor Caller => AuditActor.FromClaims(User);
+
     /// <summary>
     /// Starts an initial compliance check asynchronously.
     /// </summary>
@@ -40,6 +42,7 @@ public class ComplianceCheckController(
         }
 
         ComplianceCheckJobStatus jobStatus = complianceCheckStatusTracker.CreateQueuedJob();
+        Log.WriteAudit("Initial Compliance Check", $"Started initial compliance check (job id {jobStatus.JobId})", Caller.Name, Caller.Dn);
 
         _ = Task.Run(async () =>
         {

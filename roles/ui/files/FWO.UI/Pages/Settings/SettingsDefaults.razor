@@ -442,7 +442,7 @@ else
                 // the REST list endpoints apply the same bounds, so the stored value is the one in effect
                 configData.MaxRestResponseObjectLimit = ConfigData.GetUsableMaxRestResponseObjectLimit(configData.MaxRestResponseObjectLimit);
 
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
             }
             else

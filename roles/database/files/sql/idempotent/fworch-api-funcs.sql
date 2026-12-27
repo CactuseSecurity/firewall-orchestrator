@@ -667,3 +667,27 @@ AS $function$
     SELECT CASE WHEN uiuser_row.uiuser_id::text = hasura_session ->> 'x-hasura-user-id'
         THEN uiuser_row.uiuser_password_must_be_changed END;
 $function$;
+
+-- Whether the provisioning of the ticket of an implementation task is running: an external request of the ticket is
+-- unfinished and carries the provisioning on, i.e. it is no firewall write of a single implementation task started by its
+-- own action (SingleImplTask), which nothing follows, unless it ended a wait for a person (ResumeProvisioning). Such a
+-- write counts for its own task only. Only then does the mark of a task as written by the provisioning (additional info
+-- ImplementedAutomatically) count, so that a mark left by a stopped provisioning needs no cleanup. Exposed as the Hasura
+-- computed field provisioning_running of request.impltask, so that the users implementing tasks need no access to the
+-- external requests. The query variables are int lists under fixed keys, so a key is found as text.
+CREATE OR REPLACE FUNCTION public.impltask_provisioning_running(impltask_row request.impltask)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $function$
+    SELECT EXISTS (
+        SELECT 1
+        FROM request.reqtask reqtask
+        JOIN public.ext_request ext_req ON ext_req.ticket_id = reqtask.ticket_id
+        WHERE reqtask.id = impltask_row.reqtask_id
+            AND ext_req.finish_date IS NULL
+            AND (ext_req.impltask_id = impltask_row.id
+                OR strpos(coalesce(ext_req.ext_query_variables, ''), '"SingleImplTask"') = 0
+                OR strpos(coalesce(ext_req.ext_query_variables, ''), '"ResumeProvisioning"') > 0)
+    );
+$function$;

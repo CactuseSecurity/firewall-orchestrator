@@ -190,11 +190,7 @@ namespace FWO.Services.Workflow
             {
                 return;
             }
-            if (dbAcc != null)
-            {
-                newImplTask.Id = await dbAcc.AddImplTaskToDb(newImplTask, reqTask, previousTicket);
-            }
-            reqTask.ImplementationTasks.Add(newImplTask);
+            await StoreCreatedImplTask(reqTask, newImplTask, previousTicket);
         }
 
         /// <summary>

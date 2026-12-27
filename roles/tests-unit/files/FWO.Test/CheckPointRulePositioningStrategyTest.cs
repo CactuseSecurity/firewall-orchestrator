@@ -591,6 +591,58 @@ internal class CheckPointRulePositioningStrategyTest
         AssertDownstream(fixture, graph: 1, matrix: 1, resolver: 1, selection: 1, execution: 0);
     }
 
+    [Test]
+    public async Task CalculateAsync_AppendsBlockDetailToTechnicalDiagnosticOnly()
+    {
+        const string detail = "Searched for section \"[DMZ] < [LAN]\" (NormalizedName) in layer \"DMZ\" with 3 sections.";
+        StrategyFixture fixture = new();
+        RecordingResultBlock block = new((_, _, _) => Task.FromResult<PositioningBlockResult<CheckPointBlockValue>>(
+            new PositioningBlockFailure<CheckPointBlockValue>(
+                PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind, detail)));
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(block);
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        PositioningBlockFailure<CheckPointBlockValue> expectedFailure =
+            new(PositioningBlockFailureCategory.ScopeNotFound, CheckPointSectionScopeBlock.kKind);
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Is.EqualTo(
+                $"recipe execution / {CheckPointSectionScopeBlock.kKind} / ScopeNotFound: " +
+                $"{expectedFailure.Diagnostic} {detail}"));
+            Assert.That(failure.Diagnostic, Does.Not.Contain("DMZ"));
+        });
+    }
+
+    [TestCase(' ')]
+    [TestCase('\n')]
+    [TestCase('\u00A0')]
+    [TestCase('"')]
+    [TestCase('\\')]
+    public async Task CalculateAsync_KeepsLayerAndSectionCountForHeavilyEscapedNames(char escapedCharacter)
+    {
+        string longName = "A" + new string(escapedCharacter, 110) + "B";
+        StrategyFixture fixture = new()
+        {
+            Snapshot = Snapshot(kManagementId, kGatewayId, "layer-default", longName)
+        };
+        fixture.Catalog.Recipe = new PositioningRecipe<CheckPointPositioningContext, CheckPointBlockValue>(
+            new CheckPointSectionScopeBlock(
+                new CheckPointLayerScopeBlock(CheckPointLayerSelector.InitialLayer()),
+                CheckPointSectionSelector.ByNormalizedName(longName)));
+
+        RulePositioningFailure failure = (RulePositioningFailure)await fixture.Strategy.CalculateAsync(
+            ValidContext(), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failure.TechnicalDiagnostic, Has.Length.LessThanOrEqualTo(512));
+            Assert.That(failure.TechnicalDiagnostic, Does.Match(
+                "Searched for section \"A.+\\.\\.\\.\" \\(NormalizedName\\) in layer \"A.+\\.\\.\\.\" with 0 sections\\.$"));
+        });
+    }
+
     [TestCase(PositioningBlockFailureCategory.InvalidRecipe, RulePositioningFailureCategory.ConfigurationInvalid)]
     [TestCase(PositioningBlockFailureCategory.InvalidSnapshot, RulePositioningFailureCategory.CalculationFailed)]
     [TestCase(PositioningBlockFailureCategory.ScopeNotFound, RulePositioningFailureCategory.CalculationFailed)]
@@ -991,14 +1043,15 @@ internal class CheckPointRulePositioningStrategyTest
             new RulePositioningConfiguration(kCriterionId, false, "Internet"));
     }
 
-    private static RulebaseGraphSnapshot Snapshot(int managementId, int gatewayId, string layerUid)
+    private static RulebaseGraphSnapshot Snapshot(
+        int managementId, int gatewayId, string layerUid, string layerName = "Layer")
     {
         Rulebase layer = new()
         {
             Id = gatewayId + 1000,
             MgmtId = managementId,
             Uid = layerUid,
-            Name = "Layer",
+            Name = layerName,
             Rules = []
         };
         RulebaseLink initial = new()

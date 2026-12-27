@@ -4,7 +4,6 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Monitoring;
@@ -13,12 +12,10 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {
@@ -273,17 +270,22 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task Unlock_QueriesResetAndRefreshes()
         {
             MonitorExternalRequestsApiConn apiConn = new();
             apiConn.OpenRequests.Add(CreateRequest(44, ExtStates.ExtReqInProgress, true));
-            MonitorExternalRequests component = RenderComponent(apiConn);
+            SimulatedUserConfig userConfig = new();
+            userConfig.User.Name = "admin1";
+            userConfig.User.Dn = "uid=admin1,dc=fworch";
+            MonitorExternalRequests component = RenderPage(apiConn, userConfig).FindComponent<MonitorExternalRequests>().Instance;
             ExternalRequest request = CreateRequest(44, ExtStates.ExtReqInProgress, true);
 
-            await (Task)GetPrivateMethod("Unlock", typeof(ExternalRequest)).Invoke(component, new object[] { request })!;
+            string log = await ConsoleOutput.CaptureAsync(() => (Task)GetPrivateMethod("Unlock", typeof(ExternalRequest)).Invoke(component, new object[] { request })!);
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Unlocked external request id=44 (ticket id=144, task 44) by User: admin1 (DN: uid=admin1,dc=fworch)"));
                 Assert.That(apiConn.UnlockQueryCount, Is.EqualTo(1));
                 Assert.That(apiConn.LastUnlockedId, Is.EqualTo(44));
                 Assert.That(apiConn.LastUnlockedLocked, Is.False);

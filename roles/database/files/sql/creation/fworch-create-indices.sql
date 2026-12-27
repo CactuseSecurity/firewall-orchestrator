@@ -271,6 +271,9 @@ CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_label_id ON labelli
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_created_event ON labelling.owner_network_label (created_event_id);
 CREATE INDEX IF NOT EXISTS idx_labelling_owner_network_label_removed_event ON labelling.owner_network_label (removed_event_id) WHERE removed_event_id IS NOT NULL;
 
+-- members of a gateway cluster (#5884)
+Create index IF NOT EXISTS idx_device_cluster_dev_id on device (cluster_dev_id);
+
 -- generic schema: one active version per item, active items per management, owner and due-date lookups
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_generic_config_item_active_uid ON generic.config_item (mgm_id, item_uid) WHERE removed IS NULL;
 CREATE INDEX IF NOT EXISTS idx_generic_config_item_mgm_id_removed ON generic.config_item (mgm_id, removed);

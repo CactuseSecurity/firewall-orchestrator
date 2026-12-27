@@ -226,7 +226,7 @@ namespace FWO.Report
         private void AppendTicketRow(StringBuilder report, WfTicket ticket)
         {
             report.AppendLine("<tr>");
-            report.AppendLine($"<td>{ticket.Id}</td>");
+            report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(userConfig.FormatTicketId(ticket.Id))}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.Title)}</td>");
             report.AppendLine($"<td>{BundledTaskDisplay.CountDisplayedTasks(ticket.Tasks, userConfig)}</td>");
             report.AppendLine($"<td>{HtmlOutputEncoder.EncodeText(ticket.RequesterDisplayName)}</td>");

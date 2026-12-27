@@ -29,6 +29,10 @@ namespace FWO.Middleware.Server
         /// twice and a finished entry, e.g. set to done by hand, is skipped. After a finished firewall write whose
         /// implementation task is still not finished, nothing is created and a workflow alert is raised, as the same
         /// task would be written again.
+        /// The open tasks of the ticket the provisioning writes itself are marked with each step, also outside a request
+        /// task scope, as the provisioning goes on in the ticket scope after the first request. A provisioning that stops,
+        /// e.g. after a failure, leaves its marks behind: they count only while a request of the ticket carries the
+        /// provisioning on, see <see cref="WfImplTask.ProvisioningRunning"/>.
         /// </summary>
         /// <param name="ticketId">Ticket to provision.</param>
         /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope.</param>
@@ -58,25 +62,21 @@ namespace FWO.Middleware.Server
                 {
                     return false;
                 }
-                List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
-                if (BlocksNewRequests(unfinishedRequests, writeManualTargets))
+                if (!TryFindScopeTask(ticket, scopeReqTaskId, out WfReqTask? scopeTask))
                 {
-                    Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
-                        "the next one follows when it is finished.");
+                    return false;
+                }
+                List<ExternalRequest> unfinishedRequests = await GetUnfinishedRequests(ticket.Id);
+                bool blocked = BlocksNewRequests(unfinishedRequests, writeManualTargets);
+                ProvisioningRelease? release = ReleaseForProvisioning(previousRequest, unfinishedRequests, blocked, writeManualTargets, scopeTask);
+                // the gaps are reported when the provisioning reaches them
+                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release, reportGaps: !blocked);
+                if (blocked)
+                {
+                    await MarkWhileBlocked(ticket, workList, unfinishedRequests, scopeTask, release);
                     return true;
                 }
-                WfReqTask? scopeTask = null;
-                if (scopeReqTaskId != null)
-                {
-                    scopeTask = ticket.Tasks.FirstOrDefault(task => task.Id == scopeReqTaskId);
-                    if (scopeTask == null)
-                    {
-                        Log.WriteWarning(kProvisioningLogTitle, $"Request task {scopeReqTaskId} not found in ticket {ticket.Id}.");
-                        return false;
-                    }
-                }
-                ProvisioningRelease? release = writeManualTargets ? new(scopeTask?.TaskNumber) : ReleaseOf(previousRequest);
-                ProvisioningWorkList workList = await wfHandler.BuildProvisioningWorkList(ticket, scopeTask, release);
+                await MarkAutomaticImplTasks(ticket, workList, scopeTask, release);
                 await EndWaitsForPerson(unfinishedRequests, "ended by a person pressing a button that writes manual targets; the provisioning continues.");
                 return await CreateRequestForNextEntry(ticket, workList, previousRequest, release);
             }
@@ -92,7 +92,8 @@ namespace FWO.Middleware.Server
         /// <see cref="WfHandler.BuildProvisioningOfImplTask"/>. The request is marked, so that nothing follows it. Pressed
         /// as a button while the provisioning of the ticket waits for a person, it ends the wait and is marked to let the
         /// provisioning continue afterwards, so that it waits again or goes on; a release by a button the wait carries is
-        /// kept for that.
+        /// kept for that. The task is marked as written automatically, so that it is shown read-only while its request
+        /// runs, see <see cref="WfImplTask.ProvisioningRunning"/>.
         /// </summary>
         /// <param name="ticketId">Ticket of the implementation task.</param>
         /// <param name="implTaskId">Implementation task to write.</param>
@@ -136,6 +137,7 @@ namespace FWO.Middleware.Server
                 ProvisioningRelease? releaseOfTheWait = unfinishedRequests.Select(ReleaseOf).FirstOrDefault(release => release != null);
                 await EndWaitsForPerson(unfinishedRequests, $"ended by a person writing implementation task {implTask.Id} by a button; " +
                     "the provisioning continues after it.");
+                await wfHandler.MarkImplTaskWrittenByItsAction(ticket, implTask);
                 await CreateFirewallWriteRequest(ticket, reqTask, implTask, releaseOfTheWait, true, item.Rule, endsWait);
                 Log.WriteInfo(kProvisioningLogTitle, $"Created the external request for implementation task {implTask.TaskNumber} " +
                     $"of request task {reqTask.TaskNumber} of ticket {ticket.Id}.");
@@ -191,7 +193,8 @@ namespace FWO.Middleware.Server
         /// Whether the provisioning stops after a finished firewall write whose implementation task is still not
         /// finished, usually because the external state of the request is mapped to an internal state below the end state of
         /// the implementation phase: the work list would write the same task again. The stop is reported with a workflow
-        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again.
+        /// alert naming the mapping; the task keeps its state, so a person can set it and start the provisioning again. As
+        /// no request of the ticket runs then, its open tasks are left to a person, see <see cref="WfImplTask.ProvisioningRunning"/>.
         /// Only a request finished as done counts: a discarded request leaves its task unfinished on purpose, and the
         /// provisioning continues with the next entry, which no longer contains that task. A wait for a person writes
         /// nothing: it may be done while its awaited task is still open, e.g. as FWO writes the task after a changed
@@ -399,6 +402,84 @@ namespace FWO.Middleware.Server
             }
         }
 
+        /// <summary>
+        /// Marks the tasks of the work list while another request of the ticket runs, so that nobody implements a task FWO
+        /// writes later. Nothing follows a single implementation task written by its button, so while only such a request
+        /// runs, nothing is marked: no request would ever write the marked tasks. The marks an earlier run left behind do
+        /// not count meanwhile either, see <see cref="WfImplTask.ProvisioningRunning"/>.
+        /// </summary>
+        private async Task MarkWhileBlocked(WfTicket ticket, ProvisioningWorkList workList, List<ExternalRequest> unfinishedRequests,
+            WfReqTask? scopeTask, ProvisioningRelease? release)
+        {
+            bool continuesLater = unfinishedRequests.Exists(CarriesProvisioningOn);
+            Log.WriteInfo(kProvisioningLogTitle, $"Ticket {ticket.Id} still has an external request being processed or waiting for a person; " +
+                (continuesLater ? "the next one follows when it is finished." : "nothing follows it, start the provisioning again when it is finished."));
+            if (continuesLater)
+            {
+                await MarkAutomaticImplTasks(ticket, workList, scopeTask, release);
+            }
+        }
+
+        /// <summary>
+        /// Marks the open tasks the provisioning writes itself, see <see cref="WfHandler.MarkAutomaticImplTasks"/>, in the
+        /// whole ticket: after a request is finished, the provisioning goes on in the ticket scope, so it writes the tasks
+        /// outside a request task scope as well. Marks an earlier run left on them count again as soon as a request carries
+        /// the provisioning on, so they are set right here. If the work list of the ticket cannot be built, the tasks of
+        /// the scope are marked, as the provisioning goes on with them.
+        /// </summary>
+        /// <param name="ticket">Ticket to provision.</param>
+        /// <param name="workList">Work list of the scope just built.</param>
+        /// <param name="scopeTask">Request task in the request task scope; null in the ticket scope, where the work list covers the ticket.</param>
+        /// <param name="release">Release by a button the provisioning works with.</param>
+        private async Task MarkAutomaticImplTasks(WfTicket ticket, ProvisioningWorkList workList, WfReqTask? scopeTask, ProvisioningRelease? release)
+        {
+            ProvisioningWorkList ticketWorkList = workList;
+            if (scopeTask != null)
+            {
+                try
+                {
+                    ticketWorkList = await wfHandler.BuildProvisioningWorkList(ticket, null, release, reportGaps: false);
+                }
+                catch (Exception exception)
+                {
+                    Log.WriteWarning(kProvisioningLogTitle, $"The provisioning of ticket {ticket.Id} beyond request task {scopeTask.Id} could not be " +
+                        $"determined; only the tasks of the request task are marked: {exception.Message}");
+                }
+            }
+            await wfHandler.MarkAutomaticImplTasks(ticket, ticketWorkList);
+        }
+
+        /// <summary>Finds the request task in the request task scope; false, with a warning, if the ticket does not hold it.</summary>
+        /// <param name="ticket">Ticket to provision.</param>
+        /// <param name="scopeReqTaskId">Request task in the request task scope; null in the ticket scope, then found as null.</param>
+        /// <param name="scopeTask">The request task; null in the ticket scope.</param>
+        private static bool TryFindScopeTask(WfTicket ticket, long? scopeReqTaskId, out WfReqTask? scopeTask)
+        {
+            scopeTask = scopeReqTaskId == null ? null : ticket.Tasks.Find(task => task.Id == scopeReqTaskId);
+            if (scopeReqTaskId != null && scopeTask == null)
+            {
+                Log.WriteWarning(kProvisioningLogTitle, $"Request task {scopeReqTaskId} not found in ticket {ticket.Id}.");
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>The release the provisioning works with. A blocked button releases nothing, as no request takes its
+        /// release over; the release a button gave the running request holds for the tasks after it.</summary>
+        private static ProvisioningRelease? ReleaseForProvisioning(ExternalRequest? previousRequest, List<ExternalRequest> unfinishedRequests,
+            bool blocked, bool writeManualTargets, WfReqTask? scopeTask)
+        {
+            if (blocked)
+            {
+                return ReleaseOf(previousRequest) ?? unfinishedRequests.Select(ReleaseOf).FirstOrDefault(runningRelease => runningRelease != null);
+            }
+            if (writeManualTargets)
+            {
+                return new(scopeTask?.TaskNumber);
+            }
+            return ReleaseOf(previousRequest);
+        }
+
         /// <summary>The release by a button a finished request or a wait carries; null if it carries none.</summary>
         private static ProvisioningRelease? ReleaseOf(ExternalRequest? request)
         {
@@ -459,6 +540,16 @@ namespace FWO.Middleware.Server
         private static bool ResumesProvisioning(ExternalRequest? request)
         {
             return ExtQueryVariable(request, ExternalVarKeys.ResumeProvisioning) != null;
+        }
+
+        /// <summary>
+        /// Whether the provisioning of the ticket continues after an unfinished request, see <see cref="StartProvisioning"/>;
+        /// the database function impltask_provisioning_running decides the same for the marks, and lets the mark of a
+        /// single implementation task count while its own request runs as well.
+        /// </summary>
+        private static bool CarriesProvisioningOn(ExternalRequest request)
+        {
+            return !IsSingleImplTaskRequest(request) || ResumesProvisioning(request);
         }
 
         /// <summary>Reads one variable of the query variables of a request, see <see cref="ExternalVarKeys"/>.</summary>

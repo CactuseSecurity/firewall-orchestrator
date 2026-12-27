@@ -39,6 +39,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public TimeZoneInfo ManagementZone { get; init; } = TimeZoneInfo.Utc;
 
+        /// <summary>Ticket prefix shown before the ticket id in <c>@@TICKET_ID@@</c>, e.g. FWOT123; empty for the plain number.</summary>
+        public string TicketIdPrefix { get; init; } = "";
+
         /// <summary>
         /// Modelling object type of the group of a group task, as its request task names it (additional info <c>GrpType</c>,
         /// set by the variance analysis); null for other tasks and for groups requested without a type. It tells the label

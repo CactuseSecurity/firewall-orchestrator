@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
-using FWO.Data;
 
 namespace FWO.Data
 {
@@ -38,6 +37,10 @@ namespace FWO.Data
 
         [JsonProperty("uiuser_password_must_be_changed"), JsonPropertyName("uiuser_password_must_be_changed")]
         public bool PasswordMustBeChanged { get; set; }
+
+        /// <summary>The ids of the rows inserted together with this row, in insert order; null if none were requested.</summary>
+        [JsonProperty("nestedIds"), JsonPropertyName("nestedIds")]
+        public List<ReturnId>? NestedIds { get; set; }
     }
 
     public class ReturnIdWrapper

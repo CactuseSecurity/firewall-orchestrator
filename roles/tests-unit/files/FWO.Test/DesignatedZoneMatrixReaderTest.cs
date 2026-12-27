@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Compliance.RulePositioning;
 using FWO.Data;
-using FWO.Data.RulePositioning;
 using NUnit.Framework;
 using DesignatedZoneMatrixReadResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Compliance.RulePositioning.DesignatedZoneMatrixReadValue,

@@ -142,6 +142,40 @@ def import_management(
             FWOLogger.error(f"Error during import completion: {e!s}")
 
 
+def should_skip_import(
+    import_state: ImportStateController, mgm_id: int, file: str | None, clear_management_data: bool
+) -> bool:
+    """
+    Return whether the management is not to be imported now, and log why.
+
+    A management is skipped if its import is disabled, if another importer host is responsible for it, or if no
+    importer module exists for its device type. In the second case the import state is marked accordingly.
+    """
+    if import_state.state.mgm_details.import_disabled and not import_state.state.force_import:
+        FWOLogger.info(f"import_management - import disabled for mgm  {mgm_id!s} - skipping")
+        return True
+
+    if (
+        not is_responsible_importer(import_state.state.mgm_details.importer_hostname)
+        and not import_state.state.force_import
+    ):
+        FWOLogger.info(
+            f"import_management - this host ({gethostname()}) is not responsible for importing management {mgm_id!s}"
+        )
+        import_state.state.responsible_for_importing = False
+        return True
+
+    if not clear_management_data and not is_importable(import_state, file):
+        mgm_details = import_state.state.mgm_details
+        FWOLogger.info(
+            f"import_management - no importer module for device type '{mgm_details.device_type_name} "
+            f"{mgm_details.device_type_version}' of mgm {mgm_id!s} - skipping"
+        )
+        return True
+
+    return False
+
+
 def _import_management(
     mgm_id: int,
     file: str | None,
@@ -157,26 +191,7 @@ def _import_management(
     config_importer = FwConfigImport()
     FWOLogger.debug(f"import_management - limit: {limit}", 9)
 
-    if import_state.state.mgm_details.import_disabled and not import_state.state.force_import:
-        FWOLogger.info(f"import_management - import disabled for mgm  {mgm_id!s} - skipping")
-        return
-
-    if (
-        not is_responsible_importer(import_state.state.mgm_details.importer_hostname)
-        and not import_state.state.force_import
-    ):
-        FWOLogger.info(
-            f"import_management - this host ({gethostname()}) is not responsible for importing management {mgm_id!s}"
-        )
-        import_state.state.responsible_for_importing = False
-        return
-
-    if not clear_management_data and not is_importable(import_state, file):
-        mgm_details = import_state.state.mgm_details
-        FWOLogger.info(
-            f"import_management - no importer module for device type '{mgm_details.device_type_name} "
-            f"{mgm_details.device_type_version}' of mgm {mgm_id!s} - skipping"
-        )
+    if should_skip_import(import_state, mgm_id, file, clear_management_data):
         return
 
     Path(IMPORT_TMP_PATH).mkdir(parents=True, exist_ok=True)  # make sure tmp path exists

@@ -1,5 +1,4 @@
 using FWO.Basics;
-using FWO.Compliance.RulePositioning;
 using FWO.Compliance.RulePositioning.CheckPoint;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -67,6 +66,9 @@ public class CheckPointLayerGuardZonePairRecipeTest
 
         Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.ScopeNotFound));
         Assert.That(failure.OriginatingBlockKind, Is.EqualTo(CheckPointSectionScopeBlock.kKind));
+        Assert.That(failure.Detail, Is.EqualTo(
+            "Searched for section \"[SOURCE] -> [DESTINATION]\" (NormalizedName) in layer \"Inline\" with 1 sections."));
+        Assert.That(failure.Diagnostic, Does.Not.Contain("[SOURCE]"));
     }
 
     [TestCase(null)]

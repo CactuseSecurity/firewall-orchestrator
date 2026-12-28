@@ -3,7 +3,6 @@ using FWO.Middleware.Server;
 using FWO.Test.Helpers;
 using NUnit.Framework;
 using Novell.Directory.Ldap;
-using MiddlewareLdap = FWO.Middleware.Server.Ldap;
 
 namespace FWO.Test
 {

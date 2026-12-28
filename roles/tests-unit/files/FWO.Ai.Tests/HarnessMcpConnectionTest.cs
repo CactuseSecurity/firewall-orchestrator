@@ -3,7 +3,6 @@ using FWO.Ai.Mcp;
 using FWO.Ai.Mcp.Prompts;
 using FWO.Basics;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
 using NUnit.Framework;

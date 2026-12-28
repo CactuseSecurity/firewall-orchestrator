@@ -1,7 +1,6 @@
 using BlazorTable;
 using Bunit;
 using FWO.Api.Client;
-using FWO.Basics.Exceptions;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Workflow;

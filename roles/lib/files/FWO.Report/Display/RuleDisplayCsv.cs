@@ -2,8 +2,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Encoders;
-using FWO.Report;
-using FWO.Report.Filter;
 using System.Text;
 using System.Globalization;
 using System.Text.RegularExpressions;

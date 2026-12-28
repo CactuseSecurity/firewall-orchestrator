@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Collections;
-using System.Linq;
 using System.Net;
 using System.Reflection;
 using FWO.Api.Client;
@@ -14,7 +11,6 @@ using FWO.Data.Modelling;
 using FWO.Middleware.Server;
 using Novell.Directory.Ldap;
 using NUnit.Framework;
-using NUnit.Framework.Legacy;
 
 
 namespace FWO.Test

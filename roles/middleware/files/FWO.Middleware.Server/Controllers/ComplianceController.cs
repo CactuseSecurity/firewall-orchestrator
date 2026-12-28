@@ -1,12 +1,10 @@
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.File;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
-using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

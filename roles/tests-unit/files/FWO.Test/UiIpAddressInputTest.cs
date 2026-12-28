@@ -2,7 +2,6 @@ using Bunit;
 using FWO.Config.Api;
 using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NetTools;
 using NUnit.Framework;

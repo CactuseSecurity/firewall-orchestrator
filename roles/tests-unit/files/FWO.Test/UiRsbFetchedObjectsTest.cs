@@ -6,7 +6,6 @@ using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Report;
-using FWO.Report.Filter;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;

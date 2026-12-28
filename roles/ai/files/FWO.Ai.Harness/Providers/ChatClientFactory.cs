@@ -4,7 +4,6 @@ using FWO.Basics.OAuth;
 using FWO.Data.Ai;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using OllamaSharp;
 using OpenAI;
 using System.ClientModel;

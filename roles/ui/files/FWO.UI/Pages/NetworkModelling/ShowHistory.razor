@@ -10,8 +10,10 @@
                 <Authorized>
                     <div class="form-group row">
                         <label for="cbx_show_all" class="col-form-label col-sm-2">@(userConfig.GetText("show_all")):</label>
-                        <div class="col-sm-1">
-                            <input id="cbx_show_all" type="checkbox" value="SelectAll" @onchange="async () => { SelectAll = !SelectAll; await GetHistory(); }" />
+                        <div class="col-sm-1 d-flex align-items-center">
+                            <div class="form-check form-switch mb-0">
+                                <input id="cbx_show_all" type="checkbox" role="switch" class="form-check-input" value="SelectAll" @onchange="async () => { SelectAll = !SelectAll; await GetHistory(); }" />
+                            </div>
                         </div>
                         <label for="nmb_limit" class="col-form-label col-sm-2">@(userConfig.GetText("fetch_limit")):</label>
                         <div class="col-sm-2">

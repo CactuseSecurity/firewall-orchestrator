@@ -26,9 +26,11 @@
                 <textarea rows="5" type="text" class="col-sm-9" @bind="Reason" />
             </div>
             <div class="row mt-2 me-auto">
-                <label class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("propose_alternative")):</label>
-                <div class="col-sm-1">
-                    <input type="checkbox" @bind="ProposeAlternative" />
+                <label for="cbx_propose_alternative" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("propose_alternative")):</label>
+                <div class="col-sm-1 d-flex align-items-center">
+                    <div class="form-check form-switch mb-0">
+                        <input id="cbx_propose_alternative" type="checkbox" role="switch" class="form-check-input" @bind="ProposeAlternative" />
+                    </div>
                 </div>
                 @if(ProposeAlternative)
                 {

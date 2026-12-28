@@ -34,13 +34,13 @@ else
     private RenderFragment VarianceFields => @<text>
         <div class="@FirstFieldContainerClass">
             <div class="@FieldContentClass">
-                <div class="form-check">
-                    <input class="form-check-input" id="varianceDeletedConns" type="checkbox"
+                <div class="form-check form-switch">
+                    <input class="form-check-input" id="varianceDeletedConns" type="checkbox" role="switch"
                            checked="@ModellingFilter.RulesForDeletedConns" @onchange="ToggleRulesForDeletedConns" />
                     <label class="@CheckboxLabelClass" for="varianceDeletedConns">@(userConfig.GetText("rules_for_deleted_conns"))</label>
                 </div>
-                <div class="form-check">
-                    <input class="form-check-input" id="varianceAnalyseRemaining" type="checkbox"
+                <div class="form-check form-switch">
+                    <input class="form-check-input" id="varianceAnalyseRemaining" type="checkbox" role="switch"
                            checked="@ModellingFilter.AnalyseRemainingRules" @onchange="ToggleAnalyseRemainingRules" />
                     <label class="@CheckboxLabelClass" for="varianceAnalyseRemaining">@(userConfig.GetText("analyse_remaining_rules"))</label>
                 </div>

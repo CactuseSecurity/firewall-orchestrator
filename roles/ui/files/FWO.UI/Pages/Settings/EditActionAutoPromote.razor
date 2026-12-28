@@ -115,8 +115,8 @@
 @if (ConfirmMessageApplies)
 {
     <div class="col-sm-6 mb-2 d-flex align-items-end" data-toggle="tooltip" title="@(userConfig.PureLine("H5528"))">
-        <div class="form-check mb-1">
-            <input id="confirmAutoPromoteMessage" class="form-check-input" type="checkbox" checked="@confirmUiMessage" @onchange="OnConfirmMessageChanged" />
+        <div class="form-check form-switch mb-1">
+            <input id="confirmAutoPromoteMessage" class="form-check-input" type="checkbox" role="switch" checked="@confirmUiMessage" @onchange="OnConfirmMessageChanged" />
             <label class="form-check-label small" for="confirmAutoPromoteMessage">@(userConfig.GetText("confirm_action_message"))</label>
         </div>
     </div>

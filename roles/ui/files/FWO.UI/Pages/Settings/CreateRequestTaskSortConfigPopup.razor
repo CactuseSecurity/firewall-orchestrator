@@ -26,7 +26,9 @@
                 <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("C9033"))">
                     <label class="col-form-label col-sm-8">@(userConfig.GetText("allow_task_split")):</label>
                     <div class="col-sm-4">
-                        <input type="checkbox" @bind="actConfig.AllowTaskSplit" />
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" @bind="actConfig.AllowTaskSplit" />
+                        </div>
                     </div>
                 </div>
             </form>

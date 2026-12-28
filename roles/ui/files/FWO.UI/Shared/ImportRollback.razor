@@ -13,8 +13,8 @@
             {
                 <p>@(userConfig.GetText("U5106"))</p>
                 <div class="alert alert-danger" role="alert">@(userConfig.GetText("U5109"))</div>
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="fullRollbackConfirm" @bind="fullRollbackConfirmed">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="fullRollbackConfirm" @bind="fullRollbackConfirmed">
                     <label class="form-check-label" for="fullRollbackConfirm">@(userConfig.GetText("U5110"))</label>
                 </div>
             }

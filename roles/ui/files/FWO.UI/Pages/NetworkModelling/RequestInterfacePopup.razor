@@ -17,8 +17,10 @@
             </div>
             <div class="row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("C9006"))">
                 <label for="cbx_as_source" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("as_source")):</label>
-                <div class="col-sm-1">
-                    <input id="cbx_as_source" type="checkbox" class="w-100" @bind="AsSource">
+                <div class="col-sm-1 d-flex align-items-center">
+                    <div class="form-check form-switch mb-0">
+                        <input id="cbx_as_source" type="checkbox" role="switch" class="form-check-input" @bind="AsSource">
+                    </div>
                 </div>
             </div>
             <div class="row mt-2 me-auto">

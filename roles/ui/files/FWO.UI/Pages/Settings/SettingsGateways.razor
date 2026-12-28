@@ -164,12 +164,12 @@
                         }
                     </div>
                 </div>
-                <div class="form-check form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5158"))">
-                    <input class="form-check-input" id="deviceImportDisabled" type="checkbox" @bind="actDevice.ImportDisabled">
+                <div class="form-check form-switch form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5158"))">
+                    <input class="form-check-input" id="deviceImportDisabled" type="checkbox" role="switch" @bind="actDevice.ImportDisabled">
                     <label class="form-check-label" for="deviceImportDisabled"><small>@(userConfig.GetText("import_disabled"))</small></label>
                 </div>
-                <div class="form-check form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5159"))">
-                    <input class="form-check-input" id="deviceHideInUi" type="checkbox" @bind="actDevice.HideInUi">
+                <div class="form-check form-switch form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5159"))">
+                    <input class="form-check-input" id="deviceHideInUi" type="checkbox" role="switch" @bind="actDevice.HideInUi">
                     <label class="form-check-label" for="deviceHideInUi"><small>@(userConfig.GetText("hide_in_ui"))</small></label>
                 </div>
             </form>

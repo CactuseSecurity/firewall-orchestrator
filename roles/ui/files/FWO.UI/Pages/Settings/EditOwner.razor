@@ -135,14 +135,14 @@
                             </Dropdown>
                         </div>
                     }
-                    <div class="form-check form-check-inline col-sm-3" data-toggle="tooltip" title="@(userConfig.PureLine("H5591"))">
+                    <div class="form-check form-switch form-check-inline col-sm-3" data-toggle="tooltip" title="@(userConfig.PureLine("H5591"))">
                         @if(Readonly && userConfig.AllowManualOwnerAdmin)
                         {
-                            <input id="cbx_comm_svc_possible" disabled class="form-check-input" type="checkbox" @bind="ActOwner.CommSvcPossible">
+                            <input id="cbx_comm_svc_possible" disabled class="form-check-input" type="checkbox" role="switch" @bind="ActOwner.CommSvcPossible">
                         }
                         else
                         {
-                            <input id="cbx_comm_svc_possible" class="form-check-input" type="checkbox" @bind="ActOwner.CommSvcPossible">
+                            <input id="cbx_comm_svc_possible" class="form-check-input" type="checkbox" role="switch" @bind="ActOwner.CommSvcPossible">
                         }
                         <label for="cbx_comm_svc_possible" class="form-check-label"><small>@(userConfig.GetText("comm_svc_possible"))</small></label>
                     </div>
@@ -178,14 +178,14 @@
                             </div>
                         </div>
                     </div>
-                    <div class="form-check form-check-inline col-sm-3" data-toggle="tooltip" title="@(userConfig.PureLine("H5591a"))">
+                    <div class="form-check form-switch form-check-inline col-sm-3" data-toggle="tooltip" title="@(userConfig.PureLine("H5591a"))">
                         @if(Readonly)
                         {
-                            <input id="cbx_recert_activated" disabled class="form-check-input" type="checkbox" @bind="ActOwner.RecertActive">
+                            <input id="cbx_recert_activated" disabled class="form-check-input" type="checkbox" role="switch" @bind="ActOwner.RecertActive">
                         }
                         else
                         {
-                            <input id="cbx_recert_activated" class="form-check-input" type="checkbox" @bind="ActOwner.RecertActive">
+                            <input id="cbx_recert_activated" class="form-check-input" type="checkbox" role="switch" @bind="ActOwner.RecertActive">
                         }
                         <label for="cbx_recert_activated" class="form-check-label"><small>@(userConfig.GetText("recert_activated"))</small></label>
                     </div>

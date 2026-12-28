@@ -78,8 +78,8 @@
                         <input type="text" class="form-control form-control-sm" @bind="actState.Name" />
                     </div>
                     <div class="col-sm-4 d-flex align-items-center">
-                        <div class="form-check">
-                            <input id="stateAutomatic" type="checkbox" class="form-check-input" @bind="actState.AutomaticOnly" />
+                        <div class="form-check form-switch">
+                            <input id="stateAutomatic" type="checkbox" role="switch" class="form-check-input" @bind="actState.AutomaticOnly" />
                             <label class="form-check-label" for="stateAutomatic">@(userConfig.GetText("automatic"))</label>
                         </div>
                     </div>

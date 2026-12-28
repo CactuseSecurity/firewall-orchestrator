@@ -52,18 +52,18 @@ else
                            @onchange="SetEitherMatch">
                     <label class="@CheckboxLabelClass" for="appRuleEitherMatch">@(userConfig.GetText("match_either"))</label>
                 </div>
-                <div class="form-check mt-2">
-                    <input class="form-check-input" id="appRuleAnyMatch" type="checkbox"
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" id="appRuleAnyMatch" type="checkbox" role="switch"
                            checked="@ModellingFilter.ShowAnyMatch" @onchange="ToggleAnyMatch" />
                     <label class="@CheckboxLabelClass" for="appRuleAnyMatch">@(userConfig.GetText("match_any"))</label>
                 </div>
-                <div class="form-check">
-                    <input class="form-check-input" id="appRuleDropMatch" type="checkbox"
+                <div class="form-check form-switch">
+                    <input class="form-check-input" id="appRuleDropMatch" type="checkbox" role="switch"
                            checked="@ModellingFilter.ShowDropRules" @onchange="ToggleDropRules" />
                     <label class="@CheckboxLabelClass" for="appRuleDropMatch">@(userConfig.GetText("match_drop_rules"))</label>
                 </div>
-                <div class="form-check">
-                    <input class="form-check-input" id="appRuleShowFull" type="checkbox"
+                <div class="form-check form-switch">
+                    <input class="form-check-input" id="appRuleShowFull" type="checkbox" role="switch"
                            checked="@ModellingFilter.ShowFullRules" @onchange="ToggleShowFullRules" />
                     <label class="@CheckboxLabelClass" for="appRuleShowFull">@(userConfig.GetText("show_full_rules"))</label>
                 </div>

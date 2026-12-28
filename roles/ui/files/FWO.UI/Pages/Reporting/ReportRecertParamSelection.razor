@@ -76,8 +76,10 @@ else
             <div class="form-group row mt-2">
                 <label class="@OwnerCheckboxLabelClass">@(userConfig.GetText("show_any_match"))</label>
                 <div class="col-sm-1">
-                    <input class="form-check-input" type="checkbox" id="recertShowAnyMatch" checked="@RecertFilter.RecertShowAnyMatch"
-                           @oninput="ToggleShowAnyMatch" />
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="recertShowAnyMatch" checked="@RecertFilter.RecertShowAnyMatch"
+                               @oninput="ToggleShowAnyMatch" />
+                    </div>
                 </div>
             </div>
         }
@@ -93,8 +95,8 @@ else
             <h7 class="@OwnerLabelClass">@(userConfig.GetText("owner"))</h7>
             @OwnerDropdown
             <br>
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="recertShowAnyMatch" checked="@RecertFilter.RecertShowAnyMatch"
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="recertShowAnyMatch" checked="@RecertFilter.RecertShowAnyMatch"
                        @oninput="ToggleShowAnyMatch" />
                 <label class="@OwnerCheckboxLabelClass" for="recertShowAnyMatch">@(userConfig.GetText("show_any_match"))</label>
             </div>

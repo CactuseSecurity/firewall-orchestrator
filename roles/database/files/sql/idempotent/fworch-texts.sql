@@ -6958,8 +6958,8 @@ INSERT INTO txt VALUES ('H1507', 'German',  'Vordefinierte Abk&uuml;rzungen "die
 INSERT INTO txt VALUES ('H1507', 'English', 'Predefined shortcuts "this year", "last year", "this month", "last month", "this week", "last week", "today" or "yesterday"');
 INSERT INTO txt VALUES ('H1508', 'German',  'Zeitintervalle in Tagen, Wochen, Monaten oder Jahren relativ zum aktuellen Zeitpunkt');
 INSERT INTO txt VALUES ('H1508', 'English', 'Time intervals in days, weeks, months or years in relation to the actual time');
-INSERT INTO txt VALUES ('H1509', 'German',  'Absolute Start- und Endezeiten. Beide Grenzen k&ouml;nnen durch setzen der "offen"-Markierung ausser Kraft gesetzt werden.');
-INSERT INTO txt VALUES ('H1509', 'English', 'Absolute start and end times. Both limits can be separately omitted by setting the "open" checkbox.');
+INSERT INTO txt VALUES ('H1509', 'German',  'Absolute Start- und Endezeiten. Beide Grenzen k&ouml;nnen durch den Schalter "offen" ausser Kraft gesetzt werden.');
+INSERT INTO txt VALUES ('H1509', 'English', 'Absolute start and end times. Both limits can be separately omitted with the "open" switch.');
 INSERT INTO txt VALUES ('H1510', 'German',  'Nur beim Unbenutzte-Regel-Report: Unbenutzt seit: Hier wird die Anzahl von Tagen eingegeben, seitdem die anzuzeigenden Regeln nicht mehr benutzt wurden.
     Regeln, die noch keine letzte Nutzung protokolliert haben, werden ebenfalls dargestellt, falls sie &auml;lter als eine in den <a href="/help/settings/personal">Reporting-Einstellungen</a> definierte Toleranzzeit sind.
     Dort kann auch der Default-Wert f&uuml;r den Zeitraum der Nichtbenutzung gesetzt werden.
@@ -6973,16 +6973,16 @@ INSERT INTO txt VALUES ('H1511', 'German',  'Nur beim Zert-Regel-Details: Rezert
         Der Default-Wert kann sowohl vom Administrator in den <a href="/help/settings/recertificationgeneral">Allgemeinen</a>
         als auch vom jeweiligen Nutzer in den <a href="/help/settings/personal">Pers&ouml;nlichen</a> Rezertifizierungseinstellungen festgelegt werden.</li>
     <li>Eigent&uuml;mer: Hier kann aus den dem Nutzer zugeordneten Eigent&uuml;merschaften ausgew&auml;hlt werden.</li>
-    <li>Any-Regeln anzeigen: Wenn das H&auml;kchen gesetzt ist, werden auch Regeln mit Ip 0.0.0.0 in Quelle oder Ziel dargestellt.
-        Beim deselektieren wird ein exkludierender Ausdruck zur Filterzeile hinzugef&uuml;gt.</li></ul>
+    <li>Any-Regeln anzeigen: Wenn der Schalter aktiviert ist, werden auch Regeln mit Ip 0.0.0.0 in Quelle oder Ziel dargestellt.
+        Beim Deaktivieren wird ein exkludierender Ausdruck zur Filterzeile hinzugef&uuml;gt.</li></ul>
 ');
 INSERT INTO txt VALUES ('H1511', 'English', 'Only for Cert Rule Details: Recertification Parameters
     <ul><li>Due within: Select how far ahead should be searched for rules to be recertified (in days).
         The default value can be set by the administrator in the <a href="/help/settings/recertificationgeneral">General</a>
         as well as in the <a href="/help/settings/personal">Personal</a> Recertification Settings by the user.</li>
     <li>Owner: Select the certifying owner out of the ownerships related to the user.</li>
-    <li>Show any rules: If flag is set, rules with Ip 0.0.0.0 in source or destination are shown.
-        When deselecting an excluding statement is added to the filter line.</li></ul>
+    <li>Show any rules: If switched on, rules with Ip 0.0.0.0 in source or destination are shown.
+        When switching it off an excluding statement is added to the filter line.</li></ul>
 ');
 INSERT INTO txt VALUES ('H1512', 'German',  'Nur bei Modell: Verbindungen und App-Regeln: Eigent&uuml;mer: Hier kann aus den dem Nutzer zur Modellierung zugeordneten Eigent&uuml;merschaften ausgew&auml;hlt werden. ');
 INSERT INTO txt VALUES ('H1512', 'English', 'Only for Model: Connections and App Rules: Owner: Select the modelling owner out of the ownerships related to the user.');
@@ -9650,7 +9650,7 @@ INSERT INTO txt VALUES ('H5807', 'English', 'If checked, the data that is genera
 INSERT INTO txt VALUES ('H5808', 'German',  'Hier werden die Dienste definiert, die bei der Compliance-Pr&uuml;fung ber&uuml;cksichtigt werden sollen. Wenn dieses Feld leer ist, werden keine Dienste eingeschr&auml;nkt.');
 INSERT INTO txt VALUES ('H5808', 'English', 'Sets up services that should be checked for during compliance check. If this field is empty, no service will be restricted.');
 INSERT INTO txt VALUES ('H5809', 'German',  'Wenn aktiviert, wird beim Erstellen der Matrix eine Schachtelung der Netzwerk-Zonen erm&ouml;glicht.');
-INSERT INTO txt VALUES ('H5809', 'English', 'If checked, the use of nested network zones for matrices is enabled.');
+INSERT INTO txt VALUES ('H5809', 'English', 'If activated, the use of nested network zones for matrices is enabled.');
 INSERT INTO txt VALUES ('H5810', 'German',  'Die Policy, die f&uuml;r den termingesteuerten Compliance Check genutzt wird.');
 INSERT INTO txt VALUES ('H5810', 'English', 'Policy used for the scheduled compliance check.');
 INSERT INTO txt VALUES ('H5812', 'German',  'Importieren einer Matrix via JSON Datei. ');
@@ -11506,7 +11506,7 @@ INSERT INTO txt VALUES ('H9043', 'English', 'Service Groups: Simple services can
 ');
 INSERT INTO txt VALUES ('H9051', 'German',  'Beantragung neuer Schnittstellen: Wenn externe Schnittstellen von anderen Applikationen ben&ouml;tigt werden, k&ouml;nnen diese &uuml;ber die entsprechende Schaltfl&auml;che in der Bibliothek beantragt werden.
     <ul>
-        <li>Es erscheint ein Dialog, in dem die externe Applikation ausgew&auml;hlt und eine Begr&uuml;ndung eingetragen werden m&uuml;ssen, sowie das H&auml;kchen, ob die Schnittstelle als Quelle oder Ziel genutzt werden soll.
+        <li>Es erscheint ein Dialog, in dem die externe Applikation ausgew&auml;hlt und eine Begr&uuml;ndung eingetragen werden m&uuml;ssen, sowie der Schalter, ob die Schnittstelle als Quelle oder Ziel genutzt werden soll.
             Zur Auswahl stehen nur aktive Applikationen, die mindestens eine IP-Adresse, ein Netz oder einen Bereich besitzen.</li>
         <li>Beim Abschicken der Anforderung wird
             <ul>
@@ -11521,7 +11521,7 @@ INSERT INTO txt VALUES ('H9051', 'German',  'Beantragung neuer Schnittstellen: W
 ');
 INSERT INTO txt VALUES ('H9051', 'English', 'Request new interface: If external interfaces from other applications are needed, they can be requested via a button in the library.
     <ul>
-        <li>A dialogue is displayed to select the external Application. A reason field has to be filled as well as the checkbox, if the interface should be used as source or destination.
+        <li>A dialogue is displayed to select the external Application. A reason field has to be filled, and a switch defines whether the interface should be used as source or destination.
             Only active applications owning at least one IP address, network or range can be selected.</li>
         <li>If the request is submitted
             <ul>
@@ -11728,8 +11728,8 @@ INSERT INTO txt VALUES ('H9086', 'German',  'Formatierung: Fachliche Begr&uuml;n
 INSERT INTO txt VALUES ('H9086', 'English', 'Formatting: Functional reason and interface description may contain simple formatting: &lt;b&gt;, &lt;i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;strong&gt;, &lt;em&gt;, &lt;mark&gt;, &lt;small&gt;, &lt;sub&gt;, &lt;sup&gt;, &lt;br&gt;, &lt;hr&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;ol&gt;, &lt;li&gt;, &lt;span&gt;, &lt;div&gt; and &lt;font&gt;. Colors are set with style=color:red, style=background-color:#ffff00, &lt;font color=green&gt; or the classes text-* and bg-* (e.g. class=text-danger). Other tags are shown as text, other attributes are removed.');
 INSERT INTO txt VALUES ('H9087', 'German',  'KI-Pr&uuml;fung der Begr&uuml;ndung: Ist sie vom Administrator aktiviert, l&auml;sst die Schaltfl&auml;che "Begr&uuml;ndung mit KI pr&uuml;fen" unter der fachlichen Begr&uuml;ndung bzw. Schnittstellenbeschreibung diese von einer KI bewerten. Die Antwort erscheint, w&auml;hrend sie entsteht, und kann abgebrochen werden. Die Bewertung lautet "Stichhaltig" (alle Kriterien einer stichhaltigen Begr&uuml;ndung sind erf&uuml;llt), "Unzureichend" (ein fachlicher Zweck ist erkennbar, aber nicht jedes Kriterium erf&uuml;llt) oder "Nicht stichhaltig" (kein fachlicher Zweck erkennbar) und erscheint als Markierung &uuml;ber der Antwort, sobald die KI sie genannt hat. Dazu nennt die KI die gepr&uuml;ften Kriterien, R&uuml;ckfragen an den Antragsteller und einen Vorschlag f&uuml;r eine verbesserte Begr&uuml;ndung. Die KI bewertet nur und &auml;ndert nichts, die Entscheidung bleibt bei der verantwortlichen Person. Die Begr&uuml;ndung, der Name, die App sowie Quellen, Ziele und Dienste der Verbindung werden an den konfigurierten KI-Anbieter gesendet.');
 INSERT INTO txt VALUES ('H9087', 'English', 'AI check of the reason: If activated by the administrator, the button "Check Reason with AI" below the functional reason or interface description has it assessed by an AI. The answer appears while it is being written and can be cancelled. The verdict is "Genuine" (all criteria of a genuine justification are met), "Insufficient" (a business purpose is recognisable, but not every criterion is met) or "Not Genuine" (no business purpose is recognisable) and appears as a badge above the answer as soon as the AI has given it. In addition the AI names the criteria checked, questions to the requester and a proposal for an improved justification. The AI only assesses and changes nothing, the decision stays with the responsible person. The reason, the name, the app and the sources, destinations and services of the connection are sent to the configured AI provider.');
-INSERT INTO txt VALUES ('H9088', 'German',  'Startdatum: erster Tag der G&uuml;ltigkeit, ab 00:00. Mit dem Haken &quot;Sofort&quot; gilt das Zeitobjekt ohne Startdatum ab sofort; ohne Haken ist ein Startdatum Pflicht, ein Tag bis heute wird ebenfalls als sofort gespeichert.');
-INSERT INTO txt VALUES ('H9088', 'English', 'Start date: first day of validity, from 00:00. With &quot;Immediately&quot; checked the time object is valid at once without start date; unchecked a start date is mandatory, a day up to today is saved as immediately as well.');
+INSERT INTO txt VALUES ('H9088', 'German',  'Startdatum: erster Tag der G&uuml;ltigkeit, ab 00:00. Mit dem Schalter &quot;Sofort&quot; gilt das Zeitobjekt ohne Startdatum ab sofort; bei ausgeschaltetem Schalter ist ein Startdatum Pflicht, ein Tag bis heute wird ebenfalls als sofort gespeichert.');
+INSERT INTO txt VALUES ('H9088', 'English', 'Start date: first day of validity, from 00:00. With &quot;Immediately&quot; switched on the time object is valid at once without start date; switched off a start date is mandatory, a day up to today is saved as immediately as well.');
 INSERT INTO txt VALUES ('H9089', 'German',  'Enddatum (Pflicht): letzter Tag der G&uuml;ltigkeit, einschlie&szlig;lich (bis 23:59). Es darf nicht in der Vergangenheit liegen; ein abgelaufenes Zeitobjekt bleibt bearbeitbar, solange sein Enddatum nicht ge&auml;ndert wird. Das Enddatum steckt im generierten Namen des Zeitobjekts; der Dialog zeigt den Namen vorl&auml;ufig an, endg&uuml;ltig wird er beim Speichern vergeben. Hat schon ein Zeitobjekt mit anderem Zeitraum diesen Namen (in FWO oder auf einer Firewall), h&auml;ngt FWO _2, _3 ... an.');
 INSERT INTO txt VALUES ('H9089', 'English', 'End date (mandatory): last day of validity, inclusive (until 23:59). It must not lie in the past; an expired time object stays editable as long as its end date is not changed. The end date is part of the generated name of the time object; the dialog shows the name as preliminary, it is given finally when saving. If a time object with another period already has this name (in FWO or on a firewall), FWO appends _2, _3 ... .');
 INSERT INTO txt VALUES ('H9090', 'German',  'Zeitobjekt: begrenzt die G&uuml;ltigkeit der Verbindung; ohne Zeitobjekt gilt sie immer. Es wird aus den Zeitobjekten der Bibliothek links per Pfeil oder Drag &amp; Drop gesetzt, ein neues ersetzt das vorhandene; beantragt wird es nur auf Check-Point-Managements; auf anderen Managements wird die Verbindung dann nicht beantragt. Au&szlig;erhalb des Integrationsmodus &quot;voll integriert&quot; oder bei ausgeschaltetem Schalter l&auml;sst sich ein vorhandenes Zeitobjekt nur entfernen. Schnittstellen haben kein Zeitobjekt.');

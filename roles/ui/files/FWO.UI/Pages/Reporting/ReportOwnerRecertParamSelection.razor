@@ -43,18 +43,18 @@ else
     private string CheckboxLabelClass => UseLightText ? "form-check-label text-on-nav" : "form-check-label";
 
     private RenderFragment Fields => @<text>
-        <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("C1000"))">
-            <input class="form-check-input" id="allOwners" type="checkbox"
+        <div class="form-check form-switch" data-toggle="tooltip" title="@(userConfig.PureLine("C1000"))">
+            <input class="form-check-input" id="allOwners" type="checkbox" role="switch"
                    checked="@ModellingFilter.ShowAllOwners" @onchange="ToggleShowAllOwners" />
             <label class="@CheckboxLabelClass" for="allOwners">@(userConfig.GetText("show_all_owners"))</label>
         </div>
-        <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("C1002"))">
-            <input class="form-check-input" id="showInactiveRecertOwners" type="checkbox"
+        <div class="form-check form-switch" data-toggle="tooltip" title="@(userConfig.PureLine("C1002"))">
+            <input class="form-check-input" id="showInactiveRecertOwners" type="checkbox" role="switch"
                    checked="@ModellingFilter.ShowInactiveRecertOwners" @onchange="ToggleShowInactiveRecertOwners" />
             <label class="@CheckboxLabelClass" for="showInactiveRecertOwners">@(userConfig.GetText("show_inactive_recert_owners"))</label>
         </div>
-        <div class="form-check" data-toggle="tooltip" title="@(userConfig.PureLine("C1003"))">
-            <input class="form-check-input" id="mergeOwnerRecertTables" type="checkbox"
+        <div class="form-check form-switch" data-toggle="tooltip" title="@(userConfig.PureLine("C1003"))">
+            <input class="form-check-input" id="mergeOwnerRecertTables" type="checkbox" role="switch"
                    checked="@ModellingFilter.MergeOwnerRecertTables" @onchange="ToggleMergeOwnerRecertTables" />
             <label class="@CheckboxLabelClass" for="mergeOwnerRecertTables">@(userConfig.GetText("merge_owner_recert_tables"))</label>
         </div>

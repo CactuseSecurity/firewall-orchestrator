@@ -140,8 +140,8 @@ else
                         <input type="text" class="form-control form-control-sm" @bind="EditFlowSvcObject.Name" />
                     </div>
                 </div>
-                <div class="form-check form-check-inline mt-3">
-                    <input class="form-check-input" id="flowSvcObjectShowInRequestModule" type="checkbox" @bind="EditFlowSvcObject.ShowInRequestModule">
+                <div class="form-check form-switch form-check-inline mt-3">
+                    <input class="form-check-input" id="flowSvcObjectShowInRequestModule" type="checkbox" role="switch" @bind="EditFlowSvcObject.ShowInRequestModule">
                     <label class="form-check-label" for="flowSvcObjectShowInRequestModule"><small>@(userConfig.GetText("show_in_request_module"))</small></label>
                 </div>
             </form>
@@ -173,8 +173,8 @@ else
                         <input type="text" class="form-control form-control-sm" @bind="NewCustomFlowSvcObject.Name" />
                     </div>
                 </div>
-                <div class="form-check form-check-inline mt-3">
-                    <input class="form-check-input" id="customFlowSvcObjectShowInRequestModule" type="checkbox" @bind="NewCustomFlowSvcObject.ShowInRequestModule">
+                <div class="form-check form-switch form-check-inline mt-3">
+                    <input class="form-check-input" id="customFlowSvcObjectShowInRequestModule" type="checkbox" role="switch" @bind="NewCustomFlowSvcObject.ShowInRequestModule">
                     <label class="form-check-label" for="customFlowSvcObjectShowInRequestModule"><small>@(userConfig.GetText("show_in_request_module"))</small></label>
                 </div>
                 <div class="mt-3">

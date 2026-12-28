@@ -138,9 +138,11 @@
                                 </div>
                                 <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}, {Roles.Auditor}")">
                                     <Authorized>
-                                        <div>
-                                            <input id="cbx_show_rejected" type="checkbox" @bind="showRejected">
-                                            <label for="cbx_show_rejected" class="col-form-label">@(userConfig.GetText("displayRejected"))</label>
+                                        <div class="d-flex align-items-center">
+                                            <div class="form-check form-switch mb-0">
+                                                <input id="cbx_show_rejected" class="form-check-input" type="checkbox" role="switch" @bind="showRejected">
+                                                <label for="cbx_show_rejected" class="form-check-label">@(userConfig.GetText("displayRejected"))</label>
+                                            </div>
                                         </div>
                                     </Authorized>
                                 </ExecutionModeAuthorizeView>

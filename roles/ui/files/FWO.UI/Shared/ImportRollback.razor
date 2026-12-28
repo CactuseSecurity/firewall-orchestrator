@@ -89,8 +89,20 @@
     }
 
     /// <summary>
+    /// Shows or hides the in progress overlay at once. A rollback awaits several requests within one click
+    /// handler, which Blazor renders only at its first await and at its end, so the overlay is rendered here.
+    /// </summary>
+    /// <param name="show">Whether the overlay is shown.</param>
+    private async Task ShowProgress(bool show)
+    {
+        workInProgress = show;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
     /// Rolls back the given imports. The imported data and the import_control rows are removed by a
-    /// single mutation document, so the database cannot be left half rolled back.
+    /// single mutation document, so the database cannot be left half rolled back. The caller shows the
+    /// in progress overlay, so that it stays on between the batches of a full rollback.
     /// </summary>
     /// <param name="importIds">The import control ids to roll back.</param>
     /// <returns><c>true</c> if the rollback completed successfully; otherwise <c>false</c>.</returns>
@@ -98,8 +110,6 @@
     {
         try
         {
-            RollbackMode = true;
-            workInProgress = true;
             var variablesRollback = new { importIds = importIds };
             await apiConnection.SendQueryAsync<ReturnId>(FWO.Api.Client.Queries.ImportQueries.rollbackImport, variablesRollback);
             foreach (long importId in importIds)
@@ -108,12 +118,10 @@
             }
 
             Log.WriteDebug("Delete Import", $"rolled back {importIds.Count} import(s) of management with ID {ManagementId}");
-            workInProgress = false;
             return true;
         }
         catch (System.Exception exception)
         {
-            workInProgress = false;
             DisplayMessageInUi(exception, userConfig.GetText("rollback_import"), "", true);
             return false;
         }
@@ -129,7 +137,7 @@
         try
         {
             RollbackMode = false;
-            workInProgress = false;
+            await ShowProgress(true);
             long? shownImportId = LastIncompleteImport?.FirstOrDefault()?.ControlId;
             var variablesGetIncompleteImport = new { mgmId = ManagementId };
             List<ImportControl> incompleteImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getIncompleteImport, variablesGetIncompleteImport);
@@ -145,8 +153,11 @@
         }
         catch (System.Exception exception)
         {
-            workInProgress = false;
             DisplayMessageInUi(exception, userConfig.GetText("rollback_import"), "", true);
+        }
+        finally
+        {
+            await ShowProgress(false);
         }
     }
 
@@ -158,28 +169,24 @@
         }
         try
         {
+            // closes the dialog and keeps the overlay on for all batches, which can take minutes
             RollbackMode = false;
-            workInProgress = false;
+            await ShowProgress(true);
             var variablesGetLastImportId = new { mgmId = ManagementId };
 
             List<ImportControl> importList = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getLastImport, variablesGetLastImportId);
             if (importList.Count != 1)
             {
                 // TODO: add a check if the python import for this mgmt is still running
-                workInProgress = false;
                 DisplayMessageInUi(null, userConfig.GetText("not_imported_yet"), userConfig.GetText("U51XX"), false);
             }
             else
             {
-                RollbackMode = false;
-                workInProgress = false;
-
                 // only report success and delete the latest config if the rollback actually succeeded
                 bool rollbackSucceeded = await RollbackAllImportsInBatches();
                 if (rollbackSucceeded)
                 {
                     Log.WriteDebug("Delete Import", $"rolled back all imports of management with ID {ManagementId}");
-                    workInProgress = false;
                     await deleteLatestConfigOfManagement();
                     DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5107"), false);
                 }
@@ -187,8 +194,11 @@
         }
         catch (System.Exception exception)
         {
-            workInProgress = false;
             DisplayMessageInUi(exception, userConfig.GetText("rollback_import"), "", true);
+        }
+        finally
+        {
+            await ShowProgress(false);
         }
     }
 

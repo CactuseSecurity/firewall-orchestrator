@@ -342,6 +342,63 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FullRollbackShowsTheProgressOverlayUntilTheLastBatchIsDone()
+        {
+            TaskCompletionSource secondBatchReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            List<long> importIds = Enumerable.Range(1, ImportRollback.kFullRollbackBatchSize + 1).Select(id => (long)id).Reverse().ToList();
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([importIds[0]]),
+                ManagementImportIds = importIds,
+                HeldRollbackCall = 2,
+                HeldRollbackRelease = secondBatchReleased.Task,
+                AnswerAsynchronously = true
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<bool> closingStates = [];
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context, [], closingStates);
+
+            dialog.Find("#fullRollbackConfirm").Change(true);
+            Task rollback = dialog.Find("button.btn-danger").ClickAsync(new());
+            // nothing renders between the batches, so the call counter is polled instead of waiting for a render
+            await WaitUntil(() => apiConnection.RollbackImportCallCount == 2);
+
+            // between and during the batches the dialog is closed and the overlay stays on
+            Assert.Multiple(() =>
+            {
+                Assert.That(dialog.FindAll(".spinner-border"), Has.Count.EqualTo(1));
+                Assert.That(dialog.FindAll("#fullRollbackConfirm"), Is.Empty);
+            });
+
+            secondBatchReleased.SetResult();
+            await rollback;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(dialog.FindAll(".spinner-border"), Is.Empty);
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+                Assert.That(closingStates, Is.EqualTo((List<bool>)[false]));
+            });
+        }
+
+        [Test]
+        public async Task SingleRollbackHidesTheProgressOverlayAfterAFailure()
+        {
+            RecordingRollbackApiConn apiConnection = new() { IncompleteImportId = 88, ThrowOnRollback = true };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: false);
+            IRenderedComponent<CascadingAuthenticationState> dialog = RenderRollbackDialog(context,
+                [new ImportControl { ControlId = 88, StartTime = DateTime.Now.AddMinutes(-3) }], []);
+
+            await dialog.Find("button.btn-danger").ClickAsync(new());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
+                Assert.That(dialog.FindAll(".spinner-border"), Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task FullMgmRollback_AlsoRollsBackAnImportStartedDuringTheRollback()
         {
             List<long> importIds = Enumerable.Range(1, ImportRollback.kFullRollbackBatchSize + 10).Select(id => (long)id).Reverse().ToList();
@@ -568,6 +625,17 @@ namespace FWO.Test
                         .Add(p => p.Closing, EventCallback.Factory.Create<bool>(new object(), closingStates.Add)))));
         }
 
+        private static async Task WaitUntil(Func<bool> condition)
+        {
+            const int kPollIntervalMs = 10;
+            const int kMaxPolls = 500;
+            for (int poll = 0; poll < kMaxPolls && !condition(); poll++)
+            {
+                await Task.Delay(kPollIntervalMs);
+            }
+            Assert.That(condition(), Is.True, "The condition was not reached in time.");
+        }
+
         private static async Task InvokePrivateAsync(object component, string methodName, params object?[]? args)
         {
             MethodInfo method = component.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
@@ -629,7 +697,26 @@ namespace FWO.Test
             // rolled back imports stay in place, e.g. because the delete affected no rows
             public bool KeepRolledBackImports { get; init; }
 
+            // the rollbackImport call with this number waits for HeldRollbackRelease before it answers; 0: none waits
+            public int HeldRollbackCall { get; init; }
+            public Task HeldRollbackRelease { get; init; } = Task.CompletedTask;
+
+            // every answer first yields, as a real request does, so that the click handler is rendered at its first await
+            public bool AnswerAsynchronously { get; init; }
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
+            {
+                Task<QueryResponseType> answer = Answer<QueryResponseType>(query, variables);
+                return AnswerAsynchronously ? AnswerLater(answer) : answer;
+            }
+
+            private static async Task<QueryResponseType> AnswerLater<QueryResponseType>(Task<QueryResponseType> answer)
+            {
+                await Task.Yield();
+                return await answer;
+            }
+
+            private Task<QueryResponseType> Answer<QueryResponseType>(string query, object? variables)
             {
                 if (query == MonitorQueries.getImportStatus && typeof(QueryResponseType) == typeof(List<ImportStatus>))
                 {
@@ -674,6 +761,10 @@ namespace FWO.Test
                     if (RollbackImportCallCount == 1 && ImportStartedDuringRollback != null)
                     {
                         remainingImportIds.Add(ImportStartedDuringRollback.Value);
+                    }
+                    if (RollbackImportCallCount == HeldRollbackCall)
+                    {
+                        return HeldRollbackRelease.ContinueWith(_ => (QueryResponseType)(object)new ReturnId(), TaskScheduler.Default);
                     }
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }

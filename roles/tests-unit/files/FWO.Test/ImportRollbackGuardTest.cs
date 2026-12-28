@@ -95,9 +95,9 @@ namespace FWO.Test
         [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task FullMgmRollback_DeletesEveryImportAndLatestConfig_WhenSettingIsEnabled()
         {
-            // FullMgmRollback queries getLastImport once for the initial count check, then collects
-            // all import ids of the management via getImportIdsByManagement and rolls them back in a
-            // single batch (one data-only rollback call); afterwards the latest config row is removed.
+            // FullMgmRollback queries getLastImport once for the initial count check, then reads the newest
+            // import ids of the management via getImportIdsByManagement and rolls them back batch by batch
+            // until none is left (here one batch); afterwards the latest config row is removed.
             RecordingRollbackApiConn apiConnection = new()
             {
                 RemainingImportIds = new Queue<long?>([99]),
@@ -342,6 +342,57 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FullMgmRollback_AlsoRollsBackAnImportStartedDuringTheRollback()
+        {
+            List<long> importIds = Enumerable.Range(1, ImportRollback.kFullRollbackBatchSize + 10).Select(id => (long)id).Reverse().ToList();
+            long startedImportId = importIds[0] + 1;
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([importIds[0]]),
+                ManagementImportIds = importIds,
+                ImportStartedDuringRollback = startedImportId
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            ImportRollback component = RenderRollbackComponent(context, managementId: 42);
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            // the import started during the first batch is the newest one when the ids are read again
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RolledBackBatches[1][0], Is.EqualTo(startedImportId));
+                Assert.That(apiConnection.RolledBackBatches.SelectMany(batch => batch), Is.EquivalentTo(importIds.Append(startedImportId)));
+                Assert.That(apiConnection.ManagementImportIds, Is.Empty);
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task FullMgmRollback_StopsWhenARolledBackImportIsStillThere()
+        {
+            RecordingRollbackApiConn apiConnection = new()
+            {
+                RemainingImportIds = new Queue<long?>([12]),
+                ManagementImportIds = [12, 11],
+                KeepRolledBackImports = true
+            };
+            await using BunitContext context = CreateContext(apiConnection, fullRollbackAllowed: true);
+            List<(string Message, bool IsError)> messages = [];
+            ImportRollback component = RenderRollbackComponent(context, managementId: 42,
+                onMessage: (_, _, message, isError) => messages.Add((message, isError)));
+
+            await InvokePrivateAsync(component, "FullMgmRollback");
+
+            // the same batch is not rolled back again, and the rollback reports its stop instead of success
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.RollbackImportCallCount, Is.EqualTo(1));
+                Assert.That(apiConnection.DeleteLatestConfigCallCount, Is.Zero);
+                Assert.That(messages, Is.EqualTo((List<(string, bool)>)[(TextOf("U5125") + "12", true)]));
+            });
+        }
+
+        [Test]
         public async Task FullMgmRollback_StopsAtTheFirstFailedBatch()
         {
             List<long> importIds = Enumerable.Range(1, 3 * ImportRollback.kFullRollbackBatchSize).Select(id => (long)id).Reverse().ToList();
@@ -567,8 +618,16 @@ namespace FWO.Test
             // that no import exists for the management.
             public Queue<long?> RemainingImportIds { get; init; } = new([null]);
 
-            // import ids returned by getImportIdsByManagement for the full-management rollback.
-            public IReadOnlyList<long> ManagementImportIds { get; init; } = [];
+            // import ids of the management, of which getImportIdsByManagement returns the newest up to its limit;
+            // a rolled back batch is removed from them, as the database does.
+            public IReadOnlyList<long> ManagementImportIds { get => remainingImportIds; init => remainingImportIds = [.. value]; }
+            private List<long> remainingImportIds = [];
+
+            // an import that starts while the first batch is rolled back; null: none starts
+            public long? ImportStartedDuringRollback { get; init; }
+
+            // rolled back imports stay in place, e.g. because the delete affected no rows
+            public bool KeepRolledBackImports { get; init; }
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -596,7 +655,9 @@ namespace FWO.Test
                 {
                     if (ThrowOnGetImportIds)
                         throw new InvalidOperationException("Import enumeration failed");
-                    List<ImportControl> result = ManagementImportIds.Select(id => new ImportControl { ControlId = id }).ToList();
+                    int limit = ReadLimit(variables);
+                    List<ImportControl> result = [.. remainingImportIds.OrderByDescending(id => id).Take(limit)
+                        .Select(id => new ImportControl { ControlId = id })];
                     return Task.FromResult((QueryResponseType)(object)result);
                 }
                 if (query == ImportQueries.rollbackImport && typeof(QueryResponseType) == typeof(ReturnId))
@@ -604,7 +665,16 @@ namespace FWO.Test
                     RollbackImportCallCount++;
                     if (ThrowOnRollback || RollbackImportCallCount == ThrowOnRollbackCall)
                         throw new InvalidOperationException("Rollback failed");
-                    RolledBackBatches.Add(ReadImportIds(variables));
+                    List<long> batch = ReadImportIds(variables);
+                    RolledBackBatches.Add(batch);
+                    if (!KeepRolledBackImports)
+                    {
+                        remainingImportIds.RemoveAll(batch.Contains);
+                    }
+                    if (RollbackImportCallCount == 1 && ImportStartedDuringRollback != null)
+                    {
+                        remainingImportIds.Add(ImportStartedDuringRollback.Value);
+                    }
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 if (query == ImportQueries.deleteLatestConfigOfManagement && typeof(QueryResponseType) == typeof(ReturnId))
@@ -615,6 +685,12 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)new ReturnId());
                 }
                 throw new NotImplementedException($"Unexpected query: {query}");
+            }
+
+            private static int ReadLimit(object? variables)
+            {
+                object? limit = variables?.GetType().GetProperty("limit")?.GetValue(variables);
+                return limit is int value ? value : throw new InvalidOperationException("getImportIdsByManagement needs a limit");
             }
 
             private static List<long> ReadImportIds(object? variables)

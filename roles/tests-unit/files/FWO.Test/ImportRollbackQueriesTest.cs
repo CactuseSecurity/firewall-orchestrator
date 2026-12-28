@@ -54,9 +54,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetImportIdsByManagement_SelectsAllImportControlIdsForManagement()
+        public void GetImportIdsByManagement_SelectsTheNewestImportControlIdsForManagement()
         {
             Assert.That(ImportQueries.getImportIdsByManagement, Does.Contain("$mgmId: Int!"));
+            Assert.That(ImportQueries.getImportIdsByManagement, Does.Contain("$limit: Int!"));
+            Assert.That(ImportQueries.getImportIdsByManagement, Does.Contain("order_by: {control_id: desc}, limit: $limit"));
             Assert.That(ImportQueries.getImportIdsByManagement, Does.Contain("import_control"));
             Assert.That(ImportQueries.getImportIdsByManagement, Does.Contain("control_id"));
         }

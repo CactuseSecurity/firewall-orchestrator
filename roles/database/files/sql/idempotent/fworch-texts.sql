@@ -5376,6 +5376,8 @@ INSERT INTO txt VALUES ('U5123', 'German',  'Sind Sie sicher, dass Sie folgende 
 INSERT INTO txt VALUES ('U5123', 'English', 'Are you sure you want to delete the following snapshot of the device specific settings: ');
 INSERT INTO txt VALUES ('U5124', 'German',  'Dieses Gateway ist selbst ein Cluster mit Mitgliedern.');
 INSERT INTO txt VALUES ('U5124', 'English', 'This gateway is a cluster with members itself.');
+INSERT INTO txt VALUES ('U5125', 'German',  'Der komplette Rollback wurde abgebrochen, weil ein bereits zur&uuml;ckgesetzter Import noch vorhanden ist: ');
+INSERT INTO txt VALUES ('U5125', 'English', 'The full rollback has been stopped, because an import that was already rolled back still exists: ');
 
 INSERT INTO txt VALUES ('U5201', 'German',  'Sind sie sicher, dass sie folgenden Nutzer l&ouml;schen wollen: ');
 INSERT INTO txt VALUES ('U5201', 'English', 'Are you sure you want to delete user: ');
@@ -7996,12 +7998,14 @@ INSERT INTO txt VALUES ('H5183', 'German',  'Letzter Unvollendeter: Die Startzei
     Da ein erfolgreicher Import einige Minuten dauern kann, sollte der Rollback nicht zu fr&uuml;h angestossen werden.
     Zur&uuml;ckgesetzt wird genau der angezeigte Import, auch ein Regel-Treffer-Import, und nur, solange er noch nicht beendet ist.
     Ein fehlgeschlagener Import, dessen Daten der Importer nicht zur&uuml;cksetzen konnte, bleibt hier unvollendet stehen und sperrt weitere Imports des Managements, bis er zur&uuml;ckgesetzt wird.
+    Seine Fehlermeldung steht in den Details bei den Fehlern des letzten Imports.
 ');
 INSERT INTO txt VALUES ('H5183', 'English', 'Last incomplete: The start time of an import actually running, if there is one.
     If the import is already running longer than 5 minutes, a button is displayed to rollback the import. This is intended to be used for hanging imports.
     As a successful import may take some minutes, be careful not to rollback too early.
     Exactly the import shown is rolled back, also a rule hit import, and only as long as it has not finished.
     A failed import whose data the importer could not roll back stays here as incomplete and blocks further imports of the management until it is rolled back.
+    Its error message is shown in the details as errors of the last import.
 ');
 INSERT INTO txt VALUES ('H5184', 'German',  'Letzter Erfolg: Die Stopzeit des letzten erfolgreichen Imports.');
 INSERT INTO txt VALUES ('H5184', 'English', 'Last success: The stop time of the last successful import.');

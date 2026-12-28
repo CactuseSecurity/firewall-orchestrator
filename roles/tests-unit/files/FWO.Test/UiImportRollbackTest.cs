@@ -126,6 +126,7 @@ namespace FWO.Test
 
         public int RollbackCalls { get; private set; }
         public int DeleteLatestConfigCalls { get; private set; }
+        private bool RollbackSucceeded { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
@@ -141,7 +142,9 @@ namespace FWO.Test
 
             if (query == ImportQueries.getImportIdsByManagement)
             {
-                return Task.FromResult((QueryResponseType)(object)new List<ImportControl> { new() { ControlId = 42, MgmId = 7 } });
+                // the only import is gone once it has been rolled back
+                List<ImportControl> imports = RollbackSucceeded ? [] : [new() { ControlId = 42, MgmId = 7 }];
+                return Task.FromResult((QueryResponseType)(object)imports);
             }
 
             if (query == ImportQueries.rollbackImport)
@@ -151,6 +154,7 @@ namespace FWO.Test
                 {
                     throw new InvalidOperationException("rollbackImport failed");
                 }
+                RollbackSucceeded = true;
                 return Task.FromResult((QueryResponseType)(object)new ReturnId());
             }
 

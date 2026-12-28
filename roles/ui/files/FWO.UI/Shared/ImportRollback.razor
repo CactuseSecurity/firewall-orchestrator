@@ -174,12 +174,8 @@
                 RollbackMode = false;
                 workInProgress = false;
 
-                var variablesGetManagement = new { mgmId = ManagementId };
-                List<ImportControl> managementImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getImportIdsByManagement, variablesGetManagement);
-                List<long> importIds = managementImports.Select(import => import.ControlId).ToList();
-
                 // only report success and delete the latest config if the rollback actually succeeded
-                bool rollbackSucceeded = await RollbackImportsInBatches(importIds);
+                bool rollbackSucceeded = await RollbackAllImportsInBatches();
                 if (rollbackSucceeded)
                 {
                     Log.WriteDebug("Delete Import", $"rolled back all imports of management with ID {ManagementId}");
@@ -197,21 +193,43 @@
     }
 
     /// <summary>
-    /// Rolls back the given imports in batches, newest first, and stops at the first failed batch. The older
-    /// imports are then untouched, as if only the newest imports had been rolled back.
+    /// Rolls back all imports of the management in batches, newest first, until none is left, and stops at the
+    /// first failed batch. The older imports are then untouched, as if only the newest imports had been rolled back.
+    /// The newest ids are read again before each batch, so an import that started during the rollback is rolled back
+    /// as well. A batch that still contains an import already rolled back would not make progress: the rollback is
+    /// then stopped with an error instead of repeating it.
     /// </summary>
-    /// <param name="importIds">The import control ids, newest first.</param>
-    /// <returns><c>true</c> if every batch was rolled back; otherwise <c>false</c>.</returns>
-    private async Task<bool> RollbackImportsInBatches(List<long> importIds)
+    /// <returns><c>true</c> if no import of the management is left; otherwise <c>false</c>.</returns>
+    private async Task<bool> RollbackAllImportsInBatches()
     {
-        foreach (long[] batch in importIds.Chunk(kFullRollbackBatchSize))
+        HashSet<long> rolledBackImportIds = [];
+        List<long> batch = await GetNewestImportIds();
+        while (batch.Count > 0)
         {
-            if (!await RollbackImports(batch.ToList()))
+            List<long> repeatedImportIds = [.. batch.Where(rolledBackImportIds.Contains)];
+            if (repeatedImportIds.Count > 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("rollback_import"), userConfig.GetText("U5125") + repeatedImportIds[0], true);
+                return false;
+            }
+            if (!await RollbackImports(batch))
             {
                 return false;
             }
+            rolledBackImportIds.UnionWith(batch);
+            batch = await GetNewestImportIds();
         }
         return true;
+    }
+
+    /// <summary>
+    /// Reads the ids of the newest imports of the management, at most one batch of the full rollback.
+    /// </summary>
+    private async Task<List<long>> GetNewestImportIds()
+    {
+        var variablesGetImportIds = new { mgmId = ManagementId, limit = kFullRollbackBatchSize };
+        List<ImportControl> newestImports = await apiConnection.SendQueryAsync<List<ImportControl>>(FWO.Api.Client.Queries.ImportQueries.getImportIdsByManagement, variablesGetImportIds);
+        return [.. newestImports.Select(import => import.ControlId)];
     }
 
     private async Task deleteLatestConfigOfManagement()

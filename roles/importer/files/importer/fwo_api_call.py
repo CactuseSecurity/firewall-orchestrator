@@ -431,12 +431,36 @@ class FwoApiCall:
             return import_error
         return import_error[: fwo_const.MAX_IMPORT_ERROR_LENGTH] + " [truncated]"
 
+    @staticmethod
+    def is_lock_conflict(import_state: ImportState, exception: BaseException) -> bool:
+        """Returns whether the run failed because another import holds the lock of its management."""
+        return isinstance(exception, FwoApiFailedLockImportError) and import_state.import_id <= 0
+
+    def set_import_errors(self, import_state: ImportState, import_errors: str | None) -> None:
+        """Writes the error text of an import that keeps its lock, without stamping its stop_time."""
+        try:
+            errors_mutation = FwoApi.get_graphql_code(
+                [fwo_const.GRAPHQL_QUERY_PATH + "import/updateImportErrors.graphql"]
+            )
+            result = self.api.call(
+                errors_mutation, query_variables={"importId": import_state.import_id, "importErrors": import_errors}
+            )
+            if "errors" in result:
+                raise FwoApiWriteError(str(result["errors"]))
+        except Exception:
+            FWOLogger.exception(f"failed to write the errors of import {import_state.import_id!s}")
+
     def complete_import(self, import_state: ImportState, exception: BaseException | None = None) -> bool:
         """
         Finishes the import. Returns whether the import_control row was stamped (lock released).
 
         If the data of the failed import could not be rolled back, the row is not stamped: it keeps the
         import lock, so that no later import builds on the partial data, and the ui offers its rollback.
+        Its error text is written all the same, so that the import status page shows why.
+
+        A run that did not get the import lock was already reported by set_import_lock (data issue and
+        alert 15). It raises no import error alert, which would acknowledge the open alert of the import
+        holding the lock, e.g. the one about its failed rollback.
         """
         if not import_state.responsible_for_importing:
             return True
@@ -455,7 +479,9 @@ class FwoApiCall:
             exception_message = failure_reason
 
         import_unlocked = False
-        if not import_state.rollback_failed:
+        if import_state.rollback_failed:
+            self.set_import_errors(import_state, self.truncate_import_error(exception_message))
+        else:
             import_unlocked = self.unlock_import(
                 import_state, success=exception is None, import_errors=self.truncate_import_error(exception_message)
             )
@@ -483,7 +509,7 @@ class FwoApiCall:
         if import_state.stats.get_change_details() != {} and exception is None:
             import_result += ", change details: " + str(import_state.stats.get_change_details())
 
-        if exception is not None:
+        if exception is not None and not self.is_lock_conflict(import_state, exception):
             self.create_data_issue(severity=1, description=exception_message)
             self.set_alert(
                 import_id=import_state.import_id,
@@ -492,7 +518,7 @@ class FwoApiCall:
                 severity=2,
                 description=exception_message,
                 source="import",
-                alert_code=14,
+                alert_code=fwo_const.ALERT_CODE_IMPORT_ERROR_UNSPECIFIC,
                 mgm_details=import_state.mgm_details,
             )
 

@@ -1,0 +1,5 @@
+mutation updateImportErrors($importId: bigint!, $importErrors: String) {
+    update_import_control(where: {control_id: {_eq: $importId}, stop_time: {_is_null: true}}, _set: {import_errors: $importErrors}) {
+        affected_rows
+    }
+}

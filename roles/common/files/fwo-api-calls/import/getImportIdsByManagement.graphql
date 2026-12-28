@@ -1,5 +1,5 @@
-query getImportIdsByManagement($mgmId: Int!) {
-    import_control(where: {mgm_id: {_eq: $mgmId}}, order_by: {control_id: desc}) {
+query getImportIdsByManagement($mgmId: Int!, $limit: Int!) {
+    import_control(where: {mgm_id: {_eq: $mgmId}}, order_by: {control_id: desc}, limit: $limit) {
         control_id
     }
 }

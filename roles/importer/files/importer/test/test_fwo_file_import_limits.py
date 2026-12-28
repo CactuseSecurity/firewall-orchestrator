@@ -9,7 +9,6 @@ import socket
 import threading
 import time
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
 
 import fwo_file_import
 import fwo_globals
@@ -158,16 +157,15 @@ def fake_session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fwo_globals, "verify_certs", True)
 
 
-def read(file_name: str) -> tuple[dict[str, Any], MagicMock]:
-    api_call = MagicMock()
+def read(file_name: str) -> dict[str, Any]:
     import_state = ImportState()
     import_state.import_file_name = file_name
-    return fwo_file_import.read_file(api_call, import_state), api_call
+    return fwo_file_import.read_file(import_state)
 
 
 class TestDownload:
     def test_download_streams_without_redirects_within_time_limits(self) -> None:
-        config, _ = read(CONFIG_URL)
+        config = read(CONFIG_URL)
 
         assert config == {"ManagerSet": []}
         assert FakeSession.get_kwargs["allow_redirects"] is False
@@ -187,17 +185,11 @@ class TestDownload:
 
         assert not FakeSession.response.content_read
 
-    def test_rejection_completes_import_with_reason(self) -> None:
+    def test_rejection_is_raised_with_reason(self) -> None:
         FakeSession.response = FakeResponse(status_code=302, headers={"Location": "https://elsewhere.example/"})
-        api_call = MagicMock()
-        import_state = ImportState()
-        import_state.import_file_name = CONFIG_URL
 
-        with pytest.raises(ConfigFileNotFoundError):
-            fwo_file_import.read_file(api_call, import_state)
-
-        reported_error = api_call.complete_import.call_args.args[1]
-        assert isinstance(reported_error, ConfigFileRejectedError)
+        with pytest.raises(ConfigFileNotFoundError, match=re.escape("redirect to https://elsewhere.example/")):
+            read(CONFIG_URL)
 
     def test_declared_size_above_limit_is_rejected_before_reading(self) -> None:
         too_large = str(fwo_file_import.CONFIG_FILE_MAX_BYTES + 1)
@@ -330,19 +322,12 @@ class TestDownloadDeadline:
 
         assert client_gone.wait(DEADLINE_TOLERANCE)
 
-    def test_expired_download_is_reported_as_failed_import(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_expired_download_is_raised_as_read_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         download = functools.partial(fwo_file_import.download_config_file, total_timeout=DEADLINE)
         monkeypatch.setattr(fwo_file_import, "download_config_file", download)
 
-        api_call = MagicMock()
-        import_state = ImportState()
-        import_state.import_file_name = slow_server([b"x"] * SLOW_PARTS)
-
         with pytest.raises(ConfigFileNotFoundError, match="exceeds the limit"):
-            fwo_file_import.read_file(api_call, import_state)
-
-        reported_error = api_call.complete_import.call_args.args[1]
-        assert isinstance(reported_error, ConfigFileRejectedError)
+            read(slow_server([b"x"] * SLOW_PARTS))
 
     def test_plain_and_compressed_downloads_succeed(self) -> None:
         for body, encoding in ((SMALL_CONFIG, ""), (gzip.compress(SMALL_CONFIG), "gzip")):
@@ -513,8 +498,8 @@ class TestLocalFile:
         config_file = tmp_path / "config.json"
         config_file.write_text(json.dumps({"ManagerSet": []}))
 
-        assert read(str(config_file))[0] == {"ManagerSet": []}
-        assert read(f"file://{config_file}")[0] == {"ManagerSet": []}
+        assert read(str(config_file)) == {"ManagerSet": []}
+        assert read(f"file://{config_file}") == {"ManagerSet": []}
 
     def test_local_file_above_limit_is_rejected(self, tmp_path: Path) -> None:
         config_file = tmp_path / "config.json"
@@ -524,7 +509,7 @@ class TestLocalFile:
             fwo_file_import.read_local_config_file(str(config_file), max_bytes=4)
 
     def test_empty_file_name_returns_empty_config(self) -> None:
-        assert read("")[0] == {}
+        assert read("") == {}
 
     def test_invalid_json_is_reported(self, tmp_path: Path) -> None:
         config_file = tmp_path / "config.json"

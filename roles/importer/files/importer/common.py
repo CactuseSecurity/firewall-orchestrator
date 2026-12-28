@@ -295,6 +295,18 @@ def handle_shutdown_exception(
     import_state.delete_import()
 
 
+def log_import_failure(exc: BaseException | None, error_text: str) -> None:
+    """Logs why an import is aborted: a shutdown request, the given error text or the exception type."""
+    if fwo_globals.shutdown_requested:
+        FWOLogger.warning("Shutdown requested.")
+    elif error_text != "":
+        FWOLogger.error(f"Exception: {error_text}")
+    elif exc is not None:
+        FWOLogger.error(f"Exception: {type(exc).__name__}")
+    else:
+        FWOLogger.error("Exception: no exception provided")
+
+
 def roll_back_exception_handler(
     import_state: ImportStateController,
     config_importer: FwConfigImport | None = None,
@@ -308,18 +320,21 @@ def roll_back_exception_handler(
     If the rollback of such data fails, the row is kept as well, marked with rollback_failed and later
     not stamped: it then keeps the import lock and protects the partial data until it is rolled back
     in the ui. Otherwise the row is deleted. Returns whether the row was kept.
+
+    A run that never got the import lock has no row, and a run that failed before writing data has
+    nothing to roll back: both skip the rollback, so a failing api adds no retry pause to them.
     """
+    log_import_failure(exc, error_text)
+    if import_state.state.import_id <= 0:
+        FWOLogger.info("No import lock was acquired, nothing to roll back.")
+        return False
+
+    data_written = import_state.state.rollback_required
+    rolled_back = True
     try:
-        if fwo_globals.shutdown_requested:
-            FWOLogger.warning("Shutdown requested.")
-        elif error_text != "":
-            FWOLogger.error(f"Exception: {error_text}")
-        elif exc is not None:
-            FWOLogger.error(f"Exception: {type(exc).__name__}")
-        else:
-            FWOLogger.error("Exception: no exception provided")
-        rolled_back = True
-        if config_importer is not None:
+        if not data_written:
+            FWOLogger.info("No data has been written, skipping rollback.")
+        elif config_importer is not None:
             rolled_back = FwConfigImportRollback().rollback_current_import(
                 import_state=import_state.state, fwo_api_call=import_state.api_call
             )
@@ -329,7 +344,6 @@ def roll_back_exception_handler(
         FWOLogger.error(f"Error during rollback: {type(rollback_error).__name__} - {rollback_error}")
         rolled_back = False
 
-    data_written = import_state.state.rollback_required
     if data_written and not rolled_back:
         import_state.state.rollback_failed = True
         FWOLogger.error(
@@ -376,7 +390,7 @@ def import_from_file(
 
     set_filename(import_state, file_name=file_name)
 
-    config_from_file = fwo_file_import.read_json_config_from_file(import_state.api_call, import_state.state)
+    config_from_file = fwo_file_import.read_json_config_from_file(import_state.state)
 
     return config_changed_since_last_import, config_from_file
 

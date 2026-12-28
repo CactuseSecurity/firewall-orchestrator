@@ -174,7 +174,7 @@ class TestFileImportVerify:
         import_state = ImportState()
         import_state.import_file_name = "https://config.example/config.json"
 
-        fwo_file_import.read_file(None, import_state)  # type: ignore[arg-type]
+        fwo_file_import.read_file(import_state)
 
         return FakeSession.instances[-1]
 

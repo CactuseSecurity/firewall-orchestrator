@@ -16,7 +16,6 @@ from typing import Any, cast
 import fwo_globals
 import requests
 import urllib3
-from fwo_api_call import FwoApiCall
 from fwo_const import (
     CONFIG_FILE_CHUNK_SIZE,
     CONFIG_FILE_MAX_BYTES,
@@ -75,8 +74,8 @@ from urllib3.connection import HTTPConnection
 """
 
 
-def read_json_config_from_file(fwo_api_call: FwoApiCall, import_state: ImportState) -> FwConfigManagerListController:
-    config_json = read_file(fwo_api_call, import_state)
+def read_json_config_from_file(import_state: ImportState) -> FwConfigManagerListController:
+    config_json = read_file(import_state)
 
     # try to convert normalized config from file to config object
     try:
@@ -92,7 +91,13 @@ def read_json_config_from_file(fwo_api_call: FwoApiCall, import_state: ImportSta
         raise FwoImporterError(f"could not serialize config {import_state.import_file_name}")
 
 
-def read_file(fwo_api_call: FwoApiCall, import_state: ImportState) -> dict[str, Any]:
+def read_file(import_state: ImportState) -> dict[str, Any]:
+    """
+    Reads the config file of the import from a local path or an http(s) url.
+
+    Every failure is raised as ConfigFileNotFoundError with its reason; import_management then
+    reports it once when it completes the failed import.
+    """
     if import_state.import_file_name == "":
         return {}
     try:
@@ -104,16 +109,15 @@ def read_file(fwo_api_call: FwoApiCall, import_state: ImportState) -> dict[str, 
         return read_local_config_file(import_state.import_file_name.removeprefix("file://"))
     except ConfigFileRejectedError as e:
         FWOLogger.error(f"rejected config file {import_state.import_file_name}: {e.message}")
-        fwo_api_call.complete_import(import_state, e)
         raise ConfigFileNotFoundError(e.message) from None
     except requests.exceptions.RequestException as e:
         FWOLogger.error(f"got error while trying to read config file from URL {import_state.import_file_name}: {e!s}")
-        fwo_api_call.complete_import(import_state, e)
         raise ConfigFileNotFoundError(str(e)) from None
     except Exception as e:
         FWOLogger.error("unspecified error while reading config file: " + str(traceback.format_exc()))
-        fwo_api_call.complete_import(import_state, e)
-        raise ConfigFileNotFoundError(f"unspecified error while reading config file {import_state.import_file_name}")
+        raise ConfigFileNotFoundError(
+            f"unspecified error while reading config file {import_state.import_file_name}: {e!s}"
+        ) from None
 
 
 def download_config_file(url: str, total_timeout: float = CONFIG_FILE_TOTAL_TIMEOUT) -> bytes:

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import common
 import fwo_const
 import fwo_globals
+import pytest
 from fwo_api import FwoApi
 from fwo_api_call import FwoApiCall
 from fwo_exceptions import FwoApiWriteError
@@ -18,7 +19,15 @@ class MockAssertions(Protocol):
     def assert_called_once(self) -> None: ...
 
 
+IMPORT_ID = 42
+
+
 class TestRollBackExceptionHandler:
+    @pytest.fixture(autouse=True)
+    def locked_import(self, import_state_controller: ImportStateController) -> None:
+        # the handler only acts on an import that holds the lock
+        import_state_controller.state.import_id = IMPORT_ID
+
     def test_genuine_failure_after_data_changes_keeps_import_record(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
     ) -> None:
@@ -249,6 +258,7 @@ class TestImportWithFailedRollback:
     ) -> None:
         # Arrange: the import writes data, fails, and its rollback fails on every attempt
         def fail_after_writing(*_args: object) -> None:
+            import_state_controller.state.import_id = IMPORT_ID
             import_state_controller.state.rollback_required = True
             raise FwoApiWriteError("boom")
 

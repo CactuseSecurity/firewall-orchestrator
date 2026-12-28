@@ -22,6 +22,7 @@ from common import (
 )
 from fwo_exceptions import (
     FwLoginFailedError,
+    FwoApiFailedLockImportError,
     FwoApiWriteError,
     FwoImporterError,
     FwoImporterErrorInconsistenciesError,
@@ -464,6 +465,11 @@ class TestReleaseKeptImportLock:
 
 
 class TestRollbackHandlers:
+    @pytest.fixture(autouse=True)
+    def locked_import(self, import_state_controller: ImportStateController) -> None:
+        # the handler only acts on an import that holds the lock
+        import_state_controller.state.import_id = IMPORT_ID
+
     def test_handle_unexpected_exception_rolls_back_with_importer(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
     ) -> None:
@@ -501,32 +507,50 @@ class TestRollbackHandlers:
         import_state_controller: ImportStateController,
     ) -> None:
         monkeypatch.setattr(fwo_globals, "shutdown_requested", shutdown_requested)
+        import_state_controller.state.rollback_required = True
         mock_rollback = mocker.patch("common.FwConfigImportRollback")
         mock_error = mocker.patch("common.FWOLogger.error")
         mock_warning = mocker.patch("common.FWOLogger.warning")
 
-        roll_back_exception_handler(import_state_controller, MagicMock(), exc, error_text)
+        kept = roll_back_exception_handler(import_state_controller, MagicMock(), exc, error_text)
 
         logged = [*mock_error.call_args_list, *mock_warning.call_args_list]
         assert logged[0].args[0] == expected_log
         mock_rollback.return_value.rollback_current_import.assert_called_once_with(
             import_state=import_state_controller.state, fwo_api_call=import_state_controller.api_call
         )
-        _mock(import_state_controller.delete_import).assert_called_once()
+        # a genuine failure keeps its rolled back record, a shutdown removes it
+        assert kept is not shutdown_requested
+        assert _mock(import_state_controller.delete_import).called is shutdown_requested
 
     def test_roll_back_exception_handler_without_importer_skips_rollback(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
     ) -> None:
+        import_state_controller.state.rollback_required = True
         mock_rollback = mocker.patch("common.FwConfigImportRollback")
 
         roll_back_exception_handler(import_state_controller, None, ValueError("x"))
 
         mock_rollback.assert_not_called()
-        _mock(import_state_controller.delete_import).assert_called_once()
+
+    def test_run_without_import_lock_skips_rollback_and_removal(
+        self, mocker: MockerFixture, import_state_controller: ImportStateController
+    ) -> None:
+        # a scheduled run blocked by the lock of another import has no record and wrote no data
+        import_state_controller.state.import_id = -1
+        mock_rollback = mocker.patch("common.FwConfigImportRollback")
+
+        kept = roll_back_exception_handler(import_state_controller, MagicMock(), FwoApiFailedLockImportError("x"))
+
+        assert kept is False
+        assert import_state_controller.state.rollback_failed is False
+        mock_rollback.assert_not_called()
+        _mock(import_state_controller.delete_import).assert_not_called()
 
     def test_roll_back_exception_handler_logs_rollback_errors(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
     ) -> None:
+        import_state_controller.state.rollback_required = True
         mocker.patch("common.FwConfigImportRollback", side_effect=FwoImporterError("rollback failed"))
         mock_error = mocker.patch("common.FWOLogger.error")
 
@@ -565,7 +589,7 @@ class TestRollbackHandlers:
         assert import_state_controller.state.rollback_failed is True
         _mock(import_state_controller.delete_import).assert_not_called()
 
-    def test_failed_rollback_without_written_data_removes_the_record(
+    def test_failure_without_written_data_skips_rollback_and_removes_the_record(
         self, mocker: MockerFixture, import_state_controller: ImportStateController
     ) -> None:
         import_state_controller.state.rollback_required = False
@@ -576,6 +600,8 @@ class TestRollbackHandlers:
 
         assert kept is False
         assert import_state_controller.state.rollback_failed is False
+        # nothing was written, so no rollback (and no retry pause) is needed
+        mock_rollback.return_value.rollback_current_import.assert_not_called()
         _mock(import_state_controller.delete_import).assert_called_once()
 
     def test_errors_while_removing_the_record_are_logged(
@@ -634,7 +660,7 @@ class TestConfigRetrieval:
 
         assert import_from_file(import_state_controller, "config.json") == (True, config)
         _mock(import_state_controller.set_import_file_name).assert_called_once_with("config.json")
-        mock_read.assert_called_once_with(import_state_controller.api_call, import_state_controller.state)
+        mock_read.assert_called_once_with(import_state_controller.state)
 
     def test_set_filename_without_uri_keeps_file_name_unset(
         self, import_state_controller: ImportStateController

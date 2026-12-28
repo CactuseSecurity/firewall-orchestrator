@@ -291,10 +291,27 @@ namespace FWO.Test
         [TestCase(".form-select", "--bs-form-select-bg-img", "var(--fwo-form-select-bg-img)")]
         [TestCase(".bg-blue.navbar-dark", "--bs-navbar-toggler-border-color", "var(--fwo-nav-fg)")]
         [TestCase(".bg-blue.navbar-dark .navbar-toggler-icon", "background-color", "var(--fwo-nav-fg)")]
+        [TestCase(".table img[src*=BlazorTable]", "background-color", "var(--bs-primary)")]
+        [TestCase(".table th img[src*=BlazorTable]:not(.popover img)", "background-color", "var(--fwo-table-head-fg)")]
+        [TestCase(".table img[src*=BlazorTable]", "forced-color-adjust", "none")]
+        [TestCase(".table img[src*=BlazorTable]", "background-color", "CanvasText")]
+        [TestCase(".table th img[src*=BlazorTable]:not(.popover img)", "background-color", "CanvasText")]
         public void BakedInStatesFollowTheTheme(string selector, string property, string expected)
         {
             Assert.That(ThemeSets(RequireUiRoot(), selector, property, expected), Is.True,
                 $"{selector} needs {property} from {expected}.");
+        }
+
+        /// <summary>
+        /// Browsers print no background colours by default, so the painted table icons are limited to the screen and
+        /// print keeps the original images.
+        /// </summary>
+        [Test]
+        public void TableIconsArePaintedOnScreenOnly()
+        {
+            string theme = StripComments(ReadTheme(RequireUiRoot(), kThemeFile));
+
+            Assert.That(theme, Does.Match(@"@media screen\s*\{\s*\.table img\[src\*=BlazorTable\]\s*\{[^}]*\bmask:"));
         }
 
         /// <summary>

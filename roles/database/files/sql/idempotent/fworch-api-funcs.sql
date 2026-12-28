@@ -709,6 +709,7 @@ VOLATILE
 AS $function$
 DECLARE
     v_new_id integer;
+    r_new_version compliance.criterion;
 BEGIN
     PERFORM 1 FROM compliance.criterion
         WHERE id = old_criterion_id AND removed IS NULL
@@ -732,6 +733,8 @@ BEGIN
     UPDATE compliance.criterion SET removed = now()
         WHERE id = old_criterion_id;
 
-    RETURN QUERY SELECT * FROM compliance.criterion WHERE id = v_new_id;
+    -- the whole row, so that a new column of compliance.criterion needs no change here
+    r_new_version := (SELECT c FROM compliance.criterion c WHERE c.id = v_new_id);
+    RETURN NEXT r_new_version;
 END;
 $function$;

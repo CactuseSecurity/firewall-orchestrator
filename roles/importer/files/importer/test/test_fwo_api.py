@@ -10,7 +10,13 @@ import pytest
 import requests
 from fwo_api import REDACTED_VALUE, FwoApi
 from fwo_config import TlsIdentity
-from fwo_const import API_CALL_CHUNK_SIZE, GRAPHQL_QUERY_PATH
+from fwo_const import (
+    API_CALL_CHUNK_SIZE,
+    FWO_API_HTTP_TIMEOUT,
+    FWO_API_SERVER_TIMEOUT,
+    FWO_HTTP_READ_TIMEOUT,
+    GRAPHQL_QUERY_PATH,
+)
 from fwo_exceptions import (
     FwoApiLoginFailedError,
     FwoApiServiceUnavailableError,
@@ -62,9 +68,11 @@ class _FakeSession(requests.Session):
         self._responses = responses or []
         self._exception = exception
         self.requests: list[tuple[str, str, Any]] = []
+        self.timeouts: list[Any] = []
 
     def _respond(self, method: str, url: str | bytes, **kwargs: Any) -> requests.Response:
         self.requests.append((method, str(url), kwargs.get("data", kwargs.get("json"))))
+        self.timeouts.append(kwargs.get("timeout"))
         if self._exception is not None:
             raise self._exception
         return cast("requests.Response", self._responses.pop(0))
@@ -219,8 +227,17 @@ class TestFwoApiCall:
     def test_call_maps_http_502_to_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _patch_session(monkeypatch, _FakeSession([_FakeResponse(status_code=HTTP_BAD_GATEWAY)]))
 
-        with pytest.raises(FwoApiTimeoutError):
+        with pytest.raises(FwoApiTimeoutError, match="timeout of 60 minutes"):
             FwoApi(API_URL, TEST_JWT).call(SIMPLE_QUERY)
+
+    def test_call_waits_slightly_longer_than_the_api_server(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        session = _FakeSession([_FakeResponse(payload={"data": {}})])
+        _patch_session(monkeypatch, session)
+
+        FwoApi(API_URL, TEST_JWT).call(SIMPLE_QUERY)
+
+        assert session.timeouts == [FWO_API_HTTP_TIMEOUT]
+        assert FWO_API_SERVER_TIMEOUT < FWO_API_HTTP_TIMEOUT < FWO_HTTP_READ_TIMEOUT
 
     def test_call_reraises_other_http_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _patch_session(monkeypatch, _FakeSession([_FakeResponse(status_code=HTTP_INTERNAL_ERROR)]))
@@ -341,6 +358,17 @@ class TestFwoApiCallEndpoint:
         assert result == {"ok": True}
         assert session.requests[0] == (method.upper(), MIDDLEWARE_URL + "User", {"id": 1})
         assert session.headers["Authorization"] == f"Bearer {TEST_JWT}"
+
+    def test_call_endpoint_keeps_the_long_timeout_of_the_middleware(
+        self, monkeypatch: pytest.MonkeyPatch, service_provider: ServiceProvider
+    ) -> None:
+        _register_fwo_config(service_provider)
+        session = _FakeSession([_FakeResponse(payload={"ok": True})])
+        _patch_session(monkeypatch, session)
+
+        FwoApi(API_URL, TEST_JWT).call_endpoint("GET", "User")
+
+        assert session.timeouts == [FWO_HTTP_READ_TIMEOUT]
 
     def test_call_endpoint_returns_text_for_non_json_response(
         self, monkeypatch: pytest.MonkeyPatch, service_provider: ServiceProvider

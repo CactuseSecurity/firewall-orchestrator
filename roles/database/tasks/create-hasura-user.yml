@@ -45,6 +45,26 @@
       role_attr_flags: LOGIN,NOSUPERUSER,INHERIT,NOCREATEDB,NOCREATEROLE
     no_log: true
 
+  # postgresql_user of the pinned community.postgresql cannot set role parameters
+  - name: read the statement time limit of the Hasura database user
+    postgresql_query:
+      db: postgres
+      query: >-
+        SELECT 1 FROM pg_roles
+        WHERE rolname = '{{ api_user }}'
+        AND 'statement_timeout={{ api_statement_timeout | int }}s' = ANY (rolconfig)
+    register: api_user_statement_timeout
+    changed_when: false
+
+  # Sessions that are already open keep the old limit. Hasura renews its connections after at most
+  # connection_lifetime seconds (pool_settings in replace_metadata.json), also when it is not restarted.
+  - name: limit the run time of statements of the Hasura database user
+    postgresql_query:
+      db: postgres
+      query: >-
+        ALTER ROLE "{{ api_user }}" SET statement_timeout = '{{ api_statement_timeout | int }}s'
+    when: api_user_statement_timeout.rowcount == 0
+
   - name: grant Hasura database user full access inside "{{ fworch_db_name }}"
     postgresql_query:
       db: "{{ fworch_db_name }}"

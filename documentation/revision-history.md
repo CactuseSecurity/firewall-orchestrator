@@ -5,6 +5,8 @@
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
+- api: a database statement of the API is cancelled after one hour (new installer variable `api_statement_timeout` in seconds, 0 for no limit); before, a too expensive query ran until it was finished, for days if necessary, even when nobody waited for the result any more. The limit applies per SQL statement and only to the database user of the API; a change that takes longer is rolled back (#6119)
+  - the importer waits 61 minutes instead of 4 hours for an answer of the API, as Apache in front of the API gives up after one hour; the waiting time for firewall managers and the middleware stays 4 hours
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

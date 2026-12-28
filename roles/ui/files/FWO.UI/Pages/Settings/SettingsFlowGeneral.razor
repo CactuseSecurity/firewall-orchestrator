@@ -1,13 +1,11 @@
 @page "/settings/flows/general"
 
-@using BlazorTable
 @using FWO.Api.Client.Queries
 @using FWO.Config.Api
 @using FWO.Config.Api.Data
 @using FWO.Data
 @using FWO.Data.Flow
 @using FWO.Services.Flow
-@using Microsoft.AspNetCore.Components.Authorization
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 

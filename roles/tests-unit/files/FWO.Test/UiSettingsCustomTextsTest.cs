@@ -5,9 +5,6 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;
-using FWO.Config.File;
-using FWO.Data;
-using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,7 +12,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using FWO.Test.Helpers;
 using NUnit.Framework;
-using System.Linq;
 using System.Reflection;
 
 namespace FWO.Test

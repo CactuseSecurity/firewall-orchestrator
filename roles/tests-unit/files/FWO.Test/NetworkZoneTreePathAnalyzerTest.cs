@@ -1,6 +1,5 @@
 using FWO.Basics;
 using FWO.Basics.Exceptions;
-using FWO.NetworkTopology;
 using FWO.Services.PathAnalysis;
 using NetTools;
 using NUnit.Framework;

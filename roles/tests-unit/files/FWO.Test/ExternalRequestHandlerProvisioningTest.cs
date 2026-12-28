@@ -4,7 +4,6 @@ using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
-using FWO.Services.Workflow;
 using NUnit.Framework;
 
 namespace FWO.Test

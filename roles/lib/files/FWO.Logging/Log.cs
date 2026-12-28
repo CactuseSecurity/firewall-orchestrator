@@ -3,8 +3,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Globalization;
 using System.Text;
-using FWO.Basics;
-using FWO.Basics.Interfaces;
 
 namespace FWO.Logging
 {

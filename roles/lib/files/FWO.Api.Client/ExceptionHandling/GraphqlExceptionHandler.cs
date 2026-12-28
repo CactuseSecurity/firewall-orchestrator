@@ -1,5 +1,4 @@
 using FWO.Logging;
-using System.Runtime.CompilerServices;
 
 namespace FWO.Api.Client.ExceptionHandling
 {

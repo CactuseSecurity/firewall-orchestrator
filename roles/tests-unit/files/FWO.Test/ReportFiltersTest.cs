@@ -5,7 +5,6 @@ using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Report.Filter.FilterTypes;
 using NUnit.Framework;
-using NUnit.Framework.Legacy;
 
 namespace FWO.Test
 {

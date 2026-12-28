@@ -1,4 +1,3 @@
-using FWO.Basics;
 using FWO.Data;
 using FWO.Logging;
 using Novell.Directory.Ldap;

@@ -2,11 +2,9 @@ using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Middleware;
 using FWO.Middleware.Client;
 using FWO.Services.EventMediator.Events;
 using FWO.Test.Mocks;
@@ -16,14 +14,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using RestSharp;
 using System.Net;
-using System.Net.Http;
-using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
-using System.Threading;
 
 namespace FWO.Test
 {

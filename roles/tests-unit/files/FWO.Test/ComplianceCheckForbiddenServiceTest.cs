@@ -4,6 +4,8 @@ using FWO.Data;
 using FWO.Test.Fixtures;
 using NSubstitute;
 using NUnit.Framework;
+using System.Collections.Concurrent;
+using System.Reflection;
 
 namespace FWO.Test
 {
@@ -118,6 +120,27 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task PostProcessRulesAsync_InvalidEntry_RemovesViolationTheValidEntriesNoLongerFind()
+        {
+            // The rule had an SSH service (stored violation 10), which was replaced by HTTPS.
+            await SetUpPolicy("22/6,22/SSH");
+            Rule rule = CreateRule(1, protoId: 6, protocolName: "TCP", port: 443);
+            List<ComplianceViolation>? violations = await ComplianceCheck.GetRuleViolations(kSelectedPolicyIds, [rule]);
+            ComplianceViolation notAssessable = violations!.Single();
+            rule.Violations.Add(CreateStoredViolation(notAssessable, 10, "Forbidden service: ssh"));
+            rule.Violations.Add(CreateStoredViolation(notAssessable, 11, notAssessable.Details));
+
+            await ComplianceCheck.PostProcessRulesAsync([rule]);
+
+            List<int> expectedRemovedIds = [10];
+            Assert.Multiple(() =>
+            {
+                Assert.That(notAssessable.Type, Is.EqualTo(ComplianceViolationType.NotAssessable));
+                Assert.That(GetViolationsToRemove().Select(violation => violation.Id), Is.EqualTo(expectedRemovedIds));
+            });
+        }
+
+        [Test]
         public async Task GetRuleViolations_InvalidEntryForSeveralRules_LogsOnceAndLoadsProtocolsOnce()
         {
             await SetUpPolicy("22/SSH");
@@ -171,6 +194,30 @@ namespace FWO.Test
             ApiConnection.AsSub()
                 .SendQueryAsync<CompliancePolicy>(ComplianceQueries.getPolicyById, Arg.Any<object>())
                 .Returns(policy);
+        }
+
+        /// <summary>
+        /// Creates a violation as stored in the database for the same rule, policy and criterion as the given violation.
+        /// </summary>
+        private static ComplianceViolation CreateStoredViolation(ComplianceViolation current, int violationId, string details)
+        {
+            return new ComplianceViolation
+            {
+                Id = violationId,
+                RuleId = current.RuleId,
+                RuleUid = current.RuleUid,
+                MgmtUid = current.MgmtUid,
+                PolicyId = current.PolicyId,
+                CriterionId = current.CriterionId,
+                Details = details
+            };
+        }
+
+        private List<ComplianceViolation> GetViolationsToRemove()
+        {
+            FieldInfo field = typeof(FWO.Compliance.ComplianceCheck).GetField("_violationsToRemove", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new MissingFieldException(nameof(FWO.Compliance.ComplianceCheck), "_violationsToRemove");
+            return [.. (ConcurrentBag<ComplianceViolation>)field.GetValue(ComplianceCheck)!];
         }
 
         private Rule CreateRule(int ruleId, int? protoId, string? protocolName, int? port)

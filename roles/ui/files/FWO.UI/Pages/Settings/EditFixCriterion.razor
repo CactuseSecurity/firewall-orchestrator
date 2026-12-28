@@ -305,8 +305,10 @@
                 return;
             }
 
-            await PersistCriterionAsync(oldCritId);
-            Close();
+            if (await PersistCriterionAsync(oldCritId))
+            {
+                Close();
+            }
         }
         catch (Exception exception)
         {
@@ -381,7 +383,7 @@
     {
         int separatorIndex = element.IndexOf(kProtocolSeparator);
         if (ForbiddenServiceContent.IsPortDefinition(element)
-            && int.TryParse(element[(separatorIndex + 1)..].Trim(), out int protocolId)
+            && int.TryParse(element[(separatorIndex + 1)..].Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int protocolId)
             && ProtocolNamesById.TryGetValue(protocolId, out string? protocolName))
         {
             return $"{element[..separatorIndex].Trim()}{kProtocolSeparator}{protocolName}";
@@ -416,16 +418,21 @@
         };
     }
 
-    private async Task PersistCriterionAsync(int oldCritId)
+    /// <summary>
+    /// Stores a new criterion or a new version of the edited one.
+    /// </summary>
+    /// <param name="oldCritId">Id of the edited version.</param>
+    /// <returns>False if the edited version was no longer active, so that nothing was stored.</returns>
+    private async Task<bool> PersistCriterionAsync(int oldCritId)
     {
         if (AddMode)
         {
             await AddCriterion();
             CriteriaList.Add(SelectedCriterion);
-            return;
+            return true;
         }
 
-        await ReplaceCriterion(oldCritId);
+        return await ReplaceCriterion(oldCritId);
     }
 
     private async Task AddCriterion()
@@ -440,31 +447,37 @@
     }
 
     /// <summary>
-    /// Stores the edited criterion as a new version in one transaction: the new version is linked to every policy that
-    /// uses the old one, and the old version and its policy links are marked as removed.
+    /// Stores the edited criterion as a new version in one transaction (database function compliance.replace_criterion):
+    /// the new version takes over the policy links of the old one, and the old version and its links are marked as
+    /// removed. If the old version was replaced or deleted in the meantime, e.g. in a second browser tab or by another
+    /// admin, nothing is stored and the save is refused with a message.
     /// </summary>
     /// <param name="oldCritId">Id of the version that is replaced.</param>
-    private async Task ReplaceCriterion(int oldCritId)
+    /// <returns>False if the old version was no longer active.</returns>
+    private async Task<bool> ReplaceCriterion(int oldCritId)
     {
+        // read for the audit only; the database function moves the policy links itself
         List<LinkedPolicy> linkedPolicies = await apiConnection.SendQueryAsync<List<LinkedPolicy>>(ComplianceQueries.getPolicyIdsForCrit, new { critId = oldCritId }) ?? [];
         List<int> linkedPolicyIds = [.. linkedPolicies.Select(linkedPolicy => linkedPolicy.PolicyId).Distinct()];
         var variables = new
         {
             oldId = oldCritId,
-            removed = DateTime.UtcNow,
             name = SelectedCriterion.Name,
             criterionType = SelectedCriterion.CriterionType,
             content = SelectedCriterion.Content,
-            comment = SelectedCriterion.Comment,
-            policyLinks = linkedPolicyIds.ConvertAll(policyId => new { policy_id = policyId })
+            comment = SelectedCriterion.Comment
         };
 
-        ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ComplianceQueries.replaceCriterion, variables)).ReturnIds;
-        if (returnIds != null && returnIds.Length > 0)
+        List<ReturnId> newVersions = await apiConnection.SendQueryAsync<List<ReturnId>>(ComplianceQueries.replaceCriterion, variables) ?? [];
+        if (newVersions.Count == 0)
         {
-            SelectedCriterion.Id = returnIds[0].InsertedId;
-            Log.WriteAudit(kAuditTitle, $"Replaced compliance criterion: {SelectedCriterion.Name} (id={oldCritId} by id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType}) in policy ids: {string.Join(", ", linkedPolicyIds)}", userConfig.User.Name, userConfig.User.Dn);
+            DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"), userConfig.GetText("criterion_error_changed_meanwhile"), true);
+            return false;
         }
+
+        SelectedCriterion.Id = newVersions[0].InsertedId;
+        Log.WriteAudit(kAuditTitle, $"Replaced compliance criterion: {SelectedCriterion.Name} (id={oldCritId} by id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType}) in policy ids: {string.Join(", ", linkedPolicyIds)}", userConfig.User.Name, userConfig.User.Dn);
+        return true;
     }
 
     private static IEnumerable<string> SupportedCriterionTypes()

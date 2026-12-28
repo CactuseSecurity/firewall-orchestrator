@@ -691,3 +691,47 @@ AS $function$
                 OR strpos(coalesce(ext_req.ext_query_variables, ''), '"ResumeProvisioning"') > 0)
     );
 $function$;
+
+-- Stores an edited compliance criterion as a new version in one transaction: the new version takes over the active
+-- policy links of the old version, and the old version and its links are marked as removed. Exposed as the Hasura
+-- mutation compliance_replace_criterion (admin only). The old version is locked first. If it is no longer active, e.g.
+-- because a second browser tab or another admin replaced or deleted it in the meantime, nothing is changed and no row
+-- is returned, so that the caller refuses the save instead of creating a version that no policy uses.
+CREATE OR REPLACE FUNCTION compliance.replace_criterion(
+    old_criterion_id integer,
+    new_name text,
+    new_criterion_type text,
+    new_content text,
+    new_comment text)
+RETURNS SETOF compliance.criterion
+LANGUAGE plpgsql
+VOLATILE
+AS $function$
+DECLARE
+    v_new_id integer;
+BEGIN
+    PERFORM 1 FROM compliance.criterion
+        WHERE id = old_criterion_id AND removed IS NULL
+        FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO compliance.criterion (name, criterion_type, content, comment)
+        VALUES (new_name, new_criterion_type, new_content, new_comment)
+        RETURNING id INTO v_new_id;
+
+    INSERT INTO compliance.policy_criterion (policy_id, criterion_id)
+        SELECT DISTINCT policy_id, v_new_id
+        FROM compliance.policy_criterion
+        WHERE criterion_id = old_criterion_id AND removed IS NULL;
+
+    UPDATE compliance.policy_criterion SET removed = now()
+        WHERE criterion_id = old_criterion_id AND removed IS NULL;
+
+    UPDATE compliance.criterion SET removed = now()
+        WHERE id = old_criterion_id;
+
+    RETURN QUERY SELECT * FROM compliance.criterion WHERE id = v_new_id;
+END;
+$function$;

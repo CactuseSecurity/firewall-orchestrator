@@ -716,6 +716,7 @@ namespace FWO.Test
             {"criterion_error_non_empty_content","Content required"},
             {"criterion_error_forbidden_service_invalid_entries","Invalid entries"},
             {"criterion_error_forbidden_service_uid_port_format","Use port protocol mode"},
+            {"criterion_error_changed_meanwhile","Changed meanwhile"},
             {"criterion_entry_invalid","invalid"},
             {"criterion_entry_invalid_port","Invalid port"},
             {"criterion_entry_unknown_protocol","Unknown protocol"},

@@ -48,6 +48,7 @@ namespace FWO.Test
         [TestCase("   ")]
         [TestCase(null)]
         [TestCase("-1")]
+        [TestCase("+6")]
         [TestCase("256")]
         [TestCase("ANY")]
         [TestCase("Unassigned")]

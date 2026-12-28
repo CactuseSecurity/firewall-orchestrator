@@ -452,7 +452,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Save_EditMode_ReplacesCriterionAndMovesAllPolicyLinksInOneMutation()
+        public async Task Save_EditMode_ReplacesCriterionInOneMutation()
         {
             await using BunitContext context = CreateContext(out EditFixCriterionTestApiConn apiConn);
 
@@ -472,18 +472,46 @@ namespace FWO.Test
             Task saveTask = (Task)GetPrivateMethod("Save").Invoke(editFixCriterion, null)!;
             await saveTask;
 
-            List<int> expectedPolicyIds = [5, 6];
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.ReplaceCriterionCalls, Is.EqualTo(1));
                 Assert.That(apiConn.AddCriterionCalls + apiConn.RemoveCriterionCalls, Is.Zero);
                 Assert.That(apiConn.RemoveCritFromPolicyCalls + apiConn.AddCritToPolicyCalls, Is.Zero);
                 Assert.That(apiConn.LastReplacedCriterionId, Is.EqualTo(8));
-                Assert.That(apiConn.LastPolicyLinkIds, Is.EqualTo(expectedPolicyIds));
                 Assert.That(apiConn.LastReplacementComment, Is.EqualTo("keep me"));
                 Assert.That(apiConn.LastAddedCriterionContent, Is.EqualTo("26"));
                 Assert.That(criterion.Id, Is.EqualTo(99));
                 Assert.That(criterion.Content, Is.EqualTo("26"));
+            });
+        }
+
+        [Test]
+        public async Task Save_CriterionReplacedMeanwhile_RefusesWithMessageAndStaysOpen()
+        {
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+            await using BunitContext context = CreateContext(out EditFixCriterionTestApiConn apiConn);
+            apiConn.OldVersionStillActive = false;
+            ComplianceCriterion criterion = new()
+            {
+                Id = 8,
+                Name = "Existing CIDR criterion",
+                CriterionType = nameof(CriterionType.MinimumCIDRLength),
+                Content = "24"
+            };
+            EditFixCriterion editFixCriterion = RenderComponent(context, criterion, addMode: false, messages).FindComponent<EditFixCriterion>().Instance;
+            SetPrivateField(editFixCriterion, "ActContent", "26");
+
+            Task saveTask = (Task)GetPrivateMethod("Save").Invoke(editFixCriterion, null)!;
+            await saveTask;
+
+            List<string> expectedMessages = ["Changed meanwhile"];
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.ReplaceCriterionCalls, Is.EqualTo(1));
+                Assert.That(messages.Select(message => message.Message), Is.EqualTo(expectedMessages));
+                Assert.That(messages.All(message => message.IsError), Is.True);
+                Assert.That(criterion.Id, Is.EqualTo(8));
+                Assert.That(editFixCriterion.Display, Is.True);
             });
         }
 
@@ -573,22 +601,22 @@ namespace FWO.Test
         public string? LastAddedCriterionContent { get; private set; }
         public int? LastReplacedCriterionId { get; private set; }
         public string? LastReplacementComment { get; private set; }
-        public List<int> LastPolicyLinkIds { get; private set; } = [];
         public Task? ReplaceGate { get; set; }
+
+        /// <summary>False simulates a version that was replaced or deleted meanwhile: the database function returns no row.</summary>
+        public bool OldVersionStillActive { get; set; } = true;
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
             Type responseType = typeof(QueryResponseType);
 
-            if (responseType == typeof(ReturnIdWrapper) && query == ComplianceQueries.replaceCriterion)
+            if (responseType == typeof(List<ReturnId>) && query == ComplianceQueries.replaceCriterion)
             {
                 ReplaceCriterionCalls++;
                 LastAddedCriterionContent = GetVariable(variables, "content")?.ToString();
                 LastReplacedCriterionId = GetVariable(variables, "oldId") as int?;
                 LastReplacementComment = GetVariable(variables, "comment")?.ToString();
-                IEnumerable<object> policyLinks = GetVariable(variables, "policyLinks") as IEnumerable<object> ?? [];
-                LastPolicyLinkIds = [.. policyLinks.Select(link => (int)GetVariable(link, "policy_id")!)];
-                ReturnIdWrapper replaced = new() { ReturnIds = [new ReturnId { InsertedId = 99 }] };
+                List<ReturnId> replaced = OldVersionStillActive ? [new ReturnId { InsertedId = 99 }] : [];
                 return ReplaceGate == null
                     ? Task.FromResult((QueryResponseType)(object)replaced)
                     : ReplaceGate.ContinueWith(_ => (QueryResponseType)(object)replaced, TaskScheduler.Default);

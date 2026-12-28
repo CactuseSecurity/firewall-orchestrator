@@ -329,7 +329,8 @@ namespace FWO.Compliance
 
         /// <summary>
         /// Validates whether a rule uses a service forbidden by the given criterion. Port/protocol entries that cannot
-        /// be evaluated make the rule not assessable for this criterion; the valid entries are still checked.
+        /// be evaluated make the rule not assessable for this criterion; the valid entries are still checked. An invalid
+        /// entry never finds a violation, so stored violations that the valid entries no longer find are removed.
         /// </summary>
         /// <param name="rule">Rule that may contain forbidden services.</param>
         /// <param name="criterion">Criterion defining the restricted service set.</param>
@@ -342,7 +343,7 @@ namespace FWO.Compliance
             if (forbiddenServices.InvalidEntries.Count > 0)
             {
                 LogInvalidForbiddenServiceEntries(criterion, forbiddenServices.InvalidEntries);
-                CreateCriterionNotEvaluatedViolation(rule, criterion, kCriterionInvalidContentText);
+                CreateCriterionNotEvaluatedViolation(rule, criterion, kCriterionInvalidContentText, keepStoredViolations: false);
                 ruleIsCompliant = false;
             }
 

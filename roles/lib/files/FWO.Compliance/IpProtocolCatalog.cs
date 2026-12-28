@@ -1,5 +1,6 @@
 using FWO.Data;
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace FWO.Compliance
 {
@@ -62,8 +63,8 @@ namespace FWO.Compliance
         }
 
         /// <summary>
-        /// Resolves a protocol token to an IP protocol number. A token is either a number from 0 to 255 or the name of a
-        /// protocol (case is ignored).
+        /// Resolves a protocol token to an IP protocol number. A token is either a number from 0 to 255, written with
+        /// digits only, or the name of a protocol (case is ignored).
         /// </summary>
         /// <param name="token">Protocol token, e.g. "6" or "TCP".</param>
         /// <param name="protocolId">Resolved IP protocol number.</param>
@@ -78,7 +79,7 @@ namespace FWO.Compliance
                 return false;
             }
 
-            if (int.TryParse(trimmedToken, out int parsedId))
+            if (int.TryParse(trimmedToken, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedId))
             {
                 protocolId = parsedId;
                 return IsSelectableNumber(parsedId);

@@ -1,36 +1,17 @@
 mutation replaceCriterion(
   $oldId: Int!
-  $removed: timestamptz!
   $name: String!
   $criterionType: String!
   $content: String
   $comment: String
-  $policyLinks: [compliance_policy_criterion_insert_input!]!
 ) {
-  insert_compliance_criterion(objects: {
-    name: $name
-    criterion_type: $criterionType
-    content: $content
-    comment: $comment
-    policy_criterions: { data: $policyLinks }
+  compliance_replace_criterion(args: {
+    old_criterion_id: $oldId
+    new_name: $name
+    new_criterion_type: $criterionType
+    new_content: $content
+    new_comment: $comment
   }) {
-    returning {
-      insertedId: id
-    }
-  }
-  update_compliance_policy_criterion(
-    where: {
-      criterion_id: { _eq: $oldId }
-      removed: { _is_null: true }
-    }
-    _set: { removed: $removed }
-  ) {
-    affected_rows
-  }
-  update_compliance_criterion_by_pk(
-    pk_columns: { id: $oldId }
-    _set: { removed: $removed }
-  ) {
-    updatedId: id
+    insertedId: id
   }
 }

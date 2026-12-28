@@ -1,5 +1,6 @@
 using FWO.Basics;
 using FWO.Data;
+using System.Globalization;
 
 namespace FWO.Compliance
 {
@@ -200,11 +201,12 @@ namespace FWO.Compliance
                 return true;
             }
 
-            string[] ports = portPart.Split(kPortRangeSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            // Empty parts are kept, so that "1024-", "-22" and "20--23" are rejected instead of read as other ports.
+            string[] ports = portPart.Split(kPortRangeSeparator, StringSplitOptions.TrimEntries);
 
             if (ports.Length is < 1 or > 2
-                || !int.TryParse(ports[0], out rangeStart)
-                || !int.TryParse(ports[^1], out rangeEnd))
+                || !int.TryParse(ports[0], NumberStyles.None, CultureInfo.InvariantCulture, out rangeStart)
+                || !int.TryParse(ports[^1], NumberStyles.None, CultureInfo.InvariantCulture, out rangeEnd))
             {
                 return false;
             }

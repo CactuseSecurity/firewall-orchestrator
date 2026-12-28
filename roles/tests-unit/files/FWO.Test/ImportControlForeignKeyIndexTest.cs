@@ -118,7 +118,9 @@ namespace FWO.Test
                     return File.ReadAllText(file.FullName);
                 }
             }
-            throw new AssertionException($"{fileName} not found in {repositoryDirectory}.");
+            // the tests also run on installed systems, where only the test project is synced, not the sql sources
+            Assert.Ignore($"{fileName} is not reachable in this environment, so the import_control indices cannot be checked.");
+            return "";
         }
 
         [GeneratedRegex(@"alter\s+table\s+(?<table>(?:\w+\.)?(?:""\w+""|\w+)).*?foreign\s+key\s*\(\s*""?(?<column>\w+)""?\s*\)\s*references\s+(?<referenced>(?:\w+\.)?(?:""\w+""|\w+))",

@@ -1,6 +1,4 @@
-using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning;
-using FWO.Data.Workflow;
 
 namespace FWO.Services.RulePositioning;
 

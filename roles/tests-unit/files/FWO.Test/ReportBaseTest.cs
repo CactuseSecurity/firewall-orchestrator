@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data.Report;
 using FWO.Report.Data;
 using FWO.Report;
@@ -8,7 +7,6 @@ using FWO.Report.Filter;
 using NSubstitute;
 using NUnit.Framework;
 using PuppeteerSharp;
-using PuppeteerSharp.Media;
 using System.Text;
 
 namespace FWO.Test

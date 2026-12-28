@@ -5,7 +5,6 @@ using FWO.Basics.Exceptions;
 using FWO.Compliance.RulePositioning;
 using FWO.Config.Api.Data;
 using FWO.Data;
-using FWO.Data.RulePositioning;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;

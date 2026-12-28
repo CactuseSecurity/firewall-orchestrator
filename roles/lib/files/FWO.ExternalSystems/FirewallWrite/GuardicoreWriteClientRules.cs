@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
-using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Labelling;
 using FWO.Logging;
 using RestSharp;

@@ -1,5 +1,4 @@
 using FWO.Basics;
-using FWO.Compliance.RulePositioning;
 using FWO.Compliance.RulePositioning.CheckPoint;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;

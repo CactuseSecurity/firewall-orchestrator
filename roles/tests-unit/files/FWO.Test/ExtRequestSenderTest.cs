@@ -1,7 +1,5 @@
 using FWO.Basics.Exceptions;
-using FWO.Config.Api;
 using FWO.Data;
-using FWO.ExternalSystems.Tufin.SecureChange;
 using FWO.Middleware.Server;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;

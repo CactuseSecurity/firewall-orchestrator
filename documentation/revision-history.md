@@ -2,7 +2,7 @@
 
 
 ## 10.3.4 - Unreleased
-- dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
+- dependencies: update NuGet packages (AngleSharp to 1.11.4, Anthropic to 13.25.0, bunit to 2.16.3, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, Microsoft.IdentityModel.Tokens to 8.26.0, MimeKit to 5.2.0, Quartz to 4.10.1, System.IdentityModel.Tokens.Jwt to 8.26.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
 

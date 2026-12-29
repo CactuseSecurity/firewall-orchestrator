@@ -1,4 +1,3 @@
-using FWO.Services.PathAnalysis;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -377,7 +376,7 @@ namespace FWO.Services.Workflow
         {
             if (apiConnection != null)
             {
-                List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(reqTask.Elements, apiConnection);
+                List<Device> foundGateways = await GetPathAnalysisDevices(reqTask);
                 List<int> foundDeviceIds = [.. foundGateways.Select(device => device.Id).Distinct()];
                 List<int> managementDeviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
                 List<int?> keptDeviceIds = await DropIgnoredGateways(reqTask, [.. managementDeviceIds.Select(deviceId => (int?)deviceId)]);

@@ -417,7 +417,8 @@
 
     private async Task CheckImplTasks()
     {
-        List<Device> allFoundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
+        List<Device> allFoundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask,
+            WfHandler.PathAnalysisTicketTasks(WfHandler.ActReqTask), apiConnection, WfHandler.ResolveFlowGroupMembers);
         List<Device> foundDevices = WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(allFoundDevices);
         deviceCheck = [];
         foreach(var dev in foundDevices)

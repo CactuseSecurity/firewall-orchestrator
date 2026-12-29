@@ -1,4 +1,5 @@
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -42,16 +43,67 @@ namespace FWO.Services.PathAnalysis
         /// Analyzes the path from every source to every destination element of a request task and returns the
         /// devices found on any of these paths.
         /// </summary>
-        /// <param name="elements">Elements of the request task; only source and destination elements with an IP address are used.</param>
+        /// <param name="elements">Elements of the request task; only source and destination elements with an IP address
+        /// are used, groups are not resolved. Use the overload with the request task to resolve them.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
         /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
         public static async Task<List<Device>> GetAllDevices(List<WfReqElement> elements, ApiConnection apiConnection)
+        {
+            List<string> sources = [];
+            List<string> destinations = [];
+            foreach (var elem in elements)
+            {
+                if (elem.Field == ElemFieldType.source.ToString() && elem.Cidr?.Valid == true)
+                {
+                    sources.Add(elem.Cidr.CidrString);
+                }
+                else if (elem.Field == ElemFieldType.destination.ToString() && elem.Cidr?.Valid == true)
+                {
+                    destinations.Add(elem.Cidr.CidrString);
+                }
+            }
+            return await GetAllDevices(sources, destinations, apiConnection);
+        }
+
+        /// <summary>
+        /// Analyzes the path from every source to every destination of a request task and returns the devices found on
+        /// any of these paths. Elements without an address of their own, e.g. groups, contribute the addresses of the
+        /// objects and members they stand for, see <see cref="PathAnalysisRanges"/>.
+        /// </summary>
+        /// <param name="reqTask">The access task.</param>
+        /// <param name="ticketTasks">The tasks of the ticket of the request task.</param>
+        /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
+        /// <param name="resolveCatalogGroups">Resolves one request of Flow catalog groups; null if no catalog is available.</param>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
+        public static async Task<List<Device>> GetAllDevices(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks, ApiConnection apiConnection,
+            Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups)
+        {
+            PathAnalysisRanges ranges = await PathAnalysisRanges.Resolve(reqTask, ticketTasks, resolveCatalogGroups);
+            return await GetAllDevices(ranges, apiConnection);
+        }
+
+        /// <summary>
+        /// Analyzes the path from every source to every destination range and returns the devices found on any of these paths.
+        /// </summary>
+        /// <param name="ranges">The source and destination ranges; only the first address of each range is analyzed.</param>
+        /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
+        public static async Task<List<Device>> GetAllDevices(PathAnalysisRanges ranges, ApiConnection apiConnection)
+        {
+            return await GetAllDevices([.. ranges.Sources.Select(range => range.Begin.ToString())],
+                [.. ranges.Destinations.Select(range => range.Begin.ToString())], apiConnection);
+        }
+
+        /// <summary>
+        /// Analyzes the path of every pair of a source and a destination, each distinct pair once.
+        /// </summary>
+        private static async Task<List<Device>> GetAllDevices(List<string> sources, List<string> destinations, ApiConnection apiConnection)
         {
             List<Device> DevList = [];
 
             try
             {
-                foreach (var elemPair in AnalyseElements(elements))
+                foreach (var elemPair in PairAddresses(sources, destinations))
                 {
                     List<Device> actDevList = await AnalyzeSinglePath(elemPair.Key, elemPair.Value, apiConnection);
                     foreach (var dev in actDevList)
@@ -71,29 +123,14 @@ namespace FWO.Services.PathAnalysis
         }
 
         /// <summary>
-        /// Pairs every source address of the elements with every destination address.
+        /// Pairs every source with every destination; group members shared by several groups are paired once.
         /// </summary>
-        private static List<KeyValuePair<string, string>> AnalyseElements(List<WfReqElement> elements)
+        private static List<KeyValuePair<string, string>> PairAddresses(List<string> sources, List<string> destinations)
         {
             List<KeyValuePair<string, string>> elementPairs = [];
-            List<string> sources = [];
-            List<string> destinations = [];
-
-            foreach (var elem in elements)
+            foreach (var src in sources.Distinct())
             {
-                if (elem.Field == ElemFieldType.source.ToString() && elem.Cidr?.Valid == true)
-                {
-                    sources.Add(elem.Cidr.CidrString);
-                }
-                else if (elem.Field == ElemFieldType.destination.ToString() && elem.Cidr?.Valid == true)
-                {
-                    destinations.Add(elem.Cidr.CidrString);
-                }
-            }
-
-            foreach (var src in sources)
-            {
-                foreach (var dst in destinations)
+                foreach (var dst in destinations.Distinct())
                 {
                     elementPairs.Add(new KeyValuePair<string, string>(src, dst));
                 }

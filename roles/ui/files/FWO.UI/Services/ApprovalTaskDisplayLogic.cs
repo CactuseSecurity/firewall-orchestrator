@@ -84,6 +84,9 @@ namespace FWO.Ui.Services
         /// <summary>Gets the active access-element display mode.</summary>
         public ApprovalTaskElementDisplayMode DisplayMode => displayMode;
 
+        /// <summary>Gets the zones and resolved Flow catalog group members of the ticket's address ranges.</summary>
+        public ApprovalTaskZoneLookup ZoneLookup => zoneLookup;
+
         /// <summary>Returns distinct current handlers.</summary>
         public string Handlers(IEnumerable<WfReqTask> tasks) => string.Join(", ", tasks
             .Select(task => task.CurrentHandler?.Name)
@@ -204,7 +207,7 @@ namespace FWO.Ui.Services
         /// <param name="elements">The elements; only those of the field are shown.</param>
         /// <param name="field">The element field (source or destination).</param>
         public IEnumerable<ApprovalTaskNetworkElementRow> NetworkRowsOfElements(IEnumerable<WfReqElement> elements, ElemFieldType field) =>
-            DisplayElements(elements, field).Select(element => BuildNetworkElementRow(element, field));
+            DisplayElements(elements, field).Select(BuildNetworkElementRow);
 
         /// <summary>Returns the zones of the designated zone matrix the ip range of an element lies in.</summary>
         /// <param name="element">The network element.</param>
@@ -231,7 +234,7 @@ namespace FWO.Ui.Services
         /// Builds the row of a network element in the display mode. Without an ip column, unresolved groups show an
         /// unnamed element by its ip address, so that it is not left out.
         /// </summary>
-        private ApprovalTaskNetworkElementRow BuildNetworkElementRow(WfReqElement element, ElemFieldType field)
+        private ApprovalTaskNetworkElementRow BuildNetworkElementRow(WfReqElement element)
         {
             string name = displayMode == ApprovalTaskElementDisplayMode.Technical ? "" : ElementDisplayName(element);
             string ip = NwObjDisplay.DisplayIp(element.IpString, element.IpEnd);
@@ -240,29 +243,8 @@ namespace FWO.Ui.Services
                 name = string.IsNullOrWhiteSpace(name) ? ip : name;
                 ip = "";
             }
-            return new ApprovalTaskNetworkElementRow(name, ip, ElementZones(element, field));
-        }
-
-        /// <summary>
-        /// Returns the zones of an element. An unresolved group shows the zones of its members.
-        /// </summary>
-        private string ElementZones(WfReqElement element, ElemFieldType field)
-        {
-            if (displayMode != ApprovalTaskElementDisplayMode.UnresolvedGroups || !IsGroupElement(element, field))
-            {
-                return Zones(element);
-            }
-
-            List<WfReqElement> members = [.. ExpandTicketGroup(element, field)
-                .Where(member => !ReferenceEquals(member, element) && !IsRemovedMember(member))];
-            if (members.Count == 0)
-            {
-                return Zones(element);
-            }
-
-            IEnumerable<string> memberZones = members
-                .SelectMany(member => Zones(member).Split(", ", StringSplitOptions.RemoveEmptyEntries));
-            return string.Join(", ", memberZones.Distinct());
+            // an unresolved group shows the zones of its members, see Zones
+            return new ApprovalTaskNetworkElementRow(name, ip, Zones(element));
         }
 
         private ApprovalTaskServiceElementRow BuildServiceElementRow(WfReqElement element)
@@ -395,43 +377,13 @@ namespace FWO.Ui.Services
                 return true;
             }
 
-            string memberField = field == ElemFieldType.service
-                ? ElemFieldType.service.ToString()
-                : ElemFieldType.source.ToString();
-            if (element.ObjectTaskId is > 0)
-            {
-                return wfHandler.ActTicket.Tasks.Any(task => task.Id == element.ObjectTaskId
-                    && IsGroupTask(task)
-                    && task.Elements.Any(candidate => candidate.Field == memberField));
-            }
-
-            if (HasConcreteElementData(element))
-            {
-                return false;
-            }
-
-            string groupName = element.Name ?? "";
-            return !string.IsNullOrWhiteSpace(groupName)
-                && wfHandler.ActTicket.Tasks.Any(task => IsGroupTask(task)
-                    && MatchesTicketGroup(task, element, groupName, memberField));
+            return field == ElemFieldType.service
+                ? RequestElementServices.IsTicketGroupReference(element, wfHandler.ActTicket.Tasks)
+                : RequestElementRanges.IsTicketGroupReference(element, wfHandler.ActTicket.Tasks);
         }
 
         private static bool IsGroupTask(WfReqTask task) => task.TaskType is nameof(WfTaskType.group_create)
             or nameof(WfTaskType.group_modify);
-
-        private static bool HasConcreteElementData(WfReqElement element)
-        {
-            return element.ObjectTaskId is > 0
-                || element.NetworkId is > 0
-                || element.ServiceId is > 0
-                || element.FlowNetworkObjectId is > 0
-                || element.FlowServiceObjectId is > 0
-                || !string.IsNullOrWhiteSpace(element.IpString)
-                || !string.IsNullOrWhiteSpace(element.IpEnd)
-                || element.Port.HasValue
-                || element.PortEnd.HasValue
-                || element.ProtoId.HasValue;
-        }
 
         private static string ElementIdentity(WfReqElement element)
         {
@@ -492,68 +444,28 @@ namespace FWO.Ui.Services
 
         private static string? FirstNonEmpty(params string?[] values) => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
+        /// <summary>
+        /// Expands a group to its members, as the shared resolvers do (see <see cref="ApprovalTaskZoneLookup.ElementMembers"/>
+        /// and <see cref="ApprovalTaskZoneLookup.ServiceMembers"/>): a group ordered in the ticket to its members, nested
+        /// groups expanded and removed members left out, a Flow catalog group to its resolved members; what cannot be
+        /// resolved stays as it is. A ticket group without remaining members gives no row in the resolved mode and stays
+        /// as it is in the others.
+        /// </summary>
         private IEnumerable<WfReqElement> ExpandTicketGroup(WfReqElement element, ElemFieldType field)
         {
-            if (!IsGroupElement(element, field))
-            {
-                return Enumerable.Repeat(element, 1);
-            }
-
-            string groupName = element.Name ?? "";
-            if (!string.IsNullOrWhiteSpace(element.GroupName))
-            {
-                groupName = element.GroupName;
-            }
-            string memberField = field == ElemFieldType.service
-                ? ElemFieldType.service.ToString()
-                : ElemFieldType.source.ToString();
-
-            List<WfReqTask> groupTasks = [.. wfHandler.ActTicket.Tasks
-                .Where(IsGroupTask)
-                .Where(task => MatchesTicketGroup(task, element, groupName, memberField))];
-
-            List<WfReqElement> members = [.. groupTasks
-                .SelectMany(task => task.Elements)
-                .Where(member => member.Field == memberField)
-                .Where(member => displayMode == ApprovalTaskElementDisplayMode.UnresolvedGroups || !IsRemovedMember(member))
-                .Where(member => !string.Equals(member.Name, groupName, StringComparison.OrdinalIgnoreCase)
-                    || member.IpString != null || member.Port.HasValue || member.ProtoId.HasValue)];
-
+            IReadOnlyCollection<WfReqTask> tasks = wfHandler.ActTicket.Tasks;
+            bool isService = field == ElemFieldType.service;
+            List<WfReqElement> members = isService
+                ? zoneLookup.ServiceMembers(element, tasks)
+                : zoneLookup.ElementMembers(element, tasks);
             if (members.Count > 0)
             {
                 return members;
             }
-
-            if (displayMode == ApprovalTaskElementDisplayMode.Resolved && groupTasks.Count > 0)
-            {
-                return [];
-            }
-
-            return [element];
-        }
-
-        private static bool IsRemovedMember(WfReqElement element) =>
-            string.Equals(element.RequestAction, RequestAction.delete.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        private static bool MatchesTicketGroup(WfReqTask task, WfReqElement element, string groupName, string memberField)
-        {
-            if (element.ObjectTaskId is > 0 && task.Id == element.ObjectTaskId && IsGroupTask(task))
-            {
-                return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(groupName)
-                && string.Equals(task.GetAddInfoValue(AdditionalInfoKeys.GrpName).Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            return task.Elements.Any(candidate => candidate.Field == memberField
-                && ((!string.IsNullOrWhiteSpace(groupName)
-                        && (string.Equals(candidate.GroupName?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(candidate.Name?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    || element.FlowNetworkGroupId.HasValue && candidate.FlowNetworkGroupId == element.FlowNetworkGroupId
-                    || element.FlowServiceGroupId.HasValue && candidate.FlowServiceGroupId == element.FlowServiceGroupId));
+            bool isTicketGroup = isService
+                ? RequestElementServices.IsTicketGroupReference(element, tasks)
+                : RequestElementRanges.IsTicketGroupReference(element, tasks);
+            return displayMode == ApprovalTaskElementDisplayMode.Resolved && isTicketGroup ? [] : [element];
         }
 
         private string ResolvedElementValue(WfReqElement element)

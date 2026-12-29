@@ -44,6 +44,11 @@ namespace FWO.Test
             public long NewImplTaskId { get; set; } = 401;
             public long UpdatedImplTaskId { get; set; } = 402;
             public long DeletedImplTaskId { get; set; } = 403;
+
+            /// <summary>Implementation tasks the read of the stored rule position returns, none by default.</summary>
+            public List<WfImplTask> StoredRulePositioning { get; set; } = [];
+            public bool ThrowOnRulePositioningRead { get; set; }
+            public List<object?> RulePositioningReadVariables { get; } = [];
             public bool ReturnNullNewImplTaskIds { get; set; }
             public long NewImplElementId { get; set; } = 501;
             public long UpdatedImplElementId { get; set; } = 502;
@@ -210,6 +215,15 @@ namespace FWO.Test
                 {
                     UpdateImplTaskCallCount++;
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedImplTaskId });
+                }
+                if (query == RequestQueries.getImplTaskRulePositioning)
+                {
+                    RulePositioningReadVariables.Add(variables);
+                    if (ThrowOnRulePositioningRead)
+                    {
+                        throw new InvalidOperationException("rule position could not be read");
+                    }
+                    return Task.FromResult((T)(object)StoredRulePositioning);
                 }
                 if (query == RequestQueries.updateImplementationTaskState)
                 {
@@ -1518,7 +1532,127 @@ namespace FWO.Test
             {
                 Assert.That(caller.CalculationCount, Is.EqualTo(recalculated ? 1 : 0));
                 Assert.That(changedTask.RulePosition, recalculated ? Is.Null : Is.Not.Null);
+                Assert.That(apiConn.RulePositioningReadVariables, Has.Count.EqualTo(recalculated ? 1 : 0));
             });
+        }
+
+        [Test]
+        public async Task UpdateImplTaskInDb_ShowsThePositionCalculatedForTheNewGateway()
+        {
+            CheckPointRulePosition newPosition = new("new layer", CheckPointPositionAnchorKind.Top, null,
+                ProvisioningPositioningAlgorithm.DefaultEndOfRulebase);
+            DateTime positioningTime = new(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
+            (WfDbAccessTestApiConn apiConn, WfDbAccess dbAccess) = await NewRecalculatingDbAccess();
+            apiConn.StoredRulePositioning =
+            [
+                new WfImplTask
+                {
+                    Id = 200,
+                    RulePosition = newPosition,
+                    RulePositioningStatus = RulePositioningTaskStatus.kStored,
+                    RulePositioningAttempts = 1,
+                    RulePositioningTime = positioningTime
+                }
+            ];
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(22, 11));
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
+
+            object? readVariables = apiConn.RulePositioningReadVariables.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(readVariables?.GetType().GetProperty("id")?.GetValue(readVariables), Is.EqualTo(200L));
+                Assert.That(changedTask.RulePosition, Is.InstanceOf<CheckPointRulePosition>());
+                Assert.That(changedTask.RulePosition, Is.Not.SameAs(newPosition), "the read copy is not shared");
+                Assert.That(((CheckPointRulePosition)changedTask.RulePosition!).LayerUid, Is.EqualTo("new layer"));
+                Assert.That(changedTask.RulePositioningStatus, Is.EqualTo(RulePositioningTaskStatus.kStored));
+                Assert.That(changedTask.RulePositioningAttempts, Is.EqualTo(1));
+                Assert.That(changedTask.RulePositioningTime, Is.EqualTo(positioningTime));
+            });
+        }
+
+        [Test]
+        public async Task UpdateImplTaskInDb_ShowsAPendingCalculationAfterAFailedRecalculationRequest()
+        {
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket
+                {
+                    Id = 101,
+                    Requester = new UiUser { DbId = 7 },
+                    Tasks = [new WfReqTask { Id = 100, TicketId = 101, ImplementationTasks = [NewAccessRuleImplTask(21, 11)] }]
+                },
+                // the database marked the task for a new calculation with the change of its gateway
+                StoredRulePositioning = [new WfImplTask { Id = 200, RulePositioningStatus = RulePositioningTaskStatus.kPending }]
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            using TestMiddlewareClient middlewareClient = new();
+            WfHandler wfHandler = new((_, _, _, _) => { }, new SimulatedUserConfig(), new System.Security.Claims.ClaimsPrincipal(),
+                apiConn, middlewareClient, WorkflowPhases.planning);
+            ActionHandler actionHandler = new(apiConn, wfHandler);
+            await actionHandler.Init([]);
+            WfDbAccess dbAccess = new((_, _, _, _) => { }, userConfig, apiConn, actionHandler, false, WorkflowPhases.planning);
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(22, 11));
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(changedTask.RulePosition, Is.Null);
+                Assert.That(changedTask.RulePositioningStatus, Is.EqualTo(RulePositioningTaskStatus.kPending));
+            });
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task UpdateImplTaskInDb_KeepsTheClearedPositionIfTheNewOneCannotBeRead(bool readFails)
+        {
+            (WfDbAccessTestApiConn apiConn, WfDbAccess dbAccess, List<string> displayedErrors) = await NewRecalculatingDbAccessWithErrors();
+            apiConn.ThrowOnRulePositioningRead = readFails;
+            WfImplTask changedTask = WithPreviousPosition(NewAccessRuleImplTask(22, 11));
+
+            await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
+
+            // a failed read is only logged, as the save itself succeeded
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.RulePositioningReadVariables, Has.Count.EqualTo(1));
+                Assert.That(changedTask.HasRulePositioning(), Is.False);
+                Assert.That(displayedErrors, Is.Empty);
+            });
+        }
+
+        /// <summary>Creates a database access that calculates rule positions inside the middleware server.</summary>
+        private static async Task<(WfDbAccessTestApiConn ApiConn, WfDbAccess DbAccess)> NewRecalculatingDbAccess()
+        {
+            (WfDbAccessTestApiConn apiConn, WfDbAccess dbAccess, _) = await NewRecalculatingDbAccessWithErrors();
+            return (apiConn, dbAccess);
+        }
+
+        /// <summary>
+        /// Creates a database access that calculates rule positions inside the middleware server, with the titles of the
+        /// errors it displays.
+        /// </summary>
+        private static async Task<(WfDbAccessTestApiConn ApiConn, WfDbAccess DbAccess, List<string> DisplayedErrors)> NewRecalculatingDbAccessWithErrors()
+        {
+            WfReqTask previousReqTask = NewAccessRuleRequestTask();
+            previousReqTask.ImplementationTasks = [NewAccessRuleImplTask(21, 11)];
+            WfDbAccessTestApiConn apiConn = new()
+            {
+                UpdatedImplTaskId = 200,
+                Ticket = new WfTicket { Id = 101, Requester = new UiUser { DbId = 7 }, Tasks = [previousReqTask] }
+            };
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 42, false);
+            WfHandler wfHandler = new() { TicketList = [apiConn.Ticket] };
+            ActionHandler actionHandler = new(apiConn, wfHandler, null, true, null, null, new RecordingRulePositioningWorkflowCaller());
+            await actionHandler.Init([]);
+            List<string> displayedErrors = [];
+            WfDbAccess dbAccess = new((_, title, _, isError) => { if (isError) displayedErrors.Add(title); }, userConfig, apiConn,
+                actionHandler, false, WorkflowPhases.planning);
+            return (apiConn, dbAccess, displayedErrors);
         }
 
         [Test]

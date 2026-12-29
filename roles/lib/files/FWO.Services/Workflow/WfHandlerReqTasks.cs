@@ -1,5 +1,4 @@
 using FWO.Data;
-using FWO.Services.PathAnalysis;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using System.Text.Json;
@@ -607,7 +606,7 @@ namespace FWO.Services.Workflow
                     case PathAnalysisOptions.WriteToDeviceList:
                         if (apiConnection != null)
                         {
-                            List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(ActReqTask.Elements, apiConnection);
+                            List<Device> foundGateways = await GetPathAnalysisDevices(ActReqTask);
                             List<Device> scopedGateways = await KeepDerivedGatewaysWithinRequestManagement(ActReqTask, foundGateways,
                                 "found by the path analysis action");
                             ActReqTask.SetDeviceList(await DropIgnoredGateways(ActReqTask, scopedGateways));

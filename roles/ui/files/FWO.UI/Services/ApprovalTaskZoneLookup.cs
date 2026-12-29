@@ -13,12 +13,19 @@ namespace FWO.Ui.Services;
 /// The workflow roles may not read the zone matrix itself, so the zones are resolved per range by the middleware.
 /// Elements without an address of their own get the zones of the ranges they stand for (see
 /// <see cref="RequestElementRanges"/>); for groups only the Flow catalog knows, their members are resolved as well.
+/// The resolved catalog group members are also kept with their names, so that the views can expand such groups
+/// (see <see cref="ElementMembers"/>); they are resolved independently of the zones, see
+/// <see cref="ResolveCatalogGroupMembersAsync"/>, together with the members of Flow catalog service groups (see
+/// <see cref="ServiceMembers"/>).
 /// </summary>
 public sealed class ApprovalTaskZoneLookup
 {
     private readonly Dictionary<string, List<string>> zoneNamesByRange = [];
     private readonly Dictionary<string, List<IPAddressRange>> catalogGroupRanges = [];
+    private readonly Dictionary<string, List<WfReqElement>> catalogGroupMembers = [];
     private readonly HashSet<string> requestedCatalogGroups = [];
+    private readonly Dictionary<string, List<WfReqElement>> catalogServiceGroupMembers = [];
+    private readonly HashSet<string> requestedCatalogServiceGroups = [];
 
     /// <summary>Number of ranges whose zones are known.</summary>
     public int Count => zoneNamesByRange.Count;
@@ -68,6 +75,32 @@ public sealed class ApprovalTaskZoneLookup
     {
         requestedCatalogGroups.Add(catalogGroupKey);
         catalogGroupRanges[catalogGroupKey] = [.. memberRanges];
+        catalogGroupMembers.Remove(catalogGroupKey);
+    }
+
+    /// <summary>
+    /// Stores the members of a Flow catalog group with their names and addresses, replacing earlier ones.
+    /// </summary>
+    /// <param name="catalogGroupKey">Key of the group, see <see cref="RequestElementRanges.CatalogGroupKey"/>.</param>
+    /// <param name="members">The members, see <see cref="RequestElementRanges.ResolveCatalogGroupMembersAsync"/>.</param>
+    public void SetCatalogGroupMembers(string catalogGroupKey, IEnumerable<WfReqElement> members)
+    {
+        List<WfReqElement> memberList = [.. members];
+        requestedCatalogGroups.Add(catalogGroupKey);
+        catalogGroupMembers[catalogGroupKey] = memberList;
+        catalogGroupRanges[catalogGroupKey] = [.. memberList.Select(member => member.GetIpRange()).OfType<IPAddressRange>()];
+    }
+
+    /// <summary>
+    /// Returns the elements behind an element as the path analysis resolves them (see
+    /// <see cref="RequestElementRanges.ElementMembers"/>), with the resolved members of Flow catalog groups. An element
+    /// that cannot be resolved, e.g. a catalog group whose members are not resolved (yet), is kept as it is.
+    /// </summary>
+    /// <param name="element">A source or destination element.</param>
+    /// <param name="ticketTasks">All tasks of the ticket.</param>
+    public List<WfReqElement> ElementMembers(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks)
+    {
+        return RequestElementRanges.ElementMembers(element, ticketTasks, catalogGroupMembers, keepUnresolved: true);
     }
 
     /// <summary>
@@ -107,9 +140,69 @@ public sealed class ApprovalTaskZoneLookup
     }
 
     /// <summary>
-    /// Resolves the members of the Flow catalog groups the ticket's elements refer to and that were not asked for yet.
-    /// A group the catalog does not know, or that is not visible in the request module, keeps no ranges.
+    /// Resolves the members of the Flow catalog network and service groups the ticket's elements refer to and that were
+    /// not asked for yet. A group the catalog does not know, or that is not visible in the request module, keeps no
+    /// members. A failed request is logged and its groups are asked for again by the next resolution.
     /// </summary>
+    /// <param name="middlewareClient">Client of the middleware.</param>
+    /// <param name="tasks">Tasks of the ticket, including object and group tasks.</param>
+    /// <returns>True if all groups were resolved.</returns>
+    public async Task<bool> ResolveCatalogGroupMembersAsync(MiddlewareClient middlewareClient, IEnumerable<WfReqTask> tasks)
+    {
+        List<WfReqTask> ticketTasks = [.. tasks];
+        bool networkGroupsResolved = await ResolveCatalogGroupsAsync(middlewareClient, ticketTasks);
+        bool serviceGroupsResolved = await ResolveCatalogServiceGroupsAsync(middlewareClient, ticketTasks);
+        return networkGroupsResolved && serviceGroupsResolved;
+    }
+
+    /// <summary>
+    /// Stores the members of a Flow catalog service group, replacing earlier ones.
+    /// </summary>
+    /// <param name="catalogGroupKey">Key of the group, see <see cref="RequestElementServices.CatalogGroupKey"/>.</param>
+    /// <param name="members">The members, see <see cref="RequestElementServices.ResolveCatalogGroupMembersAsync"/>.</param>
+    public void SetCatalogServiceGroupMembers(string catalogGroupKey, IEnumerable<WfReqElement> members)
+    {
+        requestedCatalogServiceGroups.Add(catalogGroupKey);
+        catalogServiceGroupMembers[catalogGroupKey] = [.. members];
+    }
+
+    /// <summary>
+    /// Returns the services behind a service element (see <see cref="RequestElementServices.ElementMembers"/>), with the
+    /// resolved members of Flow catalog service groups. An element that cannot be resolved, e.g. a catalog group whose
+    /// members are not resolved (yet), is kept as it is.
+    /// </summary>
+    /// <param name="element">A service element.</param>
+    /// <param name="ticketTasks">All tasks of the ticket.</param>
+    public List<WfReqElement> ServiceMembers(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks)
+    {
+        return RequestElementServices.ElementMembers(element, ticketTasks, catalogServiceGroupMembers, keepUnresolved: true);
+    }
+
+    private async Task<bool> ResolveCatalogServiceGroupsAsync(MiddlewareClient middlewareClient, List<WfReqTask> ticketTasks)
+    {
+        List<WfReqElement> groupElements = [.. RequestElementServices.CatalogGroupReferences(ticketTasks)
+            .Where(element => !requestedCatalogServiceGroups.Contains(RequestElementServices.CatalogGroupKey(element)))];
+        if (groupElements.Count == 0)
+        {
+            return true;
+        }
+
+        CatalogGroupRequests requests = new(middlewareClient);
+        Dictionary<string, List<WfReqElement>> resolved = await RequestElementServices.ResolveCatalogGroupMembersAsync(groupElements, requests.ResolveAsync);
+        if (requests.AnyFailed)
+        {
+            // keep the groups unasked, so that the next resolution asks for them again
+            return false;
+        }
+
+        foreach (WfReqElement element in groupElements)
+        {
+            string key = RequestElementServices.CatalogGroupKey(element);
+            SetCatalogServiceGroupMembers(key, resolved.TryGetValue(key, out List<WfReqElement>? members) ? members : []);
+        }
+        return true;
+    }
+
     private async Task<bool> ResolveCatalogGroupsAsync(MiddlewareClient middlewareClient, List<WfReqTask> ticketTasks)
     {
         List<WfReqElement> groupElements = [.. RequestElementRanges.CatalogGroupReferences(ticketTasks)
@@ -120,7 +213,7 @@ public sealed class ApprovalTaskZoneLookup
         }
 
         CatalogGroupRequests requests = new(middlewareClient);
-        Dictionary<string, List<IPAddressRange>> resolved = await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, requests.ResolveAsync);
+        Dictionary<string, List<WfReqElement>> resolved = await RequestElementRanges.ResolveCatalogGroupMembersAsync(groupElements, requests.ResolveAsync);
         if (requests.AnyFailed)
         {
             // keep the groups unasked, so that the next resolution asks for them again
@@ -130,7 +223,7 @@ public sealed class ApprovalTaskZoneLookup
         foreach (WfReqElement element in groupElements)
         {
             string key = RequestElementRanges.CatalogGroupKey(element);
-            SetCatalogGroup(key, resolved.TryGetValue(key, out List<IPAddressRange>? ranges) ? ranges : []);
+            SetCatalogGroupMembers(key, resolved.TryGetValue(key, out List<WfReqElement>? members) ? members : []);
         }
         return true;
     }
@@ -174,15 +267,9 @@ public sealed class ApprovalTaskZoneLookup
         /// <returns>The resolved groups; null if the request failed, which is logged.</returns>
         public async Task<FlowGroupResolutionResult?> ResolveAsync(FlowGroupResolutionParameters parameters)
         {
-            RestResponse<FlowGroupResolutionResult> response = await middlewareClient.ResolveFlowGroupMembers(parameters);
-            if (response.IsSuccessful && response.Data != null)
-            {
-                return response.Data;
-            }
-            Log.WriteWarning("Zone Resolution", $"The members of {parameters.NetworkGroupIds.Count + parameters.NetworkGroupNames.Count} " +
-                $"catalog groups could not be resolved. Status: {(int)response.StatusCode} {response.StatusDescription}. {response.ErrorMessage}");
-            AnyFailed = true;
-            return null;
+            FlowGroupResolutionResult? result = await MiddlewareFlowGroupResolver.ResolveAsync(middlewareClient, parameters, "Group Resolution");
+            AnyFailed |= result == null;
+            return result;
         }
     }
 }

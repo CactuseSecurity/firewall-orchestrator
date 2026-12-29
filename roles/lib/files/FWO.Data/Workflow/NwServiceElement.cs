@@ -16,6 +16,29 @@ namespace FWO.Data.Workflow
         public string? GroupName { get; set; }
         public string RequestAction { get; set; } = Workflow.RequestAction.create.ToString();
 
+        /// <summary>
+        /// Builds the service element for a stored request element; the reverse of <see cref="ToReqElement"/>.
+        /// </summary>
+        public static NwServiceElement FromReqElement(WfReqElement reqElem)
+        {
+            return new()
+            {
+                ElemId = reqElem.Id,
+                TaskId = reqElem.TaskId,
+                Port = reqElem.Port,
+                PortEnd = reqElem.PortEnd,
+                ProtoId = reqElem.ProtoId ?? 0,
+                HasProtocol = reqElem.ProtoId != null,
+                ServiceId = reqElem.ServiceId,
+                FlowServiceObjectId = reqElem.FlowServiceObjectId,
+                FlowServiceGroupId = reqElem.FlowServiceGroupId,
+                ObjectTaskId = reqElem.ObjectTaskId,
+                Name = reqElem.Name,
+                GroupName = reqElem.GroupName,
+                RequestAction = reqElem.RequestAction
+            };
+        }
+
         public WfReqElement ToReqElement()
         {
             WfReqElement element = new()

@@ -153,6 +153,8 @@
     [Parameter] public bool ShowImplementedRules { get; set; }
     /// <summary>How the sources, destinations and services are displayed, as toggled in the planning view.</summary>
     [Parameter] public ApprovalTaskElementDisplayMode ElementDisplayMode { get; set; } = ApprovalTaskElementDisplayMode.Resolved;
+    /// <summary>The resolved Flow catalog group members of the ticket, shown instead of the groups in the resolved and technical mode.</summary>
+    [Parameter] public ApprovalTaskZoneLookup? GroupLookup { get; set; }
 
     private List<RuleAction> ruleActions = [];
     private List<Tracking> trackings = [];
@@ -171,7 +173,7 @@
     /// precision) are reused for all implementation tasks of a render.
     /// </summary>
     private PlanningImplTaskDisplayLogic ImplLogic => implLogic ??= new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
-        ElementDisplayMode);
+        ElementDisplayMode, GroupLookup);
 
     /// <summary>
     /// The configured field visibility of access tasks, parsed once for the time restrictions of all implementation tasks.

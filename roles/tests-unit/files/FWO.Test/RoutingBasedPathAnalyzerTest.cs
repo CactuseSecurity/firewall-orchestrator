@@ -1,6 +1,7 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Services.PathAnalysis;
 using NUnit.Framework;
@@ -191,9 +192,133 @@ internal class RoutingBasedPathAnalyzerTest
         });
     }
 
+    /// <summary>
+    /// Verifies a group ordered in the ticket and referenced by name is analyzed with the addresses of its members,
+    /// leaving out members to be removed.
+    /// </summary>
+    [Test]
+    public async Task GetAllDevices_TicketGroupByName_AnalyzesItsMembers()
+    {
+        PathApiConn apiConnection = new();
+        WfReqTask groupTask = GroupTask(7, "grp-a", ("10.1.0.1", RequestAction.create), ("10.1.0.2", RequestAction.create),
+            ("10.1.0.9", RequestAction.delete));
+        WfReqTask accessTask = AccessTask(
+            new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "grp-a", Name = "grp-a" },
+            Element(ElemFieldType.destination, "10.2.0.1"));
+
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask, accessTask], apiConnection, null);
+
+        Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(new List<(string, string)> { ("10.1.0.1", "10.2.0.1"), ("10.1.0.2", "10.2.0.1") }));
+    }
+
+    /// <summary>Verifies a group task referenced by id is analyzed with the addresses of its members.</summary>
+    [Test]
+    public async Task GetAllDevices_ReferencedTicketGroup_AnalyzesItsMembers()
+    {
+        PathApiConn apiConnection = new();
+        WfReqTask groupTask = GroupTask(7, "grp-a", ("10.2.0.1", RequestAction.create));
+        WfReqTask accessTask = AccessTask(
+            Element(ElemFieldType.source, "10.1.0.1"),
+            new WfReqElement { Field = ElemFieldType.destination.ToString(), ObjectTaskId = groupTask.Id, Cidr = null });
+
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask], apiConnection, null);
+
+        Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(kSinglePair));
+    }
+
+    /// <summary>
+    /// Verifies a Flow catalog group is resolved by its id and analyzed with the addresses of its members, a member
+    /// shared with another element once.
+    /// </summary>
+    [Test]
+    public async Task GetAllDevices_CatalogGroup_AnalyzesItsResolvedMembersOnce()
+    {
+        PathApiConn apiConnection = new();
+        List<FlowGroupResolutionParameters> requests = [];
+        WfReqTask accessTask = AccessTask(
+            Element(ElemFieldType.source, "10.1.0.1"),
+            new WfReqElement { Field = ElemFieldType.source.ToString(), FlowNetworkGroupId = 42, GroupName = "app-role", Cidr = null },
+            Element(ElemFieldType.destination, "10.2.0.1"));
+
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], apiConnection, parameters =>
+        {
+            requests.Add(parameters);
+            return Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult
+            {
+                NetworkGroups =
+                [
+                    new FlowNetworkGroupResolution
+                    {
+                        Id = 42,
+                        Name = "app-role",
+                        Members =
+                        [
+                            new FlowNetworkMemberResolution { IpStart = "10.1.0.1", IpEnd = "10.1.0.1" },
+                            new FlowNetworkMemberResolution { IpStart = "10.1.0.2", IpEnd = "10.1.0.2" }
+                        ]
+                    }
+                ]
+            });
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requests.Single().NetworkGroupIds, Is.EqualTo(new List<long> { 42 }));
+            Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(new List<(string, string)> { ("10.1.0.1", "10.2.0.1"), ("10.1.0.2", "10.2.0.1") }));
+        });
+    }
+
+    /// <summary>
+    /// Verifies a catalog group that cannot be resolved, without resolver or with a failing one, adds no path while
+    /// the other paths are still analyzed.
+    /// </summary>
+    [Test]
+    public async Task GetAllDevices_UnresolvableCatalogGroup_AnalyzesTheOtherPaths()
+    {
+        PathApiConn withoutResolver = new();
+        PathApiConn withFailingResolver = new();
+        WfReqTask accessTask = AccessTask(
+            Element(ElemFieldType.source, "10.1.0.1"),
+            new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "unknown-role", Cidr = null },
+            Element(ElemFieldType.destination, "10.2.0.1"));
+
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withoutResolver, null);
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withFailingResolver,
+            _ => throw new InvalidOperationException("simulated resolver failure"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(withoutResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
+            Assert.That(withFailingResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
+        });
+    }
+
     private static WfReqElement Element(ElemFieldType field, string address)
     {
         return new WfReqElement { Field = field.ToString(), Cidr = new Cidr(address) };
+    }
+
+    private static WfReqTask AccessTask(params WfReqElement[] elements)
+    {
+        return new WfReqTask { Id = 1, TaskType = WfTaskType.access.ToString(), Elements = [.. elements] };
+    }
+
+    private static WfReqTask GroupTask(long id, string groupName, params (string Address, RequestAction Action)[] members)
+    {
+        WfReqTask task = new()
+        {
+            Id = id,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements = [.. members.Select(member => new WfReqElement
+            {
+                Field = ElemFieldType.source.ToString(),
+                Cidr = new Cidr(member.Address),
+                GroupName = groupName,
+                RequestAction = member.Action.ToString()
+            })]
+        };
+        task.SetAddInfo(AdditionalInfoKeys.GrpName, groupName);
+        return task;
     }
 
     /// <summary>

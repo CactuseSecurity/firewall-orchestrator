@@ -1,0 +1,307 @@
+@using FWO.Data.Flow
+@using FWO.Data.Middleware
+
+<DisplayFlowElementDetails Display="displayDetails" DisplayChanged="SetDisplayDetails"
+    Title="@detailsTitle" NetworkObject="selectedNetworkObject" NetworkGroup="selectedNetworkGroup"
+    NetworkObjects="FlowNwObjects" NetworkFallback="networkFallback" ServiceObject="selectedServiceObject" ServiceGroup="selectedServiceGroup" ServiceObjects="FlowSvcObjects"
+    ServiceFallback="serviceFallback" IpProtocols="IpProtos" NetworkGroupMode="networkGroupMode" ServiceGroupMode="serviceGroupMode"
+    ResolvedNetworkMembers="resolvedNetworkMembers" ResolvedServiceMembers="resolvedServiceMembers" />
+
+@code
+{
+    [Parameter, EditorRequired]
+    public AccessElementDisplayLogic Logic { get; set; } = default!;
+
+    [Parameter]
+    public List<IpProtocol> IpProtos { get; set; } = [];
+
+    /// <summary>
+    /// Resolves the members of Flow catalog groups, so that the details of such a group show the same members as the
+    /// path analysis; without it, or if it fails, the members known to the request module's Flow catalog are shown.
+    /// </summary>
+    [Parameter]
+    public Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? ResolveCatalogGroups { get; set; }
+
+    /// <summary>The network objects of the request module's Flow catalog.</summary>
+    [Parameter]
+    public List<FlowNwObject> FlowNwObjects { get; set; } = [];
+
+    /// <summary>The network groups of the request module's Flow catalog.</summary>
+    [Parameter]
+    public List<FlowNwGroup> FlowNwGroups { get; set; } = [];
+
+    /// <summary>The services of the request module's Flow catalog.</summary>
+    [Parameter]
+    public List<FlowSvcObject> FlowSvcObjects { get; set; } = [];
+
+    /// <summary>The service groups of the request module's Flow catalog.</summary>
+    [Parameter]
+    public List<FlowSvcGroup> FlowSvcGroups { get; set; } = [];
+
+    private List<WfReqTask> TicketTasks => Logic.TicketTasks;
+
+    private bool displayDetails = false;
+    private string detailsTitle = "";
+    private FlowNwObject? selectedNetworkObject;
+    private FlowNwGroup? selectedNetworkGroup;
+    private FlowSvcObject? selectedServiceObject;
+    private FlowSvcGroup? selectedServiceGroup;
+    private List<NwObjectElement> networkFallback = [];
+    private List<NwServiceElement> serviceFallback = [];
+    private bool networkGroupMode = false;
+    private bool serviceGroupMode = false;
+    private List<string>? resolvedNetworkMembers;
+    private readonly Dictionary<string, List<WfReqElement>> catalogGroupMembers = [];
+    private readonly HashSet<string> requestedCatalogGroups = [];
+    private List<NwServiceElement>? resolvedServiceMembers;
+    private readonly Dictionary<string, List<WfReqElement>> catalogServiceGroupMembers = [];
+    private readonly HashSet<string> requestedCatalogServiceGroups = [];
+
+    /// <summary>How the catalog groups of one kind are keyed and resolved.</summary>
+    private sealed record CatalogGroupKind(Func<WfReqElement, string> KeyOf,
+        Func<IEnumerable<WfReqElement>, Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>, Task<Dictionary<string, List<WfReqElement>>>> ResolveMembers);
+
+    private static readonly CatalogGroupKind kNetworkCatalog = new(RequestElementRanges.CatalogGroupKey, RequestElementRanges.ResolveCatalogGroupMembersAsync);
+    private static readonly CatalogGroupKind kServiceCatalog = new(RequestElementServices.CatalogGroupKey, RequestElementServices.ResolveCatalogGroupMembersAsync);
+
+    /// <summary>Shows the details of a source or destination element; the members of a group as the path analysis resolves them.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="field">The field the element is shown in.</param>
+    public async Task ShowNetworkDetails(NwObjectElement element, ElemFieldType field)
+    {
+        networkGroupMode = Logic.IsNetworkGroupElement(element, field);
+        resolvedNetworkMembers = networkGroupMode ? await ResolveGroupMembers(element, field) : null;
+        selectedNetworkObject = AccessElementDisplayLogic.HasId(element.FlowNetworkObjectId)
+            ? FlowNwObjects.FirstOrDefault(flowObject => flowObject.Id == element.FlowNetworkObjectId)
+            : null;
+        string groupName = element.GroupName ?? element.Name ?? "";
+        selectedNetworkGroup = AccessElementDisplayLogic.HasId(element.FlowNetworkGroupId)
+            ? FlowNwGroups.FirstOrDefault(group => group.Id == element.FlowNetworkGroupId)
+            : FlowNwGroups.FirstOrDefault(group => string.Equals(group.Name, groupName, StringComparison.OrdinalIgnoreCase));
+        networkFallback = MatchingNetworkElements(element, field);
+        string? localGroupName = selectedNetworkGroup?.Name ?? element.GroupName ?? element.Name;
+        networkFallback.AddRange(GetLocalGroupElements(localGroupName));
+        selectedServiceObject = null;
+        selectedServiceGroup = null;
+        serviceFallback = [];
+        serviceGroupMode = false;
+        resolvedServiceMembers = null;
+        detailsTitle = Logic.DisplayNetworkElement(element);
+        displayDetails = true;
+        StateHasChanged();
+    }
+
+    /// <summary>Shows the details of a service element; the members of a group as the shared resolver resolves them.</summary>
+    /// <param name="element">The element.</param>
+    public async Task ShowServiceDetails(NwServiceElement element)
+    {
+        serviceGroupMode = Logic.IsServiceGroupElement(element);
+        resolvedServiceMembers = serviceGroupMode ? await ResolveServiceGroupMembers(element) : null;
+        selectedServiceObject = AccessElementDisplayLogic.HasId(element.FlowServiceObjectId)
+            ? FlowSvcObjects.FirstOrDefault(flowObject => flowObject.Id == element.FlowServiceObjectId)
+            : null;
+        string groupName = element.GroupName ?? element.Name ?? "";
+        selectedServiceGroup = AccessElementDisplayLogic.HasId(element.FlowServiceGroupId)
+            ? FlowSvcGroups.FirstOrDefault(group => group.Id == element.FlowServiceGroupId)
+            : FlowSvcGroups.FirstOrDefault(group => string.Equals(group.Name, groupName, StringComparison.OrdinalIgnoreCase));
+        serviceFallback = MatchingServiceElements(element);
+        string? localGroupName = selectedServiceGroup?.Name ?? element.GroupName ?? element.Name;
+        serviceFallback.AddRange(GetLocalServiceGroupElements(localGroupName));
+        selectedNetworkObject = null;
+        selectedNetworkGroup = null;
+        networkFallback = [];
+        networkGroupMode = false;
+        resolvedNetworkMembers = null;
+        detailsTitle = Logic.DisplayServiceElement(element);
+        displayDetails = true;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Returns the members of a network group as the path analysis resolves them (see
+    /// <see cref="RequestElementRanges.ElementMembers"/>): those of the group ordered in the ticket, nested groups
+    /// expanded and removed members left out, or those of the Flow catalog group.
+    /// </summary>
+    /// <returns>The member displays; null if the group is neither ordered in the ticket nor resolved from the catalog,
+    /// so that the members known to the request module are shown.</returns>
+    private async Task<List<string>?> ResolveGroupMembers(NwObjectElement element, ElemFieldType field)
+    {
+        WfReqElement groupElement = element.ToReqElement(field);
+        bool isCatalogGroup = RequestElementRanges.IsCatalogGroupReference(groupElement, TicketTasks);
+        // the catalog groups of the ticket, so that those nested in a group ordered in the ticket are resolved as well
+        List<WfReqElement> catalogGroups = RequestElementRanges.CatalogGroupReferences(TicketTasks);
+        if (isCatalogGroup)
+        {
+            catalogGroups.Add(groupElement);
+        }
+        await ResolveCatalogGroupMembers(catalogGroups, kNetworkCatalog, requestedCatalogGroups, catalogGroupMembers);
+        if (isCatalogGroup)
+        {
+            if (!catalogGroupMembers.ContainsKey(RequestElementRanges.CatalogGroupKey(groupElement)))
+            {
+                return null;
+            }
+        }
+        else if (!RequestElementRanges.IsTicketGroupReference(groupElement, TicketTasks))
+        {
+            return null;
+        }
+        // a nested group that cannot be resolved is shown by its name
+        return [.. RequestElementRanges.ElementMembers(groupElement, TicketTasks, catalogGroupMembers, keepUnresolved: true)
+            .Select(DisplayGroupMember)
+            .Where(member => !string.IsNullOrWhiteSpace(member))
+            .Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Returns the members of a service group as the shared resolver resolves them (see
+    /// <see cref="RequestElementServices.ElementMembers"/>): those of the group ordered in the ticket, nested groups
+    /// expanded and removed members left out, or those of the Flow catalog service group.
+    /// </summary>
+    /// <returns>The members; null if the group is neither ordered in the ticket nor resolved from the catalog, so that
+    /// the members known to the request module are shown.</returns>
+    private async Task<List<NwServiceElement>?> ResolveServiceGroupMembers(NwServiceElement element)
+    {
+        WfReqElement groupElement = element.ToReqElement();
+        bool isCatalogGroup = RequestElementServices.IsCatalogGroupReference(groupElement, TicketTasks);
+        // the catalog groups of the ticket, so that those nested in a group ordered in the ticket are resolved as well
+        List<WfReqElement> catalogGroups = RequestElementServices.CatalogGroupReferences(TicketTasks);
+        if (isCatalogGroup)
+        {
+            catalogGroups.Add(groupElement);
+        }
+        await ResolveCatalogGroupMembers(catalogGroups, kServiceCatalog, requestedCatalogServiceGroups, catalogServiceGroupMembers);
+        if (isCatalogGroup)
+        {
+            if (!catalogServiceGroupMembers.ContainsKey(RequestElementServices.CatalogGroupKey(groupElement)))
+            {
+                return null;
+            }
+        }
+        else if (!RequestElementServices.IsTicketGroupReference(groupElement, TicketTasks))
+        {
+            return null;
+        }
+        // a nested group that cannot be resolved is shown by its name
+        return [.. RequestElementServices.ElementMembers(groupElement, TicketTasks, catalogServiceGroupMembers, keepUnresolved: true)
+            .Select(NwServiceElement.FromReqElement)];
+    }
+
+    /// <summary>
+    /// Resolves the members of the Flow catalog groups not asked for yet, each once; a failed resolution is logged by the
+    /// resolver and asked for again on the next display.
+    /// </summary>
+    private async Task ResolveCatalogGroupMembers(IEnumerable<WfReqElement> groupElements, CatalogGroupKind kind,
+        HashSet<string> requested, Dictionary<string, List<WfReqElement>> membersByKey)
+    {
+        List<WfReqElement> missing = [.. groupElements
+            .Where(element => !requested.Contains(kind.KeyOf(element)))
+            .DistinctBy(kind.KeyOf)];
+        if (ResolveCatalogGroups == null || missing.Count == 0)
+        {
+            return;
+        }
+        bool failed = false;
+        try
+        {
+            Dictionary<string, List<WfReqElement>> resolved = await kind.ResolveMembers(missing,
+                async parameters =>
+                {
+                    FlowGroupResolutionResult? result = await ResolveCatalogGroups(parameters);
+                    failed |= result == null;
+                    return result;
+                });
+            if (failed)
+            {
+                return;
+            }
+            foreach (string key in missing.Select(kind.KeyOf))
+            {
+                requested.Add(key);
+                if (resolved.TryGetValue(key, out List<WfReqElement>? members))
+                {
+                    membersByKey[key] = members;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Log.WriteWarning("Group Resolution", $"The members of {missing.Count} catalog groups could not be resolved: {exception.Message}");
+        }
+    }
+
+    private static string DisplayGroupMember(WfReqElement member)
+    {
+        string ip = !string.IsNullOrWhiteSpace(member.IpString) ? member.IpString : member.Cidr?.CidrString ?? "";
+        string ipEnd = !string.IsNullOrWhiteSpace(member.IpEnd) ? member.IpEnd : member.CidrEnd?.CidrString ?? "";
+        if (string.IsNullOrWhiteSpace(ip))
+        {
+            return FirstNonBlank(member.Name, member.GroupName);
+        }
+        return DisplayBase.DisplayIpWithName(new NetworkObject { Name = member.Name ?? "", IP = ip, IpEnd = ipEnd });
+    }
+
+    private static string FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
+
+    private List<NwObjectElement> MatchingNetworkElements(NwObjectElement element, ElemFieldType field)
+    {
+        List<NwObjectElement> matches = [element];
+        if (!AccessElementDisplayLogic.HasNetworkFlowReference(element) && !AccessElementDisplayLogic.HasId(element.NetworkId)
+            && string.IsNullOrWhiteSpace(element.GroupName))
+        {
+            return matches;
+        }
+        matches.AddRange(TicketTasks.SelectMany(task => task.GetNwObjectElements(field))
+            .Where(taskElement => AccessElementDisplayLogic.MatchesNetworkElement(taskElement, element)));
+        return matches;
+    }
+
+    private List<NwObjectElement> GetLocalGroupElements(string? groupName)
+    {
+        if (string.IsNullOrWhiteSpace(groupName))
+        {
+            return [];
+        }
+
+        WfReqElement groupElement = new() { Field = ElemFieldType.source.ToString(), GroupName = groupName };
+        return [.. RequestElementRanges.TicketGroupTasks(groupElement, TicketTasks)
+            // Group-definition tasks store address members in the canonical source field,
+            // regardless of whether the group is used as source or destination in an access task.
+            .SelectMany(task => task.GetNwObjectElements(ElemFieldType.source))
+            .Where(member => member.RequestAction != RequestAction.delete.ToString())];
+    }
+
+    private List<NwServiceElement> MatchingServiceElements(NwServiceElement element)
+    {
+        List<NwServiceElement> matches = [element];
+        if (!AccessElementDisplayLogic.HasServiceFlowReference(element) && !AccessElementDisplayLogic.HasId(element.ServiceId)
+            && string.IsNullOrWhiteSpace(element.GroupName))
+        {
+            return matches;
+        }
+        matches.AddRange(TicketTasks
+            .SelectMany(task => task.GetServiceElements())
+            .Where(taskElement => AccessElementDisplayLogic.MatchesServiceElement(taskElement, element)));
+        return matches;
+    }
+
+    private List<NwServiceElement> GetLocalServiceGroupElements(string? groupName)
+    {
+        if (string.IsNullOrWhiteSpace(groupName))
+        {
+            return [];
+        }
+
+        WfReqElement groupElement = new() { Field = ElemFieldType.service.ToString(), GroupName = groupName };
+        return [.. RequestElementServices.TicketGroupTasks(groupElement, TicketTasks)
+            .SelectMany(task => task.GetServiceElements())
+            .Where(member => member.RequestAction != RequestAction.delete.ToString())];
+    }
+
+    private Task SetDisplayDetails(bool display)
+    {
+        displayDetails = display;
+        return Task.CompletedTask;
+    }
+}

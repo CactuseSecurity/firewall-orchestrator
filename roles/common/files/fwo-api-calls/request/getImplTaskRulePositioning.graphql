@@ -1,0 +1,12 @@
+# the stored rule position of an implementation task with the state of its calculation, read back after the position was
+# calculated anew, so that the page that changed the gateway or management shows the new position
+query getImplTaskRulePositioning($id: bigint!) {
+  request_impltask(where: { id: { _eq: $id } }) {
+    id
+    rule_position
+    rule_positioning_status
+    rule_positioning_failure
+    rule_positioning_attempts
+    rule_positioning_time
+  }
+}

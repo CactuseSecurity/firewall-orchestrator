@@ -380,6 +380,82 @@ internal sealed class UiApprovalTaskEditorsTest
     }
 
     [Test]
+    public async Task ApprovalTaskElementsEditor_TicketServiceGroupChoices_ExpandNestedGroupsAndLeaveOutRemovedMembers()
+    {
+        WfReqTask currentTask = new() { Id = 50 };
+        WfReqTask innerGroupTask = new() { Id = 51, TaskType = WfTaskType.group_create.ToString() };
+        innerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "inner-svc");
+        innerGroupTask.Elements.Add(new NwServiceElement { Name = "inner-member", GroupName = "inner-svc", Port = 123, ProtoId = 17 }.ToReqElement());
+        WfReqTask outerGroupTask = new() { Id = 52, TaskType = WfTaskType.group_modify.ToString() };
+        outerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "outer-svc");
+        outerGroupTask.Elements.Add(new NwServiceElement { Name = "kept", GroupName = "outer-svc", Port = 443, ProtoId = 6 }.ToReqElement());
+        outerGroupTask.Elements.Add(new NwServiceElement
+        {
+            Name = "removed",
+            GroupName = "outer-svc",
+            Port = 80,
+            ProtoId = 6,
+            RequestAction = RequestAction.delete.ToString()
+        }.ToReqElement());
+        outerGroupTask.Elements.Add(new NwServiceElement { Name = "inner-svc", GroupName = "outer-svc", ObjectTaskId = 51, HasProtocol = false }.ToReqElement());
+        WfReqTask accessTask = new() { Id = 53 };
+        accessTask.Elements.Add(new NwServiceElement { Name = "outer-svc", GroupName = "outer-svc", HasProtocol = false }.ToReqElement());
+        List<IpProtocol> protocols = [new() { Id = 6, Name = "tcp" }, new() { Id = 17, Name = "udp" }];
+        string kept = DisplayBase.DisplayService(new NwServiceElement { Port = 443, ProtoId = 6 }, protocols);
+        string inner = DisplayBase.DisplayService(new NwServiceElement { Port = 123, ProtoId = 17 }, protocols);
+
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Services)
+            .Add(parameter => parameter.IpProtos, protocols)
+            .Add(parameter => parameter.TicketTasks, [currentTask, innerGroupTask, outerGroupTask, accessTask]));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+        Assert.That(cut.FindAll("button.dropdown-item").Any(option => option.TextContent.Contains(
+            $"outer-svc (kept ({kept}), inner-member ({inner}))", StringComparison.Ordinal)), Is.True,
+            string.Join(" | ", cut.FindAll("button.dropdown-item").Select(option => option.TextContent.Trim())));
+    }
+
+    [Test]
+    public async Task ApprovalTaskElementsEditor_TicketGroupChoices_ExpandNestedGroupsAndLeaveOutRemovedMembers()
+    {
+        WfReqTask currentTask = new() { Id = 40 };
+        WfReqTask innerGroupTask = new() { Id = 41, TaskType = WfTaskType.group_create.ToString() };
+        innerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "inner-group");
+        innerGroupTask.Elements.Add(new NwObjectElement("192.0.2.41", innerGroupTask.Id) { Name = "inner-member", GroupName = "inner-group" }
+            .ToReqElement(ElemFieldType.source));
+        WfReqTask outerGroupTask = new() { Id = 42, TaskType = WfTaskType.group_modify.ToString() };
+        outerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "outer-group");
+        outerGroupTask.Elements.Add(new NwObjectElement("192.0.2.42", outerGroupTask.Id) { Name = "kept", GroupName = "outer-group" }
+            .ToReqElement(ElemFieldType.source));
+        outerGroupTask.Elements.Add(new NwObjectElement("192.0.2.43", outerGroupTask.Id)
+        {
+            Name = "removed",
+            GroupName = "outer-group",
+            RequestAction = RequestAction.delete.ToString()
+        }.ToReqElement(ElemFieldType.source));
+        outerGroupTask.Elements.Add(new NwObjectElement("", outerGroupTask.Id) { Name = "inner-group", GroupName = "outer-group", ObjectTaskId = 41 }
+            .ToReqElement(ElemFieldType.source));
+        WfReqTask accessTask = new() { Id = 43 };
+        accessTask.Elements.Add(new NwObjectElement("", accessTask.Id) { Name = "outer-group", GroupName = "outer-group" }
+            .ToReqElement(ElemFieldType.source));
+
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
+            .Add(parameter => parameter.TicketTasks, [currentTask, innerGroupTask, outerGroupTask, accessTask]));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+        Assert.That(cut.FindAll("button.dropdown-item").Any(option => option.TextContent.Contains(
+            "outer-group (kept (192.0.2.42), inner-member (192.0.2.41))", StringComparison.Ordinal)), Is.True,
+            string.Join(" | ", cut.FindAll("button.dropdown-item").Select(option => option.TextContent.Trim())));
+    }
+
+    [Test]
     public async Task ApprovalTaskElementsEditor_ResolvesTicketServiceGroupMembersWithoutRecursion()
     {
         WfReqTask currentTask = new() { Id = 33 };

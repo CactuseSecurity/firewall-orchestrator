@@ -184,6 +184,122 @@ internal class ApprovalTaskZoneLookupTest
     }
 
     [Test]
+    public async Task ElementMembers_ExpandsResolvedCatalogGroupsAndKeepsWhatIsNotResolved()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]))
+        {
+            RespondToGroups = _ => GroupSuccess([new FlowNetworkGroupResolution
+            {
+                Id = 3,
+                Name = "AR-Db",
+                Members = [new() { Id = 31, Name = "db-1", IpStart = "10.0.1.1", IpEnd = "10.0.1.1" }]
+            }])
+        };
+        WfReqElement appRole = new() { Field = ElemFieldType.destination.ToString(), Name = "AR-Db", GroupName = "AR-Db" };
+        WfReqElement unknownGroup = new() { Field = ElemFieldType.destination.ToString(), Name = "AR-Gone", GroupName = "AR-Gone" };
+        WfReqElement notAsked = new() { Field = ElemFieldType.destination.ToString(), Name = "AR-Later", GroupName = "AR-Later" };
+        List<WfReqTask> tasks = [Task(Element("10.0.0.5"), appRole, unknownGroup)];
+        ApprovalTaskZoneLookup lookup = new();
+
+        bool result = await lookup.ResolveCatalogGroupMembersAsync(client, tasks);
+        List<WfReqElement> members = lookup.ElementMembers(appRole, tasks);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.True);
+            Assert.That(client.Calls, Is.Empty, "the zones are not resolved");
+            Assert.That(members.Select(member => member.Name), Is.EqualTo(new List<string?> { "db-1" }));
+            Assert.That(members[0].Field, Is.EqualTo(ElemFieldType.destination.ToString()));
+            Assert.That(lookup.ElementMembers(unknownGroup, tasks), Is.Empty, "the catalog knows no members");
+            Assert.That(lookup.ElementMembers(notAsked, tasks), Is.EqualTo(new List<WfReqElement> { notAsked }), "not resolved yet");
+            Assert.That(lookup.ElementMembers(tasks[0].Elements[0], tasks), Is.EqualTo(new List<WfReqElement> { tasks[0].Elements[0] }));
+        });
+    }
+
+    [Test]
+    public async Task ServiceMembers_ExpandsResolvedCatalogServiceGroupsAskedForOnlyOnce()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]))
+        {
+            RespondToGroups = parameters => new RestResponse<FlowGroupResolutionResult>(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.OK,
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = true,
+                Data = new FlowGroupResolutionResult
+                {
+                    ServiceGroups = parameters.ServiceGroupIds.Contains(5)
+                        ? [new FlowServiceGroupResolution { Id = 5, Name = "Web", Members = [new() { Id = 51, Name = "https", PortStart = 443, PortEnd = 443, ProtoId = 6 }] }]
+                        : []
+                }
+            }
+        };
+        WfReqElement serviceGroup = new() { Field = ElemFieldType.service.ToString(), Name = "Web", GroupName = "Web", FlowServiceGroupId = 5 };
+        WfReqElement unknownGroup = new() { Field = ElemFieldType.service.ToString(), Name = "Gone", GroupName = "Gone" };
+        WfReqElement concrete = new() { Field = ElemFieldType.service.ToString(), Name = "ssh", Port = 22, ProtoId = 6 };
+        List<WfReqTask> tasks = [Task(concrete, serviceGroup, unknownGroup)];
+        ApprovalTaskZoneLookup lookup = new();
+
+        bool firstResult = await lookup.ResolveCatalogGroupMembersAsync(client, tasks);
+        bool secondResult = await lookup.ResolveCatalogGroupMembersAsync(client, tasks);
+        List<WfReqElement> members = lookup.ServiceMembers(serviceGroup, tasks);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstResult && secondResult, Is.True);
+            Assert.That(client.GroupCalls.Select(call => $"{string.Join(",", call.ServiceGroupIds)}|{string.Join(",", call.ServiceGroupNames)}"),
+                Is.EqualTo(new List<string> { "5|", "|Gone" }), "each group once, the network groups not at all");
+            Assert.That(members.Select(member => $"{member.Name} {member.Port}/{member.ProtoId} {member.FlowServiceObjectId}"),
+                Is.EqualTo(new List<string> { "https 443/6 51" }));
+            Assert.That(lookup.ServiceMembers(unknownGroup, tasks), Is.Empty, "the catalog knows no members");
+            Assert.That(lookup.ServiceMembers(concrete, tasks), Is.EqualTo(new List<WfReqElement> { concrete }));
+        });
+    }
+
+    [Test]
+    public async Task ResolveCatalogGroupMembersAsync_AsksForTheCatalogServiceGroupsAgainAfterAFailure()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]))
+        {
+            RespondToGroups = _ => new RestResponse<FlowGroupResolutionResult>(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.Forbidden,
+                ResponseStatus = ResponseStatus.Completed
+            }
+        };
+        WfReqElement serviceGroup = new() { Field = ElemFieldType.service.ToString(), Name = "Web", GroupName = "Web" };
+        List<WfReqTask> tasks = [Task(serviceGroup)];
+        ApprovalTaskZoneLookup lookup = new();
+
+        bool firstResult = await lookup.ResolveCatalogGroupMembersAsync(client, tasks);
+        bool secondResult = await lookup.ResolveCatalogGroupMembersAsync(client, tasks);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstResult || secondResult, Is.False);
+            Assert.That(client.GroupCalls, Has.Count.EqualTo(2));
+            Assert.That(lookup.ServiceMembers(serviceGroup, tasks), Is.EqualTo(new List<WfReqElement> { serviceGroup }), "kept as it is");
+        });
+    }
+
+    [Test]
+    public async Task EditorService_InitializeAsync_WithoutDesignatedMatrix_ResolvesTheCatalogGroupsOnly()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]));
+        ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 0, Roles.Requester);
+        WfReqElement appRole = new() { Field = ElemFieldType.source.ToString(), Name = "AR-Web", GroupName = "AR-Web" };
+        service.WfHandler.ActTicket = new WfTicket { Tasks = [Task(appRole)] };
+
+        await service.InitializeAsync(new SimulatedApiConnection());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.GroupCalls, Has.Count.EqualTo(1));
+            Assert.That(client.Calls, Is.Empty);
+        });
+    }
+
+    [Test]
     public async Task EditorService_InitializeAsync_ResolvesTheZonesThroughTheMiddleware()
     {
         FakeMiddlewareClient client = new((_, _) => Success([new AddressZoneResponse { AddressIndex = 0, ZoneId = 10, ZoneName = "dmz" }]));

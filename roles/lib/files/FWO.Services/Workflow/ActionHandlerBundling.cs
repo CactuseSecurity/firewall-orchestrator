@@ -5,7 +5,6 @@ using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Logging;
 using NetTools;
-using RestSharp;
 
 namespace FWO.Services.Workflow
 {
@@ -96,35 +95,17 @@ namespace FWO.Services.Workflow
                 return [];
             }
 
-            IFlowGroupResolver? resolver = FlowGroupResolver
-                ?? (useInMwServer ? ServiceProvider.Services?.GetService(typeof(IFlowGroupResolver)) as IFlowGroupResolver : null);
-            if (resolver == null && wfHandler.MiddlewareClient == null)
-            {
-                Log.WriteWarning("Bundle Tasks", $"Task bundling action '{actionName}' cannot resolve {groupElements.Count} catalog groups: no group resolver is available.");
-                return [];
-            }
-
             try
             {
-                return await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, async parameters => resolver != null
-                    ? await resolver.ResolveFlowGroupMembersAsync(parameters)
-                    : await ResolveFlowGroupsThroughMiddleware(parameters));
+                return await RequestElementRanges.ResolveCatalogGroupsAsync(groupElements, async parameters => FlowGroupResolver != null
+                    ? await FlowGroupResolver.ResolveFlowGroupMembersAsync(parameters)
+                    : await wfHandler.ResolveFlowGroupMembers(parameters));
             }
             catch (Exception exception)
             {
                 Log.WriteWarning("Bundle Tasks", $"Task bundling action '{actionName}' could not resolve {groupElements.Count} catalog groups: {exception.Message}");
                 return [];
             }
-        }
-
-        private async Task<FlowGroupResolutionResult?> ResolveFlowGroupsThroughMiddleware(FlowGroupResolutionParameters parameters)
-        {
-            RestResponse<FlowGroupResolutionResult> response = await wfHandler.MiddlewareClient!.ResolveFlowGroupMembers(parameters);
-            if (!response.IsSuccessful || response.Data == null)
-            {
-                throw new InvalidOperationException($"Flow group resolution failed: {(int)response.StatusCode} {response.ErrorMessage}");
-            }
-            return response.Data;
         }
     }
 }

@@ -243,10 +243,11 @@ namespace FWO.Services.Workflow
             }
             try
             {
+                PathAnalysisRanges ranges = await GetPathAnalysisRanges(reqTask);
                 PathAnalysisRequest request = new()
                 {
-                    Sources = WfReqElement.GetIpRanges(reqTask.Elements, ElemFieldType.source),
-                    Destinations = WfReqElement.GetIpRanges(reqTask.Elements, ElemFieldType.destination),
+                    Sources = ranges.Sources,
+                    Destinations = ranges.Destinations,
                     ManagementIds = managementIds
                 };
                 PathAnalysisResult result = await analyzer.AnalyzeAsync(request);

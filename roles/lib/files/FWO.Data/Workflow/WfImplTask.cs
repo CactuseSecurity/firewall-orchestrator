@@ -66,6 +66,20 @@ namespace FWO.Data.Workflow
             RulePositioningTime = null;
         }
 
+        /// <summary>
+        /// Takes the rule position with the state of its calculation over from another copy of the task, e.g. the one
+        /// read back from the database after the position was calculated anew.
+        /// </summary>
+        /// <param name="implTask">Copy of the task holding the rule position to take over.</param>
+        public void TakeOverRulePositioning(WfImplTask implTask)
+        {
+            RulePosition = implTask.RulePosition?.DeepCopy();
+            RulePositioningStatus = implTask.RulePositioningStatus;
+            RulePositioningFailure = implTask.RulePositioningFailure;
+            RulePositioningAttempts = implTask.RulePositioningAttempts;
+            RulePositioningTime = implTask.RulePositioningTime;
+        }
+
         public List<WfImplElement> RemovedElements { get; set; } = [];
         public long TicketId { get; set; }
 
@@ -102,11 +116,7 @@ namespace FWO.Data.Workflow
             ManagementId = implTask.ManagementId;
             ImplElements = implTask.ImplElements;
             Comments = implTask.Comments;
-            RulePosition = implTask.RulePosition?.DeepCopy();
-            RulePositioningStatus = implTask.RulePositioningStatus;
-            RulePositioningFailure = implTask.RulePositioningFailure;
-            RulePositioningAttempts = implTask.RulePositioningAttempts;
-            RulePositioningTime = implTask.RulePositioningTime;
+            TakeOverRulePositioning(implTask);
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
             ProvisioningRunning = implTask.ProvisioningRunning;

@@ -150,6 +150,121 @@ internal class RequestElementRangesTest
     }
 
     [Test]
+    public async Task ResolveCatalogGroupMembersAsync_KeepsNameIdAndAddressOfUsableMembers()
+    {
+        List<WfReqElement> groups = [Group(ElemFieldType.destination, "AR-Db")];
+
+        Dictionary<string, List<WfReqElement>> members = await RequestElementRanges.ResolveCatalogGroupMembersAsync(groups, _ =>
+            Task.FromResult<FlowGroupResolutionResult?>(Result(new FlowNetworkGroupResolution
+            {
+                Id = 3,
+                Name = "AR-Db",
+                Members = [new() { Id = 31, Name = "db-1", IpStart = "10.0.1.1", IpEnd = "10.0.1.1" }, Member("bad", "")]
+            })));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(members["name:AR-DB"], Has.Count.EqualTo(1));
+            Assert.That(members["name:AR-DB"][0].Name, Is.EqualTo("db-1"));
+            Assert.That(members["name:AR-DB"][0].FlowNetworkObjectId, Is.EqualTo(31));
+            Assert.That(Describe(RequestElementRanges.CatalogGroupRanges(members)["name:AR-DB"]), Is.EqualTo(new List<string> { "10.0.1.1-10.0.1.1" }));
+        });
+    }
+
+    [Test]
+    public void ElementMembers_ExpandsTicketAndCatalogGroupsAndLeavesOutRemovedMembers()
+    {
+        WfReqElement removed = Host(ElemFieldType.source, "10.0.0.8");
+        removed.RequestAction = RequestAction.delete.ToString();
+        WfReqTask groupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"), removed,
+            new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Old", FlowNetworkGroupId = 77 });
+        WfReqElement catalogGroup = Group(ElemFieldType.destination, "AR-Db");
+        catalogGroup.RequestAction = RequestAction.create.ToString();
+        catalogGroup.TaskId = 1;
+        Dictionary<string, List<WfReqElement>> catalog = new()
+        {
+            ["id:77"] = [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "old-1", IpString = "10.0.0.9", IpEnd = "10.0.0.9" }],
+            ["name:AR-DB"] = [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "db-1", IpString = "10.0.1.1", IpEnd = "10.0.1.1" }]
+        };
+
+        List<WfReqElement> ticketMembers = RequestElementRanges.ElementMembers(Group(ElemFieldType.destination, "AR-New"), [groupTask], catalog);
+        List<WfReqElement> catalogMembers = RequestElementRanges.ElementMembers(catalogGroup, [groupTask], catalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ticketMembers.Select(member => member.IpString), Is.EqualTo(new List<string?> { "10.0.0.7", "10.0.0.9" }));
+            Assert.That(ticketMembers[1].Name, Is.EqualTo("old-1"));
+            Assert.That(catalogMembers.Select(member => member.Name), Is.EqualTo(new List<string?> { "db-1" }));
+            Assert.That(catalogMembers[0].Field, Is.EqualTo(ElemFieldType.destination.ToString()));
+            Assert.That(catalogMembers[0].RequestAction, Is.EqualTo(RequestAction.create.ToString()));
+            Assert.That(catalogMembers[0].TaskId, Is.EqualTo(1));
+            Assert.That(catalog["name:AR-DB"][0].Field, Is.EqualTo(ElemFieldType.source.ToString()), "the cached member stays unchanged");
+            Assert.That(RequestElementRanges.ElementMembers(Group(ElemFieldType.source, "unknown"), [], catalog), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void ElementMembers_KeepUnresolved_KeepsNestedGroupsWithoutResolvedMembersAsTheyAre()
+    {
+        WfReqElement nestedCatalogGroup = new() { Field = ElemFieldType.source.ToString(), Name = "AR-Old", FlowNetworkGroupId = 77 };
+        WfReqTask groupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"), nestedCatalogGroup);
+        WfReqTask emptyGroupTask = GroupTask(6, "AR-Empty");
+        emptyGroupTask.Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), IpString = "10.0.0.5", IpEnd = "10.0.0.5", RequestAction = RequestAction.delete.ToString() }];
+        Dictionary<string, List<WfReqElement>> noCatalog = [];
+
+        List<WfReqElement> kept = RequestElementRanges.ElementMembers(Group(ElemFieldType.source, "AR-New"), [groupTask], noCatalog, keepUnresolved: true);
+        List<WfReqElement> leftOut = RequestElementRanges.ElementMembers(Group(ElemFieldType.source, "AR-New"), [groupTask], noCatalog);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(kept.Select(member => member.Name ?? member.IpString), Is.EqualTo(new List<string?> { "10.0.0.7", "AR-Old" }));
+            Assert.That(leftOut.Select(member => member.IpString), Is.EqualTo(new List<string?> { "10.0.0.7" }));
+            Assert.That(RequestElementRanges.ElementMembers(Group(ElemFieldType.source, "AR-Empty"), [emptyGroupTask], noCatalog, keepUnresolved: true),
+                Is.Empty, "a ticket group without remaining members is resolved, to no members");
+        });
+    }
+
+    [Test]
+    public void TicketGroupTasks_ElementNamingAGroupWithoutGroupNameOrAddress_StandsForTheGroupOrderedUnderThatName()
+    {
+        WfReqTask groupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"));
+        List<WfReqTask> tasks = [groupTask];
+        WfReqElement byName = new() { Field = ElemFieldType.destination.ToString(), Name = " ar-new " };
+        WfReqElement hostOfThatName = new() { Field = ElemFieldType.destination.ToString(), Name = "AR-New", IpString = "10.0.1.1", IpEnd = "10.0.1.1" };
+        WfReqElement flowObjectOfThatName = new() { Field = ElemFieldType.destination.ToString(), Name = "AR-New", FlowNetworkObjectId = 4 };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RequestElementRanges.TicketGroupTasks(byName, tasks), Is.EqualTo(new List<WfReqTask> { groupTask }));
+            Assert.That(Describe(RequestElementRanges.ElementRanges(byName, tasks, new Dictionary<string, List<IPAddressRange>>())),
+                Is.EqualTo(new List<string> { "10.0.0.7-10.0.0.7" }));
+            Assert.That(RequestElementRanges.IsCatalogGroupReference(byName, tasks), Is.False);
+            Assert.That(RequestElementRanges.IsTicketGroupReference(hostOfThatName, tasks), Is.False, "an address is no group");
+            Assert.That(RequestElementRanges.IsTicketGroupReference(flowObjectOfThatName, tasks), Is.False, "a Flow object is no group");
+            Assert.That(Describe(RequestElementRanges.ElementRanges(hostOfThatName, tasks, new Dictionary<string, List<IPAddressRange>>())),
+                Is.EqualTo(new List<string> { "10.0.1.1-10.0.1.1" }));
+        });
+    }
+
+    [Test]
+    public void CatalogGroupNestedInATicketGroupUnderTheTicketGroupsName_IsRequestedAndResolved()
+    {
+        WfReqElement nestedCatalogGroup = new() { Field = ElemFieldType.source.ToString(), GroupName = "AR-New", Name = "AR-Old", FlowNetworkGroupId = 77 };
+        WfReqElement placeholder = new() { Field = ElemFieldType.source.ToString(), GroupName = "AR-New", Name = "AR-New" };
+        WfReqTask groupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"), nestedCatalogGroup, placeholder);
+        List<WfReqTask> tasks = [groupTask];
+        Dictionary<string, List<IPAddressRange>> catalog = new() { ["id:77"] = [IPAddressRange.Parse("10.0.0.9")] };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RequestElementRanges.CatalogGroupReferences(tasks), Is.EqualTo(new List<WfReqElement> { nestedCatalogGroup }),
+                "the placeholder naming the group itself is no catalog group");
+            Assert.That(Describe(RequestElementRanges.ElementRanges(Group(ElemFieldType.destination, "AR-New"), tasks, catalog)),
+                Is.EqualTo(new List<string> { "10.0.0.7-10.0.0.7", "10.0.0.9-10.0.0.9" }));
+        });
+    }
+
+    [Test]
     public void SideRanges_CombinesTheRangesOfAllElementsOfOneSide()
     {
         WfReqTask groupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"));

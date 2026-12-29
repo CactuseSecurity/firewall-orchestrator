@@ -108,6 +108,8 @@ internal class TimeObjectNameEndpointTest
                 Does.Contain("from immediately until 2027-03-31T21:59:00"));
             Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
                 new TimeObjectNameResult { Status = TimeObjectNameStatus.NoFreeName }), Does.Contain("give a name"));
+            Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
+                new TimeObjectNameResult { Status = TimeObjectNameStatus.InvalidPeriod }), Does.Contain("starts after it ends"));
         });
     }
 }

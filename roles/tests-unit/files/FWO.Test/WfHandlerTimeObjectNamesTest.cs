@@ -109,6 +109,22 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckOrGenerate_RefusesAReversedPeriodWithoutAskingTheMiddleware()
+        {
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new() { ActTicket = new WfTicket(), MiddlewareClient = middlewareClient };
+
+            TimeObjectNameResult result = await handler.CheckOrGenerateTimeObjectName("Q1Ende", kEnd, kStart, TimeObjectOrigin.Approver, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Status, Is.EqualTo(TimeObjectNameStatus.InvalidPeriod));
+                Assert.That(middlewareClient.Calls, Is.Empty);
+                Assert.That(TimeObjectNameMessages.Text(result, new SimulatedUserConfig()), Is.EqualTo("E5119"));
+            });
+        }
+
+        [Test]
         public void Messages_NameTheReasonAndThePeriodOfTheExistingTimeObject()
         {
             SimulatedUserConfig userConfig = new();

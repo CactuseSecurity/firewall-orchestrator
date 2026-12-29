@@ -199,6 +199,27 @@ internal class UiSharedEditorTest : UiSharedEditorTestBase
     }
 
     [Test]
+    public async Task TimeObjectTaskEditor_RefusesAPeriodThatStartsAfterItEnds()
+    {
+        await using BunitContext context = CreateContext();
+        bool saved = false;
+        TargetDatesEditorModel model = new() { BeginDate = new DateTime(2027, 1, 1, 0, 0, 0), EndDate = new DateTime(2026, 12, 31, 23, 59, 59) };
+        IRenderedComponent<TimeObjectTaskEditor> cut = context.Render<TimeObjectTaskEditor>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.Model, model)
+            .Add(p => p.Saved, _ => saved = true));
+
+        cut.Find("button.btn-primary").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "CanSave"), Is.False);
+            Assert.That(cut.Markup, Does.Contain("E5119"));
+            Assert.That(saved, Is.False);
+        });
+    }
+
+    [Test]
     public async Task TimeObjectTaskEditor_SavesWithoutNameButNotWithATooLongName()
     {
         await using BunitContext context = CreateContext();

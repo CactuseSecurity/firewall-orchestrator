@@ -180,6 +180,20 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task CheckOrGenerate_RefusesAReversedPeriodWithoutReadingNames()
+        {
+            NameApiConnection api = new();
+
+            TimeObjectNameResult result = await Service(api).CheckOrGenerate(Request(start: kEnd, end: kStart));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Status, Is.EqualTo(TimeObjectNameStatus.InvalidPeriod));
+                Assert.That(api.VariablesByQuery, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task Check_AddsTheSuffixAndRefusesTooLongNames()
         {
             NameApiConnection api = new();

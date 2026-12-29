@@ -92,7 +92,9 @@ namespace FWO.Data.Middleware
         /// <summary>The name has more characters than Check Point accepts.</summary>
         TooLong = 3,
         /// <summary>No generated name is free and short enough, or the period has neither start nor end.</summary>
-        NoFreeName = 4
+        NoFreeName = 4,
+        /// <summary>The period starts after it ends; the name is not checked.</summary>
+        InvalidPeriod = 5
     }
 
     /// <summary>The name of a new time object as checked or generated.</summary>

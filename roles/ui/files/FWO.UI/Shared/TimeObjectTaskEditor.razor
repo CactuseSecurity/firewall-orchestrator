@@ -35,6 +35,14 @@
                                     ForceManualTimeObjectSelection="true"
                                     TargetDatesValidChanged="SetTargetDatesValid"
                                     FullWidthLayout="true" />
+            @if (PeriodReversed)
+            {
+                <div class="row">
+                    <div class="col-sm-12 text-danger" aria-live="polite">
+                        <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("E5119"))
+                    </div>
+                </div>
+            }
         }
     </Body>
     <Footer>
@@ -62,7 +70,11 @@
     // without name, a name is generated when the task is created
     private bool CanSave => targetDatesValid
         && !NameTooLong
+        && !PeriodReversed
         && (editingModel.BeginDate.HasValue || editingModel.EndDate.HasValue);
+
+    /// <summary>Whether the entered period starts after it ends.</summary>
+    private bool PeriodReversed => editingModel.BeginDate > editingModel.EndDate;
 
     /// <summary>Whether the entered name, with the origin suffix of the approver, is longer than Check Point accepts.</summary>
     private bool NameTooLong => !string.IsNullOrWhiteSpace(editingModel.FlowTimeObjectName)

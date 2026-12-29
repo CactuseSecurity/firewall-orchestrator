@@ -32,7 +32,8 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Checks a time object name, or generates one if the name is empty, through the middleware.
+        /// Checks a time object name, or generates one if the name is empty, through the middleware. A period that starts
+        /// after it ends is refused without asking the middleware.
         /// </summary>
         /// <param name="name">The name entered, without origin suffix.</param>
         /// <param name="start">Start of the validity, null for "immediately".</param>
@@ -43,6 +44,10 @@ namespace FWO.Services.Workflow
         public async Task<TimeObjectNameResult> CheckOrGenerateTimeObjectName(string? name, DateTime? start, DateTime? end,
             TimeObjectOrigin origin, WfReqTask? ownTask)
         {
+            if (start > end)
+            {
+                return new TimeObjectNameResult { Name = name?.Trim() ?? "", Status = TimeObjectNameStatus.InvalidPeriod };
+            }
             if (MiddlewareClient == null)
             {
                 throw new InvalidOperationException("The middleware is needed to check time object names.");

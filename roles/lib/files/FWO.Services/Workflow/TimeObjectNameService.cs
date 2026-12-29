@@ -36,6 +36,10 @@ namespace FWO.Services.Workflow
         /// <param name="parameters">Name, period, origin and the names that do not count or are reserved.</param>
         public async Task<TimeObjectNameResult> CheckOrGenerate(TimeObjectNameParameters parameters)
         {
+            if (parameters.StartTime > parameters.EndTime)
+            {
+                return new TimeObjectNameResult { Name = parameters.Name?.Trim() ?? "", Status = TimeObjectNameStatus.InvalidPeriod };
+            }
             string enteredName = parameters.Name?.Trim() ?? "";
             if (enteredName.Length == 0 || parameters.Origin == TimeObjectOrigin.Modelling)
             {

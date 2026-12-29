@@ -92,6 +92,7 @@ internal sealed class WorkflowTicketTimeObjectNames
         {
             TimeObjectNameStatus.TooLong => $"'{path}' gives the time object name '{result.Name}' with {result.Name.Length} characters, " +
                 $"but Check Point accepts at most {ModellingTimeObjectNaming.kMaxNameLength}, including the origin suffix.",
+            TimeObjectNameStatus.InvalidPeriod => $"'{path}': the time object starts after it ends.",
             TimeObjectNameStatus.TakenWithOtherPeriod => $"'{path}': the time object name '{result.Name}' is already used by a time object " +
                 $"valid from {Bound(result.Conflict?.StartTime, kImmediatelyText)} until {Bound(result.Conflict?.EndTime, kNeverText)}.",
             _ => $"'{path}': no time object name of at most {ModellingTimeObjectNaming.kMaxNameLength} characters is free for this period; give a name."

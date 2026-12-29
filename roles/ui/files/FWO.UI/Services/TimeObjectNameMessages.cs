@@ -9,7 +9,7 @@ public static class TimeObjectNameMessages
 {
     /// <summary>
     /// The message for a name that may not be used: too long, taken by a time object with another period (with that
-    /// period), or no free name found.
+    /// period), no free name found, or a period that starts after it ends.
     /// </summary>
     /// <param name="result">The result of the check.</param>
     /// <param name="userConfig">The user config, for texts and time format.</param>
@@ -18,6 +18,7 @@ public static class TimeObjectNameMessages
         return result.Status switch
         {
             TimeObjectNameStatus.TooLong => userConfig.GetText("E5135"),
+            TimeObjectNameStatus.InvalidPeriod => userConfig.GetText("E5119"),
             TimeObjectNameStatus.TakenWithOtherPeriod => $"{userConfig.GetText("E5136")} {Period(result.Conflict, userConfig)}".TrimEnd(),
             _ => userConfig.GetText("E5137")
         };

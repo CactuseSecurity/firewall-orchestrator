@@ -152,13 +152,7 @@ namespace FWO.Services.Workflow
         {
             try
             {
-                List<WfImplTask> storedTasks = await ApiConnection.SendQueryAsync<List<WfImplTask>>(
-                    RequestQueries.getImplTaskRulePositioning, new { id = impltask.Id });
-                WfImplTask? storedTask = storedTasks?.FirstOrDefault();
-                if (storedTask != null)
-                {
-                    impltask.TakeOverRulePositioning(storedTask);
-                }
+                await StoredRulePositioningReader.Refresh(ApiConnection, [impltask]);
             }
             catch (Exception exception)
             {

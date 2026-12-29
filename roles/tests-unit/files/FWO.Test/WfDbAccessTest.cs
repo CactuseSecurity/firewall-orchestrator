@@ -216,7 +216,7 @@ namespace FWO.Test
                     UpdateImplTaskCallCount++;
                     return Task.FromResult((T)(object)new ReturnId { UpdatedIdLong = UpdatedImplTaskId });
                 }
-                if (query == RequestQueries.getImplTaskRulePositioning)
+                if (query == RequestQueries.getImplTasksRulePositioning)
                 {
                     RulePositioningReadVariables.Add(variables);
                     if (ThrowOnRulePositioningRead)
@@ -1559,9 +1559,10 @@ namespace FWO.Test
             await dbAccess.UpdateImplTaskInDb(changedTask, NewAccessRuleRequestTask());
 
             object? readVariables = apiConn.RulePositioningReadVariables.Single();
+            List<long> readIds = [200];
             Assert.Multiple(() =>
             {
-                Assert.That(readVariables?.GetType().GetProperty("id")?.GetValue(readVariables), Is.EqualTo(200L));
+                Assert.That(readVariables?.GetType().GetProperty("ids")?.GetValue(readVariables), Is.EqualTo(readIds));
                 Assert.That(changedTask.RulePosition, Is.InstanceOf<CheckPointRulePosition>());
                 Assert.That(changedTask.RulePosition, Is.Not.SameAs(newPosition), "the read copy is not shared");
                 Assert.That(((CheckPointRulePosition)changedTask.RulePosition!).LayerUid, Is.EqualTo("new layer"));

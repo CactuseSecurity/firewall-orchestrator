@@ -54,6 +54,15 @@ namespace FWO.Data.Workflow
         public bool HasRulePositioning() => RulePosition != null || RulePositioningStatus != null;
 
         /// <summary>
+        /// Whether the rule position of the task is still to be calculated: the calculation is running or waits for its
+        /// first attempt, or it timed out and is retried. A failed or given up calculation is not.
+        /// </summary>
+        public bool AwaitsRulePositionCalculation() => RulePosition == null
+            && (RulePositioningStatus == RulePositioningTaskStatus.kPending
+                || (RulePositioningStatus == RulePositioningTaskStatus.kTimedOut
+                    && RulePositioningAttempts < RulePositioningTaskStatus.kMaxAttempts));
+
+        /// <summary>
         /// Removes the rule position with the state of its calculation, as for a newly created task, e.g. because the
         /// position was removed in the database after the gateway or management of the task was changed.
         /// </summary>

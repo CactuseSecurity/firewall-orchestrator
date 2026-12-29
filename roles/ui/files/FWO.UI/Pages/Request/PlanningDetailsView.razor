@@ -100,6 +100,9 @@
     Delete="WfHandler.ConfDeleteImplTask" ObjectName="@WfHandler.ActImplTask.Title" />
 <OwnerEditor @bind-Display="editorService.displayOwnerEditor" SelectedOwner="editorService.selectedOwner"
     Owners="editorService.OwnerOptions()" Saved="SaveOwner" />
+@* shows a rule position the middleware calculates while the view is open, e.g. one retried after a timeout *@
+<RulePositionPolling Active="Display" ImplementationTasks="WfHandler.ActTicket.Tasks.SelectMany(task => task.ImplementationTasks)"
+    Changed="() => InvokeAsync(StateHasChanged)" />
 
 @code
 {

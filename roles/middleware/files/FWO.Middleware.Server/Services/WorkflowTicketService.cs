@@ -3,6 +3,8 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data.Workflow;
 using FWO.Data;
+using FWO.Data.Middleware;
+using FWO.Data.Modelling;
 using FWO.Logging;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -71,11 +73,13 @@ public sealed class WorkflowTicketService
         Dictionary<string, int> trackingIds = await ResolveTrackingIdsAsync();
         Dictionary<string, int> protocolIds = await ResolveProtocolIdsAsync();
         FlowReferenceCatalog flowReferences = await flowReferenceService.ResolveAsync(request);
+        WorkflowTicketTimeObjectNames timeObjectNames = await WorkflowTicketTimeObjectNames.ResolveAsync(request,
+            CreateTimeObjectNameService(currentConfig), currentConfig.InstallationZone());
         WfTicket ticket;
         try
         {
             RuleTaskLookups lookups = new(ownersById, ruleActionIds, trackingIds);
-            WorkflowTicketBuilder ticketBuilder = new(currentConfig);
+            WorkflowTicketBuilder ticketBuilder = new(currentConfig, timeObjectNames);
             ticket = ticketBuilder.Build(request, ticketStateId, caller.Id, lookups, protocolIds, flowReferences, caller.ActualRequester);
         }
         catch (CreateTicketValidationException exception) when (!aggregateValidationErrors)
@@ -422,6 +426,24 @@ public sealed class WorkflowTicketService
         userConfig.User.Name = callerName ?? "";
         return userConfig;
     }
+
+    /// <summary>
+    /// Checks the name of a new time object, or generates one if none is given, with the naming settings as they are
+    /// stored now. Taken names are read with the rights of the middleware, see <see cref="TimeObjectNameService"/>.
+    /// </summary>
+    /// <param name="parameters">Name, period, origin and the names that do not count or are reserved.</param>
+    public async Task<TimeObjectNameResult> CheckOrGenerateTimeObjectNameAsync(TimeObjectNameParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        using GlobalConfig currentConfig = await ReadCurrentConfigAsync();
+        return await CreateTimeObjectNameService(currentConfig).CheckOrGenerate(parameters);
+    }
+
+    /// <summary>Creates the time object name service with the naming settings of the given config.</summary>
+    /// <param name="config">The settings as they are stored now.</param>
+    internal TimeObjectNameService CreateTimeObjectNameService(GlobalConfig config) =>
+        new(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
+            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone());
 
     /// <summary>
     /// Reads the settings as they are stored now. The config loaded at the start of the middleware would keep values

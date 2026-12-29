@@ -5,14 +5,18 @@ using FWO.Basics;
 namespace FWO.Data.Workflow
 {
     /// <summary>
-    /// Identifies the workflow participant that introduced a time object.
+    /// Identifies who introduced a time object: a workflow participant or the network modelling.
     /// </summary>
     public enum TimeObjectOrigin
     {
         /// <summary>The original requester.</summary>
         Requester,
         /// <summary>An approver or responsible approval department.</summary>
-        Approver
+        Approver,
+        /// <summary>The network modelling; its names get no origin suffix.</summary>
+        Modelling,
+        /// <summary>A planner renaming the time object; the name is used as entered, without origin suffix.</summary>
+        Planner
     }
 
     /// <summary>

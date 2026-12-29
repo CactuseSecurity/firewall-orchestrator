@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data.Middleware;
 using FWO.Logging;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -76,6 +77,44 @@ public class WorkflowTicketController : ControllerBase
         catch (Exception exception)
         {
             Log.WriteError("Create Ticket", "Error while creating workflow request.", exception);
+            return StatusCode(StatusCodes.Status500InternalServerError, "Internal server error");
+        }
+    }
+
+    /// <summary>
+    /// Checks the name of a new time object, or generates one if no name is given. The name must fit Check Point (at most
+    /// 11 characters, including the origin suffix) and must not be taken by a modelled time object or by a time object
+    /// with another period on a firewall, in the Flow catalog or in a ticket. A time object with the same period may
+    /// share the name.
+    /// </summary>
+    /// <remarks>
+    /// Allowed roles: admin, requester, approver, planner and modeller. The taken names are read with the rights of the
+    /// middleware, so that the caller does not need read access to all of them; only the name and its status are returned,
+    /// and for a taken name the period of the time object that has it. The endpoint returns <c>400</c> for invalid or
+    /// oversized values and <c>413</c> when the serialized request body exceeds the body limit.
+    /// </remarks>
+    [Authorize(Roles = $"{Roles.Admin}, {Roles.Requester}, {Roles.Approver}, {Roles.Planner}, {Roles.Modeller}")]
+    [HttpPost("timeObjectName")]
+    [EnableRateLimiting(ApiRateLimiting.kExpensivePolicy)]
+    [RequestSizeLimit(ApiRateLimiting.kMaxExpensiveRequestBodyBytes)]
+    [ProducesResponseType(typeof(TimeObjectNameResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(RequestValidationErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<TimeObjectNameResult>> CheckOrGenerateTimeObjectName([FromBody] TimeObjectNameParameters parameters)
+    {
+        RequestValidationErrorResponse validationErrors = TimeObjectNameParametersValidator.Validate(parameters);
+        if (validationErrors.Errors.Count > 0)
+        {
+            return BadRequest(validationErrors);
+        }
+        try
+        {
+            return Ok(await workflowTicketService.CheckOrGenerateTimeObjectNameAsync(parameters));
+        }
+        catch (Exception exception)
+        {
+            Log.WriteError("Time Object Name", "Error while checking or generating a time object name.", exception);
             return StatusCode(StatusCodes.Status500InternalServerError, "Internal server error");
         }
     }

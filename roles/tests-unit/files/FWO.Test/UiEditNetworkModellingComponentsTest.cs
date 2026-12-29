@@ -14,6 +14,7 @@ using FWO.Services.EventMediator;
 using FWO.Services.EventMediator.Interfaces;
 using FWO.Services.Modelling;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.NetworkModelling;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -46,7 +47,7 @@ namespace FWO.Test
             userConfig.User.Dn = "uid=tester,ou=people,dc=example,dc=com";
             context.Services.AddSingleton<ApiConnection>(apiConn);
             context.Services.AddSingleton<UserConfig>(userConfig);
-            context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
+            context.Services.AddSingleton<MiddlewareClient>(TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             RegisterBlazorTableLocalizationStub(context.Services);
             context.Services.AddSingleton<DomEventService>();
             context.Services.AddSingleton<KeyboardInputService>(new KeyboardInputService());
@@ -804,9 +805,10 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)TimeObjectsByEndDate);
                 }
 
-                if (typeof(QueryResponseType) == typeof(List<FirewallTimeObjectName>) && query == ModellingQueries.getFirewallTimeObjectNames)
+                if (query == ModellingQueries.getFirewallTimeObjectsByName || query == FlowQueries.getFlowTimeObjectsByName
+                    || query == RequestQueries.getRequestTimeObjectsByName)
                 {
-                    return Task.FromResult((QueryResponseType)(object)new List<FirewallTimeObjectName>());
+                    return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
                 }
 
                 if (typeof(QueryResponseType) == typeof(List<ModellingServiceGroup>) && query == ModellingQueries.getServiceGroupsByIdString)

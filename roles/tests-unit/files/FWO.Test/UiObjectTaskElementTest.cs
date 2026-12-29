@@ -1036,6 +1036,31 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task NewTimeTask_MayHaveNoNameButNoTooLongOne()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { Id = 8, TaskType = WfTaskType.object_create.ToString(), ManagementId = kManagementId };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId, fixedKind: ObjectTaskKind.Time);
+            SetMember(component.Instance, "startTime", kTimeStart);
+            SetMember(component.Instance, "endTime", kTimeEnd);
+
+            string? withoutName = component.Instance.ApplyToTask();
+            string? nameAfterApply = task.Elements.Single().Name;
+            SetMember(component.Instance, "objectName", "ProjektQ1Ende");
+            component.Render();
+            string? tooLong = component.Instance.ApplyToTask();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutName, Is.Null);
+                Assert.That(nameAfterApply, Is.Null);
+                Assert.That(tooLong, Is.EqualTo("E5135"));
+                Assert.That(component.Markup, Does.Contain("is-invalid"));
+                Assert.That(component.Markup, Does.Contain("generated_on_save"));
+            });
+        }
+
+        [Test]
         public async Task ObjectSelector_SearchesAndReportsTimeObjectsInTimeMode()
         {
             SearchApiConnection apiConnection = new() { Result = new List<TimeObject> { new() { Id = 77, Name = "maintenance", StartTime = kTimeStart, EndTime = kTimeEnd } } };

@@ -407,7 +407,10 @@ namespace FWO.Ui.Services
             Func<Task>? edit = ObjectTaskEdit(task);
             WfReqElement? requested = RequestedElement(task);
             WfReqElement? original = WfObjectTaskHelper.GetOriginalElement(task);
-            cells[kObject] = new(SingleValue(Change(original?.Name, requested?.Name)), edit);
+            string? requestedName = requested?.Field == ElemFieldType.time.ToString()
+                ? TimeObjectNameMessages.WithLengthHint(requested.Name, userConfig)
+                : requested?.Name;
+            cells[kObject] = new(SingleValue(Change(original?.Name, requestedName)), edit);
             cells[kContent] = new(SingleValue(Change(original == null ? null : ObjectContent(original, table),
                 requested == null ? null : ObjectContent(requested, table))), edit);
             cells[kZone] = new(SingleValue(requested == null ? "" : context.DisplayLogic.ZonesOf(requested)), edit);

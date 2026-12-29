@@ -1,0 +1,8 @@
+query getFlowTimeObjectsByName($pattern: String!) {
+  timeobjects: flow_timeobject(where: { name: { _ilike: $pattern }, removed_date: { _is_null: true } }, order_by: { name: asc }) {
+    timeobj_id
+    name
+    start_time
+    end_time
+  }
+}

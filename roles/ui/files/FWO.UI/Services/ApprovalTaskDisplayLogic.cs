@@ -325,7 +325,7 @@ namespace FWO.Ui.Services
             string name = TimeObjectReferenceResolver.TimeObjectName(wfHandler.ActTicket.Tasks, task);
             if (!string.IsNullOrWhiteSpace(name))
             {
-                return name;
+                return TimeObjectNameMessages.WithLengthHint(name, userConfig);
             }
             DateTime? begin = visibility.ShowValidFrom ? task.TargetBeginDate : null;
             DateTime? end = visibility.ShowValidTo ? task.TargetEndDate : null;

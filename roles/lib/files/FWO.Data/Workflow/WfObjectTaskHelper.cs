@@ -165,9 +165,13 @@ namespace FWO.Data.Workflow
         /// Checks that the time element carries a name and at least one bound, and that the start is not after the end.
         /// An open bound stands for "from now on" or "without end".
         /// </summary>
-        public static bool HasTimeMinimum(WfElementBase element)
+        /// <param name="element">The time element.</param>
+        /// <param name="requireName">
+        /// Whether the name is needed; a new time object without name gets a generated one when its task is saved.
+        /// </param>
+        public static bool HasTimeMinimum(WfElementBase element, bool requireName = true)
         {
-            if (string.IsNullOrWhiteSpace(element.Name) || (element.StartTime == null && element.EndTime == null))
+            if ((requireName && string.IsNullOrWhiteSpace(element.Name)) || (element.StartTime == null && element.EndTime == null))
             {
                 return false;
             }

@@ -1,4 +1,7 @@
+using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
+using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 
@@ -205,8 +208,46 @@ namespace FWO.Ui.Services
         /// <param name="name">The edited name.</param>
         public async Task SaveName(string name)
         {
-            PlanningImplTaskDisplayLogic.ApplyName(callbacks.WfHandler().ActImplTask, name);
+            WfImplTask implementationTask = callbacks.WfHandler().ActImplTask;
+            if (PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask) && !await CheckTimeObjectName(implementationTask, name))
+            {
+                return;
+            }
+            PlanningImplTaskDisplayLogic.ApplyName(implementationTask, name);
             await Save();
+        }
+
+        /// <summary>
+        /// Checks the new name of a time object: it is needed, must fit Check Point and must not be taken by a time object
+        /// with another period. The name is used as entered, without origin suffix. Shows why a name may not be used.
+        /// </summary>
+        /// <returns>False if the name may not be used.</returns>
+        private async Task<bool> CheckTimeObjectName(WfImplTask implementationTask, string name)
+        {
+            WfHandler wfHandler = callbacks.WfHandler();
+            UserConfig userConfig = wfHandler.userConfig;
+            string title = userConfig.GetText("edit_time_object");
+            if (string.IsNullOrWhiteSpace(name) || ModellingTimeObjectNaming.IsTooLong(name))
+            {
+                wfHandler.DisplayMessage(null, title, userConfig.GetText(string.IsNullOrWhiteSpace(name) ? "E5102" : "E5135"), true);
+                return false;
+            }
+            WfImplElement? timeElement = implementationTask.ImplElements.FirstOrDefault(element => element.Field == ElemFieldType.time.ToString());
+            try
+            {
+                TimeObjectNameResult result = await wfHandler.CheckOrGenerateTimeObjectName(name, timeElement?.StartTime, timeElement?.EndTime,
+                    TimeObjectOrigin.Planner, RequestTask);
+                if (result.IsUsable)
+                {
+                    return true;
+                }
+                wfHandler.DisplayMessage(null, title, TimeObjectNameMessages.Text(result, userConfig), true);
+            }
+            catch (Exception exception)
+            {
+                wfHandler.DisplayMessage(exception, title, "", true);
+            }
+            return false;
         }
 
         /// <summary>Selects the task for editing if the user may change it.</summary>

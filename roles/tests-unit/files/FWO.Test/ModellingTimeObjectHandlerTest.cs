@@ -4,7 +4,10 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
+using FWO.Data.Flow;
+using FWO.Data.Workflow;
 using FWO.Services.Modelling;
+using FWO.Test.Mocks;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -25,7 +28,7 @@ namespace FWO.Test
         {
             public List<ModellingTimeObject> SameEnd { get; set; } = [];
             public List<ModellingTimeObject> ByName { get; set; } = [];
-            public List<FirewallTimeObjectName> FirewallNames { get; set; } = [];
+            public List<TimeObject> FirewallNames { get; set; } = [];
             public List<ModellingConnection> Usage { get; set; } = [];
             /// <summary>Whether the API refuses changes, as its permission filter matches no row (no result).</summary>
             public bool RefusesChanges { get; set; }
@@ -45,7 +48,9 @@ namespace FWO.Test
                 {
                     _ when query == ModellingQueries.getTimeObjectsByEndDate => SameEnd,
                     _ when query == ModellingQueries.getTimeObjectsByName => ByName,
-                    _ when query == ModellingQueries.getFirewallTimeObjectNames => FirewallNames,
+                    _ when query == ModellingQueries.getFirewallTimeObjectsByName => FirewallNames,
+                    _ when query == FlowQueries.getFlowTimeObjectsByName => new List<FlowTimeObject>(),
+                    _ when query == RequestQueries.getRequestTimeObjectsByName => new List<WfReqElement>(),
                     _ when query == ModellingQueries.getTimeObjectUsage => Usage,
                     _ when query == ModellingQueries.getTimeObjectsForApp => new List<ModellingTimeObject> { new() { Id = 1, Name = "20301231", EndDate = kEnd } },
                     _ when query == ModellingQueries.newTimeObject => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 42 }] },
@@ -109,8 +114,9 @@ namespace FWO.Test
         private static (ModellingTimeObjectHandler Handler, List<string> Messages) Handler(TimeObjectApiConnection apiConnection, string namingConvention = "")
         {
             List<string> messages = [];
-            ModellingTimeObjectHandler handler = new(apiConnection, Config(namingConvention), new FwoOwner { Id = kAppId },
-                (_, _, message, _) => messages.Add(message));
+            UserConfig userConfig = Config(namingConvention);
+            ModellingTimeObjectHandler handler = new(apiConnection, userConfig, new FwoOwner { Id = kAppId },
+                (_, _, message, _) => messages.Add(message), TimeObjectNameMiddlewareClient.WithNameService(apiConnection, userConfig));
             return (handler, messages);
         }
 
@@ -210,8 +216,8 @@ namespace FWO.Test
             handler.EndDate = kEnd;
             ModellingTimeObject? startAfterEnd = await handler.Save();
             handler.StartImmediately = true;
-            apiConnection.FirewallNames = [.. Enumerable.Range(2, 98).Select(counter => new FirewallTimeObjectName { Name = $"ima301231_{counter}" })
-                .Append(new FirewallTimeObjectName { Name = "ima301231" })];
+            apiConnection.FirewallNames = [.. Enumerable.Range(2, 98).Select(counter => new TimeObject { Name = $"ima301231_{counter}" })
+                .Append(new TimeObject { Name = "ima301231" })];
             ModellingTimeObject? withCounter = await handler.Save();
 
             Assert.Multiple(() =>
@@ -645,7 +651,8 @@ namespace FWO.Test
             TimeObjectApiConnection apiConnection = new() { Usage = [new() { Id = 2, Name = "foreign", AppId = kOtherAppId }] };
             UserConfig userConfig = Config();
             userConfig.User.Roles = [Roles.Admin];
-            ModellingTimeObjectHandler handler = new(apiConnection, userConfig, new FwoOwner { Id = kAppId }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConnection, userConfig, new FwoOwner { Id = kAppId }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConnection, userConfig));
             await handler.Edit(new ModellingTimeObject { Id = 3, Name = "20301231", EndDate = kEnd });
 
             Assert.That(handler.UsedByOtherApps, Is.False);

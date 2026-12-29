@@ -50,7 +50,8 @@ namespace FWO.Data.Modelling
         public string TimeObjectPrefix { get; set; } = "";
 
         /// <summary>
-        /// Prefix of time objects an approver defines, to tell them from requested ones. Stored, but not used yet.
+        /// Prefix of the names generated for time objects an approver defines in the workflow, to tell them from requested
+        /// ones; like <see cref="TimeObjectPrefix"/>, it must leave room for the end date within 11 characters.
         /// </summary>
         [JsonProperty("timeObjectApproverPrefix"), JsonPropertyName("timeObjectApproverPrefix")]
         public string TimeObjectApproverPrefix { get; set; } = "";
@@ -99,6 +100,10 @@ namespace FWO.Data.Modelling
                 TimeObjectPrefix = TimeObjectPrefix[..maxPrefixLength];
             }
             TimeObjectApproverPrefix = TimeObjectApproverPrefix?.Trim() ?? "";
+            if (TimeObjectApproverPrefix.Length > maxPrefixLength)
+            {
+                TimeObjectApproverPrefix = TimeObjectApproverPrefix[..maxPrefixLength];
+            }
         }
 
         /// <summary>

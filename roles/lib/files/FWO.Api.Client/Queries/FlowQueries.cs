@@ -24,6 +24,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string getFlowRequestNwObjectCatalog;
         public static readonly string getFlowRequestSvcObjectCatalog;
         public static readonly string getFlowRequestTimeObjectCatalog;
+        public static readonly string getFlowTimeObjectsByName;
         public static readonly string getLiveFlowNwObjectIds;
         public static readonly string getLiveFlowSvcObjectIds;
         public static readonly string getFlowSelectableManagements;
@@ -132,6 +133,7 @@ namespace FWO.Api.Client.Queries
 
                 getFlowRequestTimeObjectCatalog =
                     GetQueryText("flow/getFlowRequestTimeObjectCatalog.graphql");
+                getFlowTimeObjectsByName = GetQueryText("flow/getFlowTimeObjectsByName.graphql");
 
                 getLiveFlowNwObjectIds =
                     GetQueryText("flow/getLiveFlowNwObjectIds.graphql");

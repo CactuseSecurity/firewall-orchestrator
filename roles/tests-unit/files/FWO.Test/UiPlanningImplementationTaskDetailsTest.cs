@@ -15,6 +15,7 @@ using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
+using FWO.Test.Mocks;
 using NUnit.Framework;
 using System.Text.Json.Nodes;
 
@@ -705,7 +706,7 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
         WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
             WorkflowPhases.planning,
             requestTask.TaskType,
-            new WfTicket { Id = 7, Tasks = [requestTask] });
+            new WfTicket { Id = 7, Tasks = [requestTask] }, new TimeObjectNameMiddlewareClient());
         handler.SelectReqTask(requestTask, ObjAction.display);
         WfImplTask groupTask = new(requestTask, false)
         {
@@ -762,8 +763,17 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             })));
         await cut.InvokeAsync(() => editor.OpenName(timeTask, requestTask));
         await editor.SaveName("new-time");
+        string renamed = timeTasks.Single().ImplElements.Single().Name ?? "";
+        // too long, empty: refused before the middleware is asked
+        await editor.SaveName("new-time-object");
+        await editor.SaveName(" ");
 
-        Assert.That(timeTasks.Single().ImplElements.Single().Name, Is.EqualTo("new-time"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(renamed, Is.EqualTo("new-time"));
+            Assert.That(timeTasks.Single().ImplElements.Single().Name, Is.EqualTo("new-time"));
+            Assert.That(((TimeObjectNameMiddlewareClient)handler.MiddlewareClient!).Calls.Single().Origin, Is.EqualTo(TimeObjectOrigin.Planner));
+        });
     }
 
     private static PlanningImplTaskEditor Editor(IRenderedComponent<PlanningImplementationTaskDetails> cut) =>

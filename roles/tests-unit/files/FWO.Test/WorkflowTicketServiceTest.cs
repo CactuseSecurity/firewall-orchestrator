@@ -5,6 +5,7 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Requests;
@@ -541,7 +542,7 @@ internal class WorkflowTicketServiceTest
                 new CreateTicketRequest.CreateTimeObjectRequest
                 {
                     Id = -3,
-                    Name = "business-hours",
+                    Name = "bizhours",
                     StartTime = startTime,
                     EndTime = endTime
                 }
@@ -672,6 +673,110 @@ internal class WorkflowTicketServiceTest
                 Event = StateActionEvents.OnSet.ToString(),
                 ExternalParams = "{invalid"
             }
+        };
+    }
+
+    [Test]
+    public async Task CreateTicket_GeneratesMissingTimeObjectNamesThatDoNotCollideWithinTheRequest()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
+
+        await service.CreateTicketAsync(TimeObjectTicketRequest(
+        [
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -2, EndTime = "2026-12-31" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -3, StartTime = "2026-07-01", EndTime = "2026-12-31" }
+        ], -3), WorkflowTicketCallers.AdminCaller(77));
+
+        List<string?> timeObjectNames = [.. apiConnection.LastTicketWriter!.Tasks
+            .Where(task => task.TaskType == WfTaskType.object_create.ToString())
+            .Select(task => task.Elements.WfElementList.Single())
+            .Where(element => element.Field == ElemFieldType.time.ToString())
+            .Select(element => element.Name)];
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.Multiple(() =>
+        {
+            Assert.That(timeObjectNames, Is.EqualTo((List<string?>)["20261231", "20261231_2"]));
+            Assert.That(accessTask.Elements.WfElementList.Single(element => element.Field == ElemFieldType.time.ToString()).Name,
+                Is.EqualTo("20261231_2"));
+        });
+    }
+
+    [Test]
+    public async Task CreateTicket_RefusesTooLongAndTakenTimeObjectNamesAndTooLongFlowTimeObjects()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
+            FirewallTimeObjects = [new TimeObject { Name = "Q1Ende", EndTime = new DateTime(2027, 3, 31, 21, 59, 0, DateTimeKind.Utc) }],
+            FlowTimeObjects = [new FlowTimeObject { Id = 5, Name = "2026-07-01 - 2026-12-31" }]
+        };
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
+        CreateTicketRequest request = TimeObjectTicketRequest(
+        [
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -2, Name = "ProjektQ1Ende", EndTime = "2026-12-31" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -3, Name = "Q1Ende", EndTime = "2026-12-31" }
+        ], 5);
+
+        CreateTicketValidationException exception = (await Assert.ThrowsAsync<CreateTicketValidationException>(async () =>
+            await service.CreateTicketAsync(request, WorkflowTicketCallers.AdminCaller(77), aggregateValidationErrors: true)))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception.Errors.Errors.Select(error => error.Path),
+                Is.EquivalentTo((List<string>)["timeObjects[0].name", "timeObjects[1].name", "rules[0].timeObjectId"]));
+            Assert.That(exception.Errors.Errors[0].Message, Does.Contain("at most 11"));
+            Assert.That(exception.Errors.Errors[1].Message, Does.Contain("2027-03-31T21:59:00"));
+            Assert.That(apiConnection.LastTicketWriter, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task CheckOrGenerateTimeObjectName_GeneratesANameWithTheStoredSettings()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            FirewallTimeObjects = [new TimeObject { Name = "20261231", StartTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) }]
+        };
+        WorkflowTicketController controller = new(CreateService(apiConnection, new GlobalConfig()));
+
+        ActionResult<TimeObjectNameResult> result = await controller.CheckOrGenerateTimeObjectName(
+            new TimeObjectNameParameters { EndTime = new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc) });
+
+        TimeObjectNameResult name = (TimeObjectNameResult)((OkObjectResult)result.Result!).Value!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(name.Name, Is.EqualTo("20261231_2"));
+            Assert.That(name.Generated, Is.True);
+        });
+    }
+
+    private static CreateTicketRequest TimeObjectTicketRequest(List<CreateTicketRequest.CreateTimeObjectRequest> timeObjects, long ruleTimeObjectId)
+    {
+        return new CreateTicketRequest
+        {
+            RequestorName = "Alice Example",
+            RequestorId = "alice",
+            RuleContactName = "Bob Approver",
+            RuleContactId = "bob",
+            Title = "Time object names",
+            AddressObjects = [new CreateTicketRequest.CreateAddressObjectRequest { Id = -1, Name = "server", IpHost = "192.0.2.10" }],
+            TimeObjects = timeObjects,
+            Rules =
+            [
+                new CreateTicketRequest.CreateTicketRuleRequest
+                {
+                    Action = "accept",
+                    SourceObjects = [-1],
+                    DestinationObjects = [-1],
+                    TimeObjectId = ruleTimeObjectId
+                }
+            ]
         };
     }
 
@@ -3612,6 +3717,8 @@ internal class WorkflowTicketServiceTest
         public List<FlowSvcObject> FlowServiceObjects { get; set; } = [];
         public List<FlowSvcGroup> FlowServiceGroups { get; set; } = [];
         public List<FlowTimeObject> FlowTimeObjects { get; set; } = [];
+        public List<TimeObject> FirewallTimeObjects { get; set; } = [];
+        public List<WfReqElement> RequestedTimeObjects { get; set; } = [];
         public List<WfExtState> ExtStates { get; set; } = [];
         public List<WorkflowConfiguration> WorkflowConfigurations { get; set; } =
         [
@@ -3699,6 +3806,22 @@ internal class WorkflowTicketServiceTest
                 LastHistoryVariables = variables;
                 LastHistoryQuery = query;
                 return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
+            }
+
+            if (query == ModellingQueries.getTimeObjectsByName || query == FlowQueries.getFlowTimeObjectsByName)
+            {
+                // the names of modelled and Flow time objects are checked in TimeObjectNameServiceTest
+                return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
+            }
+
+            if (query == ModellingQueries.getFirewallTimeObjectsByName)
+            {
+                return Task.FromResult((QueryResponseType)(object)FirewallTimeObjects);
+            }
+
+            if (query == RequestQueries.getRequestTimeObjectsByName)
+            {
+                return Task.FromResult((QueryResponseType)(object)RequestedTimeObjects);
             }
 
             if (responseType == typeof(WfTicket))

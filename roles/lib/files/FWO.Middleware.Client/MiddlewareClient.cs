@@ -563,6 +563,18 @@ namespace FWO.Middleware.Client
         }
 
         /// <summary>
+        /// Checks the name of a new time object, or generates one if none is given. The middleware reads the taken names
+        /// with its own rights, see the endpoint <c>workflow/timeObjectName</c>.
+        /// </summary>
+        /// <param name="parameters">Name, period, origin and the names that do not count or are reserved.</param>
+        public virtual async Task<RestResponse<TimeObjectNameResult>> CheckOrGenerateTimeObjectName(TimeObjectNameParameters parameters)
+        {
+            RestRequest request = new("workflow/timeObjectName", Method.Post);
+            request.AddJsonBody(parameters);
+            return await restClient.ExecuteAsync<TimeObjectNameResult>(request);
+        }
+
+        /// <summary>
         /// Tells whether the response announces further items through the <see cref="kHasMoreHeader"/> header.
         /// </summary>
         internal static bool HasMorePages(RestResponse response)

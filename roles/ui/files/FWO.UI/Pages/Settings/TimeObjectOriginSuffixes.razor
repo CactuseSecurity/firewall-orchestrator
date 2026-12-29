@@ -1,4 +1,5 @@
 @using System.Text.Json
+@using FWO.Data.Modelling
 @using FWO.Data.Workflow
 
 @inject UserConfig userConfig
@@ -19,6 +20,14 @@
                     <input class="form-control form-control-sm" @bind="ApproverSuffix" />
                 </div>
             </div>
+            @if (!LeavesRoomForCounter)
+            {
+                <div class="row mt-2">
+                    <div class="col-sm-12 text-danger" aria-live="polite">
+                        <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("time_object_name_no_counter_room"))
+                    </div>
+                </div>
+            }
         }
     </Body>
     <Footer>
@@ -34,6 +43,14 @@
     [Parameter] public EventCallback<string> ConfigValueChanged { get; set; }
 
     private Dictionary<string, string> suffixes = TimeObjectNamingHelper.ParseSuffixes(null);
+
+    /// <summary>
+    /// Whether generated time object names, the date in the format of the modelling settings followed by the longer suffix,
+    /// still have room for a counter.
+    /// </summary>
+    private bool LeavesRoomForCounter => ModellingTimeObjectNaming.LeavesRoomForCounter(
+        ModellingNamingConvention.FromJson(userConfig.ModNamingConvention).TimeObjectDateFormat,
+        RequesterSuffix.Length >= ApproverSuffix.Length ? RequesterSuffix : ApproverSuffix);
 
     private string RequesterSuffix
     {

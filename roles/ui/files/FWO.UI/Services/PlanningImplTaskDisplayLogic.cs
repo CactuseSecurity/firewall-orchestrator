@@ -328,7 +328,11 @@ namespace FWO.Ui.Services
             {
                 name = TimeObjectReferenceResolver.TimeObjectName(wfHandler.ActTicket.Tasks, requestTask);
             }
-            if (string.IsNullOrWhiteSpace(name))
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                name = TimeObjectNameMessages.WithLengthHint(name, userConfig);
+            }
+            else
             {
                 // the same name as Flow creation persists, on the installation clock
                 name = TimeObjectNamingHelper.BuildDateBasedName(beginDate, endDate, timeObjectPrecision, userConfig.InstallationZone());

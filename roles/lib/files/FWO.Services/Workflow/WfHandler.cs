@@ -91,7 +91,7 @@ namespace FWO.Services.Workflow
         /// </summary>
         public bool SystemContext { get; init; }
         private readonly ApiConnection? apiConnection;
-        public readonly MiddlewareClient? MiddlewareClient;
+        public MiddlewareClient? MiddlewareClient { get; init; }
         public readonly IRequestedRulePolicyChecker? RequestedRulePolicyChecker;
         public readonly IWorkflowRecipientResolver? WorkflowRecipientResolver = null;
         private readonly StateMatrixDict stateMatrixDict = new();

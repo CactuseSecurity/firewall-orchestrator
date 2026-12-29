@@ -1,0 +1,130 @@
+using FWO.Data.Middleware;
+using FWO.Data.Workflow;
+using FWO.Services.Workflow;
+using FWO.Test.Mocks;
+using FWO.Ui.Services;
+using NUnit.Framework;
+
+namespace FWO.Test
+{
+    /// <summary>
+    /// Tests how the workflow checks and generates time object names through the middleware, and the texts shown for
+    /// names that may not be used.
+    /// </summary>
+    [TestFixture]
+    [Parallelizable]
+    internal class WfHandlerTimeObjectNamesTest
+    {
+        private static readonly DateTime kStart = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+        private static readonly DateTime kEnd = new(2026, 11, 30, 22, 59, 0, DateTimeKind.Utc);
+
+        private static WfReqTask TimeTask(int id, int taskNumber, string? name, long? timeObjId = null) => new()
+        {
+            Id = id,
+            TaskNumber = taskNumber,
+            TaskType = WfTaskType.object_create.ToString(),
+            Elements =
+            [
+                new WfReqElement
+                {
+                    Field = ElemFieldType.time.ToString(),
+                    RequestAction = RequestAction.create.ToString(),
+                    Name = name,
+                    StartTime = kStart,
+                    EndTime = kEnd,
+                    TimeObjId = timeObjId
+                }
+            ]
+        };
+
+        [Test]
+        public async Task CheckOrGenerate_WritesTheNameAndReservesTheOtherTimeObjectsOfTheTicket()
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "");
+            WfReqTask otherTask = TimeTask(2, 2, "Q1Ende");
+            WfReqTask accessTask = new() { Id = 3, TaskNumber = 3, TaskType = WfTaskType.access.ToString() };
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new()
+            {
+                ActTicket = new WfTicket { Id = 9, Tasks = [ownTask, otherTask, accessTask] },
+                MiddlewareClient = middlewareClient
+            };
+            WfReqTask editedCopy = new(ownTask);
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(editedCopy, TimeObjectOrigin.Approver);
+
+            TimeObjectNameParameters call = middlewareClient.Calls.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Generated, Is.True);
+                Assert.That(editedCopy.Elements.Single().Name, Is.EqualTo(TimeObjectNameMiddlewareClient.kGeneratedName));
+                Assert.That(call.Origin, Is.EqualTo(TimeObjectOrigin.Approver));
+                Assert.That(call.TicketId, Is.EqualTo(9));
+                Assert.That(call.StartTime, Is.EqualTo(kStart));
+                Assert.That(call.ReservedNames.Select(entry => entry.Name), Is.EqualTo((List<string>)["Q1Ende"]));
+            });
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_KeepsTheNameOfSelectedTimeObjectsAndOfOtherTasks()
+        {
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new() { ActTicket = new WfTicket(), MiddlewareClient = middlewareClient };
+            WfReqTask selected = TimeTask(1, 1, "imported", timeObjId: 77);
+            WfReqTask access = new() { TaskType = WfTaskType.access.ToString(), Elements = [new WfReqElement { Field = ElemFieldType.time.ToString() }] };
+
+            TimeObjectNameResult? selectedResult = await handler.CheckOrGenerateTimeObjectName(selected, TimeObjectOrigin.Requester);
+            TimeObjectNameResult? accessResult = await handler.CheckOrGenerateTimeObjectName(access, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(selectedResult, Is.Null);
+                Assert.That(accessResult, Is.Null);
+                Assert.That(middlewareClient.Calls, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_KeepsARefusedNameAndFailsWithoutWorkingMiddleware()
+        {
+            WfReqTask task = TimeTask(1, 1, "Q1Ende");
+            WfHandler refusing = new()
+            {
+                ActTicket = new WfTicket { Tasks = [task] },
+                MiddlewareClient = new TimeObjectNameMiddlewareClient(_ => Task.FromResult(
+                    new TimeObjectNameResult { Name = "Q1Ende_A", Status = TimeObjectNameStatus.TooLong }))
+            };
+            WfHandler failing = new() { ActTicket = new WfTicket(), MiddlewareClient = new TimeObjectNameMiddlewareClient { Fails = true } };
+            WfHandler missing = new() { ActTicket = new WfTicket() };
+
+            TimeObjectNameResult? refused = await refusing.CheckOrGenerateTimeObjectName(task, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(refused?.IsUsable, Is.False);
+                Assert.That(task.Elements.Single().Name, Is.EqualTo("Q1Ende"));
+                Assert.ThrowsAsync<InvalidOperationException>(async () => await failing.CheckOrGenerateTimeObjectName(TimeTask(1, 1, ""), TimeObjectOrigin.Requester));
+                Assert.ThrowsAsync<InvalidOperationException>(async () => await missing.CheckOrGenerateTimeObjectName(TimeTask(1, 1, ""), TimeObjectOrigin.Requester));
+            });
+        }
+
+        [Test]
+        public void Messages_NameTheReasonAndThePeriodOfTheExistingTimeObject()
+        {
+            SimulatedUserConfig userConfig = new();
+            TimeObjectNameEntry conflict = new() { Name = "Q1Ende", StartTime = kStart, EndTime = kEnd };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TooLong }, userConfig), Is.EqualTo("E5135"));
+                Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.NoFreeName }, userConfig), Is.EqualTo("E5137"));
+                Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TakenWithOtherPeriod, Conflict = conflict }, userConfig),
+                    Does.StartWith("E5136 (").And.Contain(userConfig.FormatTime(kEnd)));
+                Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TakenWithOtherPeriod }, userConfig), Is.EqualTo("E5136"));
+                Assert.That(TimeObjectNameMessages.WithLengthHint("ProjektQ1Ende", userConfig), Is.EqualTo("ProjektQ1Ende (time_object_name_too_long)"));
+                Assert.That(TimeObjectNameMessages.WithLengthHint("Q1Ende", userConfig), Is.EqualTo("Q1Ende"));
+                Assert.That(TimeObjectNameMessages.WithLengthHint(null, userConfig), Is.Empty);
+            });
+        }
+    }
+}

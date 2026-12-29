@@ -260,5 +260,13 @@ namespace FWO.Test
                 Assert.That(idString.CombinedFixPart, Is.EqualTo("SGX01234"));
             });
         }
+
+        [Test]
+        public void Normalize_ShortensTheApproverPrefixLikeThePrefix()
+        {
+            ModellingNamingConvention convention = new() { TimeObjectDateFormat = "yyyyMMdd", TimeObjectApproverPrefix = " approver " };
+            convention.Normalize();
+            Assert.That(convention.TimeObjectApproverPrefix, Is.EqualTo("app"));
+        }
     }
 }

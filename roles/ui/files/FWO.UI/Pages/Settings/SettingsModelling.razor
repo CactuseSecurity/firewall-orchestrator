@@ -171,11 +171,16 @@
                     {
                         <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@TimeObjectNameLengthMessage()</span>
                     }
+                    else if (!LeavesRoomForCounter)
+                    {
+                        <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("time_object_name_no_counter_room"))</span>
+                    }
                 </div>
             </div>
         </SettingsRow>
         <SettingsRow LabelKey="timeObjectApproverPrefix" TooltipKey="H5687" LabelFor="timeObjectApproverPrefix">
-            <input id="timeObjectApproverPrefix" type="text" class="form-control form-control-sm settings-input-md" @bind="namingConvention.TimeObjectApproverPrefix" />
+            <input id="timeObjectApproverPrefix" type="text" class="form-control form-control-sm settings-input-md @TimeObjectNameInvalidClass"
+                aria-describedby="timeObjectNameFeedback" @bind="namingConvention.TimeObjectApproverPrefix" @bind:event="oninput" />
         </SettingsRow>
         <SettingsRow LabelKey="dns_lookup" TooltipKey="H5643" LabelFor="cbx_dns_lookup">
             <div class="form-check form-switch">
@@ -586,11 +591,15 @@ else
     private string TimeObjectNameLengthMessage()
     {
         int dateLength = namingConvention.TimeObjectDateFormat.Length;
-        int prefixLength = TimeObjectPrefix.Length;
+        int prefixLength = Math.Max(TimeObjectPrefix.Length, namingConvention.TimeObjectApproverPrefix?.Trim().Length ?? 0);
         return string.Format(userConfig.GetText("time_object_name_length"), dateLength, prefixLength, dateLength + prefixLength, ModellingTimeObjectNaming.kMaxNameLength);
     }
 
     private string TimeObjectPrefix => namingConvention.TimeObjectPrefix?.Trim() ?? "";
+
+    /// <summary>Whether the date format, with the longest origin suffix of the workflow, leaves room for a counter.</summary>
+    private bool LeavesRoomForCounter => ModellingTimeObjectNaming.LeavesRoomForCounter(namingConvention.TimeObjectDateFormat,
+        TimeObjectNamingHelper.ParseSuffixes(userConfig.ReqTimeObjectOriginSuffixes).Values.MaxBy(suffix => suffix.Length));
 
     private void PrepareConfigData()
     {

@@ -182,7 +182,7 @@ internal class UiSharedEditorTest : UiSharedEditorTestBase
         TargetDatesEditorModel? saved = null;
         TargetDatesEditorModel model = new()
         {
-            FlowTimeObjectName = "maintenance_approval",
+            FlowTimeObjectName = "maint_appr",
             BeginDate = new DateTime(2026, 11, 1, 8, 0, 0),
             EndDate = new DateTime(2026, 11, 30, 18, 0, 0)
         };
@@ -194,8 +194,36 @@ internal class UiSharedEditorTest : UiSharedEditorTestBase
 
         cut.Find("button.btn-primary").Click();
 
-        Assert.That(saved?.FlowTimeObjectName, Is.EqualTo("maintenance_approval"));
+        Assert.That(saved?.FlowTimeObjectName, Is.EqualTo("maint_appr"));
         Assert.That(saved?.BeginDate, Is.EqualTo(model.BeginDate));
+    }
+
+    [Test]
+    public async Task TimeObjectTaskEditor_SavesWithoutNameButNotWithATooLongName()
+    {
+        await using BunitContext context = CreateContext();
+        TargetDatesEditorModel? saved = null;
+        TargetDatesEditorModel model = new() { BeginDate = new DateTime(2026, 11, 1, 8, 0, 0), EndDate = new DateTime(2026, 11, 30, 18, 0, 0) };
+        IRenderedComponent<TimeObjectTaskEditor> cut = context.Render<TimeObjectTaskEditor>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.Model, model)
+            .Add(p => p.Saved, value => saved = value));
+
+        bool canSaveWithoutName = UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "CanSave");
+        cut.Find("input.form-control").Change("ProjektQ1Ende");
+        bool canSaveTooLong = UiRequestWorkflowTest.GetMember<bool>(cut.Instance, "CanSave");
+        string markupTooLong = cut.Markup;
+        cut.Find("input.form-control").Change("");
+        cut.Find("button.btn-primary").Click();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(canSaveWithoutName, Is.True);
+            Assert.That(canSaveTooLong, Is.False);
+            Assert.That(markupTooLong, Does.Contain("E5135").And.Contain("is-invalid"));
+            Assert.That(saved, Is.Not.Null);
+            Assert.That(saved?.FlowTimeObjectName, Is.Empty);
+        });
     }
 
     [Test]

@@ -1,9 +1,12 @@
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using NUnit.Framework;
+using System.Security.Claims;
 
 namespace FWO.Test;
 
@@ -782,6 +785,51 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         return task;
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TimeObjectEditor_GeneratesTheApproverNameOrKeepsTheEditorOpenForATakenName(bool taken)
+    {
+        WfReqTask accessTask = new()
+        {
+            Id = 141,
+            TaskNumber = 1,
+            StateId = 2,
+            TaskType = WfTaskType.access.ToString(),
+            ManagementId = 7,
+            Approvals = [new WfApproval { StateId = 2, ApproverGroup = "approvers" }]
+        };
+        WfTicket ticket = new() { Id = 15, Tasks = [accessTask], TenantId = 3 };
+        TimeObjectNameMiddlewareClient middlewareClient = new(parameters => Task.FromResult(taken
+            ? new TimeObjectNameResult { Name = "Q1Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod }
+            : TimeObjectNameMiddlewareClient.UseOrGenerate(parameters)));
+        List<string> messages = [];
+        WfHandler handler = new((_, _, message, _) => messages.Add(message), new SimulatedUserConfig(), new ClaimsPrincipal(),
+            new SimulatedApiConnection(), middlewareClient, WorkflowPhases.approval)
+        {
+            ActTicket = ticket,
+            ActStateMatrix = new StateMatrix { LowestInputState = 2 }
+        };
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.access.ToString(), new StateMatrix { LowestInputState = 2 });
+        UiRequestWorkflowTest.SetMatrix(handler, WfTaskType.object_create.ToString(), new StateMatrix { LowestInputState = 2 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new() { EditingTargetDatesTask = accessTask, DisplayTimeObjectTaskEditor = true };
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsTimeObjectEditor editor = new(context, state, new ApprovalTaskDetailsLookupService(context, state), (_, _) => true,
+            () => Task.CompletedTask);
+
+        await editor.CreateTimeObjectTaskCore(new TargetDatesEditorModel { FlowTimeObjectName = taken ? "Q1Ende" : "", EndDate = new DateTime(2026, 11, 30, 18, 0, 0) });
+
+        List<WfReqTask> created = [.. ticket.Tasks.Where(task => task.TaskType == WfTaskType.object_create.ToString())];
+        Assert.Multiple(() =>
+        {
+            Assert.That(middlewareClient.Calls.Single().Origin, Is.EqualTo(TimeObjectOrigin.Approver));
+            Assert.That(middlewareClient.Calls.Single().TicketId, Is.EqualTo(15));
+            Assert.That(state.DisplayTimeObjectTaskEditor, Is.EqualTo(taken));
+            Assert.That(created.Select(task => task.Title), Is.EqualTo(taken ? new List<string>() : [TimeObjectNameMiddlewareClient.kGeneratedName]));
+            Assert.That(messages, taken ? Has.Some.Contains("E5136") : Is.Empty);
+        });
+    }
+
     [Test]
     public async Task TimeObjectEditor_CreatesTicketTimeObjectTaskAndReturnsToDateEditor()
     {
@@ -795,7 +843,9 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             Approvals = [new WfApproval { StateId = 2, ApproverGroup = "approvers" }]
         };
         WfTicket ticket = new() { Id = 14, Tasks = [accessTask], TenantId = 3 };
-        WfHandler handler = new()
+        TimeObjectNameMiddlewareClient middlewareClient = new();
+        WfHandler handler = new((_, _, _, _) => { }, new SimulatedUserConfig(), new ClaimsPrincipal(), new SimulatedApiConnection(),
+            middlewareClient, WorkflowPhases.approval)
         {
             ActTicket = ticket,
             ActStateMatrix = new StateMatrix { LowestInputState = 2 }
@@ -810,7 +860,7 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             () => Task.CompletedTask);
         TargetDatesEditorModel model = new()
         {
-            FlowTimeObjectName = "maintenance",
+            FlowTimeObjectName = "maint",
             BeginDate = new DateTime(2026, 11, 1, 8, 0, 0),
             EndDate = new DateTime(2026, 11, 30, 18, 0, 0)
         };
@@ -820,12 +870,12 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         WfReqTask createdTask = ticket.Tasks.Single(task => task.TaskType == WfTaskType.object_create.ToString());
         Assert.Multiple(() =>
         {
-            Assert.That(createdTask.Title, Does.Contain("maintenance"));
+            Assert.That(createdTask.Title, Does.Contain("maint"));
             Assert.That(createdTask.StateId, Is.EqualTo(2));
-            Assert.That(createdTask.Elements.Single().Name, Does.Contain("maintenance"));
+            Assert.That(createdTask.Elements.Single().Name, Does.Contain("maint"));
             Assert.That(state.DisplayTimeObjectTaskEditor, Is.False);
             Assert.That(state.DisplayTargetDatesEditor, Is.True);
-            Assert.That(state.TargetDatesEditorModel.FlowTimeObjectName, Does.Contain("maintenance"));
+            Assert.That(state.TargetDatesEditorModel.FlowTimeObjectName, Does.Contain("maint"));
             Assert.That(handler.DisplayReqTaskMode, Is.False);
             Assert.That(handler.EditReqTaskMode, Is.False);
             Assert.That(handler.AddReqTaskMode, Is.False);

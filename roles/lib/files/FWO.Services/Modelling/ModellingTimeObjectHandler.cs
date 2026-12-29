@@ -3,7 +3,11 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Modelling;
+using FWO.Data.Workflow;
+using FWO.Middleware.Client;
+using RestSharp;
 
 namespace FWO.Services.Modelling
 {
@@ -17,10 +21,8 @@ namespace FWO.Services.Modelling
     /// only marks it removed, and taking over its period again reactivates it.
     /// </summary>
     public class ModellingTimeObjectHandler(ApiConnection apiConnection, UserConfig userConfig, FwoOwner application,
-        Action<Exception?, string, string, bool> displayMessageInUi)
+        Action<Exception?, string, string, bool> displayMessageInUi, MiddlewareClient middlewareClient)
     {
-        private const string kLikeWildcard = "%";
-
         /// <summary>
         /// Whether time objects are offered for connections: only while switched on in the fully integrated mode, the only
         /// mode that requests them. A connection that has one from before can only drop it.
@@ -306,22 +308,25 @@ namespace FWO.Services.Modelling
         }
 
         /// <summary>
-        /// The first free name for a time object ending on the given day: names of other time objects in FWO are taken,
-        /// as are names of objects on a firewall that FWO did not create, whatever their values. Null if no name fits.
+        /// The first free name for a time object ending on the given day, from the middleware: names of other time objects
+        /// in the modelling are taken, as are names of time objects on a firewall, in the Flow catalog and in tickets that
+        /// no modelled time object has, whatever their values. Null if no name fits.
         /// </summary>
+        /// <exception cref="InvalidOperationException">The middleware fails.</exception>
         public async Task<string?> GenerateName(DateOnly endDate)
         {
-            ModellingNamingConvention convention = ModellingNamingConvention.FromJson(userConfig.ModNamingConvention);
-            string pattern = kLikeWildcard + endDate.ToString(convention.TimeObjectDateFormat, System.Globalization.CultureInfo.InvariantCulture) + kLikeWildcard;
-            List<ModellingTimeObject> fwoObjects = await apiConnection.SendQueryAsync<List<ModellingTimeObject>>(ModellingQueries.getTimeObjectsByName, new { pattern });
-            List<FirewallTimeObjectName> firewallObjects = await apiConnection.SendQueryAsync<List<FirewallTimeObjectName>>(ModellingQueries.getFirewallTimeObjectNames, new { pattern });
-            HashSet<string> fwoNames = new(fwoObjects.Select(timeObject => timeObject.Name), StringComparer.OrdinalIgnoreCase);
-            HashSet<string> otherFwoNames = new(fwoObjects.Where(timeObject => timeObject.Id != ActTimeObject.Id).Select(timeObject => timeObject.Name),
-                StringComparer.OrdinalIgnoreCase);
-            HashSet<string> foreignNames = new(firewallObjects.Select(timeObject => timeObject.Name).Where(name => !fwoNames.Contains(name)),
-                StringComparer.OrdinalIgnoreCase);
-            return ModellingTimeObjectNaming.FreeName(endDate, convention,
-                name => otherFwoNames.Contains(name) || foreignNames.Contains(name));
+            RestResponse<TimeObjectNameResult> response = await middlewareClient.CheckOrGenerateTimeObjectName(new TimeObjectNameParameters
+            {
+                EndTime = new ModellingTimeObject { EndDate = endDate }.EndInstant(userConfig.InstallationZone()),
+                Origin = TimeObjectOrigin.Modelling,
+                ModellingTimeObjectId = ActTimeObject.Id > 0 ? ActTimeObject.Id : null
+            });
+            if (!response.IsSuccessful || response.Data == null)
+            {
+                throw new InvalidOperationException($"Middleware answered {(int)response.StatusCode} {response.StatusDescription}. " +
+                    (response.ErrorMessage ?? response.Content ?? ""));
+            }
+            return response.Data.IsUsable ? response.Data.Name : null;
         }
 
         private bool CheckInput(DateOnly? startDate)
@@ -497,13 +502,6 @@ namespace FWO.Services.Modelling
 
         private bool IsEditableApp(int? appId) =>
             userConfig.User.Roles.Contains(Roles.Admin) || (appId != null && (appId == application.Id || userConfig.User.Ownerships.Contains(appId.Value)));
-    }
-
-    /// <summary>Name of a time object imported from a firewall.</summary>
-    public class FirewallTimeObjectName
-    {
-        [Newtonsoft.Json.JsonProperty("time_obj_name"), System.Text.Json.Serialization.JsonPropertyName("time_obj_name")]
-        public string Name { get; set; } = "";
     }
 
     /// <summary>Entry of a time object in the library of an app.</summary>

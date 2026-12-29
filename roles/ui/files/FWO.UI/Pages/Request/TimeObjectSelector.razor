@@ -1,4 +1,5 @@
 @using FWO.Data.Flow
+@using FWO.Data.Modelling
 @using FWO.Data.Workflow
 
 @inject ApiConnection apiConnection
@@ -21,6 +22,14 @@
                 </Dropdown>
             </div>
         </div>
+        @if (ModellingTimeObjectNaming.IsTooLong(selectedTimeObject?.Name))
+        {
+            <div class="row">
+                <div class="@(ShowLabel ? "col-sm-8 offset-sm-4" : "col-sm-12") text-danger" aria-live="polite">
+                    <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("time_object_name_too_long"))
+                </div>
+            </div>
+        }
     </div>
 }
 

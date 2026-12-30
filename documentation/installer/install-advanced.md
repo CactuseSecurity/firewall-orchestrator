@@ -98,9 +98,8 @@ Note that the following domains (and their sub-domains) must be reachable throug
     cactus.de (and sub-Domains, only for downloading test data, not needed if run with "--skip-tags test")
     ubuntu.com
     canonical.com
-    github.com, api.github.com
+    github.com, api.github.com (also for downloading the pinned Ansible collections)
     githubusercontent.com
-    galaxy.ansible.com (for downloading the pinned Ansible collections)
     docker.io (and subdomains)
     hasura.io, releases.hasura.io
     postgresql.org

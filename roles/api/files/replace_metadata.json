@@ -41242,6 +41242,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41253,6 +41254,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41264,6 +41266,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41275,6 +41278,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41287,6 +41291,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41299,6 +41304,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41310,6 +41316,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41322,6 +41329,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41334,6 +41342,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],
@@ -41345,6 +41354,7 @@
                   "permission": {
                     "columns": [
                       "automatic_only",
+                      "icon_type",
                       "name",
                       "id"
                     ],

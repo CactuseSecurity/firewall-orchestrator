@@ -38,6 +38,14 @@ namespace FWO.Test
             }
         }
 
+        private sealed class ExtStateEmptyApiConn : SimulatedApiConnection
+        {
+            public override Task<ApiResponse<QueryResponseType>> SendQuerySafeAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null)
+            {
+                return Task.FromResult((ApiResponse<QueryResponseType>)(object)new ApiResponse<List<WfExtState>>(new List<WfExtState>()));
+            }
+        }
+
         private sealed class ExtStateErrorApiConn : SimulatedApiConnection
         {
             public override async Task<ApiResponse<QueryResponseType>> SendQuerySafeAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null)
@@ -61,6 +69,20 @@ namespace FWO.Test
             Assert.That(handler.GetInternalStateId(ExtStates.ExtReqDone), Is.EqualTo(631));
             Assert.That(handler.GetExternalStateName(7, true), Is.EqualTo("external_implementation"));
             Assert.That(apiConn.QueryCalled, Is.True);
+        }
+
+        [TestCase(630, true)]
+        [TestCase(631, false)]
+        [TestCase(1200, false)]
+        public void IsInProgress_EndsWithTheMappedDoneState(int stateId, bool expected)
+        {
+            Assert.That(new ExtStateHandler(new ExtStateSuccessApiConn()).IsInProgress(stateId), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void IsInProgress_WithoutMappedEndStates_HoldsForHighStateIds()
+        {
+            Assert.That(new ExtStateHandler(new ExtStateEmptyApiConn()).IsInProgress(1200), Is.True);
         }
 
         [Test]

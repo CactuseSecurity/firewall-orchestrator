@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using FWO.Config.Api;
 using FWO.Data.Workflow;
+using FWO.Services.Workflow;
 using FWO.Ui.Pages.Monitoring;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -45,6 +46,26 @@ namespace FWO.Test
             {
                 Assert.That(component.FindAll("tbody tr"), Is.Empty);
                 Assert.That(component.Find(".fancy-pagination-summary").TextContent, Does.Contain(new MonitorWorkflowUserConfig().GetText("no_rows")));
+            });
+        }
+
+        [Test]
+        public void Render_ShowsIconOfTheTicketState()
+        {
+            WfTicket ticket = CreateTicket();
+            Func<FancyItemsRequest, CancellationToken, Task<FancyItemsResult<WfTicket>>> loadTickets = (_, _) =>
+                Task.FromResult(new FancyItemsResult<WfTicket>([ticket], false));
+            WfStateIconResolver stateIcons = new([new WfState { Id = ticket.StateId, IconType = nameof(WfStateIconType.Rejected) }], [],
+                new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>());
+
+            IRenderedComponent<MonitorWorkflowTicketTable> withIcon = context.Render<MonitorWorkflowTicketTable>(parameters =>
+                parameters.Add(p => p.LoadTickets, loadTickets).Add(p => p.StateNames, kStateNames).Add(p => p.StateIcons, stateIcons));
+            IRenderedComponent<MonitorWorkflowTicketTable> withoutIcon = RenderTable([ticket]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withIcon.FindAll("tbody i.text-danger"), Has.Count.EqualTo(1));
+                Assert.That(withoutIcon.FindAll("tbody i.text-danger"), Is.Empty);
             });
         }
 

@@ -44,6 +44,21 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task TicketOverviewList_ShowsTheIconOfTheTicketState()
+        {
+            List<WfTicket> tickets = WfDbAccessTicketPagesTest.CreateTickets(1);
+            WfStateIconResolver stateIcons = new([new WfState { Id = tickets[0].StateId, IconType = nameof(WfStateIconType.Rejected) }], [],
+                new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>());
+            await using BunitContext context = CreateContext(Roles.Admin, out UiRequestCoverageTest.RequestCoverageUserConfig userConfig);
+
+            IRenderedComponent<TicketOverviewList> list = context.Render<TicketOverviewList>(parameters => parameters
+                .Add(p => p.WfHandler, CreateHandler(new WfDbAccessTicketPagesTest.TicketPageApiConnection(tickets), userConfig))
+                .Add(p => p.StateIcons, stateIcons));
+
+            list.WaitForAssertion(() => Assert.That(list.FindAll("tbody i.text-danger"), Has.Count.EqualTo(1)));
+        }
+
+        [Test]
         public async Task TicketOverviewList_ShowClosedTickets_LoadsAllStates()
         {
             WfDbAccessTicketPagesTest.TicketPageApiConnection apiConnection = new(WfDbAccessTicketPagesTest.CreateTickets(3));

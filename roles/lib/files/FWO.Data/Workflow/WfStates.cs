@@ -15,6 +15,10 @@ namespace FWO.Data.Workflow
         [JsonProperty("automatic_only"), JsonPropertyName("automatic_only")]
         public bool AutomaticOnly { get; set; } = false;
 
+        /// <summary>Name of the <see cref="WfStateIconType"/> chosen for the state.</summary>
+        [JsonProperty("icon_type"), JsonPropertyName("icon_type")]
+        public string IconType { get; set; } = nameof(WfStateIconType.Automatic);
+
         [JsonProperty("actions"), JsonPropertyName("actions")]
         public List<WfStateActionDataHelper> Actions { get; set; } = [];
 
@@ -26,7 +30,19 @@ namespace FWO.Data.Workflow
             Id = state.Id;
             Name = state.Name;
             AutomaticOnly = state.AutomaticOnly;
+            IconType = state.IconType;
             Actions = state.Actions;
+        }
+
+        /// <summary>
+        /// Converts a stored icon type; a missing or unknown value counts as <see cref="WfStateIconType.Automatic"/>.
+        /// </summary>
+        /// <param name="iconType">Name of the icon type.</param>
+        public static WfStateIconType ParseIconType(string? iconType)
+        {
+            return Enum.TryParse(iconType, out WfStateIconType parsedType) && Enum.IsDefined(parsedType)
+                ? parsedType
+                : WfStateIconType.Automatic;
         }
 
         public string ActionList()

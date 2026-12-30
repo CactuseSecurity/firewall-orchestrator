@@ -304,7 +304,8 @@ namespace FWO.Services.Workflow
                 {
                     id = stateId,
                     name = state.Name,
-                    automaticOnly = state.AutomaticOnly
+                    automaticOnly = state.AutomaticOnly,
+                    iconType = WfState.ParseIconType(state.IconType).ToString()
                 });
                 createdStateIds.Add(stateId);
             }
@@ -406,8 +407,17 @@ namespace FWO.Services.Workflow
         {
             Dictionary<int, WfState> statesById = states.ToDictionary(state => state.Id);
             return referencedStateIds.Distinct().Order().Select(stateId => statesById.TryGetValue(stateId, out WfState? state)
-                ? new WorkflowStateTransferData { Id = state.Id, Name = state.Name, AutomaticOnly = state.AutomaticOnly }
+                ? new WorkflowStateTransferData { Id = state.Id, Name = state.Name, AutomaticOnly = state.AutomaticOnly, IconType = ExportIconType(state) }
                 : throw new InvalidDataException($"Referenced workflow state {stateId} was not loaded.")).ToList();
+        }
+
+        /// <summary>
+        /// Returns the icon type chosen for a state, or null if its icon is derived automatically.
+        /// </summary>
+        private static string? ExportIconType(WfState state)
+        {
+            WfStateIconType iconType = WfState.ParseIconType(state.IconType);
+            return iconType == WfStateIconType.Automatic ? null : iconType.ToString();
         }
 
         private static WorkflowTransitionGroupTransferData BuildTransitionGroup(StateMatrixTransitionGroup group, bool includeVisibilityGroup) => new()

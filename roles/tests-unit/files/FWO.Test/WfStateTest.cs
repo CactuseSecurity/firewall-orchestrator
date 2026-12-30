@@ -93,6 +93,7 @@ namespace FWO.Test
                 Id = 3,
                 Name = "state",
                 AutomaticOnly = true,
+                IconType = nameof(WfStateIconType.Rework),
                 Actions =
                 [
                     new WfStateActionDataHelper { Action = new WfStateAction { Name = "A" } }
@@ -104,6 +105,7 @@ namespace FWO.Test
             Assert.That(copy.Id, Is.EqualTo(3));
             Assert.That(copy.Name, Is.EqualTo("state"));
             Assert.That(copy.AutomaticOnly, Is.True);
+            Assert.That(copy.IconType, Is.EqualTo(nameof(WfStateIconType.Rework)));
             Assert.That(copy.Actions, Is.EqualTo(original.Actions));
         }
 

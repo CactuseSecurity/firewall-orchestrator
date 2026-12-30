@@ -2,6 +2,7 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 
 namespace FWO.Services.Workflow
 {
@@ -63,8 +64,8 @@ namespace FWO.Services.Workflow
 
         public bool IsInProgress(int stateId)
         {
-            int doneStateId = GetInternalStateId(ExtStates.ExtReqDone) ?? 999;
-            int rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected) ?? 999;
+            int doneStateId = GetInternalStateId(ExtStates.ExtReqDone) ?? GlobalConst.kStateIdUpperLimit;
+            int rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected) ?? GlobalConst.kStateIdUpperLimit;
             return stateId < doneStateId && stateId < rejectedStateId;
         }
 

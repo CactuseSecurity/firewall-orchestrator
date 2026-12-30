@@ -354,7 +354,7 @@ namespace FWO.Test
             await SubscribeToTicket(page);
             apiConn.HoldQuery(ExtRequestQueries.getLastRequest);
 
-            // without external states, a state id from 999 on counts as an implementation error
+            // the state is mapped to a rejected external request, which counts as an implementation error
             await DeliverTicketUpdate(new WfTicket { Id = 1, StateId = 1000 });
             await DisposePage(page);
             apiConn.FailQuery(ExtRequestQueries.getLastRequest, new InvalidOperationException("field 'ext_request' not found"));
@@ -456,7 +456,7 @@ namespace FWO.Test
                 if (query == RequestQueries.getExtStates)
                 {
                     // sent by the ExtStateHandler constructor, before the load under test
-                    return (QueryResponseType)(object)new List<WfExtState>();
+                    return (QueryResponseType)(object)new List<WfExtState> { new() { Id = 1, Name = nameof(ExtStates.ExtReqRejected), StateId = 1000 } };
                 }
                 SentQueries.Add(query);
                 if (heldQueries.TryGetValue(query, out TaskCompletionSource<object>? heldQuery))

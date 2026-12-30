@@ -2,6 +2,7 @@
 @using FWO.Data.Report
 @using FWO.Data.Workflow
 @using FWO.Report
+@using FWO.Services.Workflow
 
 @inject UserConfig userConfig
 
@@ -56,7 +57,7 @@
 
     private RenderFragment<WorkflowTreeRow> StateCellTemplate => row =>
     @<text>
-        @if (WorkflowStateIcons.Get(row.StateId) is WorkflowStateIcon stateIcon)
+        @if (WorkflowStateIcons.Get(StateIcons.Resolve(row.StateId, row.ReqTask?.TaskType)) is WorkflowStateIcon stateIcon)
         {
             <i class="@stateIcon.CssClass me-1"></i>
         }
@@ -74,6 +75,12 @@
 
     [Parameter]
     public Dictionary<int, string> StateNames { get; set; } = [];
+
+    /// <summary>
+    /// Finds the icons of the states.
+    /// </summary>
+    [Parameter]
+    public WfStateIconResolver StateIcons { get; set; } = new();
 
     [Parameter]
     public Func<WfTicket, Task> ChangeTicketState { get; set; } = _ => Task.CompletedTask;

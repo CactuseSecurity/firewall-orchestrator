@@ -1,9 +1,10 @@
-mutation updateState($id: Int!, $name: String!, $automaticOnly: Boolean!) {
+mutation updateState($id: Int!, $name: String!, $automaticOnly: Boolean!, $iconType: String!) {
   update_request_state(
     where: {id: {_eq: $id}}
     _set: {
       name: $name
       automatic_only: $automaticOnly
+      icon_type: $iconType
     }
   ) {
     affected_rows

@@ -14,7 +14,7 @@
 
 @if(InitComplete && accessAllowed)
 {
-    <TicketOverviewList States="states" WfHandler="wfHandler" ResetParent="Reset"/>
+    <TicketOverviewList States="states" StateIcons="stateIcons" WfHandler="wfHandler" ResetParent="Reset"/>
 }
 else if(InitComplete)
 {
@@ -35,6 +35,7 @@ else
 
     private WfHandler wfHandler = new ();
     private readonly WfStateDict states = new ();
+    private WfStateIconResolver stateIcons = new ();
     private List<int>? OwnerIds = null;
     private bool InitComplete = false;
     private bool accessAllowed = true;
@@ -63,6 +64,7 @@ else
                 return;
             }
             states.Init(wfHandler.States);
+            stateIcons = await WfStateIconResolver.Load(apiConnection, wfHandler.States);
 
             // the ticket list loads the tickets page by page itself
             InitComplete = true;

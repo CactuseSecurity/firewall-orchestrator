@@ -373,6 +373,25 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FetchTickets_AllStates_HasNoUpperStateLimit()
+        {
+            WfDbAccessTestApiConn apiConn = new();
+            UserConfig userConfig = new();
+            await userConfig.InitWithUserId(apiConn, 100, false);
+            WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, new ActionHandler(apiConn, new WfHandler()), false, WorkflowPhases.request);
+            StateMatrix matrix = new() { LowestInputState = 1, LowestEndState = 10, VisibilityMode = PhaseVisibilityMode.TicketState };
+
+            await dbAccess.FetchTickets(matrix, allStates: true);
+
+            object variables = apiConn.LastTicketQueryVariables!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(variables.GetType().GetProperty("fromState")!.GetValue(variables), Is.Zero);
+                Assert.That(variables.GetType().GetProperty("toState")!.GetValue(variables), Is.EqualTo(int.MaxValue));
+            });
+        }
+
+        [Test]
         public async Task FetchTickets_UsesTicketQuery_WhenVisibilityModeIsTicket()
         {
             WfDbAccessTestApiConn apiConn = new();

@@ -51,7 +51,7 @@ else
     </div>
 
     <div class="pt-3 pb-4">
-        <MonitorWorkflowTicketTable @ref="ticketTable" LoadTickets="LoadTicketPage" StateNames="StateNames"
+        <MonitorWorkflowTicketTable @ref="ticketTable" LoadTickets="LoadTicketPage" StateNames="StateNames" StateIcons="stateIcons"
                                     ChangeTicketState="OpenTicketStateChange" ChangeReqTaskState="OpenReqTaskStateChange"
                                     ChangeImplTaskState="OpenImplTaskStateChange" ChangeApprovalState="OpenApprovalStateChange"
                                     CanAutoCreateImplementationTasks="@((ticket, reqTask) => wfHandler.CanAutoCreateInitialImplTasks(ticket, reqTask))"
@@ -86,6 +86,7 @@ else
     private List<WfTaskType> SelectedTaskTypes { get; set; } = [];
     private IEnumerable<WfTaskType?> SelectedTaskTypesForUi { get; set; } = [];
     private List<WfState> allStates = [];
+    private WfStateIconResolver stateIcons = new();
     private List<int?> availableStateIds = [];
     private List<int> SelectedStateIds { get; set; } = [];
     private IEnumerable<int?> SelectedStateIdsForUi { get; set; } = [];
@@ -120,6 +121,7 @@ else
             SelectedTaskTypesForUi = [];
             allStates = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
             StateNames = allStates.ToDictionary(state => state.Id, state => state.Name);
+            stateIcons = await WfStateIconResolver.Load(apiConnection, allStates);
             availableTargetStateIds = [.. allStates.Select(state => state.Id)];
             availableStateIds = [null, .. availableTargetStateIds.Cast<int?>()];
 

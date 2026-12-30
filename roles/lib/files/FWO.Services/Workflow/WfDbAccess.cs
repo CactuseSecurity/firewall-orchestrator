@@ -4,6 +4,7 @@ using FWO.Data.Modelling;
 using FWO.Config.Api;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Logging;
 
 namespace FWO.Services.Workflow
@@ -39,7 +40,7 @@ namespace FWO.Services.Workflow
             try
             {
                 int fromState = allStates ? 0 : stateMatrix.LowestInputState;
-                int toState = allStates ? 999 : stateMatrix.LowestEndState;
+                int toState = allStates ? GlobalConst.kStateIdUpperLimit : stateMatrix.LowestEndState;
                 string ticketQuery;
                 if (fullTickets)
                 {

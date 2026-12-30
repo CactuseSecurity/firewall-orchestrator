@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data.Workflow;
 using FWO.Ui.Services;
 using NUnit.Framework;
 
@@ -8,40 +9,26 @@ namespace FWO.Test
     [Parallelizable]
     internal class WorkflowStateIconsTest
     {
-        private const int kDoneStateId = 600;
-        private const int kRejectedStateId = 610;
-        private const int kInImplementationStateId = 210;
-        private const int kCustomStateId = 777;
-
         [Test]
-        public void Get_DoneState_ReturnsGreenCheck()
+        public void Get_Done_ReturnsGreenCheck()
         {
-            WorkflowStateIcon? icon = WorkflowStateIcons.Get(kDoneStateId);
+            Assert.That(WorkflowStateIcons.Get(WfStateIconType.Done)?.CssClass, Is.EqualTo($"{Icons.Check} text-success"));
+        }
 
-            Assert.That(icon, Is.Not.Null);
-            Assert.That(icon!.CssClass, Is.EqualTo($"{Icons.Check} text-success"));
+        [TestCase(WfStateIconType.Rejected, "text-danger")]
+        [TestCase(WfStateIconType.InProgress, "text-primary")]
+        [TestCase(WfStateIconType.Trouble, "text-warning")]
+        public void Get_ReturnsColorOfType(WfStateIconType iconType, string expectedColor)
+        {
+            Assert.That(WorkflowStateIcons.Get(iconType)?.ColorClass, Is.EqualTo(expectedColor));
         }
 
         [Test]
-        public void Get_RejectedState_ReturnsDangerIcon()
+        public void Get_OnlyAutomaticHasNoIcon()
         {
-            WorkflowStateIcon? icon = WorkflowStateIcons.Get(kRejectedStateId);
+            List<WfStateIconType> typesWithoutIcon = [.. Enum.GetValues<WfStateIconType>().Where(iconType => WorkflowStateIcons.Get(iconType) == null)];
 
-            Assert.That(icon?.ColorClass, Is.EqualTo("text-danger"));
-        }
-
-        [Test]
-        public void Get_InProgressState_ReturnsPrimaryIcon()
-        {
-            WorkflowStateIcon? icon = WorkflowStateIcons.Get(kInImplementationStateId);
-
-            Assert.That(icon?.ColorClass, Is.EqualTo("text-primary"));
-        }
-
-        [Test]
-        public void Get_UnknownState_ReturnsNull()
-        {
-            Assert.That(WorkflowStateIcons.Get(kCustomStateId), Is.Null);
+            Assert.That(typesWithoutIcon, Is.EqualTo(new List<WfStateIconType> { WfStateIconType.Automatic }));
         }
     }
 }

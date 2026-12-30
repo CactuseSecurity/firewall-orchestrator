@@ -148,7 +148,8 @@ create table request.state
 (
     id Integer NOT NULL UNIQUE PRIMARY KEY,
     name Varchar NOT NULL,
-    automatic_only boolean NOT NULL DEFAULT FALSE
+    automatic_only boolean NOT NULL DEFAULT FALSE,
+    icon_type Varchar NOT NULL DEFAULT 'Automatic'
 );
 
 create table request.ext_state

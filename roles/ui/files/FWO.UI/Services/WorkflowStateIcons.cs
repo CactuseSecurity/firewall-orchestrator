@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data.Workflow;
 
 namespace FWO.Ui.Services
 {
@@ -14,7 +15,7 @@ namespace FWO.Ui.Services
     }
 
     /// <summary>
-    /// Maps the default workflow states (see fworch-request-config.sql) to icons. States added by the customer have no icon.
+    /// Icons of the icon types of workflow states. Which type a state has is found by <see cref="FWO.Services.Workflow.WfStateIconResolver"/>.
     /// </summary>
     public static class WorkflowStateIcons
     {
@@ -23,7 +24,7 @@ namespace FWO.Ui.Services
         private const string kPhaseDoneIcon = "bi bi-check-circle";
         private const string kReworkIcon = Icons.Undo;
         private const string kTroubleIcon = Icons.Warning;
-        private const string kNegativeIcon = "bi bi-x-circle-fill";
+        private const string kRejectedIcon = "bi bi-x-circle-fill";
         private const string kDiscardedIcon = Icons.Delete;
         private const string kTextSecondary = "text-secondary";
         private const string kTextPrimary = "text-primary";
@@ -37,50 +38,28 @@ namespace FWO.Ui.Services
         private static readonly WorkflowStateIcon kPhaseDone = new(kPhaseDoneIcon, kTextSuccess);
         private static readonly WorkflowStateIcon kRework = new(kReworkIcon, kTextWarning);
         private static readonly WorkflowStateIcon kTrouble = new(kTroubleIcon, kTextWarning);
-        private static readonly WorkflowStateIcon kNegative = new(kNegativeIcon, kTextDanger);
+        private static readonly WorkflowStateIcon kRejected = new(kRejectedIcon, kTextDanger);
         private static readonly WorkflowStateIcon kDone = new(Icons.Check, kTextSuccess);
         private static readonly WorkflowStateIcon kDiscarded = new(kDiscardedIcon, kTextSecondary);
 
-        private static readonly Dictionary<int, WorkflowStateIcon> kIconsByStateId = new()
-        {
-            [0] = kDraft,               // Draft
-            [49] = kWaiting,            // Requested
-            [50] = kWaiting,            // To Approve
-            [60] = kInProgress,         // In Approval
-            [99] = kPhaseDone,          // Approved
-            [100] = kWaiting,           // To Plan
-            [110] = kInProgress,        // In Planning
-            [120] = kWaiting,           // Wait For Approval
-            [130] = kTrouble,           // Compliance Violation
-            [149] = kPhaseDone,         // Planned
-            [150] = kWaiting,           // To Verify Plan
-            [160] = kInProgress,        // Plan In Verification
-            [199] = kPhaseDone,         // Plan Verified
-            [200] = kWaiting,           // To Implement
-            [205] = kRework,            // Rework
-            [210] = kInProgress,        // In Implementation
-            [220] = kTrouble,           // Implementation Trouble
-            [249] = kPhaseDone,         // Implemented
-            [250] = kWaiting,           // To Review
-            [260] = kInProgress,        // In Review
-            [270] = kRework,            // Further Work Requested
-            [299] = kPhaseDone,         // Verified
-            [300] = kWaiting,           // To Recertify
-            [310] = kInProgress,        // In Recertification
-            [349] = kPhaseDone,         // Recertified
-            [400] = kNegative,          // Decertified
-            [500] = kInProgress,        // InProgress
-            [600] = kDone,              // Done
-            [610] = kNegative,          // Rejected
-            [620] = kDiscarded          // Discarded
-        };
-
         /// <summary>
-        /// Returns the icon of a state, or null if the state has no icon.
+        /// Returns the icon of an icon type, or null for <see cref="WfStateIconType.Automatic"/>, i.e. if no icon could be derived.
         /// </summary>
-        public static WorkflowStateIcon? Get(int stateId)
+        public static WorkflowStateIcon? Get(WfStateIconType iconType)
         {
-            return kIconsByStateId.TryGetValue(stateId, out WorkflowStateIcon? icon) ? icon : null;
+            return iconType switch
+            {
+                WfStateIconType.Draft => kDraft,
+                WfStateIconType.Waiting => kWaiting,
+                WfStateIconType.InProgress => kInProgress,
+                WfStateIconType.PhaseDone => kPhaseDone,
+                WfStateIconType.Rework => kRework,
+                WfStateIconType.Trouble => kTrouble,
+                WfStateIconType.Done => kDone,
+                WfStateIconType.Rejected => kRejected,
+                WfStateIconType.Discarded => kDiscarded,
+                _ => null
+            };
         }
     }
 }

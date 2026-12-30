@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data.Workflow;
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
@@ -275,7 +276,7 @@ namespace FWO.Services.Workflow
                 return 0;
             }
             int stateOut;
-            DerivedStateTracking tracking = new(LowestInputState, 0, LowestEndState, 999);
+            DerivedStateTracking tracking = new(LowestInputState, 0, LowestEndState, GlobalConst.kStateIdUpperLimit);
             TaskCounters counters = new();
             foreach (int state in statesIn)
             {

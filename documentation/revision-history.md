@@ -16,6 +16,7 @@
   - a criterion can be added to a policy only once (`compliance.policy_criterion` gets a unique index on active links); the check evaluates a criterion linked twice only once, and violations stored twice are removed down to one on the next check
   - the criterion and policy editors save only once at a time; a double click on Save created several active versions of a criterion
   - upgrade: links to deleted criteria and duplicate links are marked as removed
+- installer: the Ansible collections are installed from GitHub at pinned commits instead of from galaxy.ansible.com, which has been offline since a security incident in December 2026. The collection versions are unchanged. The installing host needs `git` and access to github.com; galaxy.ansible.com is no longer used
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

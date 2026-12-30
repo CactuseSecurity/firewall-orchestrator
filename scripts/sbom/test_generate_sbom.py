@@ -45,6 +45,10 @@ def test_components_from_ansible_requirements(tmp_path: Path) -> None:
 collections:
   - name: community.postgresql
     version: 3.10.0
+  - name: community.general
+    type: git
+    source: https://github.com/ansible-collections/community.general.git
+    version: aeb672e809584414aec7074b44178f548c77248f  # 11.4.2
   - name: ansible.posix
 """,
         encoding="utf-8",
@@ -54,6 +58,7 @@ collections:
 
     assert [(component.name, component.version) for component in components] == [
         ("community.postgresql", "3.10.0"),
+        ("community.general", "11.4.2"),
         ("ansible.posix", None),
     ]
     assert {component.properties["fwo:source"] for component in components} == {"requirements.yml"}

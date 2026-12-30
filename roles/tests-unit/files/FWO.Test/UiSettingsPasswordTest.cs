@@ -168,6 +168,7 @@ namespace FWO.Test
             globalConfig = new SimulatedGlobalConfig();
 
             context.Services.AddSingleton<MiddlewareClient>(middlewareClient);
+            context.Services.AddSingleton(new TokenService(middlewareClient, new MockProtectedSessionStorage()));
             context.Services.AddSingleton<UserConfig>(userConfig);
             context.Services.AddSingleton<GlobalConfig>(globalConfig);
 

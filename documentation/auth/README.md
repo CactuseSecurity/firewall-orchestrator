@@ -102,27 +102,53 @@ including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 
 
 A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
 (`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
-directories. When an administrator reduces the permissions of a user, the sessions of the affected local users are
-ended at once instead of when their access tokens expire:
+directories. Refreshing does not extend a session beyond `sessionMaxLifetime` (default 1 day, never shorter than
+`refreshTokenLifetime`), counted from the login: each refresh token carries the login time of its session
+(`refresh_token.session_started_at`), no token of a pair outlives the session end, and a refresh after it is refused
+and revokes the token, so the user has to log in again. Tokens issued before 10.5.0 count from their own creation.
+Configure the lifetimes in Settings - Defaults.
 
-| Change | Ended sessions |
+The changes below revoke the affected refresh tokens. Already issued access tokens remain usable for
+GraphQL and REST calls until they expire. Keep `accessTokenLifetime` short to limit this window.
+
+| Change | Sessions that can no longer be renewed |
 |---|---|
-| Delete a user (`DELETE api/User`, or delete the local user only) | the user's (its refresh tokens are deleted with it) |
-| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | the user's |
-| Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
-| Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
-| Delete a group (`DELETE api/Group`) | those of all members of the group |
+| Delete a user (`DELETE api/User`, or delete the local user only) | All of the user's sessions. Deleting the user also deletes their refresh tokens. |
+| Remove a user from all groups and roles (`DELETE api/User/AllGroupsAndRoles`) | All of the user's sessions |
+| Remove a user or group from a role (`DELETE api/Role/User`) | The user's sessions or those of all group members, including nested groups |
+| Remove a user or group from a group (`DELETE api/Group/User`) | The user's sessions or those of all members of the removed group |
+| Delete a group (`DELETE api/Group`) | All sessions of the group's members |
+| Change a password (`PATCH api/User/EditPassword`) | All of the user's sessions except the one identified by `currentRefreshToken` when users change their own password. The UI sends its own token. |
+| Reset a password (`PATCH api/User/ResetPassword`) | All of the user's sessions |
 
-Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
-Every UI session asks the middleware every 30 seconds whether its refresh token is still live
-(`POST api/AuthenticationToken/CheckSession`), and right away when the change was made in the UI on the same UI
-server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
-or cannot log in any more.
+A refresh replaces the token hash on the same session row. Revoking the session prevents further renewal
+even if a refresh is in progress. The middleware records revocation in the "Session Revocation" audit log.
+The UI checks its refresh token every 30 seconds (`POST api/AuthenticationToken/CheckSession`) and immediately
+after a change on the same UI server. If the token is no longer live, the UI redirects to the login page.
 
-The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
-works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
-matters. Changes made directly in an external directory are not noticed: they take effect at the next token refresh
-or login.
+If the directory accepts a password change or reset but revocation fails, the middleware retries revocation
+once. **HTTP 424 means the password has changed and other sessions may still be renewable.** Do not resend
+the same request. Once the API can be reached again, an FWO administrator ends the remaining sessions by
+resetting the user's password again (Settings - Users, or `PATCH api/User/ResetPassword`). If revocation
+still fails, the middleware returns HTTP 424 again. After a reset, users must change their password at
+the next login unless the Auditor role is assigned directly to their account.
+
+Operators with access to the database can end the sessions without a password reset instead. Only the Hasura role
+`middleware-server` may change `refresh_token`, so this needs the Hasura admin secret (e.g. the
+`revokeRefreshTokensOfUsers` mutation in the Hasura console) or SQL as database administrator:
+
+```sql
+UPDATE refresh_token SET revoked_at = now() WHERE user_id = <local user id> AND revoked_at IS NULL;
+```
+
+A refresh also reads the account state of the user's directory entry. If the directory marks the account as
+disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by an administrator (OpenLDAP
+`pwdAccountLockedTime` of `000001010000Z`, 389 Directory Server `nsAccountLock: true`) or expired (Active Directory
+`accountExpires`, OpenLDAP `pwdEndTime`), the refresh is refused and all sessions of the user are ended. The same check
+refuses a delegated token for such a user. A lockout after failed password attempts does not end the sessions: it ends
+on its own, and anyone who knows the user name can cause it.
+
+Changes made directly in an external directory take effect at the next token refresh or login.
 
 ## Login limits
 
@@ -133,7 +159,8 @@ unauthenticated requests from turning into a flood of directory operations, the 
 | Limit | Default | Answer when exceeded |
 |---|---|---|
 | Credentialed login attempts per client address and minute | 30 | `429` with `A0006` and `Retry-After` |
-| Failed logins per user name and calling host and minute (running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and client and minute (for UI logins the browser address; running attempts count as possible failures) | 10 | `429` with `A0006` and `Retry-After` |
+| Failed logins per user name and minute from all clients together | 10 × the limit above | `429` with `A0006` and `Retry-After` |
 | Active LDAP connections one login may be tried against | 16 | `503` with `A0007` (logged as error) |
 | Logins waiting for LDAP at the same time | 32 | `429` with `A0006` |
 | LDAP operations running at the same time (user searches, password checks, group and role lookups of all logins) | 4 | queued until a slot is free |
@@ -168,10 +195,12 @@ logged with. This also applies to a UI on another host that is missing in `login
 are limited and logged with the address of the UI host. Anyone who can send requests from a trusted host can report
 any client address, so keep the access to these hosts restricted.
 
-The per-user failure limit is counted per calling host, not per reported client: a trusted caller could otherwise
-evade it by reporting a new address with every attempt. Repeated wrong passwords for one user through the UI
-therefore block further attempts for that user from the UI for up to a minute, from whatever browser they come.
-This includes service accounts such as `importer` when they log in from the same host as the UI.
+The per-user failure limit (`login_user_failures_per_minute`) is counted per user name and client, for logins
+through the UI per user name and browser address. Repeated wrong passwords for a user from one browser therefore
+block further attempts for that user from that address only, for up to a minute; the user can still log in from
+another address. All clients together may fail ten times as often for one user name (100 per minute by default):
+this bounds a trusted caller that reports a new client address with every attempt. A flood of wrong passwords from
+many addresses can still reach this total and block the user for up to a minute.
 
 The limits that apply to all logins together (logins waiting for LDAP, LDAP operations at the same time) can still
 be reached by many logins with arbitrary user names from many addresses. Other users then get `429` or `503` until

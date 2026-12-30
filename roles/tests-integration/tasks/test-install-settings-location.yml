@@ -1,0 +1,59 @@
+# The installer runs as root and applies the host wide installer settings as extra
+# variables: their directory and every directory above it must be root's alone, and the
+# file of earlier versions below fworch_home (a directory of the service account) must
+# not be read any more.
+
+- name: find the directory of the installer settings and the directories above it
+  set_fact:
+    install_settings_checked_dirs: >-
+      {%- set parts = fwo_install_settings_dir.split('/') -%}
+      {%- set ns = namespace(paths=[]) -%}
+      {%- for count in range(parts | length, 0, -1) -%}
+      {%- set ns.paths = ns.paths + [(parts[:count] | join('/')) or '/'] -%}
+      {%- endfor -%}
+      {{ ns.paths }}
+
+- name: check the directory of the installer settings and the directories above it
+  stat:
+    path: "{{ item }}"
+    follow: false
+  loop: "{{ install_settings_checked_dirs }}"
+  register: install_settings_dir_stats
+  become: true
+
+- name: the installer settings directory and its parents must be owned by root and not writable by group or others
+  assert:
+    that:
+      - install_settings_dir_stats.results[0].stat.isdir
+      - untrusted_install_settings_dirs | length == 0
+    fail_msg: "directories another user than root can change: {{ untrusted_install_settings_dirs }}"
+  vars:
+    untrusted_install_settings_dirs: >-
+      {{
+        (
+          (install_settings_dir_stats.results | rejectattr('stat.uid', 'equalto', 0) | list)
+          + (install_settings_dir_stats.results | selectattr('stat.wgrp') | list)
+          + (install_settings_dir_stats.results | selectattr('stat.woth') | list)
+        )
+        | map(attribute='item') | unique | list
+      }}
+
+- name: check the installer settings template and the place of earlier versions
+  stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ fwo_install_settings_dir }}/fwo-install-settings.template.yml"
+    - "{{ fworch_conf_dir }}/fwo-install-settings.template.yml"
+  register: install_settings_template_stats
+  become: true
+
+- name: the installer settings template must be root's and none be left in the service account's directory
+  assert:
+    that:
+      - install_settings_template_stats.results[0].stat.exists
+      - install_settings_template_stats.results[0].stat.uid == 0
+      - not install_settings_template_stats.results[1].stat.exists
+    fail_msg: >-
+      the template in {{ fwo_install_settings_dir }} is missing or not root's, or one is
+      left in {{ fworch_conf_dir }}

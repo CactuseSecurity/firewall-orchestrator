@@ -24,6 +24,7 @@ try:
         JsonDict,
         JsonList,
         apply_ssl_settings,
+        build_policy_label_value,
         extract_label_items,
         login_fwo,
         login_guardicore,
@@ -39,6 +40,7 @@ except ModuleNotFoundError:
         JsonDict,
         JsonList,
         apply_ssl_settings,
+        build_policy_label_value,
         extract_label_items,
         login_fwo,
         login_guardicore,
@@ -352,20 +354,8 @@ def extract_criteria(nwgroup: JsonDict) -> list[Criteria]:
 
 
 def build_label_from_group(owner: JsonDict, nwgroup: JsonDict, include_empty: bool) -> LabelItem | None:
-    nwgroup_name = nwgroup.get("name")
-    nwgroup_id_string = nwgroup.get("id_string")
-    if not isinstance(nwgroup_name, str) or not nwgroup_name.strip():
-        return None
-    if not isinstance(nwgroup_id_string, str) or not nwgroup_id_string.strip():
-        return None
-
-    owner_name = owner.get("name")
-    owner_app_id = owner.get("app_id_external")
-    if isinstance(owner_name, str) and owner_name.strip() and isinstance(owner_app_id, str) and owner_app_id.strip():
-        id_string = f"{owner_name} ({owner_app_id}) - {nwgroup_name} ({nwgroup_id_string})"
-    else:
-        id_string = f"{nwgroup_name} ({nwgroup_id_string})"
-    if not id_string:
+    id_string = build_policy_label_value(owner, nwgroup)
+    if id_string is None:
         return None
     key = label_key_from_group(nwgroup)
     if not key:

@@ -29,6 +29,8 @@ namespace FWO.Report
 
         public override async Task Generate(int elementsPerFetch, ApiConnection apiConnection, Func<ReportData, Task> callback, CancellationToken ct)
         {
+            // the paging advances by the page size, so a page size of 0 would fetch the same page forever
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(elementsPerFetch);
             Query.QueryVariables[QueryVar.Limit] = elementsPerFetch;
             Query.QueryVariables[QueryVar.Offset] = 0;
 

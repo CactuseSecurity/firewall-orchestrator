@@ -292,15 +292,19 @@ jobs:
           test "$refusal_status" -eq 0
           sudo test ! -e "$ca_dir/next-ca.crt"
 
-          settings_file="$RUNNER_TEMP/fwo-install-settings-rotation.yml"
-          printf 'internalca_ca_rotation: prepare\n' > "$settings_file"
+          # the installer applies a settings file only from a place that only root can change
+          settings_dir="$(sudo mktemp -d)"
+          sudo chmod 755 "$settings_dir"
+          settings_file="$settings_dir/fwo-install-settings-rotation.yml"
+          printf 'internalca_ca_rotation: prepare\n' | sudo tee "$settings_file" >/dev/null
+          sudo chmod 644 "$settings_file"
           FWORCH_LOCAL_SETTINGS="$settings_file" ./scripts/ci/expect-installer-refusal.sh \
             "It is a one-shot switch for the two passes of a CA rotation" \
             site.yml \
             -e force_install=true \
             -e installation_mode=upgrade \
             --tags certificates
-          rm -f "$settings_file"
+          sudo rm -rf "$settings_dir"
           sudo test ! -e "$ca_dir/next-ca.crt"
 
       - name: Collect certificate diagnostics after a failed CA rotation

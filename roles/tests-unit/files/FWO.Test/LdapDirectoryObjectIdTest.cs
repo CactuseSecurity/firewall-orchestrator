@@ -75,6 +75,7 @@ namespace FWO.Test
                 Assert.That(attributes[0], Is.EqualTo("*"));
                 Assert.That(attributes, Does.Contain("memberof"));
                 Assert.That(attributes, Is.SupersetOf(LdapDirectoryObjectId.AttributeNames));
+                Assert.That(attributes, Is.SupersetOf(LdapAccountState.OperationalAttributeNames));
             });
         }
 

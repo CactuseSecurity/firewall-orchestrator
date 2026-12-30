@@ -27,9 +27,95 @@
       changed_when: false
       tags: always
 
+    # Earlier versions read the file below fworch_home, which belongs to the service
+    # account: what is found there may have been changed by it, so an administrator has to
+    # look at it before it is moved to the root-owned location.
+    - name: look for an installer settings file at the path of earlier versions
+      stat:
+        path: "{{ fwo_legacy_install_settings_file }}"
+      register: fwo_legacy_install_settings_stat
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+      tags: always
+
+    - name: refuse an installer settings file at the path of earlier versions
+      fail:
+        msg: >-
+          Installer settings found at {{ fwo_legacy_install_settings_file }}, which is no
+          longer read: that directory belongs to {{ fworch_user }}, which could have changed
+          the file. Check its content, then move it with
+          "sudo install -D -o root -g root -m 0644 {{ fwo_legacy_install_settings_file }} {{ fwo_install_settings_file }}"
+          and "sudo rm {{ fwo_legacy_install_settings_file }}".
+      when:
+        - not fwo_install_settings_stat.stat.exists
+        - fwo_legacy_install_settings_stat.stat.exists
+        - lookup('env', 'FWORCH_LOCAL_SETTINGS') | length == 0
+      run_once: true
+      tags: always
+
+    # Extra variables outrank everything and this play runs as root, so the file must be
+    # one only root can change: it and every directory above it must belong to root and
+    # must not be writable by group or others (a directory with the sticky bit, such as
+    # /tmp, may be: others cannot replace the entries of root in it). The real path is
+    # checked and loaded, so that a link changed after the check cannot point elsewhere.
+    - name: resolve the {{ product_name }} installer settings file to its real path
+      set_fact:
+        fwo_install_settings_real_file: "{{ fwo_effective_install_settings_file | realpath }}"
+        fwo_install_settings_checked_paths: >-
+          {%- set parts = (fwo_effective_install_settings_file | realpath).split('/') -%}
+          {%- set ns = namespace(paths=[]) -%}
+          {%- for count in range(parts | length, 0, -1) -%}
+          {%- set ns.paths = ns.paths + [(parts[:count] | join('/')) or '/'] -%}
+          {%- endfor -%}
+          {{ ns.paths }}
+      when: fwo_install_settings_stat.stat.exists
+      delegate_to: localhost
+      run_once: true
+      tags: always
+
+    - name: check the owner and mode of the installer settings file and its directories
+      stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+      loop: "{{ fwo_install_settings_checked_paths | default([]) }}"
+      register: fwo_install_settings_path_stats
+      when: fwo_install_settings_stat.stat.exists
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+      tags: always
+
+    - name: refuse an installer settings file that others than root can change
+      assert:
+        that:
+          - fwo_install_settings_path_stats.results[0].stat.isreg
+          - fwo_untrusted_install_settings_paths | length == 0
+        fail_msg: >-
+          {{ fwo_install_settings_real_file }} is not applied: it is not a regular file, or
+          {{ fwo_untrusted_install_settings_paths | join(', ') }} is not owned by root or is
+          writable by group or others. The installer runs as root, so its settings must be a
+          file only root can change, e.g. "sudo chown root:root <path> && sudo chmod go-w <path>".
+      vars:
+        fwo_untrusted_install_settings_paths: >-
+          {%- set ns = namespace(paths=[]) -%}
+          {%- for result in fwo_install_settings_path_stats.results -%}
+          {%- set path_stat = result.stat -%}
+          {%- set sticky_dir = path_stat.isdir | default(false) and (path_stat.mode[0] | int) is odd -%}
+          {%- if not path_stat.exists or path_stat.uid != 0
+                or ((path_stat.wgrp or path_stat.woth) and not sticky_dir) -%}
+          {%- set ns.paths = ns.paths + [result.item] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.paths }}
+      when: fwo_install_settings_stat.stat.exists
+      run_once: true
+      tags: always
+
     - name: apply the {{ product_name }} installer settings
       include_vars:
-        file: "{{ fwo_effective_install_settings_file }}"
+        file: "{{ fwo_install_settings_real_file }}"
       when: fwo_install_settings_stat.stat.exists
       tags: always
 
@@ -51,7 +137,7 @@
           -e "installation_mode=upgrade internalca_reset_certificates=true".
       vars:
         fwo_persisted_install_settings: >-
-          {{ lookup('file', fwo_effective_install_settings_file) | from_yaml | default({}, true) }}
+          {{ lookup('file', fwo_install_settings_real_file) | from_yaml | default({}, true) }}
       when: fwo_install_settings_stat.stat.exists
       delegate_to: localhost
       run_once: true
@@ -73,7 +159,7 @@
           and later -e "installation_mode=upgrade internalca_ca_rotation=activate".
       vars:
         fwo_persisted_install_settings: >-
-          {{ lookup('file', fwo_effective_install_settings_file) | from_yaml | default({}, true) }}
+          {{ lookup('file', fwo_install_settings_real_file) | from_yaml | default({}, true) }}
       when: fwo_install_settings_stat.stat.exists
       delegate_to: localhost
       run_once: true

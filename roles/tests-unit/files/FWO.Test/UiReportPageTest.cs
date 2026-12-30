@@ -8,6 +8,7 @@ using FWO.Data;
 using FWO.Data.Report;
 using FWO.Middleware.Client;
 using FWO.Report;
+using FWO.Report.Filter.FilterTypes;
 using FWO.Services.RuleTreeBuilder;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Pages.Reporting.Reports;
@@ -87,7 +88,10 @@ namespace FWO.Test
                 {
                     if (query == OwnerQueries.getEditableOwners)
                     {
+                        // like the api, the editable owners are only those asked for
                         OwnerQueryVariables = variables;
+                        List<int> appIds = RequestedAppIds(variables);
+                        return (QueryResponseType)(object)Owners.Where(owner => appIds.Contains(owner.Id)).ToList();
                     }
                     return (QueryResponseType)(object)Owners;
                 }
@@ -111,6 +115,17 @@ namespace FWO.Test
                 {
                     throw new InvalidOperationException("simulated role selection failure");
                 }
+            }
+
+            private static List<int> RequestedAppIds(object? variables)
+            {
+                object? appIds = variables?.GetType().GetProperty("appIds")?.GetValue(variables);
+                return appIds switch
+                {
+                    int appId => [appId],
+                    IEnumerable<int> ids => [.. ids],
+                    _ => []
+                };
             }
 
             public int CountQuery(string query)
@@ -242,6 +257,11 @@ namespace FWO.Test
         {
             await page.InvokeAsync(() => GenerateButton(page).Click());
             page.WaitForAssertion(() => Assert.That(GetField<bool>(page.Instance, "processing"), Is.False));
+        }
+
+        private static ReportFilters ActReportFilters(IRenderedComponent<ReportPage> page)
+        {
+            return GetField<ReportFilters>(page.Instance, "actReportFilters");
         }
 
         private static T GetField<T>(object component, string fieldName)
@@ -539,13 +559,15 @@ namespace FWO.Test
         {
             ReportPageApiConnection apiConnection = new()
             {
-                Owners = [new FwoOwner { Id = 2, Name = "app owner", ExtAppId = "APP-5", AdditionalInfo = new() { [kOwnerAddInfoKey] = "4711" } }]
+                Owners = [new FwoOwner { Id = kAppId, Name = "app owner", ExtAppId = "APP-5", AdditionalInfo = new() { [kOwnerAddInfoKey] = "4711" } }]
             };
             await using BunitContext context = CreateContext(apiConnection, BuildUserConfig(Roles.Admin));
 
             IRenderedComponent<ReportPage> page = RenderReportPage(context, kAppId.ToString());
 
-            Assert.That(apiConnection.OwnerQueryVariables?.GetType().GetProperty("appIds")?.GetValue(apiConnection.OwnerQueryVariables), Is.EqualTo(kAppId));
+            // admins may report on every app, so all apps are loaded instead of the editable ones
+            Assert.That(apiConnection.CountQuery(OwnerQueries.getOwners), Is.Positive);
+            Assert.That(apiConnection.CountQuery(OwnerQueries.getEditableOwners), Is.Zero);
             Assert.That(SelectedReportType(page), Is.EqualTo(ReportType.Connections));
             page.WaitForAssertion(() => Assert.That(page.FindComponents<ConnectionsReport>(), Is.Not.Empty));
             Assert.That(page.FindComponent<ReportModellingParamSelection>().Instance.AvailableAddInfoNames, Is.EqualTo((List<string>)[kOwnerAddInfoKey]));
@@ -564,9 +586,76 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task AnInjectedAppIdOfAForeignAppIsIgnoredForAUserWithoutOwnApps()
+        {
+            ReportPageApiConnection apiConnection = new() { Owners = [new FwoOwner { Id = 2, Name = "foreign app" }] };
+            SimulatedUserConfig userConfig = BuildUserConfig(Roles.Recertifier, Roles.Modeller);
+            userConfig.User.Ownerships = [];
+            userConfig.User.RecertOwnerships = [1];
+            await using BunitContext context = CreateContext(apiConnection, userConfig);
+
+            IRenderedComponent<ReportPage> page = RenderReportPage(context, "2");
+
+            // without own apps the ownerships are read a second time after a short wait
+            page.WaitForState(() => GetField<bool>(page.Instance, "InitDone"), TimeSpan.FromSeconds(5));
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.FindComponents<ConnectionsReport>(), Is.Empty);
+                Assert.That(GetField<ReportBase?>(page.Instance, "currentReport"), Is.Null);
+                Assert.That(ActReportFilters(page).ModellingFilter.SelectedOwners.Select(owner => owner.Id), Does.Not.Contain(2));
+                Assert.That(GetField<int?>(page.Instance, "injectedAppId"), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task AnInjectedAppIdOfAForeignAppNeverReachesTheGenerationForAModeller()
+        {
+            ReportPageApiConnection apiConnection = new()
+            {
+                Owners = [new FwoOwner { Id = 1, Name = "own app" }, new FwoOwner { Id = 2, Name = "foreign app" }]
+            };
+            SimulatedUserConfig userConfig = BuildUserConfig(Roles.Modeller);
+            userConfig.User.Ownerships = [1];
+            await using BunitContext context = CreateContext(apiConnection, userConfig);
+
+            IRenderedComponent<ReportPage> page = RenderReportPage(context, "2");
+            page.WaitForState(() => GetField<bool>(page.Instance, "InitDone"), TimeSpan.FromSeconds(5));
+            // whatever selects the foreign app later on, the generation drops it
+            ActReportFilters(page).ModellingFilter.SelectedOwners = [new FwoOwner { Id = 2, Name = "foreign app" }];
+
+            await GenerateReport(page);
+
+            page.WaitForAssertion(() => Assert.That(page.FindComponents<ConnectionsReport>(), Is.Not.Empty));
+            ReportBase currentReport = GetField<ReportBase>(page.Instance, "currentReport");
+            Assert.Multiple(() =>
+            {
+                Assert.That(currentReport.ReportData.OwnerData.Select(owner => owner.Owner.Id), Does.Not.Contain(2));
+                Assert.That(ActReportFilters(page).ModellingFilter.SelectedOwners.Select(owner => owner.Id), Does.Not.Contain(2));
+            });
+        }
+
+        [Test]
+        public async Task AModellingTemplateWithAForeignOwnerSelectsNoOwner()
+        {
+            ReportPageApiConnection apiConnection = new() { Owners = [new FwoOwner { Id = 1, Name = "own app" }, new FwoOwner { Id = 2, Name = "foreign app" }] };
+            SimulatedUserConfig userConfig = BuildUserConfig(Roles.Modeller);
+            userConfig.User.Ownerships = [1];
+            await using BunitContext context = CreateContext(apiConnection, userConfig);
+            IRenderedComponent<ReportPage> page = RenderReportPage(context);
+            ReportTemplate template = new("", new ReportParams((int)ReportType.Connections, new DeviceFilter()));
+            template.ReportParams.ModellingFilter.SelectedTemplateOwner = new FwoOwner { Id = 2, Name = "foreign app" };
+
+            ReportTemplateComponent templateComponent = page.FindComponent<ReportTemplateComponent>().Instance;
+            await page.InvokeAsync(() => templateComponent.OnTemplateLoad!(template));
+
+            page.WaitForAssertion(() => Assert.That(template.ReportParams.ModellingFilter.SelectedOwners.Select(owner => owner.Id), Does.Not.Contain(2)));
+        }
+
+        [Test]
         public async Task ChangingTheReportTypeDropsTheInjectedAppIdFromTheAddress()
         {
-            await using BunitContext context = CreateContext(new ReportPageApiConnection(), BuildUserConfig(Roles.Admin));
+            ReportPageApiConnection apiConnection = new() { Owners = [new FwoOwner { Id = kAppId, Name = "app owner" }] };
+            await using BunitContext context = CreateContext(apiConnection, BuildUserConfig(Roles.Admin));
             NavigationManager navigationManager = context.Services.GetRequiredService<NavigationManager>();
             navigationManager.NavigateTo($"{PageName.ReportGeneration}/{kAppId}");
             IRenderedComponent<ReportPage> page = RenderReportPage(context, kAppId.ToString());

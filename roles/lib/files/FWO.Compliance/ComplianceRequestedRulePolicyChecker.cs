@@ -491,17 +491,19 @@ namespace FWO.Compliance
                 return null;
             }
 
-            List<NetworkLocation> froms = ExpandNetworkElements(sourceElements, networkGroupMembers)
-                .Select(BuildNetworkLocation)
-                .Where(location => location != null)
-                .Cast<NetworkLocation>()
-                .ToList();
+            List<NwObjectElement> sources = [.. ExpandNetworkElements(sourceElements, networkGroupMembers)];
+            List<NwObjectElement> destinations = [.. ExpandNetworkElements(destinationElements, networkGroupMembers)];
+            if (sources.Concat(destinations).Any(element => string.IsNullOrWhiteSpace(element.IpString)))
+            {
+                // an element without address (e.g. an FQDN object) cannot be checked; leaving it out would let the
+                // checked part of the request decide for the whole request
+                Log.WriteWarning("ComplianceRequestedRulePolicyChecker",
+                    $"Request task {requestTask.Id} contains network elements without address, so it cannot be assessed.");
+                return null;
+            }
 
-            List<NetworkLocation> tos = ExpandNetworkElements(destinationElements, networkGroupMembers)
-                .Select(BuildNetworkLocation)
-                .Where(location => location != null)
-                .Cast<NetworkLocation>()
-                .ToList();
+            List<NetworkLocation> froms = [.. sources.Select(BuildNetworkLocation)];
+            List<NetworkLocation> tos = [.. destinations.Select(BuildNetworkLocation)];
 
             List<ServiceWrapper> services = ExpandServiceElements(serviceElements, serviceGroupMembers)
                 .Select(BuildService)
@@ -674,13 +676,8 @@ namespace FWO.Compliance
                 && !string.IsNullOrWhiteSpace(task.GetAddInfoValue(AdditionalInfoKeys.GrpName));
         }
 
-        private static NetworkLocation? BuildNetworkLocation(NwObjectElement element)
+        private static NetworkLocation BuildNetworkLocation(NwObjectElement element)
         {
-            if (string.IsNullOrWhiteSpace(element.IpString))
-            {
-                return null;
-            }
-
             NetworkObject inlineObject = new()
             {
                 Name = element.Name ?? "",

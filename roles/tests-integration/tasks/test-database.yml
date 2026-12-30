@@ -38,6 +38,16 @@
   become: true
   become_user: postgres
 
+# read-only probe; fails on the first right the Hasura database user should not have
+- name: test that the Hasura database user can only read and write rows and call functions
+  command: psql -X -q -v ON_ERROR_STOP=1 -v "api_user={{ api_user }}" -d "{{ fworch_db_name }}"
+  args:
+    stdin: "{{ lookup('file', 'database/test-api-user-privileges.sql') }}"
+  register: test_api_user_privileges
+  changed_when: false
+  become: true
+  become_user: postgres
+
 # the probe runs in a single transaction that is always rolled back
 - name: test the authenticated secret encryption and the migration of legacy secrets (#5476)
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"

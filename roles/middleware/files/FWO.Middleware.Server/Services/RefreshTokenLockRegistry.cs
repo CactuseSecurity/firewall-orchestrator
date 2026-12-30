@@ -7,7 +7,7 @@ namespace FWO.Middleware.Server.Services
     /// </summary>
     /// <remarks>
     /// This only saves redundant work. Consuming a token exactly once is still guaranteed
-    /// by the conditional revoke in the database, also across middleware instances.
+    /// by the conditional hash replacement in the database, also across middleware instances.
     /// The locking itself, including the removal of unused entries and the caps against a
     /// flood of concurrent callers, is done by <see cref="KeyedAsyncLock{TKey}"/>; this class
     /// only adds the wait timeout.

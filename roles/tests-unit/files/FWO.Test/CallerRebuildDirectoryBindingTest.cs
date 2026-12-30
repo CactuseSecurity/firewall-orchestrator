@@ -49,7 +49,7 @@ namespace FWO.Test
                 ControllerContext = CreateContext(CreateCaller())
             };
 
-            await controller.Get(new NormalizedConfigGetParameters());
+            await controller.Get(new NormalizedConfigGetParameters { ManagementIds = [1] });
 
             Assert.That(apiConnection.LookedUpUserIds, Is.EqualTo(kCallerDbIdOnly));
         }

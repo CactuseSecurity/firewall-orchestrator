@@ -8,6 +8,7 @@
 @using System.Security.Authentication
 
 @inject MiddlewareClient middlewareClient
+@inject TokenService tokenService
 @inject AuthenticationStateProvider AuthService
 @inject ApiConnection ApiConnection
 @inject UserConfig userConfig
@@ -78,7 +79,18 @@
     }
 }
 
-@if (showPasswordChangeForm)
+@if (showRevocationWarning)
+{
+    <div class="row m-4 justify-content-center">
+        <div class="shadow-sm card p-3 password-change-card">
+            <p role="alert">@chgPwErrorMessage</p>
+            <button type="button" class="btn btn-sm btn-primary" @onclick="FinishPasswordChange">
+                @(DisplayService.DisplayButton(userConfig, "login", Icons.Login))
+            </button>
+        </div>
+    </div>
+}
+else if (showPasswordChangeForm)
 {
     <div class="row m-4 justify-content-center">
         <h2 class="text-center"> @(userConfig.GetText("change_password")) </h2>
@@ -121,6 +133,7 @@
 {
     private bool showLoginForm = false;
     private bool showPasswordChangeForm = false;
+    private bool showRevocationWarning;
 
     private bool loginInProgress = false;
     private bool passwordChangeInProgress = false;
@@ -278,15 +291,16 @@
             passwordChangeInProgress = true;
             try
             {
-                chgPwErrorMessage = await (new PasswordChanger(middlewareClient)).ChangePassword(oldPassword, newPassword1, newPassword2, userConfig, globalConfig);
-
-                if (chgPwErrorMessage == "")
+                PasswordChanger changer = new(middlewareClient, tokenService);
+                chgPwErrorMessage = await changer.ChangePassword(oldPassword, newPassword1, newPassword2, userConfig, globalConfig);
+                if (changer.SessionRevocationFailed)
                 {
                     showPasswordChangeForm = false;
-
-                    ((AuthStateProvider)AuthService).ConfirmPasswordChanged();
-
-                    Log.WriteAudit("ChangePassword", $"user {Username} successfully changed password");
+                    showRevocationWarning = true;
+                }
+                else if (chgPwErrorMessage == "")
+                {
+                    FinishPasswordChange();
                 }
             }
             catch (Exception exception)
@@ -295,5 +309,16 @@
             }
             passwordChangeInProgress = false;
         }
+    }
+
+    /// <summary>
+    /// Continue after the directory accepted the new password, including after a revocation warning.
+    /// </summary>
+    private void FinishPasswordChange()
+    {
+        showPasswordChangeForm = false;
+        showRevocationWarning = false;
+        ((AuthStateProvider)AuthService).ConfirmPasswordChanged();
+        Log.WriteAudit("ChangePassword", $"user {Username} successfully changed password");
     }
 }

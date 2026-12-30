@@ -142,7 +142,18 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
             return;
         }
 
-        WfReqTask sourceTask = state.EditingTargetDatesTask;
+        WfReqTask? sourceTask = await context.WfHandler.ReloadReqTaskChangeableInCurrentPhase(
+            state.EditingTargetDatesTask.Id, forDeletion: false);
+        if (sourceTask == null)
+        {
+            state.EditingTargetDatesTask = null;
+            state.DisplayTimeObjectTaskEditor = false;
+            state.DisplayTargetDatesEditor = false;
+            await context.RefreshUi();
+            return;
+        }
+        state.EditingTargetDatesTask = sourceTask;
+        context.WfHandler.SetReqTaskEnv(sourceTask);
         string timeObjectName = TimeObjectNamingHelper.BuildDisplayName(
             model.FlowTimeObjectName?.Trim(),
             TimeObjectOrigin.Approver,
@@ -223,7 +234,7 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
     internal bool ShouldOfferFormerTimeObjectDeletion(TargetDatesEditorModel model)
     {
         if (state.FormerTimeObjectTask?.Id is not > 0 || state.FormerTimeObjectSelectorId == model.FlowTimeObjectId
-            || model.FlowTimeObjectId == null)
+            || model.FlowTimeObjectId == null || !context.WfHandler.CanDeleteReqTaskInCurrentPhase(state.FormerTimeObjectTask))
         {
             return false;
         }
@@ -261,8 +272,13 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
             return;
         }
 
-        context.WfHandler.SetReqTaskEnv(state.PendingFormerTimeObjectTask);
-        await context.WfHandler.ConfDeleteReqTask(allowLockedApprovalUpdate: true);
+        WfReqTask? currentTimeObjectTask = await context.WfHandler.ReloadReqTaskChangeableInCurrentPhase(
+            state.PendingFormerTimeObjectTask.Id, forDeletion: true);
+        if (currentTimeObjectTask != null)
+        {
+            context.WfHandler.SetReqTaskEnv(currentTimeObjectTask);
+            await context.WfHandler.ConfDeleteReqTask(allowLockedApprovalUpdate: true);
+        }
         state.PendingFormerTimeObjectTask = null;
         await context.RefreshUi();
     }

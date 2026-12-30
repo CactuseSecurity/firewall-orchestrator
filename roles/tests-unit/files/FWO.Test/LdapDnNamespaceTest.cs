@@ -16,7 +16,7 @@ namespace FWO.Test
         private const string kInternalUserDn = "uid=x,ou=tenant0,ou=operator,ou=user,dc=fworch,dc=internal";
         private const int kInternalId = 1;
         private const int kExternalId = 2;
-        private static readonly List<string> kEscapedCommaRdns = ["cn=doe, john", "ou=users", "dc=example", "dc=com"];
+        private static readonly List<string> kEscapedCommaRdns = [@"cn=doe\, john", "ou=users", "dc=example", "dc=com"];
         private static readonly List<int> kInternalIdOnly = [kInternalId];
         private static readonly List<int> kBothIds = [kInternalId, kExternalId];
 

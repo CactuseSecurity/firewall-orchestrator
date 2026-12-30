@@ -41,6 +41,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     source_areas: nwgroup_connections(
@@ -53,6 +57,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     destination_approles: nwgroup_connections(
@@ -65,6 +73,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     destination_areas: nwgroup_connections(
@@ -77,6 +89,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
         id
         name
         id_string
+        owner {
+          name
+          app_id_external
+        }
       }
     }
     used_interface: connection {
@@ -90,6 +106,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       source_areas: nwgroup_connections(
@@ -102,6 +122,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       destination_approles: nwgroup_connections(
@@ -114,6 +138,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       destination_areas: nwgroup_connections(
@@ -126,6 +154,10 @@ query getConnectionsForGuardicore__APPIDS_DECL__ {
           id
           name
           id_string
+          owner {
+            name
+            app_id_external
+          }
         }
       }
       services: service_connections {

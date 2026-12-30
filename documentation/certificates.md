@@ -140,7 +140,7 @@ add names to it, so the configuration has to be brought to the certificate rathe
 the other way round. On a single-host installation, one line does it:
 
 ```yaml
-# /etc/fworch/fwo-install-settings.yml
+# /etc/fworch-installer/fwo-install-settings.yml
 fwo_endpoint_hostname: fwo.example.com
 ```
 
@@ -361,7 +361,7 @@ remain in use as well. An enabled maintenance vhost is repointed from the histor
 Run the complete `site.yml` upgrade against the full installation rather than limiting
 the run by host or tag, because every participating host must receive the new trust
 anchor and identities together. Do not put `internalca_reset_certificates: true` in
-`/etc/fworch/fwo-install-settings.yml`: it is an imperative switch, and leaving it
+`/etc/fworch-installer/fwo-install-settings.yml`: it is an imperative switch, and leaving it
 enabled rotates the CA again on every upgrade. The installer refuses a run that finds
 it in that file and names the `-e` form instead. Browsers and external trust stores do
 not learn the new anchor automatically; replace their previous
@@ -507,7 +507,7 @@ has done so.
 
 Both passes may also be run as `--tags certificates`: they restart the services that
 need it themselves. Do not put `internalca_ca_rotation` in
-`/etc/fworch/fwo-install-settings.yml`; like the reset switch it is refused there.
+`/etc/fworch-installer/fwo-install-settings.yml`; like the reset switch it is refused there.
 
 **Interrupted runs.** Interrupting either pass leaves a working installation, because
 until the very end of pass 2 every host trusts both CAs. Rerun the same pass to resume:

@@ -68,6 +68,61 @@ namespace FWO.Test
             Assert.That(result, Is.False);
         }
 
+        [TestCase("source")]
+        [TestCase("destination")]
+        public async Task AreRequestTasksCompliant_ReturnsFalseWhenOneOfSeveralElementsHasNoAddress(string field)
+        {
+            WfReqTask partlyAddressedTask = CreateEligibleRequestTask(17);
+            partlyAddressedTask.Elements.Add(new WfReqElement { Field = field, IpString = "", Name = "fqdn-object" });
+
+            bool result = await checker.AreRequestTasksCompliant([5], [partlyAddressedTask]);
+            List<Rule> rules = await BuildRulesFromRequestTasks(partlyAddressedTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result, Is.False);
+                Assert.That(rules, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task BuildRulesFromRequestTasks_ReturnsNoRuleWhenAGroupMemberHasNoAddress()
+        {
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<FlowNwGroup>>(FlowQueries.getFlowSyncNwGroups, Arg.Any<object>())
+                .Returns(
+                [
+                    new FlowNwGroup
+                    {
+                        Id = 105,
+                        Name = "partly-addressed-group",
+                        ShowInRequestModule = true,
+                        NwGroupMembers =
+                        [
+                            new FlowNwGroupMember { NwGroupId = 105, NwObjectId = 501 },
+                            new FlowNwGroupMember { NwGroupId = 105, NwObjectId = 502 }
+                        ]
+                    }
+                ]);
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<FlowNwObject>>(FlowQueries.getFlowSyncNwObjects, Arg.Any<object>())
+                .Returns(
+                [
+                    new FlowNwObject { Id = 501, Name = "addressed", IpStart = "192.0.2.50", IpEnd = "192.0.2.50", ShowInRequestModule = true },
+                    new FlowNwObject { Id = 502, Name = "fqdn-only", IpStart = null, IpEnd = null, ShowInRequestModule = true }
+                ]);
+
+            WfReqTask task = CreateEligibleRequestTask(34);
+            WfReqElement destination = task.Elements.Single(element => element.Field == ElemFieldType.destination.ToString());
+            destination.IpString = null;
+            destination.GroupName = "partly-addressed-group";
+            destination.FlowNetworkGroupId = 105;
+
+            List<Rule> rules = await BuildRulesFromRequestTasks(task);
+
+            Assert.That(rules, Is.Empty);
+        }
+
         [Test]
         public async Task CheckRequestTasks_ReturnsResultAndReasonsPerTask()
         {

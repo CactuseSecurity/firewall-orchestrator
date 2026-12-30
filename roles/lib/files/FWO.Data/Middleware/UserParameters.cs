@@ -53,11 +53,25 @@ namespace FWO.Data.Middleware
 
     public class UserChangePasswordParameters
     {
+        /// <summary>
+        /// Description of <see cref="CurrentRefreshToken"/>, used for the API documentation and the validation feedback.
+        /// </summary>
+        public static readonly string kCurrentRefreshTokenDescription = "Optional, defaults to empty. Refresh token of the caller's "
+            + "current session, as issued together with the access token of the caller; at most "
+            + $"{SessionCheckParameters.kMaxRefreshTokenLength} characters. A successful password change ends all sessions of the user. "
+            + "If the caller changes their own password, the session of this refresh token stays live; "
+            + "empty ends this session as well.";
+
         public int LdapId { get; set; }
         public int UserId { get; set; }
         public string OldPassword { get; set; } = "";
         public string NewPassword { get; set; } = "";
         public string ExecutionMode { get; set; } = "";
+
+        /// <summary>
+        /// Refresh token of the caller's current session, described by <see cref="kCurrentRefreshTokenDescription"/>.
+        /// </summary>
+        public string CurrentRefreshToken { get; set; } = "";
     }
 
     public class UserResetPasswordParameters

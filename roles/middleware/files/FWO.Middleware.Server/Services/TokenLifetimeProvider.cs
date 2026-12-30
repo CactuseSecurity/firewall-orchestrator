@@ -33,6 +33,19 @@ namespace FWO.Middleware.Server.Services
         }
 
         /// <summary>
+        /// Gets the maximum duration of an interactive session from its login: refreshing the tokens does not extend
+        /// a session beyond it. It is never shorter than the refresh-token lifetime, which would otherwise be cut.
+        /// </summary>
+        public virtual async Task<TimeSpan> GetSessionMaxLifetimeAsync(ApiConnection apiConnection)
+        {
+            int lifetimeValue = await UiUserHandler.GetExpirationTime(apiConnection, nameof(ConfigData.SessionMaxLifetime));
+            TokenLifetimeUnit lifetimeUnit = await UiUserHandler.GetExpirationUnit(apiConnection, nameof(ConfigData.SessionMaxLifetimeUnit));
+            TimeSpan sessionLifetime = ConvertToTimeSpan(lifetimeValue, lifetimeUnit);
+            TimeSpan refreshLifetime = await GetRefreshTokenLifetimeAsync(apiConnection);
+            return sessionLifetime > refreshLifetime ? sessionLifetime : refreshLifetime;
+        }
+
+        /// <summary>
         /// Gets the lifetime for bootstrap tokens used before a user logs in.
         /// </summary>
         public virtual TimeSpan GetAnonymousTokenLifetime()

@@ -49,6 +49,12 @@
             @(Html.Raw(userConfig.GetText("refreshtoken_lifetime")))
             (@userConfig.GetText("Minutes2") / @userConfig.GetText("Hours") / @userConfig.GetText("Days"))
         </li>
+        <li>
+            @(Html.Raw(userConfig.GetText("session_max_lifetime")))
+            (@userConfig.GetText("Minutes2") / @userConfig.GetText("Hours") / @userConfig.GetText("Days")):
+            @(Html.Raw(userConfig.GetText("H5457a")))
+        </li>
         <li>@(Html.Raw(userConfig.GetText("U9037")))</li>
+        <li>@(Html.Raw(userConfig.GetText("U9051")))</li>
     </ul>
 </div>

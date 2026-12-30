@@ -65,5 +65,23 @@ namespace FWO.Data.Report
             OwnerRecertId = modellingFilter.OwnerRecertId;
             ReportId = modellingFilter.ReportId;
         }
+
+        /// <summary>
+        /// Keeps only the selected owners that are among the allowed owners, e.g. the apps the user may report on.
+        /// A selected owner whose id is not allowed is removed, whatever else it carries.
+        /// </summary>
+        /// <param name="allowedOwners">The owners the selection may contain.</param>
+        /// <returns>True if at least one selected owner was removed.</returns>
+        public bool RestrictSelectedOwnersTo(IEnumerable<FwoOwner> allowedOwners)
+        {
+            HashSet<int> allowedOwnerIds = [.. allowedOwners.Select(owner => owner.Id)];
+            List<FwoOwner> permittedOwners = SelectedOwners.Where(owner => allowedOwnerIds.Contains(owner.Id)).ToList();
+            bool anyRemoved = permittedOwners.Count != SelectedOwners.Count;
+            if (anyRemoved)
+            {
+                SelectedOwners = permittedOwners;
+            }
+            return anyRemoved;
+        }
     }
 }

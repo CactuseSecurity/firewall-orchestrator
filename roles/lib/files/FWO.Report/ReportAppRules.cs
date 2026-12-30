@@ -67,6 +67,27 @@ namespace FWO.Report
             return relevantData;
         }
 
+        /// <summary>
+        /// Selects the rules that touch the owner's app servers, with the same matching as the app rules report:
+        /// only the matching sources and destinations are kept in each selected rule.
+        /// </summary>
+        /// <param name="rules">The rules to check. Selected rules are changed in place.</param>
+        /// <param name="modellingFilter">The match settings (source, destination, any, drop rules).</param>
+        /// <param name="apiConnection">The api connection to load the owner's app servers with.</param>
+        /// <param name="ownerId">The owner whose app servers decide.</param>
+        /// <returns>The rules that touch the owner's app servers.</returns>
+        public static async Task<List<Rule>> SelectRulesTouchingOwner(IEnumerable<Rule> rules, ModellingFilter modellingFilter, ApiConnection apiConnection, int ownerId)
+        {
+            List<IPAddressRange> ownerIps = await GetAppServers(apiConnection, ownerId);
+            ManagementReport relevantMgt = new();
+            RulebaseReport relevantRulebase = new();
+            foreach (Rule rule in rules)
+            {
+                PrepareRule(rule, modellingFilter, relevantMgt, relevantRulebase, ownerIps);
+            }
+            return [.. relevantRulebase.Rules];
+        }
+
         private static List<DeviceReport> PrepareDevices(DeviceReport[] deviceReports)
         {
             List<DeviceReport> selectedDeviceReports = [];

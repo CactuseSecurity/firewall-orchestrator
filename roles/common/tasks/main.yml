@@ -510,13 +510,30 @@
     # without the repository, and refreshed on every run so it documents the release that
     # is installed. It deliberately does not create or touch the settings file itself:
     # that one is the operator's, and an installer that wrote it would fight them.
+    # root-owned: the installer applies a settings file only from a place that only root can change
+    - name: create the directory of the host wide installer settings
+      file:
+        path: "{{ fwo_install_settings_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      become: true
+
     - name: install the host wide installer settings template for reference
       copy:
         src: fwo-install-settings.template.yml
-        dest: "{{ fworch_conf_dir }}/fwo-install-settings.template.yml"
-        owner: "{{ fworch_user }}"
-        group: "{{ fworch_group }}"
+        dest: "{{ fwo_install_settings_dir }}/fwo-install-settings.template.yml"
+        owner: root
+        group: root
         mode: "0644"
+      become: true
+
+    - name: remove the installer settings template from the place of earlier versions
+      file:
+        path: "{{ fworch_conf_dir }}/fwo-install-settings.template.yml"
+        state: absent
+      become: true
 
     - name: create dir for passwords
       file:

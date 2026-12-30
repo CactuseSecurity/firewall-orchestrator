@@ -118,16 +118,6 @@ def is_guardicore_policy_label_key(key: Any) -> bool:
     }
 
 
-def is_probable_policy_label(key: Any, label_value: str) -> bool:
-    if is_guardicore_policy_label_key(key):
-        return True
-    parsed_id_string = extract_id_string_from_label_value(label_value)
-    if not parsed_id_string:
-        return False
-    normalized_id = parsed_id_string.strip().upper()
-    return normalized_id.startswith(("AR", "NA"))
-
-
 def extract_label_id_key_value_candidates(label_item: JsonDict) -> list[tuple[str, str, str]]:
     candidates: list[tuple[str, str, str]] = []
     candidate_objects: list[JsonDict] = [label_item]
@@ -185,7 +175,8 @@ def update_approle_map_state(state: AppRoleMapBuildState, labels: list[JsonDict]
         seen_candidate_ids: set[str] = set()
         for label_id, key, label_value in extract_label_id_key_value_candidates(label):
             state.label_candidates_seen += 1
-            if not is_probable_policy_label(key, label_value):
+            # only labels of these keys are policy labels: a label of another key, whatever its value, is not used
+            if not is_guardicore_policy_label_key(key):
                 continue
             state.approle_candidates_seen += 1
             if label_id in seen_candidate_ids:
@@ -195,15 +186,15 @@ def update_approle_map_state(state: AppRoleMapBuildState, labels: list[JsonDict]
             state.approle_full_value_counter[label_value] += 1
             state.app_role_map.setdefault(label_value, []).append(label_id)
             state.full_value_keys.add(label_value)
+            # role ids and names are only counted for the diagnostics: as map keys, a free-text role name could
+            # equal the id or name of another application's role and make its label resolve for that application
             parsed_id_string = extract_id_string_from_label_value(label_value)
             if parsed_id_string:
                 state.role_id_extractions_seen += 1
-                state.app_role_map.setdefault(parsed_id_string, []).append(label_id)
                 state.role_id_keys.add(parsed_id_string)
             parsed_nwgroup_name = extract_nwgroup_name_from_label_value(label_value)
             if parsed_nwgroup_name:
                 state.role_name_extractions_seen += 1
-                state.app_role_map.setdefault(parsed_nwgroup_name, []).append(label_id)
                 state.role_name_keys.add(parsed_nwgroup_name)
 
 
@@ -305,7 +296,7 @@ def fetch_guardicore_approle_map(
     config: GuardicoreConfig, error_cls: type[Exception]
 ) -> tuple[dict[str, list[str]], AppRoleMapStats]:
     """
-    Read the AppRole and NetworkArea labels of Guardicore and map their full values, role names and role ids to label ids.
+    Read the AppRole and NetworkArea labels of Guardicore and map their full values to label ids.
 
     Failures of the label query raise error_cls.
     """

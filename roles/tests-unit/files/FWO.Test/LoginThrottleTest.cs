@@ -117,17 +117,66 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BeginAttempt_KeepsUserFailuresKeyedByTheCaller_WhenTheReportedClientChanges()
+        public void BeginAttempt_CountsUserFailuresPerReportedClient()
         {
-            using LoginThrottle throttle = CreateThrottle(clientAttempts: 100, userFailures: 1, trusted: kTrustedUiServer);
+            using LoginThrottle throttle = CreateThrottle(clientAttempts: 100, userFailures: 10, trusted: kTrustedUiServer);
 
-            Fail(throttle, "alice", kUiServer, kClient);
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                Fail(throttle, "alice", kUiServer, kClient);
+            }
 
             Assert.Multiple(() =>
             {
-                Assert.That(Admits(throttle, "alice", kUiServer, kOtherClient), Is.False, "a new reported client must not reset the failures of the user");
-                Assert.That(Admits(throttle, "alice", kUiServer), Is.False);
-                Assert.That(Admits(throttle, "bob", kUiServer, kClient), Is.True);
+                Assert.That(Admits(throttle, "alice", kUiServer, kOtherClient), Is.True, "wrong UI logins from one address must not lock the user out from another one");
+                Assert.That(Admits(throttle, "alice", kUiServer, kClient), Is.False);
+                Assert.That(Admits(throttle, "alice", kClient), Is.False, "direct and reported attempts of a client share the failures of the user");
+                Assert.That(Admits(throttle, "alice", kUiServer), Is.True, "the UI host itself is another client");
+            });
+        }
+
+        [Test]
+        public void BeginAttempt_BoundsTheFailuresOfAUserOverAllClients()
+        {
+            using LoginThrottle throttle = CreateThrottle(clientAttempts: 100, userFailures: 1, trusted: kTrustedUiServer);
+            const int totalFailures = LoginThrottle.kUserTotalFailureFactor;
+
+            for (int attempt = 0; attempt < totalFailures; attempt++)
+            {
+                Fail(throttle, "alice", kUiServer, ReportedClient(attempt));
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Admits(throttle, "alice", kUiServer, ReportedClient(totalFailures)), Is.False, "a new reported address with every guess must stay bounded");
+                Assert.That(Admits(throttle, "ALICE", kOtherClient), Is.False);
+                Assert.That(Admits(throttle, "bob", kUiServer, ReportedClient(totalFailures)), Is.True);
+            });
+        }
+
+        [Test]
+        public void BeginAttempt_CountsRunningAttemptsOfAllClientsAgainstTheTotalOfTheUser()
+        {
+            using LoginThrottle throttle = CreateThrottle(clientAttempts: 100, userFailures: 1, trusted: kTrustedUiServer);
+            List<LoginAttempt> running = [];
+            for (int attempt = 0; attempt < LoginThrottle.kUserTotalFailureFactor; attempt++)
+            {
+                running.Add(throttle.BeginAttempt("alice", kUiServer, ReportedClient(attempt)) ?? throw new AssertionException("attempt refused"));
+            }
+
+            Assert.That(Admits(throttle, "alice", kUiServer, ReportedClient(LoginThrottle.kUserTotalFailureFactor)), Is.False);
+            running[0].Dispose();
+            Assert.That(Admits(throttle, "alice", kUiServer, ReportedClient(LoginThrottle.kUserTotalFailureFactor)), Is.True, "an ended attempt frees its place in the total");
+            running.ForEach(attempt => attempt.Dispose());
+        }
+
+        [Test]
+        public void Constructor_AcceptsTheLargestUserFailureLimit()
+        {
+            Assert.DoesNotThrow(() =>
+            {
+                using LoginThrottle throttle = CreateThrottle(clientAttempts: 1, userFailures: int.MaxValue);
+                Assert.That(Admits(throttle, "alice", kClient), Is.True);
             });
         }
 
@@ -290,6 +339,14 @@ namespace FWO.Test
                 Assert.That(settings.TrustedClientAddresses, Does.Contain(IPAddress.Loopback));
                 Assert.That(settings.TrustedClientAddresses, Does.Contain(IPAddress.IPv6Loopback));
             });
+        }
+
+        /// <summary>
+        /// Returns a distinct end user address for each number.
+        /// </summary>
+        private static IPAddress ReportedClient(int number)
+        {
+            return IPAddress.Parse($"203.0.113.{number + 1}");
         }
 
         /// <summary>

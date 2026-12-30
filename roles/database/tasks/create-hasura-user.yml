@@ -45,13 +45,24 @@
       role_attr_flags: LOGIN,NOSUPERUSER,INHERIT,NOCREATEDB,NOCREATEROLE
     no_log: true
 
-  - name: grant Hasura database user full access inside "{{ fworch_db_name }}"
+  # Hasura reads and writes rows and calls functions, nothing else. In particular the Hasura
+  # user must not be able to create functions, operators or schemas, nor triggers on the
+  # tables: the installer runs its SQL as the superuser postgres on every install and
+  # upgrade, and such objects would run with its rights. Its own schema hdb_catalog is
+  # created for it here, so that it needs no CREATE on the database either. Revoking and
+  # granting again on every run also takes away the wider rights of earlier versions.
+  - name: grant the Hasura database user what Hasura needs inside "{{ fworch_db_name }}"
     postgresql_query:
       db: "{{ fworch_db_name }}"
       query: |
-        GRANT CONNECT, TEMPORARY, CREATE ON DATABASE "{{ fworch_db_name }}" TO "{{ api_user }}";
+        GRANT CONNECT, TEMPORARY ON DATABASE "{{ fworch_db_name }}" TO "{{ api_user }}";
+        REVOKE CREATE ON DATABASE "{{ fworch_db_name }}" FROM "{{ api_user }}";
+        -- PostgreSQL before 15 lets every role create objects in schema public
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        CREATE SCHEMA IF NOT EXISTS hdb_catalog AUTHORIZATION "{{ api_user }}";
         DO $$
         DECLARE
+            ApiUser CONSTANT text := '{{ api_user }}';
             SchemaName text;
         BEGIN
             FOR SchemaName IN
@@ -59,15 +70,27 @@
                 FROM pg_namespace
                 WHERE nspname NOT LIKE 'pg_%'
                   AND nspname <> 'information_schema'
+                  AND nspowner <> (SELECT oid FROM pg_roles WHERE rolname = ApiUser)
             LOOP
-                EXECUTE format('GRANT ALL PRIVILEGES ON SCHEMA %I TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA %I TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA %I TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('GRANT ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA %I TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT ALL PRIVILEGES ON TABLES TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT ALL PRIVILEGES ON SEQUENCES TO %I;', SchemaName, '{{ api_user }}');
-                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT ALL PRIVILEGES ON FUNCTIONS TO %I;', SchemaName, '{{ api_user }}');
+                EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA %I FROM %I;', SchemaName, ApiUser);
+                EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I;', SchemaName, ApiUser);
+                EXECUTE format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA %I FROM %I;', SchemaName, ApiUser);
+                EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I;', SchemaName, ApiUser);
+                EXECUTE format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA %I FROM %I;', SchemaName, ApiUser);
+                EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %I TO %I;', SchemaName, ApiUser);
+                EXECUTE format('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA %I TO %I;', SchemaName, ApiUser);
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I REVOKE ALL PRIVILEGES ON TABLES FROM %I;', SchemaName, ApiUser);
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I;', SchemaName, ApiUser);
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I REVOKE ALL PRIVILEGES ON SEQUENCES FROM %I;', SchemaName, ApiUser);
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I;', SchemaName, ApiUser);
+                EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT EXECUTE ON FUNCTIONS TO %I;', SchemaName, ApiUser);
             END LOOP;
+            -- refresh_view_rule_with_owner, called through Hasura, refreshes this view: from
+            -- PostgreSQL 17 on that takes MAINTAIN, which earlier versions granted with ALL
+            IF current_setting('server_version_num')::int >= 170000
+               AND to_regclass('public.view_rule_with_owner') IS NOT NULL THEN
+                EXECUTE format('GRANT MAINTAIN ON public.view_rule_with_owner TO %I;', ApiUser);
+            END IF;
         END
         $$;
 

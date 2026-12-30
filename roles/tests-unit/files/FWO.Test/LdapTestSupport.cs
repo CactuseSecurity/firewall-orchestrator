@@ -91,6 +91,9 @@ namespace FWO.Test
         public Exception? BindException { get; set; }
         public Exception? SearchException { get; set; }
 
+        /// <summary>Raised by every modification, if set.</summary>
+        public Exception? ModifyException { get; set; }
+
         public Task BindAsync(string user, string password)
         {
             if (BindException != null)
@@ -169,7 +172,7 @@ namespace FWO.Test
                 throw new InvalidOperationException("modify failed");
             }
             ModifyCalls.Add((distinguishedName, mods));
-            return Task.CompletedTask;
+            return ModifyException == null ? Task.CompletedTask : Task.FromException(ModifyException);
         }
 
         public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)

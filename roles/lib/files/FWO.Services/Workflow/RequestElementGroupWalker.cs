@@ -82,6 +82,25 @@ namespace FWO.Services.Workflow
             return groupTask.Elements.Where(member => member.Field == field && member.RequestAction != RequestAction.delete.ToString());
         }
 
+        /// <summary>
+        /// Whether the group task orders the group an element stands for. A Flow group id selected for the element is
+        /// authoritative: if the task records the group it orders (<see cref="AdditionalInfoKeys.GroupId"/>, negative for
+        /// a group declared in the ticket), the ids must be equal, whatever the names. Otherwise, e.g. for a task without
+        /// that id or an element without Flow group id, the group name decides, see <see cref="OrdersGroup"/>.
+        /// </summary>
+        /// <param name="groupTask">A group task of the ticket.</param>
+        /// <param name="flowGroupId">The Flow group id of the element; null or 0 if it has none.</param>
+        /// <param name="groupName">The group name the element stands for; empty if it has none.</param>
+        /// <param name="memberField">The field of the members of the group kind.</param>
+        internal static bool StandsForGroupTask(WfReqTask groupTask, long? flowGroupId, string groupName, string memberField)
+        {
+            if (flowGroupId is > 0 && groupTask.GetAddInfoLongValue(AdditionalInfoKeys.GroupId) is long taskGroupId && taskGroupId != 0)
+            {
+                return taskGroupId == flowGroupId;
+            }
+            return groupName.Length > 0 && OrdersGroup(groupTask, groupName, memberField);
+        }
+
         /// <summary>Whether the task orders a group: the group name it orders, or that of one of its members, matches.</summary>
         internal static bool OrdersGroup(WfReqTask groupTask, string groupName, string memberField)
         {

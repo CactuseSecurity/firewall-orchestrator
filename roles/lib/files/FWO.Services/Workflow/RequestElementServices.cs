@@ -101,9 +101,10 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Returns the service group tasks of the ticket an element stands for: the referenced one, or those ordering a
-        /// group of the element's group name. An element without group name, port, protocol or object id stands for a
-        /// group ordered under its name.
+        /// Returns the service group tasks of the ticket an element stands for: the referenced one, those ordering the
+        /// Flow service group of the element's id, or (for a task that records no group id, or an element without one)
+        /// those ordering a group of the element's group name, see <see cref="RequestElementGroupWalker.StandsForGroupTask"/>.
+        /// An element without group name, port, protocol or object id stands for a group ordered under its name.
         /// </summary>
         /// <param name="element">A service element, or a member of a group task.</param>
         /// <param name="ticketTasks">All tasks of the ticket.</param>
@@ -119,12 +120,12 @@ namespace FWO.Services.Workflow
                 return [.. ticketTasks.Where(task => task.Id == element.ObjectTaskId && IsServiceGroupTask(task))];
             }
             string groupName = TicketGroupName(element);
-            if (groupName.Length == 0)
+            if (groupName.Length == 0 && element.FlowServiceGroupId is not > 0)
             {
                 return [];
             }
             return [.. ticketTasks.Where(task => IsServiceGroupTask(task)
-                && RequestElementGroupWalker.OrdersGroup(task, groupName, kServiceField)
+                && RequestElementGroupWalker.StandsForGroupTask(task, element.FlowServiceGroupId, groupName, kServiceField)
                 && !RequestElementGroupWalker.IsNestedCatalogGroupOf(element, element.FlowServiceGroupId, task))];
         }
 

@@ -309,6 +309,49 @@ internal class RequestElementRangesTest
         });
     }
 
+    /// <summary>
+    /// A Flow group id selected for an element is authoritative: a group task recording another group id, also one
+    /// declared in the ticket, does not stand for it under the same name, so the catalog resolves it; a task recording the
+    /// same id does, whatever its name; a task recording no id is matched by name, as legacy tasks are.
+    /// </summary>
+    [Test]
+    public void TicketGroupTasks_AnElementsFlowGroupIdDecidesOverItsName()
+    {
+        WfReqElement selected = new() { Field = ElemFieldType.source.ToString(), FlowNetworkGroupId = 42, Name = "AR-Web", GroupName = "AR-Web" };
+        WfReqElement idOnly = new() { Field = ElemFieldType.destination.ToString(), FlowNetworkGroupId = 42 };
+        WfReqTask otherGroup = ModifyTask(1, "AR-Web", 7, Host(ElemFieldType.source, "192.0.2.7"));
+        WfReqTask declaredGroup = ModifyTask(2, "AR-Web", -1, Host(ElemFieldType.source, "192.0.2.9"));
+        WfReqTask sameGroupRenamed = ModifyTask(3, "AR-Web-New", 42, Host(ElemFieldType.source, "192.0.2.43"));
+        WfReqTask legacy = GroupTask(4, "AR-Web", Host(ElemFieldType.source, "192.0.2.8"));
+        Dictionary<string, List<IPAddressRange>> catalog = new()
+        {
+            [RequestElementRanges.CatalogGroupKey(selected)] = [IPAddressRange.Parse("192.0.2.42")]
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Describe(RequestElementRanges.ElementRanges(selected, [otherGroup, declaredGroup], catalog)),
+                Is.EqualTo(new List<string> { "192.0.2.42-192.0.2.42" }), "a conflicting id");
+            Assert.That(RequestElementRanges.IsCatalogGroupReference(selected, [otherGroup, declaredGroup]), Is.True);
+            Assert.That(RequestElementRanges.TicketGroupTasks(selected, [otherGroup, sameGroupRenamed]), Is.EqualTo(new List<WfReqTask> { sameGroupRenamed }));
+            Assert.That(Describe(RequestElementRanges.ElementRanges(selected, [otherGroup, sameGroupRenamed], catalog)),
+                Is.EqualTo(new List<string> { "192.0.2.43-192.0.2.43" }), "a matching id");
+            Assert.That(Describe(RequestElementRanges.ElementRanges(idOnly, [sameGroupRenamed], catalog)),
+                Is.EqualTo(new List<string> { "192.0.2.43-192.0.2.43" }), "a matching id without name");
+            Assert.That(Describe(RequestElementRanges.ElementRanges(selected, [legacy], catalog)),
+                Is.EqualTo(new List<string> { "192.0.2.8-192.0.2.8" }), "a legacy task without id");
+            Assert.That(RequestElementRanges.TicketGroupTasks(idOnly, [legacy]), Is.Empty, "no name to fall back on");
+        });
+    }
+
+    private static WfReqTask ModifyTask(long id, string groupName, long flowGroupId, params WfReqElement[] members)
+    {
+        WfReqTask task = GroupTask(id, groupName, members);
+        task.TaskType = WfTaskType.group_modify.ToString();
+        task.SetAddInfo(AdditionalInfoKeys.GroupId, flowGroupId.ToString());
+        return task;
+    }
+
     private static WfReqElement Host(ElemFieldType field, string ip)
     {
         return new WfReqElement { Field = field.ToString(), IpString = ip, IpEnd = ip, RequestAction = RequestAction.create.ToString() };

@@ -1662,6 +1662,8 @@ INSERT INTO txt VALUES ('no_gws_found',		    'German', 	'Keine Gateways im Pfad 
 INSERT INTO txt VALUES ('no_gws_found',		    'English', 	'No gateways found');
 INSERT INTO txt VALUES ('path_analysis_too_many_paths', 'German', 'Zu viele Pfade: {0} Paare aus Quell- und Zieladresse, die Pfadanalyse unterst&uuml;tzt h&ouml;chstens {1}. Es wurden keine Gateways ermittelt.');
 INSERT INTO txt VALUES ('path_analysis_too_many_paths', 'English', 'Too many paths: {0} pairs of source and destination address, the path analysis supports at most {1}. No gateways were determined.');
+INSERT INTO txt VALUES ('path_analysis_paths_failed', 'German', 'Die Pfadanalyse ist f&uuml;r {0} von {1} Pfaden fehlgeschlagen, siehe Log. Die gefundenen Gateways sind daher unvollst&auml;ndig und werden nicht verwendet.');
+INSERT INTO txt VALUES ('path_analysis_paths_failed', 'English', 'The path analysis failed for {0} of {1} paths, see the log. The gateways found are therefore incomplete and are not used.');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'German', 'Nicht im Ergebnis, da in Workflows ignoriert');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'English', 'Left out, as ignored in workflows');
 INSERT INTO txt VALUES ('analyzed_addresses',	'German', 	'Analysierte Adressen');

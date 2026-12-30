@@ -150,6 +150,38 @@ internal sealed class RequestGroupMembershipTest
         });
     }
 
+    /// <summary>
+    /// Added members (create, addAfterCreation) are appended without being compared to the members before them, so that
+    /// a large new group costs no quadratic match scan; a modification or removal is still matched.
+    /// </summary>
+    [Test]
+    public void AddedMembers_AreAppendedWithoutMatching()
+    {
+        List<WfReqElement> rows = [.. Enumerable.Range(1, 1000).Select(index => Address($"10.0.{index / 250}.{index % 250}",
+            index % 2 == 0 ? RequestAction.create : RequestAction.addAfterCreation))];
+        int effectiveComparisons = 0;
+        int strictComparisons = 0;
+        List<WfReqElement> strictMembers = [];
+
+        List<WfReqElement> effective = RequestGroupMembership.EffectiveMembers(rows, (left, right) => { effectiveComparisons++; return SameIp(left, right); });
+        GroupMemberChangeFailure failure = RequestGroupMembership.ApplyStrictly(strictMembers, rows,
+            (left, right) => { strictComparisons++; return SameIp(left, right); });
+        int comparisonsBeforeRemoval = effectiveComparisons;
+        List<WfReqElement> afterRemoval = RequestGroupMembership.EffectiveMembers([.. rows, Address("10.0.0.1", RequestAction.delete)],
+            (left, right) => { effectiveComparisons++; return SameIp(left, right); });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective, Is.EqualTo(rows));
+            Assert.That(comparisonsBeforeRemoval, Is.Zero);
+            Assert.That(failure, Is.EqualTo(GroupMemberChangeFailure.None));
+            Assert.That(strictMembers, Is.EqualTo(rows));
+            Assert.That(strictComparisons, Is.Zero);
+            Assert.That(effectiveComparisons - comparisonsBeforeRemoval, Is.EqualTo(rows.Count), "a removal is matched against every member");
+            Assert.That(afterRemoval, Has.Count.EqualTo(rows.Count - 1));
+        });
+    }
+
     private static bool SameIp(WfReqElement left, WfReqElement right) => left.IpString == right.IpString;
 
     private static WfReqElement Member(long id, string ip, RequestAction action) => new()

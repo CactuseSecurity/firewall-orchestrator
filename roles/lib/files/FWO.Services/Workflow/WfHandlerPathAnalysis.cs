@@ -21,8 +21,8 @@ namespace FWO.Services.Workflow
         /// addresses they stand for, see <see cref="PathAnalysisRanges"/>.
         /// </summary>
         /// <param name="reqTask">The access task.</param>
-        /// <returns>Each device found once; no devices without api connection or when the analysis failed. With too many
-        /// paths the result is not complete, see <see cref="RoutingPathAnalysisResult.IsComplete"/>.</returns>
+        /// <returns>Each device found once; no devices without api connection. With too many paths, or if the analysis of
+        /// a path failed, the result is not complete, see <see cref="RoutingPathAnalysisResult.IsComplete"/>.</returns>
         public async Task<RoutingPathAnalysisResult> GetPathAnalysisResult(WfReqTask reqTask)
         {
             if (apiConnection == null)

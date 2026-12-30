@@ -394,8 +394,11 @@ internal sealed class UiAssignObjectRenderTest
         });
     }
 
+    /// <summary>
+    /// Verifies a failing path query is reported as such instead of as a path without gateway.
+    /// </summary>
     [Test]
-    public async Task DisplayPathAnalysis_ShowsNoGatewayIfTheAnalysisFails()
+    public async Task DisplayPathAnalysis_TellsThatTheAnalysisFailedInsteadOfShowingNoGateway()
     {
         await using BunitContext context = new();
         List<string> messages = [];
@@ -403,7 +406,11 @@ internal sealed class UiAssignObjectRenderTest
         // the analyzer logs the failure itself
         IRenderedComponent<DisplayPathAnalysis> component = RenderPathAnalysis(context, new PathApiConnection([], failing: true), messages);
 
-        Assert.That(component.Markup, Does.Contain("no_gws_found"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(component.Markup, Does.Contain("Failed paths: 1 of 1"));
+            Assert.That(component.Markup, Does.Not.Contain("no_gws_found"));
+        });
     }
 
     /// <summary>

@@ -133,9 +133,12 @@ internal class RoutingBasedPathAnalyzerTest
         });
     }
 
-    /// <summary>Verifies a failing query is logged and the devices of the other paths are still returned.</summary>
+    /// <summary>
+    /// Verifies a failing query is logged and the devices of the other paths are still returned, but the result is not
+    /// complete: it says how many paths failed, so that the devices are not taken as the gateway list.
+    /// </summary>
     [Test]
-    public async Task GetAllDevices_FailingQuery_ReturnsDevicesOfTheOtherPaths()
+    public async Task GetAllDevices_FailingQuery_ReturnsDevicesOfTheOtherPathsAsIncomplete()
     {
         PathApiConn apiConnection = new() { FailingSource = "10.1.0.2" };
         apiConnection.DevicesBySource["10.1.0.1"] = [kCore];
@@ -146,9 +149,34 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        List<Device> devices = (await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit)).Devices;
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit);
 
-        Assert.That(devices.Single().Id, Is.EqualTo(kCore.Id));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Devices.Single().Id, Is.EqualTo(kCore.Id));
+            Assert.That(result.Outcome, Is.EqualTo(RoutingPathAnalysisOutcome.PathsFailed));
+            Assert.That(result.IsComplete, Is.False);
+            Assert.That(result.PathCount, Is.EqualTo(2));
+            Assert.That(result.FailedPathCount, Is.EqualTo(1));
+            Assert.That(result.IncompleteMessage(new SimulatedUserConfig()), Is.EqualTo("Failed paths: 1 of 2"));
+        });
+    }
+
+    /// <summary>Verifies a result whose queries all succeeded is complete, also without any device on the path.</summary>
+    [Test]
+    public async Task GetAllDevices_SucceedingQueriesWithoutDevice_AreComplete()
+    {
+        PathApiConn apiConnection = new();
+
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(
+            [Element(ElemFieldType.source, "10.1.0.1"), Element(ElemFieldType.destination, "10.2.0.1")], apiConnection, kDefaultLimit);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Devices, Is.Empty);
+            Assert.That(result.IsComplete, Is.True);
+            Assert.That(result.FailedPathCount, Is.Zero);
+        });
     }
 
     /// <summary>Verifies no query is sent when there is no destination to pair a source with.</summary>
@@ -399,6 +427,8 @@ internal class RoutingBasedPathAnalyzerTest
         {
             Assert.That(RoutingPathAnalysisResult.TooManyPaths(10_000, 250).IncompleteMessage(userConfig),
                 Is.EqualTo($"Too many paths: {10_000}, at most {250}"));
+            Assert.That(RoutingPathAnalysisResult.PathsFailed([kCore], 4, 3, 250).IncompleteMessage(userConfig),
+                Is.EqualTo("Failed paths: 3 of 4"));
             Assert.That(RoutingPathAnalysisResult.Complete([kCore], 1, 250).IncompleteMessage(userConfig), Is.Empty);
         });
     }

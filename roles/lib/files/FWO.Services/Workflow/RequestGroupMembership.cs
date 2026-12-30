@@ -43,25 +43,27 @@ namespace FWO.Services.Workflow
                 {
                     return GroupMemberChangeFailure.InvalidAction;
                 }
+                if (IsAddition(action))
+                {
+                    members.Add(change);
+                    continue;
+                }
+                if (action is not (RequestAction.modify or RequestAction.delete))
+                {
+                    continue;
+                }
                 List<int> matches = MatchIndexes(members, change, action, sameAddress);
-                if ((action is RequestAction.modify or RequestAction.delete) && matches.Count != 1)
+                if (matches.Count != 1)
                 {
                     return matches.Count > 1 ? GroupMemberChangeFailure.Ambiguous : GroupMemberChangeFailure.NoMatch;
                 }
-                switch (action)
+                if (action == RequestAction.modify)
                 {
-                    case RequestAction.create:
-                    case RequestAction.addAfterCreation:
-                        members.Add(change);
-                        break;
-                    case RequestAction.modify:
-                        members[matches[0]] = change;
-                        break;
-                    case RequestAction.delete:
-                        members.RemoveAt(matches[0]);
-                        break;
-                    default:
-                        break;
+                    members[matches[0]] = change;
+                }
+                else
+                {
+                    members.RemoveAt(matches[0]);
                 }
             }
             return GroupMemberChangeFailure.None;
@@ -76,15 +78,27 @@ namespace FWO.Services.Workflow
         /// <returns>The member rows in effect after the change.</returns>
         public static List<WfReqElement> EffectiveMembers(IEnumerable<WfReqElement> rows)
         {
+            return EffectiveMembers(rows, HaveSameRange);
+        }
+
+        /// <summary>
+        /// Returns the effective members like <see cref="EffectiveMembers(IEnumerable{WfReqElement})"/>, comparing
+        /// addresses with <paramref name="sameAddress"/>. An added row (create, addAfterCreation) is appended without
+        /// being compared to the members before it.
+        /// </summary>
+        /// <param name="rows">The member rows of the group task, in their order.</param>
+        /// <param name="sameAddress">Whether two elements with an address have the same address.</param>
+        internal static List<WfReqElement> EffectiveMembers(IEnumerable<WfReqElement> rows, Func<WfReqElement, WfReqElement, bool> sameAddress)
+        {
             List<WfReqElement> members = [];
             foreach (WfReqElement row in rows)
             {
-                if (!TryParseAction(row, out RequestAction action))
+                if (!TryParseAction(row, out RequestAction action) || IsAddition(action))
                 {
                     members.Add(row);
                     continue;
                 }
-                List<int> matches = MatchIndexes(members, row, action, HaveSameRange);
+                List<int> matches = MatchIndexes(members, row, action, sameAddress);
                 switch (action)
                 {
                     case RequestAction.unchanged when matches.Count > 0:
@@ -124,6 +138,10 @@ namespace FWO.Services.Workflow
                 && element.NetworkId is not > 0
                 && !string.IsNullOrWhiteSpace(element.GroupName)
                 && (string.IsNullOrWhiteSpace(element.Name) || SameName(element.GroupName, element.Name));
+
+        /// <summary>Whether the action adds a member, so that it needs no match.</summary>
+        private static bool IsAddition(RequestAction action) =>
+            action is RequestAction.create or RequestAction.addAfterCreation;
 
         private static bool TryParseAction(WfReqElement change, out RequestAction action)
         {

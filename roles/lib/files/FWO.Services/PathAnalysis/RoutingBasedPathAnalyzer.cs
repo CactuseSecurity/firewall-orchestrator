@@ -16,8 +16,9 @@ namespace FWO.Services.PathAnalysis
     /// <remarks>
     /// Only the first address of each source and destination block is analyzed, with one query per distinct pair. A
     /// request task with more such pairs than configured (setting reqPathAnalysisMaxPaths), e.g. between two large
-    /// groups, is not analyzed: its result says so instead of listing the devices of only some paths. Errors are logged and yield an
-    /// empty result instead of an exception. The algorithm has no database id and is not created by
+    /// groups, is not analyzed: its result says so instead of listing the devices of only some paths. A path whose query
+    /// fails is logged and makes the result incomplete (<see cref="RoutingPathAnalysisOutcome.PathsFailed"/>) instead of
+    /// throwing an exception. The algorithm has no database id and is not created by
     /// <see cref="PathAnalyzerFactory"/>.
     /// </remarks>
     public static class RoutingBasedPathAnalyzer
@@ -31,7 +32,7 @@ namespace FWO.Services.PathAnalysis
         /// <returns>The device names separated by ", "; empty when no device was found or the analysis failed.</returns>
         public static async Task<string> GetDeviceNamesForSinglePath(string source, string destination, ApiConnection apiConnection)
         {
-            List<Device> deviceList = await AnalyzeSinglePath(source, destination, apiConnection);
+            List<Device> deviceList = await AnalyzeSinglePath(source, destination, apiConnection) ?? [];
 
             List<string> devNames = [];
             foreach (Device dev in deviceList)
@@ -50,8 +51,8 @@ namespace FWO.Services.PathAnalysis
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
         /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
         /// setting reqPathAnalysisMaxPaths; at least 1.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
-        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        /// <returns>Each device once, in the order it was first found; incomplete when there are too many paths or the
+        /// analysis of a path failed, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
         public static async Task<RoutingPathAnalysisResult> GetAllDevices(List<WfReqElement> elements, ApiConnection apiConnection,
             int maxPathCount)
         {
@@ -82,8 +83,8 @@ namespace FWO.Services.PathAnalysis
         /// <param name="resolveCatalogGroups">Resolves one request of Flow catalog groups; null if no catalog is available.</param>
         /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
         /// setting reqPathAnalysisMaxPaths; at least 1.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
-        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        /// <returns>Each device once, in the order it was first found; incomplete when there are too many paths or the
+        /// analysis of a path failed, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
         public static async Task<RoutingPathAnalysisResult> GetAllDevices(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks, ApiConnection apiConnection,
             Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups, int maxPathCount)
         {
@@ -98,8 +99,8 @@ namespace FWO.Services.PathAnalysis
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
         /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
         /// setting reqPathAnalysisMaxPaths; at least 1.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
-        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        /// <returns>Each device once, in the order it was first found; incomplete when there are too many paths or the
+        /// analysis of a path failed, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
         public static async Task<RoutingPathAnalysisResult> GetAllDevices(PathAnalysisRanges ranges, ApiConnection apiConnection,
             int maxPathCount)
         {
@@ -109,7 +110,8 @@ namespace FWO.Services.PathAnalysis
 
         /// <summary>
         /// Analyzes the path of every pair of a source and a destination, each distinct pair once; none if there are more
-        /// than maxPathCount pairs (at least 1). The pairs are counted before any is built or analyzed.
+        /// than maxPathCount pairs (at least 1). The pairs are counted before any is built or analyzed. A pair whose
+        /// analysis fails counts as failed, see <see cref="RoutingPathAnalysisOutcome.PathsFailed"/>.
         /// </summary>
         private static async Task<RoutingPathAnalysisResult> GetAllDevices(List<string> sources, List<string> destinations,
             ApiConnection apiConnection, int maxPathCount)
@@ -126,11 +128,17 @@ namespace FWO.Services.PathAnalysis
             }
 
             List<Device> DevList = [];
+            long analyzedPathCount = 0;
             try
             {
                 foreach ((string source, string destination) in PairAddresses(distinctSources, distinctDestinations))
                 {
-                    List<Device> actDevList = await AnalyzeSinglePath(source, destination, apiConnection);
+                    List<Device>? actDevList = await AnalyzeSinglePath(source, destination, apiConnection);
+                    if (actDevList == null)
+                    {
+                        continue;
+                    }
+                    analyzedPathCount++;
                     foreach (var dev in actDevList)
                     {
                         if (DevList.FirstOrDefault(x => x.Id == dev.Id) == null)
@@ -144,7 +152,10 @@ namespace FWO.Services.PathAnalysis
             {
                 Log.WriteError("Path Analysis", $"error while analysing paths", e);
             }
-            return RoutingPathAnalysisResult.Complete(DevList, pathCount, limit);
+            long failedPathCount = pathCount - analyzedPathCount;
+            return failedPathCount > 0
+                ? RoutingPathAnalysisResult.PathsFailed(DevList, pathCount, failedPathCount, limit)
+                : RoutingPathAnalysisResult.Complete(DevList, pathCount, limit);
         }
 
         /// <summary>
@@ -165,10 +176,11 @@ namespace FWO.Services.PathAnalysis
         /// <summary>
         /// Runs the path analysis query for the first address of the source and of the destination.
         /// </summary>
-        /// <returns>The devices on the path; empty when an address cannot be parsed or the query fails.</returns>
-        private static async Task<List<Device>> AnalyzeSinglePath(string source, string destination, ApiConnection apiConnection)
+        /// <returns>The devices on the path; null when an address cannot be parsed or the query fails, so that the path
+        /// does not count as analyzed.</returns>
+        private static async Task<List<Device>?> AnalyzeSinglePath(string source, string destination, ApiConnection apiConnection)
         {
-            List<Device> DevList = [];
+            List<Device>? DevList = null;
             try
             {
                 IPAddressRange routingSource = IPAddressRange.Parse(source);

@@ -216,6 +216,43 @@ internal class RequestElementServicesTest
         Assert.That(members, Is.Empty);
     }
 
+    /// <summary>
+    /// A Flow service group id selected for an element is authoritative: a group task recording another group id does
+    /// not stand for it under the same name, so the catalog resolves it; a task recording the same id does, whatever its
+    /// name; a task recording no id is matched by name, as legacy tasks are.
+    /// </summary>
+    [Test]
+    public void TicketGroupTasks_AnElementsFlowServiceGroupIdDecidesOverItsName()
+    {
+        WfReqElement selected = new() { Field = ElemFieldType.service.ToString(), FlowServiceGroupId = 42, Name = "Web", GroupName = "Web" };
+        WfReqTask otherGroup = ModifyTask(1, "Web", 7, Service("http", 80, kTcp));
+        WfReqTask sameGroupRenamed = ModifyTask(2, "Web-New", 42, Service("https", 443, kTcp));
+        WfReqTask legacy = GroupTask(3, "Web", Service("dns", 53, kUdp));
+        Dictionary<string, List<WfReqElement>> catalog = new()
+        {
+            [RequestElementServices.CatalogGroupKey(selected)] = [Service("ssh", 22, kTcp)]
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Describe(RequestElementServices.ElementMembers(selected, [otherGroup], catalog)),
+                Is.EqualTo(new List<string> { "ssh 22/6" }), "a conflicting id");
+            Assert.That(RequestElementServices.IsCatalogGroupReference(selected, [otherGroup]), Is.True);
+            Assert.That(Describe(RequestElementServices.ElementMembers(selected, [otherGroup, sameGroupRenamed], catalog)),
+                Is.EqualTo(new List<string> { "https 443/6" }), "a matching id");
+            Assert.That(Describe(RequestElementServices.ElementMembers(selected, [legacy], catalog)),
+                Is.EqualTo(new List<string> { "dns 53/17" }), "a legacy task without id");
+        });
+    }
+
+    private static WfReqTask ModifyTask(long id, string groupName, long flowGroupId, params WfReqElement[] members)
+    {
+        WfReqTask task = GroupTask(id, groupName, members);
+        task.TaskType = WfTaskType.group_modify.ToString();
+        task.SetAddInfo(AdditionalInfoKeys.GroupId, flowGroupId.ToString());
+        return task;
+    }
+
     private static WfReqElement Service(string name, int port, int protoId)
     {
         return new WfReqElement { Field = ElemFieldType.service.ToString(), Name = name, Port = port, ProtoId = protoId, RequestAction = RequestAction.create.ToString() };

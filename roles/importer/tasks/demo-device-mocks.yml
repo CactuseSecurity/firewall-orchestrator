@@ -1,0 +1,30 @@
+# Demo data only: runs the device API mocks (importer test/mock_servers) on loopback, so the demo managements
+# skyhigh_demo and f5_demo have config items to import for the generic recertification. Their server identity is
+# issued by the internal CA (profile demo-mock-server), which the importer trusts.
+
+- name: install the device mock services of the demo data
+  template:
+    src: demo-device-mock.service.j2
+    dest: "{{ fworch_systemd_unit_dir }}/{{ item.service_name }}.service"
+    mode: "0640"
+    owner: root
+    group: root
+  loop: "{{ demo_device_mocks }}"
+  loop_control:
+    label: "{{ item.service_name }}"
+  register: demo_device_mock_units
+  become: true
+
+- name: run the device mock services of the demo data
+  ansible.builtin.systemd:
+    name: "{{ item.item.service_name }}"
+    enabled: true
+    daemon_reload: "{{ item is changed }}"
+    # a renewed certificate or changed unit is only picked up by a restart
+    state: >-
+      {{ 'restarted' if item is changed or internalca_demo_mock_identity_changed | default(false) | bool
+         else 'started' }}
+  loop: "{{ demo_device_mock_units.results }}"
+  loop_control:
+    label: "{{ item.item.service_name }}"
+  become: true

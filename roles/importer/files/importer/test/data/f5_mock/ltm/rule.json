@@ -1,0 +1,12 @@
+[
+  {
+    "name": "block_and_route",
+    "partition": "Common",
+    "apiAnonymous": "when HTTP_REQUEST {\n    # blocked networks get an error page\n    if { [class match [IP::client_addr] equals blocked_networks] } {\n        HTTP::respond 403 content \"<script>alert('iRule')</script><p title=\\\"blocked\\\">Blocked</p>\"\n        return\n    }\n    if { [HTTP::uri] starts_with \"/static/\" } {\n        pool static_content_pool\n    }\n}"
+  },
+  {
+    "name": "unused_rule",
+    "partition": "Common",
+    "apiAnonymous": "when CLIENT_ACCEPTED {\n    pool unused_pool\n}"
+  }
+]

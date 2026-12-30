@@ -169,6 +169,13 @@ public static class DeviceSpecificSettingKeys
         new("templates", DeviceTypeScopeTypes);
 
     /// <summary>
+    /// ID of the owner that gets the generic config items without an owner tag, or with a tag that matches no owner;
+    /// undefined (null) leaves them unassigned. Applies to all managements of a generic device type.
+    /// </summary>
+    public static readonly DeviceSpecificSettingKey<int?> DefaultOwner =
+        new("defaultOwner", DeviceTypeScopeTypes);
+
+    /// <summary>
     /// Modelling object types (names of <see cref="Modelling.ModellingTypes.ModObjectType"/>) left out of the variance
     /// analysis and of provisioning for a management.
     /// </summary>
@@ -224,6 +231,7 @@ public static class DeviceSpecificSettingKeys
         ModellingConnectionIdTemplate,
         ResolveServiceGroups,
         Templates,
+        DefaultOwner,
         ProvisioningExcludedObjectTypes,
     }.Concat(FirewallWriteSettingKeys.All).Concat(SecureChangeTemplateSettingKeys.All).ToList().AsReadOnly();
 

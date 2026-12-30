@@ -1,0 +1,39 @@
+[
+  {
+    "name": "blocked_networks",
+    "partition": "Common",
+    "type": "ip",
+    "records": [
+      {
+        "name": "198.51.100.0/24",
+        "data": ""
+      },
+      {
+        "name": "203.0.113.7/32",
+        "data": ""
+      }
+    ]
+  },
+  {
+    "name": "payroll_hosts",
+    "partition": "Common",
+    "type": "string",
+    "records": [
+      {
+        "name": "payroll.example",
+        "data": ""
+      }
+    ]
+  },
+  {
+    "name": "unused_data_group",
+    "partition": "Common",
+    "type": "string",
+    "records": [
+      {
+        "name": "unused",
+        "data": ""
+      }
+    ]
+  }
+]

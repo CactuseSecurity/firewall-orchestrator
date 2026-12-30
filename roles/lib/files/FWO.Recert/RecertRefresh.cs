@@ -23,6 +23,7 @@ namespace FWO.Recert
                 watch.Start();
                 cancellationToken.ThrowIfCancellationRequested();
                 List<FwoOwner> owners = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwners);
+                WarnAboutDefaultOwner(owners);
                 List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementDetailsWithoutSecrets);
                 // last checkpoint: after clearing, the open recertifications of every owner have to be rebuilt
                 cancellationToken.ThrowIfCancellationRequested();
@@ -53,6 +54,22 @@ namespace FWO.Recert
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Nobody is notified if the rules without owner cannot be recertified, so at least the log says so.
+        /// </summary>
+        private static void WarnAboutDefaultOwner(List<FwoOwner> owners)
+        {
+            FwoOwner? defaultOwner = owners.Find(owner => owner.IsDefault);
+            if (defaultOwner == null)
+            {
+                Log.WriteWarning("Refresh Recertification", "There is no default owner, so the rules without owner get no recertification.");
+            }
+            else if (!defaultOwner.Active)
+            {
+                Log.WriteWarning("Refresh Recertification", $"The default owner {defaultOwner.Name} (id={defaultOwner.Id}) of the rules without owner is inactive.");
+            }
         }
 
         private static async Task RecalcRecertsOfOwner(FwoOwner owner, List<Management> managements, ApiConnection apiConnection)

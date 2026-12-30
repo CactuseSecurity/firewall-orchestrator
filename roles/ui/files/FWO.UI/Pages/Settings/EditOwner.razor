@@ -252,7 +252,7 @@
                         }
                     </div>
                 </div>
-                @if (!ActOwner.IsDefault)
+                @if (ActOwner.Id != FwoOwner.kSuperOwnerId)
                 {
                     <div class="col-sm-12 mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5589"))">
                         <RuleSelector SelectedRules="ActRules" @bind-RulesToAdd="RulesToAdd" @bind-RulesToDelete="RulesToDelete" Readonly="Readonly"/>

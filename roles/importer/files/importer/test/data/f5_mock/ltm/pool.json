@@ -1,0 +1,193 @@
+[
+  {
+    "name": "web_shop_pool",
+    "partition": "Common",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "10.0.0.11:80",
+          "partition": "Common",
+          "address": "10.0.0.11",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        },
+        {
+          "name": "10.0.0.12:80",
+          "partition": "Common",
+          "address": "10.0.0.12",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "user-disabled",
+          "state": "up"
+        }
+      ]
+    },
+    "monitor": "/Common/web_shop_monitor and /Common/tcp ",
+    "metadata": [
+      {
+        "name": "owner",
+        "persist": "true",
+        "value": "123"
+      }
+    ]
+  },
+  {
+    "name": "static_content_pool",
+    "partition": "Common",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "static01:8080",
+          "partition": "Common",
+          "address": "10.0.0.21",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        }
+      ]
+    },
+    "monitor": "min 1 of { /Common/http /Common/tcp }"
+  },
+  {
+    "name": "payroll_pool",
+    "partition": "Common",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "10.0.0.31:8443",
+          "partition": "Common",
+          "address": "10.0.0.31",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "user-disabled",
+          "state": "user-down"
+        }
+      ]
+    }
+  },
+  {
+    "name": "legacy_pool",
+    "partition": "Common",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "10.0.0.41:21",
+          "partition": "Common",
+          "address": "10.0.0.41",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        }
+      ]
+    }
+  },
+  {
+    "name": "partner_pool",
+    "partition": "partner",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "api.partner.example:443",
+          "partition": "partner",
+          "address": "any6",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "enabled",
+            "tmName": "api.partner.example"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        },
+        {
+          "name": "_auto_192.0.2.15:443",
+          "partition": "partner",
+          "address": "192.0.2.15",
+          "connectionLimit": 0,
+          "ephemeral": "true",
+          "fqdn": {
+            "autopopulate": "disabled",
+            "tmName": "api.partner.example"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unused_pool",
+    "partition": "Common",
+    "loadBalancingMode": "round-robin",
+    "minActiveMembers": 0,
+    "membersReference": {
+      "items": [
+        {
+          "name": "10.0.0.99:80",
+          "partition": "Common",
+          "address": "10.0.0.99",
+          "connectionLimit": 0,
+          "ephemeral": "false",
+          "fqdn": {
+            "autopopulate": "disabled"
+          },
+          "monitor": "default",
+          "priorityGroup": 0,
+          "ratio": 1,
+          "session": "monitor-enabled",
+          "state": "up"
+        }
+      ]
+    }
+  }
+]

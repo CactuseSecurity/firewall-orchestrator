@@ -4,6 +4,7 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api.Data;
 using FWO.Data;
+using FWO.Data.Generic;
 using FWO.Data.Enums;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -241,6 +242,7 @@ namespace FWO.Middleware.Server
             {
                 user.Ownerships.Clear();
                 user.RecertOwnerships.Clear();
+                user.GenericRecertResponsibleIds.Clear();
 
                 // if the user logging in is the main user for an application, add the ownerships
                 List<FwoOwner> directOwnerships = await apiConn.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwnersForUser, new { userDns = new List<string> { user.Dn } });
@@ -276,11 +278,28 @@ namespace FWO.Middleware.Server
 
                 user.Ownerships = user.Ownerships.Distinct().ToList();
                 user.RecertOwnerships = user.RecertOwnerships.Distinct().ToList();
+                user.GenericRecertResponsibleIds = await GetGenericRecertResponsibleIds(apiConn, ownerDns);
             }
             catch (Exception exeption) when (!ApiReachability.IndicatesUnreachableApi(exeption))
             {
                 Log.WriteError("Get ownerships", $"Ownerships could not be detemined for User {user.Name}.", exeption);
             }
+        }
+
+        /// <summary>
+        /// Owner responsibles of the user (or one of the user's groups) through which the user may recertify generic
+        /// items: those whose active, recertifying responsible type is assigned at least one generic device type.
+        /// The API allows a decision only through a responsible of the item's owner that allows the item's device type.
+        /// </summary>
+        private static async Task<List<int>> GetGenericRecertResponsibleIds(ApiConnection apiConn, List<string> ownerDns)
+        {
+            if (ownerDns.Count == 0)
+            {
+                return [];
+            }
+            List<GenericRecertResponsible> responsibles = await apiConn.SendQueryAsync<List<GenericRecertResponsible>>(
+                GenericQueries.getGenericRecertResponsiblesForDns, new { dns = ownerDns });
+            return [.. responsibles.Select(responsible => responsible.OwnerResponsibleId).Distinct().Order()];
         }
 
         /// <summary>

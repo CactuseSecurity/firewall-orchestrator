@@ -149,6 +149,7 @@ else
     private ImplementationModeSettingsCheckResult? implementationModeCheck;
     private List<Management> managements = [];
     private List<Credential> credentials = [];
+    private List<FwoOwner> owners = [];
     private bool exporting;
     private bool showImport;
     private bool showSnapshots;
@@ -160,10 +161,11 @@ else
         eventService.OnNavbarHeightChanged += OnNavbarHeightChanged;
         try
         {
-            service = new DeviceSpecificSettingsService(new DeviceSpecificSettingsManager(apiConnection));
+            service = new DeviceSpecificSettingsService(new DeviceSpecificSettingsManager(apiConnection), userConfig.IsModuleAvailable);
             managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementDetailsWithoutSecrets) ?? [];
             root = await service.LoadHierarchyAsync(managements);
             credentials = await LoadCredentials();
+            owners = await LoadOwners();
             await SelectNode(root);
             await RefreshAutoPlanCheck();
         }
@@ -199,6 +201,27 @@ else
         catch (Exception exception)
         {
             Log.WriteWarning("Device Specific Settings", $"Credentials not readable for the SecureChange connection: {exception.Message}");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Owners offered as default owner of generic device types, only loaded if there is such a setting to edit. Without the
+    /// right to read them the page still works; a stored owner is then shown by its ID.
+    /// </summary>
+    private async Task<List<FwoOwner>> LoadOwners()
+    {
+        if (!userConfig.IsModuleAvailable(Module.GenericRecertification) || !managements.Exists(management => DeviceTypeIds.IsGeneric(management.DeviceType.Id)))
+        {
+            return [];
+        }
+        try
+        {
+            return await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getOwnerReferences) ?? [];
+        }
+        catch (Exception exception)
+        {
+            Log.WriteWarning("Device Specific Settings", $"Owners not readable for the default owner: {exception.Message}");
             return [];
         }
     }
@@ -756,6 +779,10 @@ else
                 builder.CloseElement();
                 break;
 
+            case DeviceSpecificFieldKind.Owner:
+                builder.AddContent(0, RenderOwnerEditor(value, disabled, onChange));
+                break;
+
             case DeviceSpecificFieldKind.TemplateText:
                 builder.OpenElement(0, "textarea");
                 builder.AddAttribute(1, "class", "form-control form-control-sm");
@@ -844,6 +871,44 @@ else
             <input type="text" class="dss-endpoint-path form-control form-control-sm font-monospace" value="@path" placeholder="@defaultPath"
                    disabled="@disabled" @onchange="e => onChange(DeviceSpecificSettingsData.ChangeEndpoint(value, shippedDefault, path: ChangedText(e)))" />
         </div>;
+    }
+
+    /// <summary>
+    /// Renders the selection of an owner by name and external app ID, stored as its ID; without owner it shows "undefined".
+    /// The shared dropdown cannot be disabled, so a read-only value is shown as text.
+    /// </summary>
+    private RenderFragment RenderOwnerEditor(string value, bool disabled, Action<string> onChange)
+    {
+        List<FwoOwner> options = DeviceSpecificSettingsData.OwnerOptions(owners, value);
+        FwoOwner? selectedOwner = options.Find(owner => OwnerValue(owner) == value);
+        return @<div class="dss-owner settings-input-lg">
+            @if (disabled)
+            {
+                <input type="text" class="form-control form-control-sm" value="@OwnerLabel(selectedOwner)" disabled />
+            }
+            else
+            {
+                <Dropdown ElementType="FwoOwner" Nullable="true" Elements="options" SelectedElement="selectedOwner"
+                          SelectedElementChanged="owner => onChange(OwnerValue(owner))" ElementToString="OwnerLabel"
+                          NoneSelectedText="@(userConfig.GetText("undefined"))">
+                    <ElementTemplate Context="owner">
+                        @OwnerLabel(owner)
+                    </ElementTemplate>
+                </Dropdown>
+            }
+        </div>;
+    }
+
+    private static string OwnerValue(FwoOwner? owner) => owner?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>Name and external app ID of an owner, marked if it is inactive and thus not used by the importer.</summary>
+    private string OwnerLabel(FwoOwner? owner)
+    {
+        if (owner is null)
+        {
+            return userConfig.GetText("undefined");
+        }
+        return owner.Active ? owner.Display("") : $"{owner.Display("")} ({userConfig.GetText("inactive")})";
     }
 
     private static string ChangedText(Microsoft.AspNetCore.Components.ChangeEventArgs changeEvent) => changeEvent.Value?.ToString() ?? "";

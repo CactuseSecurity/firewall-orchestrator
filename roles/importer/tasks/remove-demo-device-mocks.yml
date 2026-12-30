@@ -1,0 +1,34 @@
+# A host which no longer gets demo data keeps no device mocks from an earlier demo installation.
+
+- name: check for device mock services of earlier demo data
+  stat:
+    path: "{{ fworch_systemd_unit_dir }}/{{ item.service_name }}.service"
+  loop: "{{ demo_device_mocks }}"
+  loop_control:
+    label: "{{ item.service_name }}"
+  register: demo_device_mock_unit_files
+  become: true
+
+- name: remove the device mock services of earlier demo data
+  when: demo_device_mocks_left | length > 0
+  become: true
+  vars:
+    demo_device_mocks_left: >-
+      {{ demo_device_mock_unit_files.results | selectattr('stat.exists') | map(attribute='item.service_name') | list }}
+  block:
+    - name: stop and disable the device mock services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: "{{ demo_device_mocks_left }}"
+
+    - name: remove the device mock unit files
+      file:
+        path: "{{ fworch_systemd_unit_dir }}/{{ item }}.service"
+        state: absent
+      loop: "{{ demo_device_mocks_left }}"
+
+    - name: reload systemd after removing the device mock units
+      ansible.builtin.systemd:
+        daemon_reload: true

@@ -7,30 +7,20 @@
 -- (once per statement, not per row)
 
 
+-- The default owner (owner.is_default, at most one, selected in Settings > Recertification) can be any owner. It is
+-- responsible for its own rules, like every owner, and in addition for the rules with objects that no owner is
+-- responsible for (owner_id is null in view_rule_with_owner). A rule can be both, it then gets one entry only.
+
 -- fundamental function to check owner <--> rule mapping using the existing view
 -- "view_rule_with_owner"
 CREATE OR REPLACE FUNCTION recert_owner_responsible_for_rule (i_owner_id INTEGER, i_rule_id BIGINT) RETURNS BOOLEAN AS $$
 DECLARE
-	i_id BIGINT;
+	b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
 BEGIN
-	-- check if this is the super owner:
-	SELECT INTO i_id id FROM owner WHERE id=i_owner_id AND is_default;
-	IF FOUND THEN -- this is the super owner
-		SELECT INTO i_id rule_id FROM view_rule_with_owner WHERE owner_id IS NULL AND rule_id=i_rule_id;
-		IF FOUND THEN
-			RAISE DEBUG '%', 'rule found for super owner ' || i_rule_id;
-			RETURN TRUE;
-		ELSE
-			RETURN FALSE;
-		END IF;
-	ELSE -- standard owner
-		SELECT INTO i_id rule_id FROM view_rule_with_owner WHERE owner_id=i_owner_id AND rule_id=i_rule_id;
-		IF FOUND THEN
-			RETURN TRUE;
-		ELSE
-			RETURN FALSE;
-		END IF;
-	END IF;
+	PERFORM rule_id FROM view_rule_with_owner
+		WHERE rule_id=i_rule_id AND (owner_id=i_owner_id OR (b_default_owner AND owner_id IS NULL))
+		LIMIT 1;
+	RETURN FOUND;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -41,7 +31,7 @@ CREATE OR REPLACE FUNCTION recert_refresh_one_owner_one_mgm
 DECLARE
 	r_rule   RECORD;
 	i_recert_entry_id BIGINT;
-	b_super_owner BOOLEAN := FALSE;
+	b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
 	installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
 	t_rule_created date;
 	t_current_next_recert_date date;
@@ -50,10 +40,7 @@ DECLARE
 	i_recert_inverval INTEGER;
 	b_never_recertified BOOLEAN := FALSE;
 	b_no_current_next_recert_date BOOLEAN := FALSE;
-	b_super_owner_exists BOOLEAN := FALSE;
 	i_current_import_id BIGINT;
-	i_super_owner_id INT;
-	i_current_owner_id_tmp INT;
 BEGIN
 	IF i_owner_id IS NULL OR i_mgm_id IS NULL THEN
 		IF i_owner_id IS NULL THEN
@@ -63,16 +50,6 @@ BEGIN
 		END IF;
 	ELSE
 		SELECT INTO i_current_import_id control_id FROM import_control WHERE mgm_id=i_mgm_id AND stop_time IS NULL;
-
-		SELECT INTO i_super_owner_id id FROM owner WHERE is_default;
-		IF FOUND THEN 
-			b_super_owner_exists := TRUE;
-		END IF;
-
-		SELECT INTO i_current_owner_id_tmp id FROM owner WHERE id=i_owner_id AND is_default;
-		IF FOUND THEN 
-			b_super_owner := TRUE;
-		END IF;
 
 		SELECT INTO i_recert_inverval recert_interval FROM owner WHERE id=i_owner_id;
 
@@ -129,16 +106,17 @@ BEGIN
 					SELECT rule_metadata_id,
 						t_next_recert_date AS next_recert_date,
 						rule_id,
-						matches AS ip_match,
+						string_agg(DISTINCT matches, '; ' ORDER BY matches DESC) AS ip_match,
 						i_owner_id AS owner_id
 					FROM view_rule_with_owner
 					LEFT JOIN rule USING (rule_id)
 					LEFT JOIN rule_metadata ON (rule.rule_uid=rule_metadata.rule_uid AND rule.mgm_id = rule_metadata.mgm_id)
 					WHERE view_rule_with_owner.rule_id=r_rule.rule_id
 						AND (
-							(b_super_owner AND view_rule_with_owner.owner_id IS NULL)
-							OR (NOT b_super_owner AND view_rule_with_owner.owner_id=i_owner_id)
-						);
+							view_rule_with_owner.owner_id=i_owner_id
+							OR (b_default_owner AND view_rule_with_owner.owner_id IS NULL)
+						)
+					GROUP BY rule_metadata_id, rule_id;
 			ELSE
 				-- delete old outdated recert entry if owner is not responsible any more 
 				DELETE FROM recertification WHERE owner_id=i_owner_id AND rule_id=r_rule.rule_id AND recert_date IS NULL;
@@ -178,30 +156,21 @@ CREATE OR REPLACE FUNCTION recert_get_one_owner_one_mgm(
 RETURNS SETOF recertification AS
 $$
 DECLARE
-    b_super_owner BOOLEAN := FALSE;
-    i_recert_entry_id INTEGER;
+    b_default_owner BOOLEAN := COALESCE((SELECT is_default FROM owner WHERE id=i_owner_id), FALSE);
     i_recert_interval INTEGER;
     installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
 BEGIN
-    SELECT INTO i_recert_entry_id id FROM owner WHERE id=i_owner_id AND is_default;
-    IF FOUND THEN 
-        b_super_owner := TRUE;
-    END IF;
-
     SELECT INTO i_recert_interval recert_interval FROM owner WHERE id=i_owner_id;
 
     -- ignore rule_id/owner_id combinations with existing decertification entries
-    -- owner_id=0 and not recertified and NOT recert_date is null
+    -- (not recertified and NOT recert_date is null)
     RETURN QUERY
     SELECT
         NULL::bigint AS id,
         M.rule_metadata_id,
         R.rule_id,
-        V.matches::VARCHAR AS ip_match,
-        CASE
-            WHEN b_super_owner THEN 0::int
-            ELSE i_owner_id
-        END AS owner_id,
+        string_agg(DISTINCT V.matches, '; ' ORDER BY V.matches DESC)::VARCHAR AS ip_match,
+        i_owner_id AS owner_id,
         NULL::VARCHAR AS user_dn,
         FALSE::BOOLEAN AS recertified,
         NULL::timestamptz AS recert_date,
@@ -225,9 +194,9 @@ BEGIN
         AND R.active
         AND (recert_date IS NULL OR (NOT recert_date IS NULL AND recertified))
         AND (
-            (b_super_owner AND V.owner_id IS NULL)
-            OR (NOT b_super_owner AND V.owner_id=i_owner_id)
+            V.owner_id=i_owner_id
+            OR (b_default_owner AND V.owner_id IS NULL)
         )
-    GROUP BY M.rule_metadata_id, R.rule_id, V.matches;
+    GROUP BY M.rule_metadata_id, R.rule_id;
 END;
 $$ LANGUAGE plpgsql STABLE;

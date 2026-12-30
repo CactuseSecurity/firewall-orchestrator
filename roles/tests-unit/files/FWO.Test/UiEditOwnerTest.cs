@@ -108,7 +108,7 @@ namespace FWO.Test
         public async Task EditOwner_EditableMode_BindsCriticalityInput()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A", Criticality = "high" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A", Criticality = "high" };
             IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: false);
 
             var criticalityInput = editOwner.FindAll("input.form-control.form-control-sm")
@@ -122,7 +122,7 @@ namespace FWO.Test
         public async Task EditOwner_ReadonlyMode_ShowsCriticalityAsText()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A", Criticality = "high" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A", Criticality = "high" };
             IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: true);
 
             Assert.That(editOwner.Markup, Does.Contain("Criticality"));
@@ -133,7 +133,7 @@ namespace FWO.Test
         public async Task EditOwner_AddOwnerResponsible_AddsDnAndClearsInput()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             List<OwnerResponsibleType> types =
             [
                 new OwnerResponsibleType { Id = GlobalConst.kOwnerResponsibleTypeMain, Name = "main", Active = true }
@@ -175,7 +175,7 @@ namespace FWO.Test
         public async Task EditOwner_SupportingResponsibleLabel_HasNoMandatoryMarker()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             List<OwnerResponsibleType> types =
             [
                 new OwnerResponsibleType { Id = GlobalConst.kOwnerResponsibleTypeMain, Name = "main", Active = true },
@@ -196,7 +196,7 @@ namespace FWO.Test
         public async Task EditOwner_AddOwnerResponsible_DoesNotDuplicateExistingDn()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, "cn=main,dc=test");
             List<OwnerResponsibleType> types =
             [
@@ -218,7 +218,7 @@ namespace FWO.Test
         public async Task EditOwner_AddOwnerResponsible_EmptyDn_DoesNothing()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             List<OwnerResponsibleType> types =
             [
                 new OwnerResponsibleType { Id = GlobalConst.kOwnerResponsibleTypeMain, Name = "main", Active = true }
@@ -239,7 +239,7 @@ namespace FWO.Test
         public async Task EditOwner_CheckValues_FailsWithoutAnyResponsibles()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: false);
 
             bool valid = (bool)GetPrivateMethod("CheckValues").Invoke(editOwner.Instance, null)!;
@@ -251,7 +251,7 @@ namespace FWO.Test
         public async Task EditOwner_CheckValues_FailsWithoutName()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "" };
             owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, "cn=main,dc=test");
             IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: false);
 
@@ -264,7 +264,7 @@ namespace FWO.Test
         public async Task EditOwner_CheckValues_FailsForDuplicateOwnerNameInAddMode()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, "cn=main,dc=test");
             List<FwoOwner> existing = [new() { Id = 42, Name = "Owner A" }];
 
@@ -279,7 +279,7 @@ namespace FWO.Test
         public async Task EditOwner_PrepareOwnerForSave_MapsSelectionsAndNormalizesRecertParams()
         {
             await using BunitContext context = new();
-            FwoOwner owner = new() { Id = 0, Name = "Owner A" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "Owner A" };
             IRenderedComponent<EditOwner> editOwner = RenderEditOwner(context, owner, readOnly: false);
 
             SetPrivateField(editOwner.Instance, "SelectedTenant", new Tenant { Id = 11, Name = "Tenant A" });
@@ -311,7 +311,7 @@ namespace FWO.Test
             EditOwnerTestApiConn apiConn = new();
             FwoOwner owner = new()
             {
-                Id = 0,
+                Id = FwoOwner.kNewOwnerId,
                 Name = "Owner A",
                 RecertActive = true,
                 RecertInterval = 30
@@ -791,7 +791,7 @@ namespace FWO.Test
             EditOwnerPopupApiConn apiConn = new();
             OwnerMappingEventMediator mediator = new();
             await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), mediator, Roles.Admin, out _);
-            FwoOwner owner = new() { Id = 0, Name = "New App", RecertActive = true };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "New App", RecertActive = true };
             owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
             List<FwoOwner> existingOwners = [];
             IRenderedComponent<EditOwner> popup = RenderPopup(context, owner, existingOwners: existingOwners);
@@ -814,12 +814,48 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>Another owner can be the default owner, the super-owner is updated then as well and never created again.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Popup_SaveSuperOwner_UpdatesItAndOffersNoRulesOrNetworks(bool isDefault)
+        {
+            EditOwnerPopupApiConn apiConn = new();
+            await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            FwoOwner superOwner = new() { Id = FwoOwner.kSuperOwnerId, Name = "super-owner", IsDefault = isDefault };
+            superOwner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, superOwner, existingOwners: [superOwner]);
+            int ownershipSelectors = popup.FindComponents<Stub<RuleSelector>>().Count + popup.FindComponents<Stub<IpSelector>>().Count;
+
+            await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ownershipSelectors, Is.Zero);
+                Assert.That(popupMessages, Is.Empty);
+                Assert.That(apiConn.Count(OwnerQueries.newOwner), Is.Zero);
+                Assert.That(apiConn.Count(OwnerQueries.updateOwner), Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Popup_DefaultOwnerWithRulesOfItsOwn_OffersRulesAndNetworks()
+        {
+            await using BunitContext context = CreatePopupContext(new EditOwnerPopupApiConn(), CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out _);
+            FwoOwner owner = CreatePopupOwner();
+            owner.IsDefault = true;
+
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, owner);
+
+            Assert.That(popup.FindComponents<Stub<RuleSelector>>(), Has.Count.EqualTo(1));
+            Assert.That(popup.FindComponents<Stub<IpSelector>>(), Has.Count.EqualTo(1));
+        }
+
         [Test]
         public async Task Popup_SaveNewOwnerWithoutReturnedId_Reports()
         {
             EditOwnerPopupApiConn apiConn = new() { ReturnNoNewOwnerIds = true };
             await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
-            FwoOwner owner = new() { Id = 0, Name = "New App" };
+            FwoOwner owner = new() { Id = FwoOwner.kNewOwnerId, Name = "New App" };
             owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, kAnnaDn);
             IRenderedComponent<EditOwner> popup = RenderPopup(context, owner);
 
@@ -875,7 +911,7 @@ namespace FWO.Test
         {
             EditOwnerPopupApiConn apiConn = new();
             await using BunitContext context = CreatePopupContext(apiConn, CreatePopupMiddleware(), new OwnerMappingEventMediator(), Roles.Admin, out EditOwnerTestUserConfig userConfig);
-            IRenderedComponent<EditOwner> popup = RenderPopup(context, new FwoOwner { Id = 0, Name = "New App" });
+            IRenderedComponent<EditOwner> popup = RenderPopup(context, new FwoOwner { Id = FwoOwner.kNewOwnerId, Name = "New App" });
 
             await popup.InvokeAsync(() => popup.Find(".custom-modal-footer button.btn-primary").Click());
 

@@ -106,6 +106,7 @@
       - fworch-create-tables-logging.sql
       - fworch-create-tables-compliance.sql
       - fworch-create-tables-labelling.sql
+      - fworch-create-tables-generic.sql
       - fworch-create-constraints.sql
       - fworch-create-foreign-keys.sql
       - fworch-create-indices.sql

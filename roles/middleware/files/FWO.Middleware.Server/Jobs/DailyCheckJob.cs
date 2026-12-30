@@ -128,7 +128,7 @@ namespace FWO.Middleware.Server.Jobs
         {
             if (globalConfig.RecCheckActive)
             {
-                RecertCheck recertCheck = new(apiConnection, globalConfig, tokenLifetimeProvider);
+                RecertCheck recertCheck = new(apiConnection, globalConfig, tokenLifetimeProvider, timeProvider);
                 int emailsSent = await recertCheck.CheckRecertifications(cancellationToken);
                 Log.WriteDebug(LogMessageTitle, $"Recert Check: Sent {emailsSent} emails.");
                 await AlertHelper.AddLogEntry(apiConnection, 0, globalConfig.GetText("daily_recert_check"), emailsSent + globalConfig.GetText("emails_sent"), GlobalConst.kDailyCheck);

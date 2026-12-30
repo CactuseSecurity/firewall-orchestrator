@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using AngleSharp.Dom;
 using Bunit;
+using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Services;
 using FWO.Ui.Pages.Settings;
@@ -24,7 +26,12 @@ internal sealed class UiSettingsDeviceSpecificTest
 {
     private const long kGlobalNodeId = 1;
 
+    private const long kProxyNodeId = 6;
+    private const string kProxyTypeName = "Skyhigh Web Gateway 12ff";
+
     private const string kFieldSearchSelector = "#dssFieldSearch";
+    private static readonly string kDefaultOwnerId = DeviceSpecificSettingKeys.DefaultOwner.DatabaseKey;
+    private static readonly string kDefaultOwnerSelector = $"#dss-field-{kDefaultOwnerId}";
 
     private static readonly string kLoggingSwitchSelector = $"#dss-override-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey}";
     private static readonly string kLoggingSelectSelector = $"#dss-field-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey} select";
@@ -310,6 +317,93 @@ internal sealed class UiSettingsDeviceSpecificTest
         {
             Assert.That(page.Find(kLoggingSwitchSelector).HasAttribute("disabled"), Is.False);
             Assert.That(page.Find(kLoggingSelectSelector).HasAttribute("disabled"), Is.False);
+        }
+    }
+
+    /// <summary>The default owner is selected by name and external app ID at a generic device type and stored as its ID.</summary>
+    [Test]
+    public async Task Admin_SelectsAndClearsTheDefaultOwnerOfAGenericDeviceType()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApiWithProxy();
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        await OpenProxyDeviceType(page);
+
+        await page.Find($"#dss-override-{kDefaultOwnerId}").ChangeAsync(new ChangeEventArgs { Value = true });
+        await SelectDefaultOwner(page, "Proxy Team (APP-7)");
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        int? storedOwner = api.ReadValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner)?.ToObject<int>();
+        string? shownOwner = page.Find($"{kDefaultOwnerSelector} input[type=text]").GetAttribute("value");
+
+        await SelectDefaultOwner(page, "Proxy Team (APP-7)"); // selecting the selected owner again clears it
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(storedOwner, Is.EqualTo(7));
+            Assert.That(shownOwner, Is.EqualTo("Proxy Team (APP-7)"));
+            Assert.That(api.ReadValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner), Is.Null);
+        }
+    }
+
+    /// <summary>A read-only page shows the owner as disabled text; an inactive one is marked, as the importer does not use it.</summary>
+    [TestCase(7, "Proxy Team (APP-7)", false)]
+    [TestCase(9, "Old Team", true)]
+    [TestCase(null, null, false)]
+    public async Task Auditor_SeesTheDefaultOwnerAsText(int? storedOwner, string? expectedName, bool isInactive)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApiWithProxy();
+        if (storedOwner is not null)
+        {
+            api.SetValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner, storedOwner);
+        }
+        await using BunitContext context = CreateContext(Roles.Auditor, api);
+        UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+
+        await OpenProxyDeviceType(page);
+
+        IElement ownerText = page.Find($"{kDefaultOwnerSelector} input[type=text]");
+        string expectedText = (expectedName ?? userConfig.GetText("undefined")) + (isInactive ? $" ({userConfig.GetText("inactive")})" : "");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ownerText.GetAttribute("value"), Is.EqualTo(expectedText));
+            Assert.That(ownerText.HasAttribute("disabled"), Is.True);
+        }
+    }
+
+    /// <summary>Without the right to read the owners the page still works and shows the stored ID.</summary>
+    [Test]
+    public async Task DefaultOwner_IsShownByIdIfTheOwnersAreNotReadable()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApiWithProxy();
+        api.SetValue(kProxyNodeId, DeviceSpecificSettingKeys.DefaultOwner, (int?)7);
+        api.FailingQuery = OwnerQueries.getOwnerReferences;
+        await using BunitContext context = CreateContext(Roles.Auditor, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+
+        await OpenProxyDeviceType(page);
+
+        Assert.That(page.Find($"{kDefaultOwnerSelector} input[type=text]").GetAttribute("value"), Is.EqualTo("7"));
+    }
+
+    /// <summary>Owners are only read if there is a generic device type whose default owner can be set.</summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public async Task Owners_AreOnlyLoadedWhileTheModuleIsAvailable(bool isModuleAvailable, int expectedQueries)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApiWithProxy();
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        context.Services.GetRequiredService<UserConfig>().AvailableModules =
+            System.Text.Json.JsonSerializer.Serialize(new List<Module> { isModuleAvailable ? Module.GenericRecertification : Module.Report });
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+
+        await TreeButton(page, kProxyTypeName).ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(api.Calls.Count(call => call.Query == OwnerQueries.getOwnerReferences), Is.EqualTo(expectedQueries));
+            Assert.That(page.FindAll(kDefaultOwnerSelector), Has.Count.EqualTo(expectedQueries));
         }
     }
 
@@ -688,6 +782,37 @@ internal sealed class UiSettingsDeviceSpecificTest
         api.AddNode(kGlobalNodeId, DeviceSpecificScopeType.Global, "global", displayName: "Global");
         api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.RuleLoggingOverride, ProvisioningLoggingMode.LogTrack);
         return api;
+    }
+
+    /// <summary>The sample installation with an additional proxy, whose device type level is stored, and three owners.</summary>
+    private static InMemoryDeviceSpecificSettingsApiConnection CreateApiWithProxy()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        api.Managements.Add(new Management
+        {
+            Id = 300,
+            Name = "proxy",
+            DeviceType = new DeviceType { Id = 1001, Name = "Skyhigh Web Gateway", Version = "12ff", Manufacturer = "Skyhigh" }
+        });
+        api.AddNode(kProxyNodeId, DeviceSpecificScopeType.DeviceType, "1001", kGlobalNodeId, kProxyTypeName);
+        api.Owners.Add(new FwoOwner { Id = 7, Name = "Proxy Team", ExtAppId = "APP-7" });
+        api.Owners.Add(new FwoOwner { Id = 8, Name = "Web Team" });
+        api.Owners.Add(new FwoOwner { Id = 9, Name = "Old Team", Active = false });
+        return api;
+    }
+
+    private static async Task OpenProxyDeviceType(IRenderedComponent<CascadingAuthenticationState> page)
+    {
+        await TreeButton(page, kProxyTypeName).ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        page.WaitForAssertion(() => page.Find(kDefaultOwnerSelector));
+    }
+
+    /// <summary>Opens the owner dropdown and clicks the entry with the given text.</summary>
+    private static async Task SelectDefaultOwner(IRenderedComponent<CascadingAuthenticationState> page, string ownerText)
+    {
+        await page.Find($"{kDefaultOwnerSelector} input[type=text]").FocusAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+        IElement entry = page.FindAll($"{kDefaultOwnerSelector} .dropdown-item").Single(button => button.TextContent.Trim() == ownerText);
+        await entry.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
     }
 
     private static BunitContext CreateContext(string role, InMemoryDeviceSpecificSettingsApiConnection? api = null)

@@ -47,7 +47,7 @@ public sealed class GetOwnerResponse
     public List<OwnerResponsibleResponse>? OwnerResponsibles { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the owner is the default owner.
+    /// Gets or sets a value indicating whether the owner is the default owner, which takes over the firewall rules without owner.
     /// </summary>
     [JsonPropertyName("isDefault")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

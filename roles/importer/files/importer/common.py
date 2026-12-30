@@ -10,6 +10,7 @@ from fw_modules.azure2022ff.fwcommon import Azure2022ffCommon
 from fw_modules.checkpointR8x.fwcommon import CheckpointR8xCommon
 from fw_modules.ciscoasa9.fwcommon import CiscoAsa9Common
 from fw_modules.ciscofirepowerdomain7ff.fwcommon import CiscoFirepowerDomain7ffCommon
+from fw_modules.f5bigip15ff.fwcommon import F5BigIp15ffCommon
 from fw_modules.fortiadom5ff.fwcommon import FortiAdom5ffCommon
 from fw_modules.fortiosmanagementREST.fwcommon import FortiosManagementRESTCommon
 from fw_modules.generic.fwcommon import GenericFirewallCommon
@@ -17,9 +18,11 @@ from fw_modules.guardicoremanagementREST.fwcommon import GuardicoreManagementRES
 from fw_modules.nsx4ff.fwcommon import Nsx4ffCommon
 from fw_modules.opnsense25ff.fwcommon import OPNsense25common
 from fw_modules.paloaltomanagement2023ff.fwcommon import PaloAltoManagement2023ffCommon
-from fwo_const import IMPORTER_BASE_DIR
+from fw_modules.skyhighwebgateway12ff.fwcommon import SkyhighWebGateway12ffCommon
+from fwo_const import IMPORTER_BASE_DIR, MAX_FIREWALL_DEV_TYP_ID
 from fwo_log import FWOLogger
 from model_controllers.fwconfig_import_rollback import FwConfigImportRollback
+from model_controllers.generic_config_import import import_generic_config
 from model_controllers.management_controller import ManagementController
 
 if IMPORTER_BASE_DIR not in sys.path:
@@ -49,11 +52,11 @@ from services.enums import Services
 from services.service_provider import ServiceProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from fwo_api_call import FwoApiCall
     from model_controllers.import_state_controller import ImportStateController
-    from models.fw_common import FwCommon
+    from models.fw_common import FwCommon, GenericConfigCommon
     from models.gateway import Gateway
     from models.import_state import ImportState
 
@@ -140,6 +143,40 @@ def import_management(
             FWOLogger.error(f"Error during import completion: {e!s}")
 
 
+def should_skip_import(
+    import_state: ImportStateController, mgm_id: int, file: str | None, clear_management_data: bool
+) -> bool:
+    """
+    Return whether the management is not to be imported now, and log why.
+
+    A management is skipped if its import is disabled, if another importer host is responsible for it, or if no
+    importer module exists for its device type. In the second case the import state is marked accordingly.
+    """
+    if import_state.state.mgm_details.import_disabled and not import_state.state.force_import:
+        FWOLogger.info(f"import_management - import disabled for mgm  {mgm_id!s} - skipping")
+        return True
+
+    if (
+        not is_responsible_importer(import_state.state.mgm_details.importer_hostname)
+        and not import_state.state.force_import
+    ):
+        FWOLogger.info(
+            f"import_management - this host ({gethostname()}) is not responsible for importing management {mgm_id!s}"
+        )
+        import_state.state.responsible_for_importing = False
+        return True
+
+    if not clear_management_data and not is_importable(import_state, file):
+        mgm_details = import_state.state.mgm_details
+        FWOLogger.info(
+            f"import_management - no importer module for device type '{mgm_details.device_type_name} "
+            f"{mgm_details.device_type_version}' of mgm {mgm_id!s} - skipping"
+        )
+        return True
+
+    return False
+
+
 def _import_management(
     mgm_id: int,
     file: str | None,
@@ -155,26 +192,7 @@ def _import_management(
     config_importer = FwConfigImport()
     FWOLogger.debug(f"import_management - limit: {limit}", 9)
 
-    if import_state.state.mgm_details.import_disabled and not import_state.state.force_import:
-        FWOLogger.info(f"import_management - import disabled for mgm  {mgm_id!s} - skipping")
-        return
-
-    if (
-        not is_responsible_importer(import_state.state.mgm_details.importer_hostname)
-        and not import_state.state.force_import
-    ):
-        FWOLogger.info(
-            f"import_management - this host ({gethostname()}) is not responsible for importing management {mgm_id!s}"
-        )
-        import_state.state.responsible_for_importing = False
-        return
-
-    if not clear_management_data and not is_importable(import_state, file):
-        mgm_details = import_state.state.mgm_details
-        FWOLogger.info(
-            f"import_management - no importer module for device type '{mgm_details.device_type_name} "
-            f"{mgm_details.device_type_version}' of mgm {mgm_id!s} - skipping"
-        )
+    if should_skip_import(import_state, mgm_id, file, clear_management_data):
         return
 
     Path(IMPORT_TMP_PATH).mkdir(parents=True, exist_ok=True)  # make sure tmp path exists
@@ -187,6 +205,12 @@ def _import_management(
     FWOLogger.info(
         f"starting import of management {import_state.state.mgm_details.name} ({mgm_id!s}), import_id={import_state.state.import_id!s}"
     )
+
+    generic_module = get_generic_module(import_state.state)
+    if generic_module is not None:
+        # generic (non-firewall) devices deliver config items instead of a normalized firewall config
+        import_generic_config(import_state, generic_module, clear_management_data)
+        return
 
     if clear_management_data:
         config_normalized = config_importer.clear_management()
@@ -215,6 +239,7 @@ CONFIG_FILE_ONLY_MODULES: frozenset[str] = frozenset({"genericfirewallmanagement
 PALO_ALTO_PACKAGE_NAME = "paloaltomanagement2023ff"
 NSX_PACKAGE_NAME = "nsx4ff"
 CISCO_FIREPOWER_PACKAGE_NAME = "ciscofirepowerdomain7ff"
+F5_BIG_IP_PACKAGE_NAME = "f5bigip15ff"
 # device types (name, version) served by one package: the managers and sub-managers of a vendor
 SHARED_PACKAGE_DEVICE_TYPES: dict[tuple[str, str], str] = {
     ("Palo Alto Firewall", "2023ff"): PALO_ALTO_PACKAGE_NAME,
@@ -223,6 +248,7 @@ SHARED_PACKAGE_DEVICE_TYPES: dict[tuple[str, str], str] = {
     ("NSX", "REST"): NSX_PACKAGE_NAME,
     ("Cisco Firepower Management Center", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
     ("Cisco Firepower Domain", "7ff"): CISCO_FIREPOWER_PACKAGE_NAME,
+    ("F5 BIG-IP", "15ff"): F5_BIG_IP_PACKAGE_NAME,
 }
 
 
@@ -345,17 +371,54 @@ def get_importer_module_factories() -> dict[str, Callable[[], FwCommon]]:
     }
 
 
+def get_generic_importer_module_factories() -> dict[str, Callable[[], GenericConfigCommon]]:
+    """Return the importer modules of generic (non-firewall) device types by package name."""
+    return {
+        F5_BIG_IP_PACKAGE_NAME: F5BigIp15ffCommon,
+        "skyhighwebgateway12ff": SkyhighWebGateway12ffCommon,
+    }
+
+
+def is_generic_device_type(import_state: ImportState) -> bool:
+    """Return whether the management has a generic (non-firewall) device type, i.e. a device type id above 1000."""
+    return import_state.mgm_details.device_type_id > MAX_FIREWALL_DEV_TYP_ID
+
+
+def get_module_factories(import_state: ImportState) -> Mapping[str, Callable[[], FwCommon]]:
+    """Return the importer modules matching the device type id range (firewall or generic) of the management."""
+    if is_generic_device_type(import_state):
+        return get_generic_importer_module_factories()
+    return get_importer_module_factories()
+
+
 def has_importer_module(import_state: ImportState) -> bool:
     """Return whether a product-specific importer module exists for the device type of the management."""
-    return get_module_package_name(import_state) in get_importer_module_factories()
+    return get_module_package_name(import_state) in get_module_factories(import_state)
 
 
 def get_module(import_state: ImportState) -> FwCommon:
-    # pick product-specific importer:
+    """Return the product-specific importer module, looked up among the modules of the device type id range."""
     pkg_name = get_module_package_name(import_state)
-    module_factory = get_importer_module_factories().get(pkg_name)
+    module_factory = get_module_factories(import_state).get(pkg_name)
     if module_factory is None:
-        raise FwoImporterError(f"import_management - no fwcommon module found for package name {pkg_name}")
+        device_kind = "generic" if is_generic_device_type(import_state) else "firewall"
+        raise FwoImporterError(
+            f"import_management - no {device_kind} importer module found for package name {pkg_name}"
+        )
+    return module_factory()
+
+
+def get_generic_module(import_state: ImportState) -> GenericConfigCommon | None:
+    """Return the importer module of a generic (non-firewall) device type, or None for firewall device types."""
+    if not is_generic_device_type(import_state):
+        return None
+    pkg_name = get_module_package_name(import_state)
+    module_factory = get_generic_importer_module_factories().get(pkg_name)
+    if module_factory is None:
+        raise FwoImporterError(
+            f"import_management - no generic importer module found for package name {pkg_name} "
+            f"(device type id {import_state.mgm_details.device_type_id})"
+        )
     return module_factory()
 
 

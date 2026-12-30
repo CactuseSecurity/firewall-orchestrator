@@ -1,0 +1,14 @@
+[
+  {
+    "name": "intranet_ports",
+    "partition": "Common",
+    "ports": [
+      {
+        "name": "80"
+      },
+      {
+        "name": "443"
+      }
+    ]
+  }
+]

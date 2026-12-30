@@ -1,0 +1,9 @@
+[
+  {
+    "name": "fastL4",
+    "partition": "Common",
+    "defaultsFrom": "none",
+    "idleTimeout": "300",
+    "looseClose": "disabled"
+  }
+]

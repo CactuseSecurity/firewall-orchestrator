@@ -1,6 +1,10 @@
 ﻿query getManagementsWithRulebases
 {
-  management(order_by: {mgm_name:asc}){
+  management(
+    # firewall managements only: generic (non-firewall) device types have ids above 1000
+    where: { dev_typ_id: { _lte: 1000 } }
+    order_by: {mgm_name:asc}
+  ){
     id: mgm_id
     name: mgm_name
     uid: mgm_uid

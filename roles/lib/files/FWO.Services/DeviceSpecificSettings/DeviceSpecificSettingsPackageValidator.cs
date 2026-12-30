@@ -277,9 +277,7 @@ public static class DeviceSpecificSettingsPackageValidator
     {
         try
         {
-            JToken? json = key == DeviceSpecificSettingKeys.ScCredential
-                ? ResolveCredential(element, path, context, errors)
-                : DeviceSpecificSettingsPackageJson.ToJToken(element);
+            JToken? json = ResolveValue(key, element, path, context, errors);
             if (json is null)
             {
                 return null;
@@ -306,6 +304,46 @@ public static class DeviceSpecificSettingsPackageValidator
     /// </summary>
     private static bool IsNumberOutOfRange(Exception exception) =>
         exception is InvalidCastException or OverflowException or Newtonsoft.Json.JsonReaderException;
+
+    /// <summary>The value as stored, with the name of a referenced object mapped to its ID in this installation.</summary>
+    private static JToken? ResolveValue(DeviceSpecificSettingKey key, JsonElement element, string path,
+        DeviceSpecificSettingsTransferContext context, List<DeviceSpecificSettingsImportIssue> errors)
+    {
+        if (key == DeviceSpecificSettingKeys.ScCredential)
+        {
+            return ResolveCredential(element, path, context, errors);
+        }
+        if (key == DeviceSpecificSettingKeys.DefaultOwner)
+        {
+            return ResolveOwner(element, path, context, errors);
+        }
+        return DeviceSpecificSettingsPackageJson.ToJToken(element);
+    }
+
+    /// <summary>
+    /// Maps an external app ID or owner name to the ID of the only owner it fits. If it is the app ID of one owner and the
+    /// name of another, the package does not tell which one is meant, so it is refused instead of guessing.
+    /// </summary>
+    private static JValue? ResolveOwner(JsonElement element, string path, DeviceSpecificSettingsTransferContext context,
+        List<DeviceSpecificSettingsImportIssue> errors)
+    {
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            errors.Add(new(path, "The owner must be given by its external app ID or its name as a JSON string."));
+            return null;
+        }
+
+        string appIdOrName = element.GetString()!;
+        List<FwoOwner> owners = context.FindOwners(appIdOrName);
+        if (owners.Count == 1)
+        {
+            return new JValue(owners[0].Id);
+        }
+        errors.Add(new(path, owners.Count > 1
+            ? $"Owner '{appIdOrName}' is ambiguous: it fits {owners.Count} owners."
+            : $"Owner '{appIdOrName}' does not exist."));
+        return null;
+    }
 
     /// <summary>Maps a credential name to the ID of the single password credential of that name.</summary>
     private static JValue? ResolveCredential(JsonElement element, string path, DeviceSpecificSettingsTransferContext context,
@@ -341,13 +379,12 @@ public static class DeviceSpecificSettingsPackageValidator
         return null;
     }
 
-    /// <summary>A value as shown in previews: JSON text, with a referenced credential shown by its name.</summary>
+    /// <summary>A value as shown in previews: JSON text, with a referenced credential or owner shown by its name.</summary>
     public static string DisplayValue(DeviceSpecificSettingKey key, JToken value, DeviceSpecificSettingsTransferContext context)
     {
-        if (key == DeviceSpecificSettingKeys.ScCredential && value.Type == JTokenType.Integer
-            && context.FindCredential(value.Value<int>()) is Credential credential)
+        if (DeviceSpecificSettingsTransferContext.IsReference(key) && context.FindReferenceName(key, value) is string referenceName)
         {
-            return new JValue(credential.Name).ToString(Newtonsoft.Json.Formatting.None);
+            return new JValue(referenceName).ToString(Newtonsoft.Json.Formatting.None);
         }
         return value.ToString(Newtonsoft.Json.Formatting.None);
     }

@@ -75,7 +75,8 @@ public sealed class DeviceSpecificSettingsPackageNode
 
     /// <summary>
     /// Overrides of the level by setting key, with the values as stored in the database, except for settings that
-    /// reference other objects, which hold the object's name (e.g. <c>scCredential</c> the credential name).
+    /// reference other objects, which hold the object's name (<c>scCredential</c> the credential name, <c>defaultOwner</c>
+    /// the external app ID of the owner, or its name if it has none).
     /// </summary>
     [JsonPropertyName("values")]
     public Dictionary<string, JsonElement> Values { get; set; } = [];

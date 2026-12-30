@@ -22,7 +22,7 @@ namespace FWO.Test
         private const string kAuditorRole = "auditor";
         private const string kImporterRole = "importer";
         private const string kImporterSettingsFilter =
-            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"managementTimeZone\",\"sshLegacyKeyExchange\"]}}";
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"defaultOwner\",\"importerHostName\",\"managementTimeZone\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
         private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]},\"node\":" + kVisibleNodesFilter + "}";
@@ -121,7 +121,8 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// The importer only needs the importer host and the SSH key exchange setting and must not read any other device specific setting.
+        /// The importer only needs the settings that control the import itself, e.g. its host, the SSH key exchange and the
+        /// default owner of generic config items, and must not read any other device specific setting.
         /// </summary>
         [Test]
         public void Importer_OnlyReadsTheImporterSettings()

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "intranet_VS_TMC_OBJ",
+    "partition": "Common",
+    "destinationAddressInline": "0.0.0.0",
+    "destinationAddressList": "/Common/intranet_addresses",
+    "destinationPortInline": "0",
+    "destinationPortList": "/Common/intranet_ports",
+    "protocol": "tcp",
+    "sourceAddressInline": "0.0.0.0/0"
+  }
+]

@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
@@ -116,7 +117,9 @@ namespace FWO.Ui.Pages.Settings
     /// Connects the device specific settings UI to <see cref="DeviceSpecificSettingsManager"/>: loads the persisted
     /// hierarchy, resolves the values of a level for editing and saves one form as one patch.
     /// </summary>
-    public sealed class DeviceSpecificSettingsService(DeviceSpecificSettingsManager manager)
+    /// <param name="manager">Reads and writes the settings.</param>
+    /// <param name="isModuleAvailable">Tells whether a module is switched on, as some settings belong to a module; null offers all settings.</param>
+    public sealed class DeviceSpecificSettingsService(DeviceSpecificSettingsManager manager, Func<Module, bool>? isModuleAvailable = null)
     {
         private const string kAuditTitle = "Device Specific Settings";
 
@@ -144,7 +147,7 @@ namespace FWO.Ui.Pages.Settings
 
             List<DeviceSpecificFieldState> fields = [];
             IEnumerable<DeviceSpecificFieldDefinition> visibleFields = DeviceSpecificSettingsData.Fields.Where(field =>
-                field.AppliesTo(node) || level.DirectOverrides.Contains(field.Key));
+                IsModuleAvailable(field) && (field.AppliesTo(node) || level.DirectOverrides.Contains(field.Key)));
             foreach (DeviceSpecificFieldDefinition field in visibleFields)
             {
                 bool wasLocal = level.DirectOverrides.Contains(field.Key);
@@ -155,6 +158,10 @@ namespace FWO.Ui.Pages.Settings
             }
             return new DeviceSpecificLevelForm(node, fields);
         }
+
+        /// <summary>Whether the module the setting belongs to is available, which is always true for settings of no module.</summary>
+        private bool IsModuleAvailable(DeviceSpecificFieldDefinition field) =>
+            field.RequiredModule is not Module module || isModuleAvailable is null || isModuleAvailable(module);
 
         /// <summary>
         /// Saves the form as one patch. Before the level is written, every level above it is persisted and every

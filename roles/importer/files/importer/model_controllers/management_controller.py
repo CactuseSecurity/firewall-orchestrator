@@ -20,11 +20,13 @@ from models.management import Management
 IMPORTER_SETTING_LEVELS: list[str] = ["management", "device_type", "global"]
 IMPORTER_HOST_NAME_SETTING_KEY: str = "importerHostName"
 SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY: str = "sshLegacyKeyExchange"
+DEFAULT_OWNER_SETTING_KEY: str = "defaultOwner"
 
 
 @dataclass
 class DeviceInfo:
     name: str = ""
+    type_id: int = 0
     type_name: str = ""
     type_version: str = ""
 
@@ -76,6 +78,7 @@ class ManagementController(Management):
             devices=devices,
             import_disabled=import_disabled,
             name=device_info.name,
+            device_type_id=device_info.type_id,
             device_type_name=device_info.type_name,
             device_type_version=device_info.type_version,
             hostname=connection_info.hostname,
@@ -98,6 +101,7 @@ class ManagementController(Management):
     def from_json(cls, json_dict: dict[str, Any]) -> ManagementController:
         device_info = DeviceInfo(
             name=json_dict["name"],
+            type_id=json_dict["deviceType"]["id"],
             type_name=json_dict["deviceType"]["name"],
             type_version=json_dict["deviceType"]["version"],
         )
@@ -138,6 +142,7 @@ class ManagementController(Management):
             ssh_legacy_key_exchange=json_dict.get("sshLegacyKeyExchange", False) is True,
         )
         management.management_time_zone = json_dict.get("managementTimeZone") or "UTC"
+        management.default_owner_id = json_dict.get("defaultOwnerId")
         management.cloud_tenant_id = json_dict.get("cloudTenantId")
         management.cloud_subscription_id = json_dict.get("cloudSubscriptionId")
         return management
@@ -229,6 +234,7 @@ class ManagementController(Management):
         management["importerHostname"] = host_name.strip() if isinstance(host_name, str) else ""
         management["managementTimeZone"] = settings.get("managementTimeZone", "UTC")
         management["sshLegacyKeyExchange"] = settings.get(SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY) is True
+        management["defaultOwnerId"] = settings.get(DEFAULT_OWNER_SETTING_KEY)
         return management
 
     @staticmethod

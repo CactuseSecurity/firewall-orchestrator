@@ -1,0 +1,10 @@
+[
+  {
+    "name": "partner_snatpool",
+    "partition": "partner",
+    "members": [
+      "/partner/192.0.2.20",
+      "/partner/192.0.2.21"
+    ]
+  }
+]

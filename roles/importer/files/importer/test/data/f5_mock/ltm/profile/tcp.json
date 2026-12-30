@@ -1,0 +1,10 @@
+[
+  {
+    "name": "tcp",
+    "partition": "Common",
+    "defaultsFrom": "none",
+    "idleTimeout": "300",
+    "md5Signature": "disabled",
+    "nagle": "disabled"
+  }
+]

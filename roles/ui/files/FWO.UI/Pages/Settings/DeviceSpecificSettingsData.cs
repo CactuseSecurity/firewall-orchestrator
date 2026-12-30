@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.ExternalSystems.FirewallWrite;
@@ -18,6 +19,7 @@ namespace FWO.Ui.Pages.Settings
         StringList,
         CheckPointLayerGuardZoneNameReplacements,
         Credential,
+        Owner,
         FirewallEndpoint,
         FirewallTemplate,
         SecureChangeTemplate,
@@ -90,6 +92,12 @@ namespace FWO.Ui.Pages.Settings
         /// <summary>Not shown at or below device types that write groups as labels (Guardicore), whose value is fixed.</summary>
         public bool NotForLabelWriters { get; init; } = false;
 
+        /// <summary>Only shown for generic (non-firewall) device types.</summary>
+        public bool GenericDevicesOnly { get; init; } = false;
+
+        /// <summary>Module the setting belongs to; the field is not offered while the module is switched off. Null for all other fields.</summary>
+        public Module? RequiredModule { get; init; }
+
         /// <summary>Formats the field's value of a resolved settings object for the editor.</summary>
         public required Func<GlobalDeviceSpecificSettings, string> Read { get; init; }
 
@@ -114,6 +122,7 @@ namespace FWO.Ui.Pages.Settings
         public bool AppliesTo(DeviceSpecificNode node) => AppliesToLevel(node.Level)
             && (!FortinetOnly || node.IsFortinet || node.Level == DeviceSpecificScopeType.Global)
             && (!NotForLabelWriters || !node.WritesLabels)
+            && (!GenericDevicesOnly || node.IsGenericDevice)
             && (!FirewallWriteOnly || node.Level == DeviceSpecificScopeType.Global || node.SupportsFirewallWrite);
 
         /// <summary>The default shipped for the node's device type, or null if there is none.</summary>
@@ -147,6 +156,9 @@ namespace FWO.Ui.Pages.Settings
 
         /// <summary>True for nodes at or below a device type the firewall write library can write to.</summary>
         public bool SupportsFirewallWrite => DeviceTypeId is int deviceTypeId && FirewallVendors.FromDeviceTypeId(deviceTypeId) != FirewallVendor.Unsupported;
+
+        /// <summary>True for nodes at or below a generic (non-firewall) device type.</summary>
+        public bool IsGenericDevice => DeviceTypeId is int deviceTypeId && DeviceTypeIds.IsGeneric(deviceTypeId);
 
         /// <summary>True for nodes at or below a device type that writes groups as labels (Guardicore).</summary>
         public bool WritesLabels => DeviceTypeId is int deviceTypeId && FirewallVendors.WritesLabels(deviceTypeId);
@@ -239,6 +251,7 @@ namespace FWO.Ui.Pages.Settings
             { "dss_implementation_mode_for_new_rules", "H5200c" },
             { "dss_auto_complete_planning", "H5200d" },
             { "dss_ignore_in_workflows", "H5200g" },
+            { "dss_default_owner", "H5200i" },
             { "dss_fw_write_check_certificates", "H5199n" },
             { "dss_fw_write_install_policy", "H5199o" },
             { "dss_fw_write_delete_objects", "H5199t" },
@@ -425,6 +438,7 @@ namespace FWO.Ui.Pages.Settings
                 DeviceSpecificScopeType.Management, notForLabelWriters: true),
             TextField(DeviceSpecificSettingKeys.Templates, "dss_templates", s => s.Templates, DeviceSpecificFieldKind.TemplateText,
                 minLevel: DeviceSpecificScopeType.DeviceType, maxLevel: DeviceSpecificScopeType.DeviceType),
+            DefaultOwnerField(),
             .. RequestFields(),
             .. FirewallWriteFields(),
             .. SecureChangeConnectionFields(),
@@ -451,6 +465,23 @@ namespace FWO.Ui.Pages.Settings
             }
             return textKey.ToString();
         }
+
+        /// <summary>
+        /// Owner of the generic config items whose owner cannot be determined, one per generic device type.
+        /// </summary>
+        private static DeviceSpecificFieldDefinition DefaultOwnerField() => new()
+        {
+            Key = DeviceSpecificSettingKeys.DefaultOwner,
+            LabelTextKey = "dss_default_owner",
+            HelpTextKey = HelpKey("dss_default_owner"),
+            Kind = DeviceSpecificFieldKind.Owner,
+            MinLevel = DeviceSpecificScopeType.DeviceType,
+            MaxLevel = DeviceSpecificScopeType.DeviceType,
+            GenericDevicesOnly = true,
+            RequiredModule = Module.GenericRecertification,
+            Read = s => s.DefaultOwner is int ownerId ? ObjectKey(ownerId) : "",
+            SetOverride = (changes, value) => SetIdOverride(DeviceSpecificSettingKeys.DefaultOwner, changes, value)
+        };
 
         /// <summary>
         /// Fields of the external requests of a management: response timeout and retries, for Tufin SecureChange and
@@ -513,7 +544,7 @@ namespace FWO.Ui.Pages.Settings
                 Section = DeviceSpecificFieldSection.SecureChange,
                 MaxLevel = DeviceSpecificScopeType.Management,
                 Read = s => s.ScCredential?.ToString(CultureInfo.InvariantCulture) ?? "",
-                SetOverride = SetScCredentialOverride
+                SetOverride = (changes, value) => SetIdOverride(DeviceSpecificSettingKeys.ScCredential, changes, value)
             },
             BoolField(DeviceSpecificSettingKeys.ScLookupRequesterId, "dss_sc_lookup_requester_id", s => s.ScLookupRequesterId,
                 DeviceSpecificScopeType.Management, DeviceSpecificFieldSection.SecureChange)
@@ -882,16 +913,30 @@ namespace FWO.Ui.Pages.Settings
         }
 
         /// <summary>An empty selection means undefined, which is never stored, so the level inherits instead.</summary>
-        private static void SetScCredentialOverride(DeviceSpecificSettingsChangeSet changes, string value)
+        private static void SetIdOverride(DeviceSpecificSettingKey<int?> key, DeviceSpecificSettingsChangeSet changes, string value)
         {
             if (value.Length == 0)
             {
-                changes.Remove(DeviceSpecificSettingKeys.ScCredential);
+                changes.Remove(key);
             }
             else
             {
-                changes.Set(DeviceSpecificSettingKeys.ScCredential, (int?)int.Parse(value, CultureInfo.InvariantCulture));
+                changes.Set(key, (int?)int.Parse(value, CultureInfo.InvariantCulture));
             }
+        }
+
+        /// <summary>
+        /// Selectable default owners: the active ones, without the super owner (ID 0). The stored owner stays in the list if
+        /// it was deactivated or cannot be read, so the editor still shows it.
+        /// </summary>
+        public static List<FwoOwner> OwnerOptions(IEnumerable<FwoOwner> owners, string currentValue)
+        {
+            List<FwoOwner> options = [.. owners.Where(owner => owner.Id > 0 && (owner.Active || ObjectKey(owner.Id) == currentValue))];
+            if (currentValue.Length > 0 && !options.Exists(owner => ObjectKey(owner.Id) == currentValue))
+            {
+                options.Add(new FwoOwner { Id = int.Parse(currentValue, CultureInfo.InvariantCulture), Name = currentValue });
+            }
+            return options;
         }
 
         /// <summary>

@@ -1,0 +1,124 @@
+---
+# Import of an F5 BIG-IP (generic, non-firewall config items, #5808) from the iControl REST mock of the demo data:
+# - every virtual server, self IP address, route, SNAT and NAT of the mock becomes one config item,
+# - the owner comes from the owner tag of the object, objects without a matching tag get the default owner of the
+#   device type,
+# - secrets of the device are not stored,
+# - a second import stores nothing new, although health check states and other volatile values have changed.
+# The test uses a management of its own, which is removed again in any case together with its items.
+
+- name: "f5 import: names of the fixtures"
+  set_fact:
+    f5_fixture: "f5_import{{ test_postfix }}"
+    # number of objects in roles/importer/files/importer/test/data/f5_mock which become config items
+    f5_expected_items: 15
+
+- name: "f5 import: run the checks and remove the fixtures in any case"
+  become: true
+  block:
+    - name: "f5 import: create the management"
+      postgresql_query:
+        db: "{{ fworch_db_name }}"
+        query: >
+          WITH new_credential AS (
+            INSERT INTO credential (credential_name, username, secret, is_key_pair)
+              VALUES ('{{ f5_fixture }}', '{{ demo_f5_mock_user }}', '{{ demo_f5_mock_password }}', false) RETURNING id)
+          INSERT INTO management (dev_typ_id, mgm_name, import_credential_id, ssh_hostname, ssh_port, do_not_import)
+            SELECT 1002, '{{ f5_fixture }}', id, '127.0.0.1', {{ demo_f5_mock_port }}, true FROM new_credential
+          RETURNING mgm_id;
+      become_user: postgres
+      register: f5_management
+
+    - name: "f5 import: import the management twice"
+      ansible.builtin.command:
+        argv:
+          - "{{ importer_venv_dir }}/bin/python3"
+          - ./import_mgm.py
+          - -f
+          - -s
+          - "-m{{ f5_management.query_result.0.mgm_id }}"
+        chdir: "{{ fworch_home }}/importer"
+      become_user: "{{ fworch_user }}"
+      environment: "{{ proxy_env }}"
+      loop: [first, second]
+      register: f5_imports
+      changed_when: true
+      failed_when: false
+
+    - name: "f5 import: read the result"
+      postgresql_query:
+        db: "{{ fworch_db_name }}"
+        query: >
+          SELECT json_build_object(
+            'imports', (SELECT json_agg(json_build_object('ok', successful_import, 'errors', import_errors) ORDER BY control_id)
+                        FROM import_control WHERE mgm_id = management.mgm_id),
+            'versions', (SELECT count(*) FROM generic.config_item WHERE mgm_id = management.mgm_id),
+            'removed', (SELECT count(*) FROM generic.config_item WHERE mgm_id = management.mgm_id AND removed IS NOT NULL),
+            'encrypted', (SELECT count(*) FROM generic.config_item
+                          WHERE mgm_id = management.mgm_id AND config_line::text LIKE '%$M$%'),
+            'tagged', (SELECT count(*) FROM generic.config_item JOIN owner ON owner.id = owner_id
+                       WHERE mgm_id = management.mgm_id AND NOT owner_by_default
+                         AND owner.app_id_external = config_line->>'owner'),
+            'by_default', (SELECT count(*) FROM generic.config_item WHERE mgm_id = management.mgm_id AND owner_by_default),
+            'wrong_default', (SELECT count(*) FROM generic.config_item WHERE mgm_id = management.mgm_id AND owner_by_default
+                                AND to_jsonb(owner_id) IS DISTINCT FROM
+                                  (SELECT value.config_value FROM device_specific_config_value value
+                                   JOIN device_specific_config_node node ON node.id = value.node_id
+                                   WHERE node.node_type = 'device_type' AND node.object_key = '1002'
+                                     AND value.config_key = 'defaultOwner')),
+            'shop', (SELECT config_line - 'raw' FROM generic.config_item
+                     WHERE mgm_id = management.mgm_id AND item_uid = 'virtual:/Common/web_shop_https' AND removed IS NULL)
+          ) AS result
+          FROM management WHERE mgm_name = '{{ f5_fixture }}'
+      become_user: postgres
+      register: f5_result_query
+
+    - name: "f5 import: keep the result"
+      set_fact:
+        f5_result: "{{ f5_result_query.query_result.0.result }}"
+
+    - name: "f5 import: both imports succeed"
+      assert:
+        that:
+          - f5_imports.results | map(attribute='rc') | list == [0, 0]
+          - f5_result.imports | map(attribute='ok') | list == [true, true]
+          - f5_result.imports | map(attribute='errors') | select | list | length == 0
+        fail_msg: >-
+          imports: {{ f5_result.imports }}, output of the first one:
+          {{ f5_imports.results.0.stderr | default('') | truncate(3000) }}
+
+    - name: "f5 import: all objects are items, the second import stores nothing new and no secret is stored"
+      assert:
+        that:
+          - f5_result.versions == f5_expected_items
+          - f5_result.removed == 0
+          - f5_result.encrypted == 0
+        fail_msg: "expected {{ f5_expected_items }} unchanged items: {{ f5_result }}"
+
+    - name: "f5 import: owners come from the tags, all other items belong to the default owner"
+      assert:
+        that:
+          - f5_result.tagged == 6
+          - f5_result.by_default == f5_expected_items - 6
+          - f5_result.wrong_default == 0
+        fail_msg: "unexpected owners: {{ f5_result }}"
+
+    - name: "f5 import: a virtual server is stored with its readable values"
+      assert:
+        that:
+          - f5_result.shop.match == '10.1.2.3:443 tcp'
+          - f5_result.shop.action == 'pool /Common/web_shop_pool'
+          - f5_result.shop.attributes.members == ['10.0.0.11:80', '10.0.0.12:80 (disabled)']
+        fail_msg: "unexpected item: {{ f5_result.shop }}"
+
+  always:
+    # import runs and config items are removed together with the management
+    - name: "f5 import: remove the fixtures"
+      postgresql_query:
+        db: "{{ fworch_db_name }}"
+        query: >
+          DO $do$ BEGIN
+            DELETE FROM management WHERE mgm_name = '{{ f5_fixture }}';
+            DELETE FROM credential WHERE credential_name = '{{ f5_fixture }}';
+          END $do$
+      become_user: postgres

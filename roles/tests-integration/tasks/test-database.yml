@@ -39,6 +39,16 @@
   become_user: postgres
 
 # the probe runs in a single transaction that is always rolled back
+- name: test that any owner can be the default owner of the rules without owner (#5807)
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: "{{ lookup('file', 'database/test-default-rule-owner.sql') }}"
+  register: test_default_rule_owner
+  changed_when: false
+  become: true
+  become_user: postgres
+
+# the probe runs in a single transaction that is always rolled back
 - name: test the authenticated secret encryption and the migration of legacy secrets (#5476)
   command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
   args:
@@ -174,6 +184,18 @@
       {{ lookup('file', 'database/test-upgrade-10.0.0-resolve-service-groups.sql')
          | replace('-- @run-upgrade-10.0.0', lookup('file', role_path + '/../database/files/upgrade/10.0.0.sql')) }}
   register: test_upgrade_10_0_0_resolve_service_groups
+  changed_when: false
+  become: true
+  become_user: postgres
+
+# the upgrade file is run twice within the test transaction (at its run-upgrade markers), which is always rolled back
+- name: test the generic schema of the 10.6.0 database upgrade
+  command: psql -X -q -v ON_ERROR_STOP=1 -d "{{ fworch_db_name }}"
+  args:
+    stdin: >-
+      {{ lookup('file', 'database/test-upgrade-10.6.0-generic.sql')
+         | replace('-- @run-upgrade-10.6.0', lookup('file', role_path + '/../database/files/upgrade/10.6.0.sql')) }}
+  register: test_upgrade_10_6_0_generic
   changed_when: false
   become: true
   become_user: postgres

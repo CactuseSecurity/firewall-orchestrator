@@ -1,0 +1,8 @@
+query getOwnersForGenericMapping {
+  owner {
+    id
+    name
+    app_id_external
+    active
+  }
+}

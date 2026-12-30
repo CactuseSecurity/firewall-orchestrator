@@ -3,6 +3,9 @@ namespace FWO.Data;
 /// <summary>Stable identifiers of device types shared across product layers.</summary>
 public static class DeviceTypeIds
 {
+    /// <summary>Highest ID of a firewall device type; generic device types (proxy, load balancer, ...) have higher IDs.</summary>
+    public const int kMaxFirewallDeviceType = 1000;
+
     /// <summary>Check Point R8x gateway or management.</summary>
     public const int kCheckPointR8x = 9;
 
@@ -26,4 +29,8 @@ public static class DeviceTypeIds
 
     /// <summary>Gateway of an Akamai Guardicore Segmentation management.</summary>
     public const int kGuardicoreGateway = 34;
+
+    /// <summary>Whether the device type is a generic (non-firewall) one, whose rule-like items are generic config items.</summary>
+    /// <param name="deviceTypeId">ID of the device type.</param>
+    public static bool IsGeneric(int deviceTypeId) => deviceTypeId > kMaxFirewallDeviceType;
 }

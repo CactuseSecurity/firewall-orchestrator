@@ -1,0 +1,10 @@
+[
+  {
+    "name": "tcp",
+    "partition": "Common",
+    "adaptive": "disabled",
+    "destination": "*:*",
+    "interval": 5,
+    "timeout": 16
+  }
+]

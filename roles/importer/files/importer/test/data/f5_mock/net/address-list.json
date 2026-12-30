@@ -1,0 +1,26 @@
+[
+  {
+    "name": "intranet_addresses",
+    "partition": "Common",
+    "addresses": [
+      {
+        "name": "10.1.3.0/28"
+      }
+    ],
+    "addressLists": [
+      {
+        "name": "branch_addresses",
+        "partition": "Common"
+      }
+    ]
+  },
+  {
+    "name": "branch_addresses",
+    "partition": "Common",
+    "addresses": [
+      {
+        "name": "10.1.4.10"
+      }
+    ]
+  }
+]

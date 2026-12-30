@@ -37,7 +37,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
-        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
+        "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "defaultOwner", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),
         .. kSecureChangeTemplateKeys
     ];
@@ -92,7 +92,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     /// <summary>Levels at which the API accepts an override, per the issue's config column.</summary>
     private static List<DeviceSpecificScopeType> ConfigLevels(DeviceSpecificSettingKey key) => key.DatabaseKey switch
     {
-        "templates" => kDeviceTypeLevel,
+        "templates" or "defaultOwner" => kDeviceTypeLevel,
         "securityProfiles" => kDeviceLevels,
         "fwWriteCheckCertificates" => kManagerLevels,
         _ when IsFirewallWriteRequestKey(key) => kDeviceLevels,
@@ -103,7 +103,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     /// <summary>Levels at which the settings page offers the field, per the issue's UI max level column.</summary>
     private static List<DeviceSpecificScopeType> UiLevels(DeviceSpecificSettingKey key) => key.DatabaseKey switch
     {
-        "templates" => kDeviceTypeLevel,
+        "templates" or "defaultOwner" => kDeviceTypeLevel,
         "securityProfiles" => kDeviceUiLevels,
         "fwWriteCheckCertificates" => kManagerLevels,
         _ when IsFirewallWriteRequestKey(key) => kDeviceLevels,
@@ -160,6 +160,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
             Assert.That(settings.ImplementationModeForRules, Is.EqualTo(ProvisioningRuleImplementationMode.Automatic));
             Assert.That(settings.RerouteToExternalTicketSystem, Is.EqualTo(ExternalTicketSystemKind.Undefined));
             Assert.That(settings.ScCredential, Is.Null);
+            Assert.That(settings.DefaultOwner, Is.Null);
             Assert.That(settings.OwnerIdCustomFieldName, Is.EqualTo("OwnerId"));
             Assert.That(settings.ChangeIdCustomFieldName, Is.EqualTo("ChangeId"));
             Assert.That(settings.ImporterHostName, Is.Empty);
@@ -189,7 +190,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
         string editorValue = field.Kind switch
         {
             DeviceSpecificFieldKind.SingleSelect => field.Options[^1].Value,
-            DeviceSpecificFieldKind.Credential => "7",
+            DeviceSpecificFieldKind.Credential or DeviceSpecificFieldKind.Owner => "7",
             DeviceSpecificFieldKind.StringList => field.Key == DeviceSpecificSettingKeys.ProvisioningExcludedObjectTypes ? "AppRole,NetworkArea" : "profile1,profile2",
             DeviceSpecificFieldKind.CheckPointLayerGuardZoneNameReplacements =>
                 "[{\"Key\":\"DC-INTERN\",\"Value\":\"DCI\"}]",

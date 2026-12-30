@@ -1,0 +1,21 @@
+query getNodesUsingDefaultOwner($ownerId: jsonb!) {
+  device_specific_config_node(
+    where: {
+      values: {
+        config_key: {_eq: "defaultOwner"}
+        config_value: {_eq: $ownerId}
+      }
+    }
+    order_by: [
+      {display_name: asc}
+      {id: asc}
+    ]
+  ) {
+    id
+    node_type
+    object_key
+    parent_id
+    display_name
+    sort_order
+  }
+}

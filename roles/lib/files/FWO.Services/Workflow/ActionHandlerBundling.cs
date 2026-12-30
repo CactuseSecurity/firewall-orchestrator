@@ -82,7 +82,9 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Resolves the member ranges of the Flow catalog groups the ticket's source and destination elements refer to,
         /// so that clean-zone bundling compares their zones. A failed resolution is logged; the groups then count without
-        /// zones and their tasks are not bundled.
+        /// zones and their tasks are not bundled. A failed request of some groups leaves out only these groups, e.g. those
+        /// selected by name when those selected by id were resolved: the bundler then does not bundle their tasks either,
+        /// see <see cref="RequestElementRanges.SideRanges(WfReqTask, ElemFieldType, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}}, out bool)"/>.
         /// </summary>
         /// <param name="actionName">Name of the executed action, for the log.</param>
         /// <param name="ticketTasks">All tasks of the ticket.</param>

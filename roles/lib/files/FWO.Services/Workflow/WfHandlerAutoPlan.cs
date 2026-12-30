@@ -227,8 +227,9 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Runs the configured path analysis algorithm on the sources and destinations of the request task. A failing
-        /// analysis is logged and finds no gateway, so the fallback applies instead of aborting the state change.
+        /// Runs the configured path analysis algorithm on the sources and destinations of the request task; their
+        /// addresses are resolved only for an algorithm that uses them. A failing analysis is logged and finds no
+        /// gateway, so the fallback applies instead of aborting the state change.
         /// </summary>
         /// <param name="reqTask">The access task.</param>
         /// <param name="managementIds">Managements of the request task, which the algorithms selecting gateways without
@@ -243,7 +244,8 @@ namespace FWO.Services.Workflow
             }
             try
             {
-                PathAnalysisRanges ranges = await GetPathAnalysisRanges(reqTask);
+                // only resolved if the algorithm needs them, as the catalog groups may be resolved by the middleware
+                PathAnalysisRanges ranges = analyzer.UsesAddresses ? await GetPathAnalysisRanges(reqTask) : new();
                 PathAnalysisRequest request = new()
                 {
                     Sources = ranges.Sources,

@@ -2,6 +2,16 @@
 
 
 ## 10.3.4 - Unreleased
+- workflow: the routing based path analysis of a request task checks at most a configurable number of source/destination address pairs (new setting "Max. paths per path analysis" in Settings > Workflow customizing, default 1000); groups count with all their members
+  - with more pairs, e.g. between two large catalog groups, no path is analyzed and the user is told, instead of an incomplete gateway list or thousands of sequential database queries: the path analysis popup shows the message, and "create implementation tasks", "write to device list" and the check of the implementation tasks change nothing
+  - database: upgrade script 10.3.4 adds the config value `reqPathAnalysisMaxPaths`
+- workflow: the path analysis routes the effective members of a group ordered in the ticket, as rule positioning does: a member replaced or removed again by the group change gives no path
+- workflow: clean-zone bundling leaves out a task with a Flow catalog group whose members could not be read (failed request, also after other groups of the same task were read), instead of bundling it by the zones of the groups that were read
+- workflow approval and planning views: a group nested in a group of the ticket that the Flow catalog does not return is shown by its name instead of being left out; a catalog group returned without members still gives no row
+- workflow planning views: a Flow catalog group used only by an implementation task (e.g. after a planner changed the task to another group) is resolved as well, so the resolved view shows its members
+- workflow: "Create implementation tasks" resolves the addresses of a request task, and with them the members of Flow catalog groups through the middleware, only for a path analysis algorithm that uses them; with "None", "First device" or "For each device" the state change no longer waits for these lookups
+- workflow: the details popup of a source, destination or service shows the element clicked last, also if the group lookup of an element clicked before ends later; closing the popup while a lookup runs keeps it closed
+- help: the workflow help (approval and planning phase) and the release highlights explain how groups are resolved, what "No address resolved" in the path analysis means, and that the routing based path analysis checks the first address of each displayed range
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities

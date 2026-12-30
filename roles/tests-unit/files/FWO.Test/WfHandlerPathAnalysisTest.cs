@@ -53,13 +53,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetPathAnalysisDevices_WithoutApiConnection_ReturnsNoDevices()
+        public async Task GetPathAnalysisResult_WithoutApiConnection_ReturnsNoDevices()
         {
             WfHandler wfHandler = new();
             FakeFlowGroupResolver resolver = new(CatalogGroupResult);
             wfHandler.PathAnalysisFlowGroupResolver = resolver;
 
-            List<Device> devices = await wfHandler.GetPathAnalysisDevices(AccessTask(5));
+            List<Device> devices = (await wfHandler.GetPathAnalysisResult(AccessTask(5))).Devices;
 
             Assert.Multiple(() =>
             {
@@ -69,7 +69,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task GetPathAnalysisDevices_AnalyzesTheGroupsOfTheActiveTicketAndTheResolvedCatalogGroups()
+        public async Task GetPathAnalysisResult_AnalyzesTheGroupsOfTheActiveTicketAndTheResolvedCatalogGroups()
         {
             DeviceApiConnection apiConnection = new([new Device { Id = 1, Name = "fw-core" }]);
             WfHandler wfHandler = new(new SimulatedUserConfig(), apiConnection, WorkflowPhases.planning, null);
@@ -78,7 +78,7 @@ namespace FWO.Test
             WfReqTask accessTask = AccessTask(5);
             wfHandler.ActTicket = new WfTicket { Id = 5, Tasks = [GroupTask(5), accessTask] };
 
-            List<Device> devices = await wfHandler.GetPathAnalysisDevices(accessTask);
+            List<Device> devices = (await wfHandler.GetPathAnalysisResult(accessTask)).Devices;
 
             Assert.Multiple(() =>
             {

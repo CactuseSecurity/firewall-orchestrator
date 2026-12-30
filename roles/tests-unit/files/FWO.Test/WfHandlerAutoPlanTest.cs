@@ -1,7 +1,10 @@
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
+using FWO.Services.PathAnalysis;
 using FWO.Services.Workflow;
 using NUnit.Framework;
 using System.Reflection;
@@ -270,6 +273,30 @@ namespace FWO.Test
                 Assert.That(DeviceIds(reqTask), Is.EqualTo(kBothGatewayTasks));
                 Assert.That(analyzer.Requests.Single().Sources.Single().ToString(), Is.EqualTo("10.0.0.1"));
                 Assert.That(analyzer.Requests.Single().Destinations.Single().ToString(), Is.EqualTo("10.0.1.1"));
+            });
+        }
+
+        [TestCase(GlobalConst.kPathAnalysisAlgorithmNone, 0)]
+        [TestCase(GlobalConst.kPathAnalysisAlgorithmFirstDevice, 0)]
+        [TestCase(GlobalConst.kPathAnalysisAlgorithmForEachDevice, 0)]
+        [TestCase(GlobalConst.kPathAnalysisAlgorithmNetworkZoneTree, 1)]
+        public async Task AccessTask_WithACatalogGroup_ResolvesItsAddressesOnlyForAlgorithmsThatUseThem(long algorithmId, int expectedResolverCalls)
+        {
+            InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.AutoPlanImplementationForRules, true);
+            WfHandler handler = CreateHandler(api, ReqDeviceInputOptions.never);
+            handler.PathAnalyzerOverride = new PathAnalyzerFactory(api, new SimulatedGlobalConfig { PathAnalysisAlgorithm = algorithmId }).Create();
+            CountingFlowGroupResolver resolver = new();
+            handler.PathAnalysisFlowGroupResolver = resolver;
+            WfReqTask reqTask = CreateAccessTask(kNoGateway);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Web", GroupName = "AR-Web" });
+
+            await InvokeAutoCreateImplTasks(handler, reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(resolver.Calls, Is.EqualTo(expectedResolverCalls));
+                Assert.That(reqTask.ImplementationTasks, Is.Not.Empty, "the planning goes on");
             });
         }
 
@@ -885,6 +912,19 @@ namespace FWO.Test
         public void IsRuleTaskType_RecognizesRuleTasks(string taskType, bool expected)
         {
             Assert.That(WfHandler.IsRuleTaskType(taskType), Is.EqualTo(expected));
+        }
+
+        /// <summary>Counts the requests of Flow catalog groups and returns no group.</summary>
+        private sealed class CountingFlowGroupResolver : IFlowGroupResolver
+        {
+            public int Calls { get; private set; }
+
+            public Task<FlowGroupResolutionResult> ResolveFlowGroupMembersAsync(FlowGroupResolutionParameters parameters,
+                CancellationToken cancellationToken = default)
+            {
+                Calls++;
+                return Task.FromResult(new FlowGroupResolutionResult());
+            }
         }
     }
 }

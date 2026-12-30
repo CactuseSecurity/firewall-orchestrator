@@ -1,6 +1,7 @@
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using FWO.Services.PathAnalysis;
 
 namespace FWO.Services.Workflow
 {
@@ -369,15 +370,20 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Creates an implementation task for every gateway the routing based path analysis finds on the path of an
         /// access task that has none yet. Gateways of other managements than that of the request task and its hierarchy
-        /// are left out without alert, see <see cref="WfRequestManagementScope"/>.
+        /// are left out without alert, see <see cref="WfRequestManagementScope"/>. If the path analysis is incomplete
+        /// (see <see cref="RoutingPathAnalysisResult.IsComplete"/>), the user is told and no implementation task is created.
         /// </summary>
         /// <param name="reqTask">The access task.</param>
         public async Task CreateAccessImplTasksFromPathAnalysis(WfReqTask reqTask)
         {
             if (apiConnection != null)
             {
-                List<Device> foundGateways = await GetPathAnalysisDevices(reqTask);
-                List<int> foundDeviceIds = [.. foundGateways.Select(device => device.Id).Distinct()];
+                RoutingPathAnalysisResult pathAnalysis = await GetPathAnalysisResult(reqTask);
+                if (!ReportIncompletePathAnalysis(pathAnalysis))
+                {
+                    return;
+                }
+                List<int> foundDeviceIds = [.. pathAnalysis.Devices.Select(device => device.Id).Distinct()];
                 List<int> managementDeviceIds = await KeepDerivedGatewaysWithinRequestManagement(reqTask, foundDeviceIds, "found by the path analysis");
                 List<int?> keptDeviceIds = await DropIgnoredGateways(reqTask, [.. managementDeviceIds.Select(deviceId => (int?)deviceId)]);
                 List<int> deviceIds = [.. keptDeviceIds.OfType<int>()];

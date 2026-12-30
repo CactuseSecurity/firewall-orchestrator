@@ -210,7 +210,8 @@ internal class ApprovalTaskZoneLookupTest
             Assert.That(client.Calls, Is.Empty, "the zones are not resolved");
             Assert.That(members.Select(member => member.Name), Is.EqualTo(new List<string?> { "db-1" }));
             Assert.That(members[0].Field, Is.EqualTo(ElemFieldType.destination.ToString()));
-            Assert.That(lookup.ElementMembers(unknownGroup, tasks), Is.Empty, "the catalog knows no members");
+            Assert.That(lookup.ElementMembers(unknownGroup, tasks), Is.EqualTo(new List<WfReqElement> { unknownGroup }),
+                "not returned by the catalog: kept by its name");
             Assert.That(lookup.ElementMembers(notAsked, tasks), Is.EqualTo(new List<WfReqElement> { notAsked }), "not resolved yet");
             Assert.That(lookup.ElementMembers(tasks[0].Elements[0], tasks), Is.EqualTo(new List<WfReqElement> { tasks[0].Elements[0] }));
         });
@@ -251,7 +252,8 @@ internal class ApprovalTaskZoneLookupTest
                 Is.EqualTo(new List<string> { "5|", "|Gone" }), "each group once, the network groups not at all");
             Assert.That(members.Select(member => $"{member.Name} {member.Port}/{member.ProtoId} {member.FlowServiceObjectId}"),
                 Is.EqualTo(new List<string> { "https 443/6 51" }));
-            Assert.That(lookup.ServiceMembers(unknownGroup, tasks), Is.Empty, "the catalog knows no members");
+            Assert.That(lookup.ServiceMembers(unknownGroup, tasks), Is.EqualTo(new List<WfReqElement> { unknownGroup }),
+                "not returned by the catalog: kept by its name");
             Assert.That(lookup.ServiceMembers(concrete, tasks), Is.EqualTo(new List<WfReqElement> { concrete }));
         });
     }
@@ -296,6 +298,55 @@ internal class ApprovalTaskZoneLookupTest
         {
             Assert.That(client.GroupCalls, Has.Count.EqualTo(1));
             Assert.That(client.Calls, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task EditorService_InitializeAsync_ResolvesACatalogGroupUsedOnlyByAnImplementationTask()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]))
+        {
+            RespondToGroups = parameters => new RestResponse<FlowGroupResolutionResult>(new RestRequest())
+            {
+                StatusCode = HttpStatusCode.OK,
+                ResponseStatus = ResponseStatus.Completed,
+                IsSuccessStatusCode = true,
+                Data = new FlowGroupResolutionResult
+                {
+                    NetworkGroups = parameters.NetworkGroupNames.Contains("AR-Impl")
+                        ? [new FlowNetworkGroupResolution { Id = 6, Name = "AR-Impl", Members = [new() { Id = 61, Name = "impl-1", IpStart = "10.0.2.1", IpEnd = "10.0.2.1" }] }]
+                        : [],
+                    ServiceGroups = parameters.ServiceGroupNames.Contains("Web-Impl")
+                        ? [new FlowServiceGroupResolution { Id = 7, Name = "Web-Impl", Members = [new() { Id = 71, Name = "https", PortStart = 443, PortEnd = 443, ProtoId = 6 }] }]
+                        : []
+                }
+            }
+        };
+        ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 0, Roles.Planner);
+        WfImplTask implementationTask = new()
+        {
+            TaskType = WfTaskType.access.ToString(),
+            ImplElements =
+            [
+                new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "AR-Impl", GroupName = "AR-Impl" },
+                new WfImplElement { Field = ElemFieldType.service.ToString(), Name = "Web-Impl", GroupName = "Web-Impl" }
+            ]
+        };
+        WfReqTask requestTask = Task(Element("10.0.0.5"));
+        requestTask.ImplementationTasks = [implementationTask];
+        service.WfHandler.ActTicket = new WfTicket { Tasks = [requestTask] };
+
+        await service.InitializeAsync(new SimulatedApiConnection());
+
+        PlanningImplTaskDisplayLogic displayLogic = new(service.WfHandler, service.WfHandler.userConfig, [], [], [],
+            ApprovalTaskElementDisplayMode.Resolved, service.zoneLookup);
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.GroupCalls.SelectMany(call => call.NetworkGroupNames), Is.EqualTo(new List<string> { "AR-Impl" }));
+            Assert.That(client.GroupCalls.SelectMany(call => call.ServiceGroupNames), Is.EqualTo(new List<string> { "Web-Impl" }));
+            Assert.That(displayLogic.NetworkDisplayRows(implementationTask, ElemFieldType.source).Select(row => $"{row.Name}|{row.Content}"),
+                Is.EqualTo(new List<string> { "impl-1|10.0.2.1" }));
+            Assert.That(displayLogic.ServiceDisplayRows(implementationTask).Select(row => row.Name), Is.EqualTo(new List<string> { "https" }));
         });
     }
 
@@ -476,6 +527,54 @@ internal class ApprovalTaskZoneLookupTest
 
         await Assert.DoesNotThrowAsync(async () => await service.InitializeAsync(new SimulatedApiConnection()));
         Assert.That(service.zoneLookup.Count, Is.Zero);
+    }
+
+    [Test]
+    public async Task ApprovalTaskDetailsView_ShowsANestedGroupTheCatalogOmitsByNameAndANestedEmptyGroupWithoutMembers()
+    {
+        FakeMiddlewareClient client = new((_, _) => Success([]))
+        {
+            RespondToGroups = _ => GroupSuccess([new FlowNetworkGroupResolution { Id = 4, Name = "AR-Empty", Members = [] }])
+        };
+        WfHandler handler = CreateEditorHandler(client);
+        string source = ElemFieldType.source.ToString();
+        WfReqTask groupTask = new()
+        {
+            Id = 20,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = source, GroupName = "AR-Web", Name = "web-1", IpString = "10.0.0.5", IpEnd = "10.0.0.5" },
+                new WfReqElement { Field = source, GroupName = "AR-Web", Name = "AR-Gone", FlowNetworkGroupId = 3 },
+                new WfReqElement { Field = source, GroupName = "AR-Web", Name = "AR-Empty", FlowNetworkGroupId = 4 }
+            ]
+        };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "AR-Web");
+        WfReqTask accessTask = new()
+        {
+            Id = 21,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { TaskId = 21, Field = source, Name = "AR-Web", GroupName = "AR-Web" },
+                new WfReqElement { TaskId = 21, Field = ElemFieldType.destination.ToString(), IpString = "10.0.1.1", IpEnd = "10.0.1.1" }
+            ]
+        };
+        handler.ActTicket = new WfTicket { Id = 1, Tasks = [groupTask, accessTask] };
+        await using BunitContext context = CreateViewContext(handler);
+
+        IRenderedComponent<ApprovalTaskDetailsView> rendered = context.Render<ApprovalTaskDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        List<string> Rows(int table) => [.. rendered.FindAll("table.approval-task-network-table")[table].QuerySelectorAll("tbody tr")
+            .Select(row => string.Join("|", row.QuerySelectorAll("td").Take(2).Select(cell => cell.TextContent.Trim())))];
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.GroupCalls.Select(call => string.Join(",", call.NetworkGroupIds)), Is.EqualTo(new List<string> { "3,4" }));
+            Assert.That(Rows(0), Is.EqualTo(new List<string> { "web-1|10.0.0.5", "AR-Gone|-" }),
+                "the host, the nested group the catalog does not return by its name, and nothing for the empty group");
+        });
     }
 
     private static WfHandler CreateEditorHandler(MiddlewareClient client)

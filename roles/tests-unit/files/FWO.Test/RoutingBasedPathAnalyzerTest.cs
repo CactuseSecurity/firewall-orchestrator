@@ -1,5 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
+using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
@@ -30,6 +31,7 @@ internal class RoutingBasedPathAnalyzerTest
     private static readonly List<(string Source, string Destination)> kSinglePair = [("10.1.0.1", "10.2.0.1")];
     private static readonly List<int> kMergedDeviceIds = [1, 2, 3];
     private static readonly List<string> kFirstNetworkAddress = ["10.1.0.0"];
+    private const int kDefaultLimit = GlobalConst.kDefaultPathAnalysisMaxPaths;
 
     /// <summary>Verifies every source is combined with every destination, one query per pair.</summary>
     [Test]
@@ -44,7 +46,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.2")
         ];
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit);
 
         Assert.Multiple(() =>
         {
@@ -67,7 +69,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        List<Device> devices = (await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit)).Devices;
 
         Assert.That(devices.Select(device => device.Id), Is.EqualTo(kMergedDeviceIds));
     }
@@ -83,7 +85,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit);
 
         Assert.That(apiConnection.AnalyzedPairs.Select(pair => pair.Source), Is.EqualTo(kFirstNetworkAddress));
     }
@@ -101,7 +103,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit);
 
         Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(kSinglePair));
     }
@@ -122,7 +124,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        List<Device> devices = (await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit)).Devices;
 
         Assert.Multiple(() =>
         {
@@ -144,7 +146,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.destination, "10.2.0.1")
         ];
 
-        List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        List<Device> devices = (await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit)).Devices;
 
         Assert.That(devices.Single().Id, Is.EqualTo(kCore.Id));
     }
@@ -156,7 +158,7 @@ internal class RoutingBasedPathAnalyzerTest
         PathApiConn apiConnection = new();
         List<WfReqElement> elements = [Element(ElemFieldType.source, "10.1.0.1")];
 
-        List<Device> devices = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection);
+        List<Device> devices = (await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, kDefaultLimit)).Devices;
 
         Assert.Multiple(() =>
         {
@@ -206,7 +208,7 @@ internal class RoutingBasedPathAnalyzerTest
             new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "grp-a", Name = "grp-a" },
             Element(ElemFieldType.destination, "10.2.0.1"));
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask, accessTask], apiConnection, null);
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask, accessTask], apiConnection, null, kDefaultLimit);
 
         Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(new List<(string, string)> { ("10.1.0.1", "10.2.0.1"), ("10.1.0.2", "10.2.0.1") }));
     }
@@ -221,7 +223,7 @@ internal class RoutingBasedPathAnalyzerTest
             Element(ElemFieldType.source, "10.1.0.1"),
             new WfReqElement { Field = ElemFieldType.destination.ToString(), ObjectTaskId = groupTask.Id, Cidr = null });
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask], apiConnection, null);
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [groupTask], apiConnection, null, kDefaultLimit);
 
         Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(kSinglePair));
     }
@@ -259,7 +261,7 @@ internal class RoutingBasedPathAnalyzerTest
                     }
                 ]
             });
-        });
+        }, kDefaultLimit);
 
         Assert.Multiple(() =>
         {
@@ -282,15 +284,147 @@ internal class RoutingBasedPathAnalyzerTest
             new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "unknown-role", Cidr = null },
             Element(ElemFieldType.destination, "10.2.0.1"));
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withoutResolver, null);
+        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withoutResolver, null, kDefaultLimit);
         await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withFailingResolver,
-            _ => throw new InvalidOperationException("simulated resolver failure"));
+            _ => throw new InvalidOperationException("simulated resolver failure"), kDefaultLimit);
 
         Assert.Multiple(() =>
         {
             Assert.That(withoutResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
             Assert.That(withFailingResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
         });
+    }
+
+    /// <summary>
+    /// Verifies two catalog groups of 100 addresses each, 10,000 paths, are not analyzed: no query is sent, and the
+    /// result is marked incomplete instead of being an empty gateway list.
+    /// </summary>
+    [Test]
+    public async Task GetAllDevices_TwoLargeCatalogGroups_AnalyzesNoPathAndIsIncomplete()
+    {
+        PathApiConn apiConnection = new();
+        WfReqTask accessTask = AccessTask(
+            new WfReqElement { Field = ElemFieldType.source.ToString(), FlowNetworkGroupId = 41, GroupName = "sources", Cidr = null },
+            new WfReqElement { Field = ElemFieldType.destination.ToString(), FlowNetworkGroupId = 42, GroupName = "destinations", Cidr = null });
+
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], apiConnection, parameters =>
+            Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult
+            {
+                NetworkGroups = [.. parameters.NetworkGroupIds.Select(id => CatalogGroup(id, id == 41 ? "10.1.0" : "10.2.0", 100))]
+            }), kDefaultLimit);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.Queries, Is.Empty);
+            Assert.That(result.IsComplete, Is.False);
+            Assert.That(result.Outcome, Is.EqualTo(RoutingPathAnalysisOutcome.TooManyPaths));
+            Assert.That(result.PathCount, Is.EqualTo(10_000));
+            Assert.That(result.Devices, Is.Empty);
+        });
+    }
+
+    /// <summary>Verifies the limit counts distinct pairs: as many paths as configured are all analyzed, each once.</summary>
+    [Test]
+    public async Task GetAllDevices_AsManyDistinctPathsAsConfigured_AnalyzesEachOnce()
+    {
+        PathApiConn apiConnection = new();
+        apiConnection.DevicesBySource["10.1.0.1"] = [kCore];
+        List<WfReqElement> elements =
+        [
+            .. Addresses(ElemFieldType.source, "10.1.0", 3),
+            .. Addresses(ElemFieldType.source, "10.1.0", 3),
+            .. Addresses(ElemFieldType.destination, "10.2.0", 2)
+        ];
+
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, 6);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsComplete, Is.True);
+            Assert.That(result.PathCount, Is.EqualTo(6));
+            Assert.That(result.MaxPathCount, Is.EqualTo(6));
+            Assert.That(apiConnection.Queries, Has.Count.EqualTo(6));
+            Assert.That(result.Devices, Is.EqualTo(new List<Device> { kCore }));
+        });
+    }
+
+    /// <summary>Verifies one distinct path more than configured is not analyzed at all.</summary>
+    [Test]
+    public async Task GetAllDevices_OnePathMoreThanConfigured_AnalyzesNone()
+    {
+        PathApiConn apiConnection = new();
+        List<WfReqElement> elements = [.. Addresses(ElemFieldType.source, "10.1.0", 7), Element(ElemFieldType.destination, "10.2.0.1")];
+
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(elements, apiConnection, 6);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.IsComplete, Is.False);
+            Assert.That(result.PathCount, Is.EqualTo(7));
+            Assert.That(result.MaxPathCount, Is.EqualTo(6));
+            Assert.That(apiConnection.Queries, Is.Empty);
+        });
+    }
+
+    /// <summary>Verifies a configured limit below 1 is taken as 1: a single path is still analyzed.</summary>
+    [TestCase(0)]
+    [TestCase(-5)]
+    public async Task GetAllDevices_LimitBelowOne_AnalyzesASinglePath(int limit)
+    {
+        PathApiConn single = new();
+        PathApiConn two = new();
+
+        RoutingPathAnalysisResult singleResult = await RoutingBasedPathAnalyzer.GetAllDevices(
+            [Element(ElemFieldType.source, "10.1.0.1"), Element(ElemFieldType.destination, "10.2.0.1")], single, limit);
+        RoutingPathAnalysisResult twoResult = await RoutingBasedPathAnalyzer.GetAllDevices(
+            [.. Addresses(ElemFieldType.source, "10.1.0", 2), Element(ElemFieldType.destination, "10.2.0.1")], two, limit);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleResult.IsComplete, Is.True);
+            Assert.That(single.AnalyzedPairs, Is.EqualTo(kSinglePair));
+            Assert.That(twoResult.IsComplete, Is.False);
+            Assert.That(twoResult.MaxPathCount, Is.EqualTo(1));
+            Assert.That(two.Queries, Is.Empty);
+        });
+    }
+
+    /// <summary>Verifies an incomplete result tells why, in the user's language, and a complete one has no message.</summary>
+    [Test]
+    public void IncompleteMessage_NamesThePathCountAndTheLimit()
+    {
+        SimulatedUserConfig userConfig = new();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RoutingPathAnalysisResult.TooManyPaths(10_000, 250).IncompleteMessage(userConfig),
+                Is.EqualTo($"Too many paths: {10_000}, at most {250}"));
+            Assert.That(RoutingPathAnalysisResult.Complete([kCore], 1, 250).IncompleteMessage(userConfig), Is.Empty);
+        });
+    }
+
+    private static IEnumerable<WfReqElement> Addresses(ElemFieldType field, string prefix, int count)
+    {
+        return Enumerable.Range(0, count).Select(index => Element(field, Address(prefix, index)));
+    }
+
+    private static string Address(string prefix, int index)
+    {
+        return $"{prefix[..prefix.LastIndexOf('.')]}.{int.Parse(prefix[(prefix.LastIndexOf('.') + 1)..]) + index / 254}.{index % 254 + 1}";
+    }
+
+    private static FlowNetworkGroupResolution CatalogGroup(long id, string prefix, int memberCount)
+    {
+        return new FlowNetworkGroupResolution
+        {
+            Id = id,
+            Name = $"group-{id}",
+            Members = [.. Enumerable.Range(0, memberCount).Select(index => new FlowNetworkMemberResolution
+            {
+                IpStart = Address(prefix, index),
+                IpEnd = Address(prefix, index)
+            })]
+        };
     }
 
     private static WfReqElement Element(ElemFieldType field, string address)

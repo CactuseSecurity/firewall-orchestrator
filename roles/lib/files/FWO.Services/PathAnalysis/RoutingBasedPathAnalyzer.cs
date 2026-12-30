@@ -14,7 +14,9 @@ namespace FWO.Services.PathAnalysis
     /// data, using the <c>devices_in_path</c> database function.
     /// </summary>
     /// <remarks>
-    /// Only the first address of each source and destination block is analyzed. Errors are logged and yield an
+    /// Only the first address of each source and destination block is analyzed, with one query per distinct pair. A
+    /// request task with more such pairs than configured (setting reqPathAnalysisMaxPaths), e.g. between two large
+    /// groups, is not analyzed: its result says so instead of listing the devices of only some paths. Errors are logged and yield an
     /// empty result instead of an exception. The algorithm has no database id and is not created by
     /// <see cref="PathAnalyzerFactory"/>.
     /// </remarks>
@@ -46,8 +48,12 @@ namespace FWO.Services.PathAnalysis
         /// <param name="elements">Elements of the request task; only source and destination elements with an IP address
         /// are used, groups are not resolved. Use the overload with the request task to resolve them.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
-        public static async Task<List<Device>> GetAllDevices(List<WfReqElement> elements, ApiConnection apiConnection)
+        /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
+        /// setting reqPathAnalysisMaxPaths; at least 1.</param>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
+        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        public static async Task<RoutingPathAnalysisResult> GetAllDevices(List<WfReqElement> elements, ApiConnection apiConnection,
+            int maxPathCount)
         {
             List<string> sources = [];
             List<string> destinations = [];
@@ -62,7 +68,7 @@ namespace FWO.Services.PathAnalysis
                     destinations.Add(elem.Cidr.CidrString);
                 }
             }
-            return await GetAllDevices(sources, destinations, apiConnection);
+            return await GetAllDevices(sources, destinations, apiConnection, maxPathCount);
         }
 
         /// <summary>
@@ -74,12 +80,15 @@ namespace FWO.Services.PathAnalysis
         /// <param name="ticketTasks">The tasks of the ticket of the request task.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
         /// <param name="resolveCatalogGroups">Resolves one request of Flow catalog groups; null if no catalog is available.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
-        public static async Task<List<Device>> GetAllDevices(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks, ApiConnection apiConnection,
-            Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups)
+        /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
+        /// setting reqPathAnalysisMaxPaths; at least 1.</param>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
+        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        public static async Task<RoutingPathAnalysisResult> GetAllDevices(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks, ApiConnection apiConnection,
+            Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups, int maxPathCount)
         {
             PathAnalysisRanges ranges = await PathAnalysisRanges.Resolve(reqTask, ticketTasks, resolveCatalogGroups);
-            return await GetAllDevices(ranges, apiConnection);
+            return await GetAllDevices(ranges, apiConnection, maxPathCount);
         }
 
         /// <summary>
@@ -87,25 +96,41 @@ namespace FWO.Services.PathAnalysis
         /// </summary>
         /// <param name="ranges">The source and destination ranges; only the first address of each range is analyzed.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
-        /// <returns>Each device once, in the order it was first found; empty when the analysis failed.</returns>
-        public static async Task<List<Device>> GetAllDevices(PathAnalysisRanges ranges, ApiConnection apiConnection)
+        /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
+        /// setting reqPathAnalysisMaxPaths; at least 1.</param>
+        /// <returns>Each device once, in the order it was first found; empty when the analysis failed or there are too
+        /// many paths, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        public static async Task<RoutingPathAnalysisResult> GetAllDevices(PathAnalysisRanges ranges, ApiConnection apiConnection,
+            int maxPathCount)
         {
             return await GetAllDevices([.. ranges.Sources.Select(range => range.Begin.ToString())],
-                [.. ranges.Destinations.Select(range => range.Begin.ToString())], apiConnection);
+                [.. ranges.Destinations.Select(range => range.Begin.ToString())], apiConnection, maxPathCount);
         }
 
         /// <summary>
-        /// Analyzes the path of every pair of a source and a destination, each distinct pair once.
+        /// Analyzes the path of every pair of a source and a destination, each distinct pair once; none if there are more
+        /// than maxPathCount pairs (at least 1). The pairs are counted before any is built or analyzed.
         /// </summary>
-        private static async Task<List<Device>> GetAllDevices(List<string> sources, List<string> destinations, ApiConnection apiConnection)
+        private static async Task<RoutingPathAnalysisResult> GetAllDevices(List<string> sources, List<string> destinations,
+            ApiConnection apiConnection, int maxPathCount)
         {
-            List<Device> DevList = [];
+            int limit = Math.Max(1, maxPathCount);
+            List<string> distinctSources = [.. sources.Distinct()];
+            List<string> distinctDestinations = [.. destinations.Distinct()];
+            long pathCount = (long)distinctSources.Count * distinctDestinations.Count;
+            if (pathCount > limit)
+            {
+                Log.WriteWarning("Path Analysis", $"{pathCount} paths are not analyzed: at most {limit} are configured " +
+                    $"({distinctSources.Count} sources, {distinctDestinations.Count} destinations).");
+                return RoutingPathAnalysisResult.TooManyPaths(pathCount, limit);
+            }
 
+            List<Device> DevList = [];
             try
             {
-                foreach (var elemPair in PairAddresses(sources, destinations))
+                foreach ((string source, string destination) in PairAddresses(distinctSources, distinctDestinations))
                 {
-                    List<Device> actDevList = await AnalyzeSinglePath(elemPair.Key, elemPair.Value, apiConnection);
+                    List<Device> actDevList = await AnalyzeSinglePath(source, destination, apiConnection);
                     foreach (var dev in actDevList)
                     {
                         if (DevList.FirstOrDefault(x => x.Id == dev.Id) == null)
@@ -119,23 +144,22 @@ namespace FWO.Services.PathAnalysis
             {
                 Log.WriteError("Path Analysis", $"error while analysing paths", e);
             }
-            return DevList;
+            return RoutingPathAnalysisResult.Complete(DevList, pathCount, limit);
         }
 
         /// <summary>
-        /// Pairs every source with every destination; group members shared by several groups are paired once.
+        /// Pairs every source with every destination, one pair at a time; the addresses are distinct, so that group
+        /// members shared by several groups are paired once.
         /// </summary>
-        private static List<KeyValuePair<string, string>> PairAddresses(List<string> sources, List<string> destinations)
+        private static IEnumerable<(string Source, string Destination)> PairAddresses(List<string> sources, List<string> destinations)
         {
-            List<KeyValuePair<string, string>> elementPairs = [];
-            foreach (var src in sources.Distinct())
+            foreach (string source in sources)
             {
-                foreach (var dst in destinations.Distinct())
+                foreach (string destination in destinations)
                 {
-                    elementPairs.Add(new KeyValuePair<string, string>(src, dst));
+                    yield return (source, destination);
                 }
             }
-            return elementPairs;
         }
 
         /// <summary>

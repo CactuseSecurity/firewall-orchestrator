@@ -294,15 +294,17 @@ internal sealed class UiAssignObjectRenderTest
     }
 
     private static IRenderedComponent<DisplayPathAnalysis> RenderPathAnalysis(BunitContext context, ApiConnection apiConnection,
-        List<string> messages)
+        List<string> messages, WfReqTask? analyzedTask = null, int? maxPaths = null)
     {
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLocalization();
-        context.Services.AddSingleton<UserConfig>(UiRequestCoverageTest.CreateUserConfig(Roles.Planner));
+        UserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Planner);
+        userConfig.ReqPathAnalysisMaxPaths = maxPaths ?? userConfig.ReqPathAnalysisMaxPaths;
+        context.Services.AddSingleton(userConfig);
         context.Services.AddSingleton(apiConnection);
         context.Services.AddScoped<DomEventService>();
         Action<Exception?, string, string, bool> displayMessage = (_, title, _, _) => messages.Add(title);
-        WfReqTask reqTask = new()
+        WfReqTask reqTask = analyzedTask ?? new()
         {
             Title = "access",
             Elements =
@@ -354,6 +356,41 @@ internal sealed class UiAssignObjectRenderTest
         {
             Assert.That(markup, Does.Contain("no_gws_found"));
             Assert.That(component.Instance.Display, Is.False);
+        });
+    }
+
+    /// <summary>
+    /// With more paths than configured (reqPathAnalysisMaxPaths), the popup says the analysis was not done instead of
+    /// "no gateways found".
+    /// </summary>
+    [Test]
+    public async Task DisplayPathAnalysis_WithTooManyPaths_SaysSoInsteadOfNoGateways()
+    {
+        await using BunitContext context = new();
+        List<string> messages = [];
+        WfReqTask reqTask = new()
+        {
+            Title = "large",
+            Elements =
+            [
+                .. Enumerable.Range(0, 3).Select(index => new WfReqElement
+                {
+                    Field = ElemFieldType.source.ToString(),
+                    Cidr = new Cidr($"10.0.{index / 254}.{index % 254 + 1}/32")
+                }),
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.9.0.1/32") }
+            ]
+        };
+
+        IRenderedComponent<DisplayPathAnalysis> component = RenderPathAnalysis(context,
+            new PathApiConnection([], failing: true), messages, reqTask, maxPaths: 2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(component.Find("div.text-danger").TextContent,
+                Is.EqualTo("Too many paths: 3, at most 2"));
+            Assert.That(component.Markup, Does.Not.Contain("no_gws_found"));
+            Assert.That(messages, Is.Empty, "no query is sent, so none fails");
         });
     }
 

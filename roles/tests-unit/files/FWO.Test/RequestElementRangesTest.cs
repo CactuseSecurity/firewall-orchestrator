@@ -277,6 +277,38 @@ internal class RequestElementRangesTest
         Assert.That(Describe(ranges), Is.EqualTo(new List<string> { "10.0.0.1-10.0.0.1", "10.0.0.7-10.0.0.7", "10.0.0.9-10.0.0.9" }));
     }
 
+    [Test]
+    public void SideRanges_IsIncompleteOnlyIfTheMembersOfACatalogGroupBehindTheSideAreUnknown()
+    {
+        WfReqElement placeholder = new() { Field = ElemFieldType.source.ToString(), GroupName = "AR-New", Name = "AR-New" };
+        WfReqTask knownGroupTask = GroupTask(5, "AR-New", Host(ElemFieldType.source, "10.0.0.7"), placeholder);
+        WfReqElement nestedCatalogGroup = new() { Field = ElemFieldType.source.ToString(), Name = "AR-Nested", FlowNetworkGroupId = 77 };
+        WfReqTask nestingGroupTask = GroupTask(6, "AR-Nesting", Host(ElemFieldType.source, "10.0.0.6"), nestedCatalogGroup);
+        Dictionary<string, List<IPAddressRange>> catalog = new()
+        {
+            ["name:AR-OLD"] = [IPAddressRange.Parse("10.0.0.9")],
+            ["name:AR-EMPTY"] = []
+        };
+
+        bool Complete(params WfReqElement[] sources)
+        {
+            WfReqTask task = AccessTask(1, [.. sources, Host(ElemFieldType.destination, "10.0.1.1")]);
+            RequestElementRanges.SideRanges(task, ElemFieldType.source, [task, knownGroupTask, nestingGroupTask], catalog, out bool complete);
+            return complete;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Complete(Host(ElemFieldType.source, "10.0.0.1"), Group(ElemFieldType.source, "AR-Old")), Is.True);
+            Assert.That(Complete(Group(ElemFieldType.source, "AR-Empty")), Is.True, "a catalog group known to be empty");
+            Assert.That(Complete(Group(ElemFieldType.source, "AR-New")), Is.True, "a ticket group naming itself");
+            Assert.That(Complete(new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Ref", GroupName = "AR-Ref", ObjectTaskId = 99 }),
+                Is.True, "a reference to a task the ticket does not have is no catalog group");
+            Assert.That(Complete(Host(ElemFieldType.source, "10.0.0.1"), Group(ElemFieldType.source, "AR-Missing")), Is.False);
+            Assert.That(Complete(Group(ElemFieldType.source, "AR-Nesting")), Is.False, "a missing catalog group nested in a ticket group");
+        });
+    }
+
     private static WfReqElement Host(ElemFieldType field, string ip)
     {
         return new WfReqElement { Field = field.ToString(), IpString = ip, IpEnd = ip, RequestAction = RequestAction.create.ToString() };

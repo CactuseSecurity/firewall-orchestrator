@@ -1,6 +1,7 @@
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Logging;
+using FWO.Services.PathAnalysis;
 using System.Text.Json;
 
 namespace FWO.Services.Workflow
@@ -589,6 +590,8 @@ namespace FWO.Services.Workflow
         /// Runs the path analysis action on the active request task: writes the gateways found on the path to its device
         /// list, or displays them. Gateways of other managements than that of the request task and its hierarchy, and
         /// gateways ignored in workflows, are not written, see <see cref="WfRequestManagementScope"/>.
+        /// If the path analysis is incomplete (see <see cref="RoutingPathAnalysisResult.IsComplete"/>), the user is told and
+        /// the device list is kept.
         /// </summary>
         /// <param name="extParams">The action parameters as json; empty for the defaults.</param>
         public async Task HandlePathAnalysisAction(string extParams = "")
@@ -606,8 +609,12 @@ namespace FWO.Services.Workflow
                     case PathAnalysisOptions.WriteToDeviceList:
                         if (apiConnection != null)
                         {
-                            List<Device> foundGateways = await GetPathAnalysisDevices(ActReqTask);
-                            List<Device> scopedGateways = await KeepDerivedGatewaysWithinRequestManagement(ActReqTask, foundGateways,
+                            RoutingPathAnalysisResult pathAnalysis = await GetPathAnalysisResult(ActReqTask);
+                            if (!ReportIncompletePathAnalysis(pathAnalysis))
+                            {
+                                break;
+                            }
+                            List<Device> scopedGateways = await KeepDerivedGatewaysWithinRequestManagement(ActReqTask, pathAnalysis.Devices,
                                 "found by the path analysis action");
                             ActReqTask.SetDeviceList(await DropIgnoredGateways(ActReqTask, scopedGateways));
                         }

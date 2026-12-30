@@ -11,8 +11,9 @@ namespace FWO.Services.Workflow
     /// resolved as follows: a reference to an object or group task of the ticket gives the requested object or the group
     /// members, a group ordered in the ticket under the element's group name (or, without one, its name) gives its
     /// members, and any other group (e.g. an app role or network area that already exists on the firewall) gives the
-    /// members of the Flow catalog group of that id or name. Nested groups are expanded and members removed by a group
-    /// change are left out; what cannot be resolved gives nothing.
+    /// members of the Flow catalog group of that id or name. Nested groups are expanded and members superseded or removed
+    /// by a group change are left out, as in rule positioning (see <see cref="RequestGroupMembership"/>); what cannot be
+    /// resolved gives nothing.
     /// Rule positioning resolves strictly instead (see CreationRuleNetworkInputResolver): it fails rather than leave out
     /// what it cannot resolve, and it applies a group change to the catalog's current members.
     /// </summary>
@@ -136,9 +137,30 @@ namespace FWO.Services.Workflow
         public static List<IPAddressRange> SideRanges(WfReqTask task, ElemFieldType field, IReadOnlyCollection<WfReqTask> ticketTasks,
             IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges)
         {
-            return [.. task.Elements
+            return SideRanges(task, field, ticketTasks, catalogGroupRanges, out _);
+        }
+
+        /// <summary>
+        /// Returns the address ranges of the elements of one side of a request task like
+        /// <see cref="SideRanges(WfReqTask, ElemFieldType, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// and whether they are complete: a catalog group behind an element, also nested in a group of the ticket, whose
+        /// members are not in <paramref name="catalogGroupRanges"/> (e.g. because its request failed or the catalog does
+        /// not know it) makes them incomplete. A catalog group known to have no members does not.
+        /// </summary>
+        /// <param name="task">The request task.</param>
+        /// <param name="field">Source or destination.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups, see <see cref="ResolveCatalogGroupsAsync"/>.</param>
+        /// <param name="complete">Whether the members of every catalog group behind the side are known.</param>
+        public static List<IPAddressRange> SideRanges(WfReqTask task, ElemFieldType field, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, out bool complete)
+        {
+            bool allCatalogGroupsKnown = true;
+            List<IPAddressRange> ranges = [.. task.Elements
                 .Where(element => element.Field == field.ToString())
-                .SelectMany(element => ElementRanges(element, ticketTasks, catalogGroupRanges))];
+                .SelectMany(element => ElementRanges(element, ticketTasks, catalogGroupRanges, () => allCatalogGroupsKnown = false))];
+            complete = allCatalogGroupsKnown;
+            return ranges;
         }
 
         /// <summary>
@@ -151,12 +173,35 @@ namespace FWO.Services.Workflow
         public static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
             IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges)
         {
+            return ElementRanges(element, ticketTasks, catalogGroupRanges, () => { });
+        }
+
+        /// <summary>
+        /// Returns the address ranges behind one element like <see cref="ElementRanges(WfReqElement, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// reporting each catalog group whose members are not known.
+        /// </summary>
+        /// <param name="element">A source or destination element.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups.</param>
+        /// <param name="catalogGroupUnknown">Called for a catalog group whose members are not in catalogGroupRanges.</param>
+        private static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, Action catalogGroupUnknown)
+        {
             List<IPAddressRange> ranges = [];
             RequestElementGroupWalker.AddLeaves(element, ticketTasks, kNetworkGroups, new RequestElementLeafSelectors<IPAddressRange>(
                 resolved => resolved.GetIpRange(),
-                groupElement => catalogGroupRanges.TryGetValue(CatalogGroupKey(groupElement), out List<IPAddressRange>? memberRanges)
-                    ? memberRanges
-                    : null),
+                groupElement =>
+                {
+                    if (catalogGroupRanges.TryGetValue(CatalogGroupKey(groupElement), out List<IPAddressRange>? memberRanges))
+                    {
+                        return memberRanges;
+                    }
+                    if (IsCatalogGroupSelector(groupElement))
+                    {
+                        catalogGroupUnknown();
+                    }
+                    return null;
+                }),
                 [], ranges);
             return ranges;
         }
@@ -234,9 +279,13 @@ namespace FWO.Services.Workflow
         /// <summary>Group tasks store their network members in the source field, whatever side the group is used on.</summary>
         private const string kMemberField = nameof(ElemFieldType.source);
 
+        /// <summary>
+        /// The members of a group task in effect after its change, as rule positioning folds them (see
+        /// <see cref="RequestGroupMembership"/>): a superseded or removed member is left out.
+        /// </summary>
         private static IEnumerable<WfReqElement> GroupMembers(WfReqTask groupTask)
         {
-            return RequestElementGroupWalker.ActiveMembers(groupTask, kMemberField);
+            return RequestGroupMembership.EffectiveMembers(groupTask.Elements.Where(member => member.Field == kMemberField));
         }
 
         private static bool IsNetworkGroupTask(WfReqTask task)
@@ -247,6 +296,15 @@ namespace FWO.Services.Workflow
         private static bool IsNetworkField(string field)
         {
             return field == ElemFieldType.source.ToString() || field == ElemFieldType.destination.ToString();
+        }
+
+        /// <summary>
+        /// Whether a group element the walker reaches selects a catalog group, i.e. its members are asked for, see
+        /// <see cref="IsCatalogGroupReference"/>.
+        /// </summary>
+        private static bool IsCatalogGroupSelector(WfReqElement element)
+        {
+            return element.ObjectTaskId is not > 0 && (element.FlowNetworkGroupId is > 0 || IsNamedCatalogGroup(element));
         }
 
         /// <summary>A group name is used as catalog selector only for elements that stand for the group itself.</summary>

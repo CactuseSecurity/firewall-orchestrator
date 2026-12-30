@@ -171,6 +171,78 @@ internal class UiDisplayAccessElementDetailsTest
         });
     }
 
+    [Test]
+    public async Task ShowNetworkDetails_WhoseGroupLookupEndsAfterALaterSelection_KeepsTheLaterDetails()
+    {
+        await using BunitContext context = CreateContext();
+        TaskCompletionSource<FlowGroupResolutionResult?> slowLookup = new();
+        IRenderedComponent<DisplayAccessElementDetails> details = Render(context, [], _ => slowLookup.Task);
+        NwObjectElement catalogGroup = new() { Name = "AR-Db", GroupName = "AR-Db" };
+        NwObjectElement host = new("10.0.0.1", 1) { Name = "host" };
+
+        Task first = details.InvokeAsync(() => details.Instance.ShowNetworkDetails(catalogGroup, ElemFieldType.source));
+        await details.InvokeAsync(() => details.Instance.ShowNetworkDetails(host, ElemFieldType.source));
+        string laterTitle = details.FindComponent<DisplayFlowElementDetails>().Instance.Title;
+        slowLookup.SetResult(new FlowGroupResolutionResult
+        {
+            NetworkGroups = [new FlowNetworkGroupResolution { Name = "AR-Db", Members = [new() { Name = "db-1", IpStart = "10.0.1.1", IpEnd = "10.0.1.1" }] }]
+        });
+        await first;
+
+        DisplayFlowElementDetails popup = details.FindComponent<DisplayFlowElementDetails>().Instance;
+        Assert.Multiple(() =>
+        {
+            Assert.That(popup.Display, Is.True);
+            Assert.That(popup.Title, Is.EqualTo(laterTitle).And.EqualTo("host"));
+            Assert.That(popup.NetworkGroupMode, Is.False);
+            Assert.That(popup.ResolvedNetworkMembers, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task ShowServiceDetails_WhoseGroupLookupEndsAfterALaterSelection_KeepsTheLaterDetails()
+    {
+        await using BunitContext context = CreateContext();
+        TaskCompletionSource<FlowGroupResolutionResult?> slowLookup = new();
+        IRenderedComponent<DisplayAccessElementDetails> details = Render(context, [], _ => slowLookup.Task);
+        NwServiceElement catalogGroup = new() { Name = "Web", GroupName = "Web" };
+        NwServiceElement service = new() { Name = "ssh", Port = 22, ProtoId = 6 };
+
+        Task first = details.InvokeAsync(() => details.Instance.ShowServiceDetails(catalogGroup));
+        await details.InvokeAsync(() => details.Instance.ShowServiceDetails(service));
+        string laterTitle = details.FindComponent<DisplayFlowElementDetails>().Instance.Title;
+        slowLookup.SetResult(new FlowGroupResolutionResult
+        {
+            ServiceGroups = [new FlowServiceGroupResolution { Name = "Web", Members = [new() { Name = "https", PortStart = 443, PortEnd = 443, ProtoId = 6 }] }]
+        });
+        await first;
+
+        DisplayFlowElementDetails popup = details.FindComponent<DisplayFlowElementDetails>().Instance;
+        Assert.Multiple(() =>
+        {
+            Assert.That(popup.Title, Is.EqualTo(laterTitle).And.Contains("ssh"));
+            Assert.That(popup.ServiceGroupMode, Is.False);
+            Assert.That(popup.ResolvedServiceMembers, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task ShowNetworkDetails_ClosedWhileTheGroupLookupRuns_StaysClosed()
+    {
+        await using BunitContext context = CreateContext();
+        TaskCompletionSource<FlowGroupResolutionResult?> slowLookup = new();
+        IRenderedComponent<DisplayAccessElementDetails> details = Render(context, [], _ => slowLookup.Task);
+        await details.InvokeAsync(() => details.Instance.ShowNetworkDetails(new NwObjectElement("10.0.0.1", 1) { Name = "host" }, ElemFieldType.source));
+
+        Task lookup = details.InvokeAsync(() => details.Instance.ShowNetworkDetails(new NwObjectElement { Name = "AR-Db", GroupName = "AR-Db" }, ElemFieldType.source));
+        await details.InvokeAsync(() => details.FindComponent<DisplayFlowElementDetails>().Instance.DisplayChanged.InvokeAsync(false));
+        slowLookup.SetResult(new FlowGroupResolutionResult());
+        await lookup;
+        details.Render();
+
+        Assert.That(details.FindComponent<DisplayFlowElementDetails>().Instance.Display, Is.False);
+    }
+
     private static BunitContext CreateContext()
     {
         BunitContext context = new();

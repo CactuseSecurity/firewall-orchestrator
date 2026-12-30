@@ -673,6 +673,81 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// With more paths than configured (reqPathAnalysisMaxPaths), the path analysis tool creates no implementation task:
+        /// the devices of some paths only are not taken for the gateway list. No path is queried and the user is told.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_PathAnalysisToolWithTooManyPaths_CreatesNoTaskAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfHandler handler = new(new SimulatedUserConfig { ReqPathAnalysisMaxPaths = kMaxPaths }, api, WorkflowPhases.planning, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices()
+            };
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(TooManyPathElements());
+
+            await handler.CreateAccessImplTasksFromPathAnalysis(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(api.Queries, Is.Empty);
+                Assert.That(messages, Is.EqualTo(new List<string>
+                {
+                    $"Too many paths: {kMaxPaths + 1}, at most {kMaxPaths}"
+                }));
+            });
+        }
+
+        /// <summary>
+        /// With more paths than configured, the path analysis action "write to device list" keeps the device list instead
+        /// of overwriting it with the devices of some paths only.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithTooManyPaths_KeepsTheDeviceListAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(TooManyPathElements());
+            reqTask.SetDeviceList([new Device { Id = 77 }]);
+            WfHandler handler = new(new SimulatedUserConfig { ReqPathAnalysisMaxPaths = kMaxPaths }, api, WorkflowPhases.request, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(new List<int> { 77 }));
+                Assert.That(api.Queries, Is.Empty);
+                Assert.That(messages, Has.Count.EqualTo(1));
+            });
+        }
+
+        /// <summary>The most paths configured for the path analysis in the tests with too many paths.</summary>
+        private const int kMaxPaths = 2;
+
+        /// <summary>One distinct path more than <see cref="kMaxPaths"/>.</summary>
+        private static IEnumerable<WfReqElement> TooManyPathElements()
+        {
+            return Enumerable.Range(0, kMaxPaths + 1)
+                .Select(index => new WfReqElement
+                {
+                    Field = ElemFieldType.source.ToString(),
+                    Cidr = new Cidr($"10.0.{index / 254}.{index % 254 + 1}/32")
+                })
+                .Append(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.9.0.1/32") });
+        }
+
         [Test]
         public async Task PathAnalysisAction_WriteToDeviceList_WithoutRequestManagement_KeepsAllFoundGateways()
         {

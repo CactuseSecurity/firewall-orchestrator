@@ -56,6 +56,11 @@
     private List<NwServiceElement>? resolvedServiceMembers;
     private readonly Dictionary<string, List<WfReqElement>> catalogServiceGroupMembers = [];
     private readonly HashSet<string> requestedCatalogServiceGroups = [];
+    /// <summary>
+    /// Counts the selections and closings of the details, so that a selection whose group lookup ends after a later
+    /// selection (or after the details were closed) does not show its details over the later ones.
+    /// </summary>
+    private int selectionVersion;
 
     /// <summary>How the catalog groups of one kind are keyed and resolved.</summary>
     private sealed record CatalogGroupKind(Func<WfReqElement, string> KeyOf,
@@ -64,13 +69,24 @@
     private static readonly CatalogGroupKind kNetworkCatalog = new(RequestElementRanges.CatalogGroupKey, RequestElementRanges.ResolveCatalogGroupMembersAsync);
     private static readonly CatalogGroupKind kServiceCatalog = new(RequestElementServices.CatalogGroupKey, RequestElementServices.ResolveCatalogGroupMembersAsync);
 
-    /// <summary>Shows the details of a source or destination element; the members of a group as the path analysis resolves them.</summary>
+    /// <summary>
+    /// Shows the details of a source or destination element; the members of a group as the path analysis resolves them.
+    /// Only the latest selection is shown, also if the group lookup of an earlier one ends later.
+    /// </summary>
     /// <param name="element">The element.</param>
     /// <param name="field">The field the element is shown in.</param>
     public async Task ShowNetworkDetails(NwObjectElement element, ElemFieldType field)
     {
-        networkGroupMode = Logic.IsNetworkGroupElement(element, field);
-        resolvedNetworkMembers = networkGroupMode ? await ResolveGroupMembers(element, field) : null;
+        int version = ++selectionVersion;
+        bool groupMode = Logic.IsNetworkGroupElement(element, field);
+        List<string>? members = groupMode ? await ResolveGroupMembers(element, field) : null;
+        if (version != selectionVersion)
+        {
+            // a later selection owns the details
+            return;
+        }
+        networkGroupMode = groupMode;
+        resolvedNetworkMembers = members;
         selectedNetworkObject = AccessElementDisplayLogic.HasId(element.FlowNetworkObjectId)
             ? FlowNwObjects.FirstOrDefault(flowObject => flowObject.Id == element.FlowNetworkObjectId)
             : null;
@@ -91,12 +107,23 @@
         StateHasChanged();
     }
 
-    /// <summary>Shows the details of a service element; the members of a group as the shared resolver resolves them.</summary>
+    /// <summary>
+    /// Shows the details of a service element; the members of a group as the shared resolver resolves them. Only the
+    /// latest selection is shown, also if the group lookup of an earlier one ends later.
+    /// </summary>
     /// <param name="element">The element.</param>
     public async Task ShowServiceDetails(NwServiceElement element)
     {
-        serviceGroupMode = Logic.IsServiceGroupElement(element);
-        resolvedServiceMembers = serviceGroupMode ? await ResolveServiceGroupMembers(element) : null;
+        int version = ++selectionVersion;
+        bool groupMode = Logic.IsServiceGroupElement(element);
+        List<NwServiceElement>? members = groupMode ? await ResolveServiceGroupMembers(element) : null;
+        if (version != selectionVersion)
+        {
+            // a later selection owns the details
+            return;
+        }
+        serviceGroupMode = groupMode;
+        resolvedServiceMembers = members;
         selectedServiceObject = AccessElementDisplayLogic.HasId(element.FlowServiceObjectId)
             ? FlowSvcObjects.FirstOrDefault(flowObject => flowObject.Id == element.FlowServiceObjectId)
             : null;
@@ -301,6 +328,11 @@
 
     private Task SetDisplayDetails(bool display)
     {
+        if (!display)
+        {
+            // a group lookup still running does not open the details again
+            selectionVersion++;
+        }
         displayDetails = display;
         return Task.CompletedTask;
     }

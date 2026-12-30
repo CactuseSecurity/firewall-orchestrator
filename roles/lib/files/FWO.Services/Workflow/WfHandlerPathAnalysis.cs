@@ -21,14 +21,30 @@ namespace FWO.Services.Workflow
         /// addresses they stand for, see <see cref="PathAnalysisRanges"/>.
         /// </summary>
         /// <param name="reqTask">The access task.</param>
-        /// <returns>Each device found once; empty without api connection or when the analysis failed.</returns>
-        public async Task<List<Device>> GetPathAnalysisDevices(WfReqTask reqTask)
+        /// <returns>Each device found once; no devices without api connection or when the analysis failed. With too many
+        /// paths the result is not complete, see <see cref="RoutingPathAnalysisResult.IsComplete"/>.</returns>
+        public async Task<RoutingPathAnalysisResult> GetPathAnalysisResult(WfReqTask reqTask)
         {
             if (apiConnection == null)
             {
-                return [];
+                return RoutingPathAnalysisResult.Complete([], 0, userConfig.ReqPathAnalysisMaxPaths);
             }
-            return await RoutingBasedPathAnalyzer.GetAllDevices(reqTask, PathAnalysisTicketTasks(reqTask), apiConnection, ResolveFlowGroupMembers);
+            return await RoutingBasedPathAnalyzer.GetAllDevices(reqTask, PathAnalysisTicketTasks(reqTask), apiConnection, ResolveFlowGroupMembers,
+                userConfig.ReqPathAnalysisMaxPaths);
+        }
+
+        /// <summary>
+        /// Tells the user that the path analysis of a request task is incomplete, so that its devices are not used.
+        /// </summary>
+        /// <param name="result">The result of the path analysis.</param>
+        /// <returns>Whether the result is complete.</returns>
+        private bool ReportIncompletePathAnalysis(RoutingPathAnalysisResult result)
+        {
+            if (!result.IsComplete)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("path_analysis"), result.IncompleteMessage(userConfig), true);
+            }
+            return result.IsComplete;
         }
 
         /// <summary>

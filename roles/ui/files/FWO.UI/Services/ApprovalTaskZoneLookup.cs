@@ -140,9 +140,11 @@ public sealed class ApprovalTaskZoneLookup
     }
 
     /// <summary>
-    /// Resolves the members of the Flow catalog network and service groups the ticket's elements refer to and that were
-    /// not asked for yet. A group the catalog does not know, or that is not visible in the request module, keeps no
-    /// members. A failed request is logged and its groups are asked for again by the next resolution.
+    /// Resolves the members of the Flow catalog network and service groups the ticket's elements, including those of the
+    /// implementation tasks, refer to and that were not asked for yet. A group the catalog does not know, or that is not visible in the request module, is not asked
+    /// for again, but its members stay unknown, so that the views show it by its name (see <see cref="ElementMembers"/>);
+    /// a group the catalog returns without members has none. A failed request is logged and its groups are asked for
+    /// again by the next resolution.
     /// </summary>
     /// <param name="middlewareClient">Client of the middleware.</param>
     /// <param name="tasks">Tasks of the ticket, including object and group tasks.</param>
@@ -181,6 +183,8 @@ public sealed class ApprovalTaskZoneLookup
     private async Task<bool> ResolveCatalogServiceGroupsAsync(MiddlewareClient middlewareClient, List<WfReqTask> ticketTasks)
     {
         List<WfReqElement> groupElements = [.. RequestElementServices.CatalogGroupReferences(ticketTasks)
+            .Concat(ImplementationElements(ticketTasks).Where(element => RequestElementServices.IsCatalogGroupReference(element, ticketTasks)))
+            .DistinctBy(RequestElementServices.CatalogGroupKey)
             .Where(element => !requestedCatalogServiceGroups.Contains(RequestElementServices.CatalogGroupKey(element)))];
         if (groupElements.Count == 0)
         {
@@ -198,7 +202,16 @@ public sealed class ApprovalTaskZoneLookup
         foreach (WfReqElement element in groupElements)
         {
             string key = RequestElementServices.CatalogGroupKey(element);
-            SetCatalogServiceGroupMembers(key, resolved.TryGetValue(key, out List<WfReqElement>? members) ? members : []);
+            if (resolved.TryGetValue(key, out List<WfReqElement>? members))
+            {
+                SetCatalogServiceGroupMembers(key, members);
+            }
+            else
+            {
+                // asked for, but not returned: the catalog does not know the group, so its members stay unknown and the
+                // views show the group by its name instead of expanding it to no member
+                requestedCatalogServiceGroups.Add(key);
+            }
         }
         return true;
     }
@@ -206,6 +219,8 @@ public sealed class ApprovalTaskZoneLookup
     private async Task<bool> ResolveCatalogGroupsAsync(MiddlewareClient middlewareClient, List<WfReqTask> ticketTasks)
     {
         List<WfReqElement> groupElements = [.. RequestElementRanges.CatalogGroupReferences(ticketTasks)
+            .Concat(ImplementationElements(ticketTasks).Where(element => RequestElementRanges.IsCatalogGroupReference(element, ticketTasks)))
+            .DistinctBy(RequestElementRanges.CatalogGroupKey)
             .Where(element => !requestedCatalogGroups.Contains(RequestElementRanges.CatalogGroupKey(element)))];
         if (groupElements.Count == 0)
         {
@@ -223,9 +238,31 @@ public sealed class ApprovalTaskZoneLookup
         foreach (WfReqElement element in groupElements)
         {
             string key = RequestElementRanges.CatalogGroupKey(element);
-            SetCatalogGroupMembers(key, resolved.TryGetValue(key, out List<WfReqElement>? members) ? members : []);
+            if (resolved.TryGetValue(key, out List<WfReqElement>? members))
+            {
+                SetCatalogGroupMembers(key, members);
+            }
+            else
+            {
+                // asked for, but not returned: the catalog does not know the group, so its members stay unknown and the
+                // views show the group by its name instead of expanding it to no member
+                requestedCatalogGroups.Add(key);
+            }
         }
         return true;
+    }
+
+    /// <summary>
+    /// The elements of the implementation tasks of the request tasks, as the planning views display them (see
+    /// <see cref="PlanningImplTaskDisplayLogic.ToRequestElement"/>): a planner may have changed an implementation task
+    /// to a catalog group no request task refers to.
+    /// </summary>
+    private static IEnumerable<WfReqElement> ImplementationElements(IEnumerable<WfReqTask> ticketTasks)
+    {
+        return ticketTasks
+            .SelectMany(task => task.ImplementationTasks)
+            .SelectMany(implementationTask => implementationTask.ImplElements)
+            .Select(PlanningImplTaskDisplayLogic.ToRequestElement);
     }
 
     private async Task<bool> ResolveChunkAsync(MiddlewareClient middlewareClient, IPAddressRange[] ranges)

@@ -178,6 +178,82 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task SelectableCriteria_CriterionOfPolicyLoadedSeparately_IsExcludedById()
+        {
+            EditPolicyTestApiConn api = new()
+            {
+                Criteria = [new ComplianceCriterion { Id = 1, Name = "Crit1" }, new ComplianceCriterion { Id = 2, Name = "Crit2" }]
+            };
+            await using BunitContext context = CreateEditorContext(api);
+            CompliancePolicy policy = new()
+            {
+                Id = 3,
+                Name = "Policy",
+                Criteria = [new ComplianceCriterionWrapper { Content = new ComplianceCriterion { Id = 1, Name = "Crit1" } }]
+            };
+            EditPolicy editor = RenderEditor(context, policy, addMode: false).Instance;
+
+            List<ComplianceCriterion> selectable = (List<ComplianceCriterion>)GetPrivateMethod("SelectableCriteria").Invoke(editor, null)!;
+
+            List<int> expectedIds = [2];
+            Assert.That(selectable.Select(criterion => criterion.Id), Is.EqualTo(expectedIds));
+        }
+
+        [Test]
+        public async Task AddCrit_CriterionAlreadyInPolicy_IsNotAddedAgain()
+        {
+            EditPolicyTestApiConn api = new() { Criteria = [new ComplianceCriterion { Id = 1, Name = "Crit1" }] };
+            await using BunitContext context = CreateEditorContext(api);
+            CompliancePolicy policy = new()
+            {
+                Id = 3,
+                Name = "Policy",
+                Criteria = [new ComplianceCriterionWrapper { Content = new ComplianceCriterion { Id = 1, Name = "Crit1" } }]
+            };
+            IRenderedComponent<EditPolicy> rendered = RenderEditor(context, policy, addMode: false);
+            EditPolicy editor = rendered.Instance;
+
+            SetPrivateField(editor, "SelectedCrit", new ComplianceCriterion { Id = 1, Name = "Crit1" });
+            GetPrivateMethod("AddCrit").Invoke(editor, null);
+            await rendered.InvokeAsync(async () => await (Task)GetPrivateMethod("Save").Invoke(editor, null)!);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<List<ComplianceCriterion>>(editor, "CriteriaToAdd"), Is.Empty);
+                Assert.That(api.AddCritToPolicyCalls, Is.Zero);
+                Assert.That(policy.Criteria, Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task Save_SecondClickWhileSaving_AddsCriterionOnlyOnce()
+        {
+            TaskCompletionSource releaseAdd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            EditPolicyTestApiConn api = new() { AddCritToPolicyGate = releaseAdd.Task };
+            await using BunitContext context = CreateEditorContext(api);
+            CompliancePolicy policy = new() { Id = 3, Name = "Policy" };
+            EditPolicy editor = RenderEditor(context, policy, addMode: false).Instance;
+            SetPrivateField(editor, "CriteriaToAdd", new List<ComplianceCriterion> { new() { Id = 1, Name = "Crit1" } });
+
+            Task firstSave = (Task)GetPrivateMethod("Save").Invoke(editor, null)!;
+            bool lockedWhileSaving = GetPrivateField<bool>(editor, "workInProgress");
+            Task secondSave = (Task)GetPrivateMethod("Save").Invoke(editor, null)!;
+            await secondSave;
+            int callsBeforeRelease = api.AddCritToPolicyCalls;
+            releaseAdd.SetResult();
+            await firstSave;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lockedWhileSaving, Is.True);
+                Assert.That(callsBeforeRelease, Is.EqualTo(1));
+                Assert.That(api.AddCritToPolicyCalls, Is.EqualTo(1));
+                Assert.That(policy.Criteria, Has.Count.EqualTo(1));
+                Assert.That(GetPrivateField<bool>(editor, "workInProgress"), Is.False);
+            });
+        }
+
+        [Test]
         public async Task CriteriaLoadFailureLeavesEditorAvailable()
         {
             EditPolicyTestApiConn api = new() { ThrowOnGetCriteria = true };
@@ -284,6 +360,7 @@ namespace FWO.Test
         public bool ThrowOnGetCriteria { get; set; }
         public bool ThrowOnAddPolicy { get; set; }
         public int FailingAddCritToPolicyCall { get; set; }
+        public Task? AddCritToPolicyGate { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
@@ -321,6 +398,10 @@ namespace FWO.Test
                     if (AddCritToPolicyCalls == FailingAddCritToPolicyCall)
                     {
                         throw new InvalidOperationException("Adding the criterion failed");
+                    }
+                    if (AddCritToPolicyGate != null)
+                    {
+                        return AddCritToPolicyGate.ContinueWith(_ => (QueryResponseType)(object)new ReturnId(), TaskScheduler.Default);
                     }
                 }
                 else if (query == ComplianceQueries.removeCritFromPolicy)

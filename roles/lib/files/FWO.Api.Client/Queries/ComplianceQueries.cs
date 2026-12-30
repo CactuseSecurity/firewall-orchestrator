@@ -25,6 +25,7 @@ namespace FWO.Api.Client.Queries
 
         public static readonly string addCriterion;
         public static readonly string removeCriterion;
+        public static readonly string replaceCriterion;
         public static readonly string updateCriterionMetadata;
         public static readonly string getCriteria;
         public static readonly string getMatrices;
@@ -34,6 +35,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string addCritToPolicy;
         public static readonly string removeCritFromPolicy;
         public static readonly string getPolicyIdsForCrit;
+        public static readonly string getPoliciesForCrit;
 
         public static readonly string deleteAllViolations;
         public static readonly string getViolationCount;
@@ -57,6 +59,7 @@ namespace FWO.Api.Client.Queries
 
                 addCriterion = GetQueryText("compliance/addCriterion.graphql");
                 removeCriterion = GetQueryText("compliance/removeCriterion.graphql");
+                replaceCriterion = GetQueryText("compliance/replaceCriterion.graphql");
                 updateCriterionMetadata = GetQueryText("compliance/updateCriterionMetadata.graphql");
                 getCriteria = GetQueryText("compliance/getCriteria.graphql");
                 getMatrices = GetQueryText("compliance/getMatrices.graphql");
@@ -66,6 +69,7 @@ namespace FWO.Api.Client.Queries
                 addCritToPolicy = GetQueryText("compliance/addCritToPolicy.graphql");
                 removeCritFromPolicy = GetQueryText("compliance/removeCritFromPolicy.graphql");
                 getPolicyIdsForCrit = GetQueryText("compliance/getPolicyIdsForCrit.graphql");
+                getPoliciesForCrit = GetQueryText("compliance/getPoliciesForCrit.graphql");
 
                 getViolationsChunk = GetQueryText("compliance/getViolationsChunk.graphql");
                 getViolationsByRuleID = GetQueryText("compliance/getViolationsByRuleID.graphql");

@@ -40,7 +40,7 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 FINGERPRINT_PATTERN = re.compile(r"^[0-9A-F]{40}$")
 COLLECTION_SOURCE_PATTERN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+\.git$")
 # a commit with its release, which the launcher and the SBOM read: "version: <commit>  # 11.4.2"
-COLLECTION_VERSION_PATTERN = re.compile(r"^ +version: [0-9a-f]{40}  # \d+\.\d+\.\d+$", re.MULTILINE)
+COLLECTION_VERSION_PATTERN = re.compile(r"^ +version: [0-9a-f]{40} {2}# \d+\.\d+\.\d+$", re.MULTILINE)
 COLLECTION_INSTALL_COMMAND = "ansible-galaxy collection install"
 # downloads that are executed or installed with root rights afterwards and therefore need a checksum
 CHECKSUM_DOWNLOAD_PATTERN = re.compile(

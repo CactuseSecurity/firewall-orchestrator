@@ -136,7 +136,9 @@ collection_manifest_has_version() {
 # followed by its release as a comment ("version: <commit>  # 11.4.2"); the manifest of an
 # installed collection only knows the release.
 list_required_collections() {
-    awk '/^ *- name:/ {name=$3} /^ *version:/ {print name, ($3 == "#" ? $4 : $2)}' "$1"
+    local requirements_file="$1"
+
+    awk '/^ *- name:/ {name=$3} /^ *version:/ {print name, ($3 == "#" ? $4 : $2)}' "$requirements_file"
 }
 
 # ./installer/collections is first in ansible.cfg's path. A stale collection there shadows

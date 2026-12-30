@@ -283,7 +283,7 @@ namespace FWO.Services.Workflow
         /// The members of a group task in effect after its change, as rule positioning folds them (see
         /// <see cref="RequestGroupMembership"/>): a superseded or removed member is left out.
         /// </summary>
-        private static IEnumerable<WfReqElement> GroupMembers(WfReqTask groupTask)
+        private static List<WfReqElement> GroupMembers(WfReqTask groupTask)
         {
             return RequestGroupMembership.EffectiveMembers(groupTask.Elements.Where(member => member.Field == kMemberField));
         }

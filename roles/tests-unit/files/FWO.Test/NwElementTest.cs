@@ -335,8 +335,15 @@ namespace FWO.Test
         {
             WfReqElement parsed = new()
             {
-                Id = 1, TaskId = 2, Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.0.1"), CidrEnd = new Cidr("10.0.0.9"),
-                IpString = "192.168.0.1", FlowNetworkObjectId = 3, FlowNetworkGroupId = 4, RequestAction = RequestAction.delete.ToString()
+                Id = 1,
+                TaskId = 2,
+                Field = ElemFieldType.destination.ToString(),
+                Cidr = new Cidr("10.0.0.1"),
+                CidrEnd = new Cidr("10.0.0.9"),
+                IpString = "192.168.0.1",
+                FlowNetworkObjectId = 3,
+                FlowNetworkGroupId = 4,
+                RequestAction = RequestAction.delete.ToString()
             };
             WfReqElement texts = new() { Cidr = new Cidr(), CidrEnd = null, IpString = "10.1.0.1", IpEnd = "10.1.0.5" };
             WfReqElement startOnly = new() { Cidr = new Cidr("10.2.0.1"), CidrEnd = null };

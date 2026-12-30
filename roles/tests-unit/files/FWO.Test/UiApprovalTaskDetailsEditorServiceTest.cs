@@ -1006,7 +1006,8 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         UnreachableGroupMiddlewareClient middlewareClient = new();
         SimulatedUserConfig userConfig = new();
         WfHandler handler = new((_, _, _, _) => { }, userConfig, new ClaimsPrincipal(), new SimulatedApiConnection(), middlewareClient,
-            WorkflowPhases.approval) { ActTicket = new WfTicket { Id = 13, Tasks = [accessTask] } };
+            WorkflowPhases.approval)
+        { ActTicket = new WfTicket { Id = 13, Tasks = [accessTask] } };
         ApprovalTaskDetailsEditorContext context = new();
         context.Configure(handler, userConfig, () => Task.CompletedTask);
         ApprovalTaskDetailsEditorState state = new() { ZoneLookup = new() };

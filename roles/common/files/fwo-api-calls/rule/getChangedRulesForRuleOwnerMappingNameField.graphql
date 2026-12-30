@@ -16,6 +16,8 @@ query getChangedRulesForRuleOwnerMappingNameField($controlId: bigint!) {
     new: rule {
       rule_id
       rule_name
+      rule_comment
+      mgm_id
       rule_metadatum {
         rule_metadata_id
       }

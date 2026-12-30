@@ -1,13 +1,17 @@
+# rule_comment and mgm_id: managements that write labels (Guardicore, Illumio) keep the marker in the comment, and
+# their rules can come without name
 query getRulesForOwnerMappingNameField {
   firewall_rule(
     where: {
       removed: { _is_null: true }
-      rule_name: { _is_null: false }
       access_rule: { _eq: true }
+      _or: [{ rule_name: { _is_null: false } }, { rule_comment: { _is_null: false } }]
     }
   ) {
     rule_id
     rule_name
+    rule_comment
+    mgm_id
     rule_uid
     rule_metadatum {
       rule_metadata_id

@@ -655,6 +655,11 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)ChangedOwners);
                 }
 
+                if (query == FWO.Api.Client.Queries.DeviceQueries.getUsedMgmDeviceTypes)
+                {
+                    return Task.FromResult((QueryResponseType)(object)new List<Management>());
+                }
+
                 if (query == FWO.Api.Client.Queries.RuleQueries.getRulesForRuleOwnerNameField)
                 {
                     ++NameFieldRuleQueryCalls;

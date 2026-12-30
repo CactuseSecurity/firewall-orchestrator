@@ -3,9 +3,10 @@ Policy tests that keep installer downloads verifiable and SSH host keys checked 
 
 Container images in the inventory are pinned by digest and the running Hasura version is checked against the configured
 one. In the role tasks and the playbooks in scripts/, downloaded scripts and .deb packages need a checksum, and
-downloaded .rpm packages need a signature check against a signing key imported with a pinned fingerprint. Host key
-checking is not switched off in the inventory or in ansible.cfg (host_key_checking, ssh_args). Downloads of other file types (e.g. the Chrome for
-Testing archive, an accepted risk) are not covered.
+downloaded .rpm packages need a signature check against a signing key imported with a pinned fingerprint. Ansible
+collections are installed from GitHub at a pinned commit and without their dependencies, so that nothing comes from
+galaxy.ansible.com. Host key checking is not switched off in the inventory or in ansible.cfg (host_key_checking,
+ssh_args). Downloads of other file types (e.g. the Chrome for Testing archive, an accepted risk) are not covered.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ HOSTS_FILE = INVENTORY_DIRECTORY / "hosts.yml"
 ANSIBLE_CONFIG_FILE = REPOSITORY_ROOT / "ansible.cfg"
 ROLES_DIRECTORY = REPOSITORY_ROOT / "roles"
 SCRIPTS_DIRECTORY = REPOSITORY_ROOT / "scripts"
+COLLECTION_REQUIREMENTS_FILE = REPOSITORY_ROOT / "installer" / "collections" / "requirements.yml"
 HASURA_INSTALL_TASKS = ROLES_DIRECTORY / "api" / "tasks" / "hasura-install.yml"
 IMAGE_KEY_SUFFIX = "_image"
 IMAGE_DIGEST_KEY_SUFFIX = "_image_digest"
@@ -36,6 +38,10 @@ DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 PINNED_IMAGE_PATTERN = re.compile(r"@(?:sha256:[0-9a-f]{64}|\{\{\s*[a-z0-9_]+_image_digest\s*\}\})$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 FINGERPRINT_PATTERN = re.compile(r"^[0-9A-F]{40}$")
+COLLECTION_SOURCE_PATTERN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+\.git$")
+# a commit with its release, which the launcher and the SBOM read: "version: <commit>  # 11.4.2"
+COLLECTION_VERSION_PATTERN = re.compile(r"^ +version: [0-9a-f]{40}  # \d+\.\d+\.\d+$", re.MULTILINE)
+COLLECTION_INSTALL_COMMAND = "ansible-galaxy collection install"
 # downloads that are executed or installed with root rights afterwards and therefore need a checksum
 CHECKSUM_DOWNLOAD_PATTERN = re.compile(
     r"\.(?:sh|deb)\b|dotnet-install|cli-hasura|api_hasura_cli|releases/assets|_deb_name\b", re.IGNORECASE
@@ -366,6 +372,33 @@ def test_signed_package_downloads_are_verified_by_signature() -> None:
             f"{path.relative_to(REPOSITORY_ROOT)} installs {package_path or arguments.get('url')} without checking its "
             "signature against a signing key imported with a pinned fingerprint"
         )
+
+
+def test_ansible_collections_are_pinned_to_github_commits() -> None:
+    requirements_text = COLLECTION_REQUIREMENTS_FILE.read_text(encoding="utf-8")
+    requirements = cast("dict[str, list[dict[str, str]]]", yaml.safe_load(requirements_text))
+    collections = requirements["collections"]
+
+    assert collections
+    for collection in collections:
+        assert collection.get("type") == "git", f"{collection['name']} is not installed from git"
+        assert COLLECTION_SOURCE_PATTERN.match(collection.get("source", "")), f"{collection['name']} is not on GitHub"
+    assert len(COLLECTION_VERSION_PATTERN.findall(requirements_text)) == len(collections), (
+        "every collection needs a full commit id followed by its release as a comment"
+    )
+
+
+def test_ansible_collections_are_installed_without_dependencies() -> None:
+    install_commands = [
+        line
+        for path in sorted(SCRIPTS_DIRECTORY.glob("*.sh"))
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if COLLECTION_INSTALL_COMMAND in line
+    ]
+
+    assert install_commands
+    for command in install_commands:
+        assert "--no-deps" in command, f"may download dependencies from galaxy.ansible.com: {command.strip()}"
 
 
 def test_dotnet_install_script_is_not_downloaded_from_the_moving_url() -> None:

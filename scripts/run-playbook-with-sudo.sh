@@ -132,6 +132,13 @@ collection_manifest_has_version() {
     [[ "$installed_version" == "$expected_version" ]]
 }
 
+# Print "<collection> <release>" for each entry. The version of an entry is the pinned commit,
+# followed by its release as a comment ("version: <commit>  # 11.4.2"); the manifest of an
+# installed collection only knows the release.
+list_required_collections() {
+    awk '/^ *- name:/ {name=$3} /^ *version:/ {print name, ($3 == "#" ? $4 : $2)}' "$1"
+}
+
 # ./installer/collections is first in ansible.cfg's path. A stale collection there shadows
 # every fallback, so it must be refreshed. When the repository copy is absent, a
 # matching collection in an effective fallback path is safe to use offline.
@@ -194,7 +201,7 @@ ensure_collections() {
             needs=1
             break
         fi
-    done < <(awk '/- name:/ {n=$3} /version:/ {print n, $2}' "$requirements_file")
+    done < <(list_required_collections "$requirements_file")
 
     if [[ "$needs" -eq 0 ]]; then
         echo "Required Ansible collections available at pinned versions."
@@ -202,12 +209,12 @@ ensure_collections() {
     fi
 
     echo "Refreshing required Ansible collections from $requirements_file ..."
-    # --no-cache: with the response cache on, ansible-galaxy cannot retry a failed request and
-    # reports KeyError 'results' instead of the timeout or HTTP error that caused it.
-    if ! ansible-galaxy collection install -r "$requirements_file" -p "$collections_root" --force --no-cache; then
+    # --no-deps: a dependency missing in the requirements file would be downloaded from
+    # galaxy.ansible.com, without a pinned commit.
+    if ! ansible-galaxy collection install -r "$requirements_file" -p "$collections_root" --force --no-deps; then
         echo "Failed to install the required Ansible collections." >&2
         echo "Install them manually before running the playbook:" >&2
-        echo "    ansible-galaxy collection install -r $requirements_file -p $collections_root --force --no-cache" >&2
+        echo "    ansible-galaxy collection install -r $requirements_file -p $collections_root --force --no-deps" >&2
         exit 1
     fi
 }

@@ -3,7 +3,6 @@ using FWO.Basics.Interfaces;
 using FWO.Data;
 using FWO.Logging;
 using FWO.Ui.Display;
-using System.Text.Json;
 
 namespace FWO.Report.Data.ViewData
 {

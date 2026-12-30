@@ -3,7 +3,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Compliance;
 using FWO.Data;
-using FWO.Logging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

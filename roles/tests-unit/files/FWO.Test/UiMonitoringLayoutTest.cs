@@ -4,7 +4,6 @@ using FWO.Config.Api;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;

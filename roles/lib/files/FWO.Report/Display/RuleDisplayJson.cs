@@ -1,8 +1,6 @@
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Report;
-using FWO.Report.Filter;
 using Newtonsoft.Json;
 using System.Text;
 using System.Globalization;

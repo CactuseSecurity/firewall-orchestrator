@@ -7,7 +7,6 @@ using FWO.Logging;
 using FWO.Report;
 using FWO.Report.Filter;
 using FWO.Test.Mocks;
-using FWO.Ui.Pages.Reporting;
 using AngleSharp;
 using AngleSharp.Dom;
 using NUnit.Framework;

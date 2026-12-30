@@ -63,6 +63,20 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>The end of an inactive phase counts as well; without phases there is no regular state.</summary>
+        [Test]
+        public void HighestPhaseEndState_LooksAtAllPhases()
+        {
+            StateMatrixConfigurationSnapshot withInactivePhase = Snapshot(CreateMatrix(20, 21, 30, true), CreateMatrix(30, 31, 40, false));
+            StateMatrixConfigurationSnapshot withoutPhases = new(1, "test", [], []);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withInactivePhase.HighestPhaseEndState(), Is.EqualTo(40));
+                Assert.That(withoutPhases.HighestPhaseEndState(), Is.Zero);
+            });
+        }
+
         private static StateMatrixConfigurationSnapshot Snapshot(StateMatrix planning, StateMatrix implementation) => new(1, "test",
             new Dictionary<WorkflowPhases, StateMatrix> { [WorkflowPhases.implementation] = implementation, [WorkflowPhases.planning] = planning }, []);
 

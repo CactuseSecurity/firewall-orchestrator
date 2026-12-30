@@ -444,15 +444,17 @@ public sealed class WorkflowTicketService
     }
 
     /// <summary>
-    /// Creates the time object name service with the naming settings of the given config and the state from which on a
-    /// ticket counts as completed.
+    /// Creates the time object name service with the naming settings of the given config, the state from which on a ticket
+    /// counts as completed, and the state above which a task of any type counts as rejected or discarded.
     /// </summary>
     /// <param name="config">The settings as they are stored now.</param>
     private async Task<TimeObjectNameService> CreateTimeObjectNameServiceAsync(GlobalConfig config)
     {
-        StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
+        Dictionary<WfTaskType, StateMatrixConfigurationSnapshot> stateMatrices = await StateMatrixConfigurationRepository.LoadActiveForAllTaskTypes(apiConnection);
+        int ticketCompletedState = stateMatrices[WfTaskType.master].TicketCompletedState();
+        int highestPhaseEndState = stateMatrices.Values.Max(stateMatrix => stateMatrix.HighestPhaseEndState());
         return new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
-            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(), stateMatrix.TicketCompletedState());
+            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(), ticketCompletedState, highestPhaseEndState);
     }
 
     /// <summary>

@@ -20,6 +20,9 @@ namespace FWO.Test.Mocks
         /// <summary>Lowest state of a completed ticket in <see cref="WithNameService"/>.</summary>
         public const int kTicketCompletedState = 600;
 
+        /// <summary>Highest end state of the workflow phases in <see cref="WithNameService"/>.</summary>
+        public const int kHighestPhaseEndState = 600;
+
         /// <summary>The name that is generated for a time object without name.</summary>
         public const string kGeneratedName = "20261130";
 
@@ -49,7 +52,7 @@ namespace FWO.Test.Mocks
         public static TimeObjectNameMiddlewareClient WithNameService(ApiConnection apiConnection, UserConfig userConfig) =>
             new(parameters => new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(userConfig.ModNamingConvention),
                 TimeObjectNamingHelper.ParseSuffixes(userConfig.ReqTimeObjectOriginSuffixes), userConfig.InstallationZone(),
-                kTicketCompletedState).CheckOrGenerate(parameters));
+                kTicketCompletedState, kHighestPhaseEndState).CheckOrGenerate(parameters));
 
         /// <summary>Uses a given name as it is and generates <see cref="kGeneratedName"/> for a missing one.</summary>
         public static TimeObjectNameResult UseOrGenerate(TimeObjectNameParameters parameters) =>

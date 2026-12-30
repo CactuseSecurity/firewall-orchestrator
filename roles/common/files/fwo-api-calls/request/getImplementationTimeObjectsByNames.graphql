@@ -19,6 +19,7 @@ query getImplementationTimeObjectsByNames($names: [request_implelement_bool_exp!
     start_time
     end_time
     impltask {
+      state_id
       stop
       reqtask {
         ticket {

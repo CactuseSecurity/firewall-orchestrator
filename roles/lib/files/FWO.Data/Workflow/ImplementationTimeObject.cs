@@ -5,8 +5,8 @@ using System.Text.Json.Serialization;
 namespace FWO.Data.Workflow
 {
     /// <summary>
-    /// The time object of an implementation task, with what decides whether its name is still taken by the task: the state
-    /// of the ticket, the time the task was finished and the last successful import of its management.
+    /// The time object of an implementation task, with what decides whether its name is still taken by the task: the states
+    /// of the ticket and of the task, the time the task was finished and the last successful import of its management.
     /// </summary>
     public class ImplementationTimeObject
     {
@@ -23,18 +23,21 @@ namespace FWO.Data.Workflow
         public ImplementationTimeObjectTask? Task { get; set; }
 
         /// <summary>
-        /// Whether the task still takes the name: while its ticket is open, and after that as long as the finished task is
-        /// not contained in an import. From then on the imported time objects tell whether the name is in use.
+        /// Whether the task still takes the name: while its ticket is open, and after that as long as the implemented task is
+        /// not contained in an import. From then on the imported time objects tell whether the name is in use. A rejected or
+        /// discarded task created nothing, so it frees the name when the ticket is completed, although it has a stop as well.
         /// </summary>
         /// <param name="ticketCompletedState">Lowest state of a completed ticket.</param>
-        public bool TakesName(int ticketCompletedState)
+        /// <param name="highestPhaseEndState">Highest end state of the workflow phases; a task in a state above it was
+        /// rejected or discarded.</param>
+        public bool TakesName(int ticketCompletedState, int highestPhaseEndState)
         {
             if (Task?.ReqTask?.Ticket is { } ticket && ticket.StateId < ticketCompletedState)
             {
                 return true;
             }
             // without management there is no import to wait for
-            if (Task?.Stop is not DateTime finished || Task.Management == null)
+            if (Task?.Stop is not DateTime finished || Task.StateId > highestPhaseEndState || Task.Management == null)
             {
                 return false;
             }
@@ -46,6 +49,9 @@ namespace FWO.Data.Workflow
     /// <summary>The implementation task of an <see cref="ImplementationTimeObject"/>.</summary>
     public class ImplementationTimeObjectTask
     {
+        [JsonProperty("state_id"), JsonPropertyName("state_id")]
+        public int StateId { get; set; }
+
         [JsonProperty("stop"), JsonPropertyName("stop")]
         public DateTime? Stop { get; set; }
 

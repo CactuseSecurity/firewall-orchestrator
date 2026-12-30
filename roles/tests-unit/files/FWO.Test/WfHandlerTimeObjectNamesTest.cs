@@ -81,6 +81,34 @@ namespace FWO.Test
             Assert.That(middlewareClient.Calls.Single().ReservedNames.Select(entry => entry.Name), Is.EqualTo((List<string>)["Q2Ende", "Planned"]));
         }
 
+        /// <summary>
+        /// A time object has one implementation task per management. Its name is sent once, so that the names of all time
+        /// objects of the ticket fit into the call.
+        /// </summary>
+        [Test]
+        public async Task CheckOrGenerate_ReservesEveryNameOnceForManyManagements()
+        {
+            const int managementCount = TimeObjectNameParameters.kMaxReservedNames;
+            WfReqTask ownTask = TimeTask(1, 1, "Own");
+            WfReqTask firstTask = TimeTask(2, 2, "First");
+            firstTask.ImplementationTasks = [.. Enumerable.Range(1, managementCount).Select(_ => PlannedTimeTask("First"))];
+            WfReqTask lastTask = TimeTask(3, 3, "Last");
+            lastTask.ImplementationTasks = [.. Enumerable.Range(1, managementCount).Select(_ => PlannedTimeTask("Renamed"))];
+            WfReqTask otherPeriodTask = TimeTask(4, 4, "First");
+            otherPeriodTask.Elements.Single().StartTime = null;
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new()
+            {
+                ActTicket = new WfTicket { Id = 9, Tasks = [ownTask, firstTask, lastTask, otherPeriodTask] },
+                MiddlewareClient = middlewareClient
+            };
+
+            await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.That(middlewareClient.Calls.Single().ReservedNames.Select(entry => (entry.Name, entry.StartTime)),
+                Is.EqualTo((List<(string, DateTime?)>)[("First", kStart), ("Last", kStart), ("Renamed", kStart), ("First", null)]));
+        }
+
         private static WfImplTask PlannedTimeTask(string name) => new()
         {
             TaskType = WfTaskType.object_create.ToString(),

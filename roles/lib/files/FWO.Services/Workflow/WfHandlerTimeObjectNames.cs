@@ -90,7 +90,7 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// The time objects the other object tasks of the ticket create or change, with their periods and with the names
-        /// given to them in the planning.
+        /// given to them in the planning. Each one is listed once, although it has an implementation task per management.
         /// </summary>
         private List<TimeObjectNameEntry> OtherTimeObjectNamesOfTicket(WfReqTask? ownTask)
         {
@@ -100,6 +100,7 @@ namespace FWO.Services.Workflow
                 .SelectMany(task => task.Elements.Concat<WfElementBase>(task.ImplementationTasks.SelectMany(implTask => implTask.ImplElements)))
                 .Where(element => element.Field == ElemFieldType.time.ToString() && !string.IsNullOrWhiteSpace(element.Name))
                 .Select(element => new TimeObjectNameEntry { Name = element.Name!, StartTime = element.StartTime, EndTime = element.EndTime })
+                .DistinctBy(entry => (entry.Name, entry.StartTime, entry.EndTime))
                 .Take(TimeObjectNameParameters.kMaxReservedNames)];
         }
 

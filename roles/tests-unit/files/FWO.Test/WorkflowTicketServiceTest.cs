@@ -758,6 +758,43 @@ internal class WorkflowTicketServiceTest
         });
     }
 
+    /// <summary>
+    /// The states come from the active workflow: the end of the ticket from the master matrix, the highest regular state
+    /// from the matrices of all task types.
+    /// </summary>
+    [TestCase(349, "20261231_2", TestName = "CheckOrGenerateTimeObjectName_AvoidsTheNameOfAnImplementedTask")]
+    [TestCase(610, "20261231", TestName = "CheckOrGenerateTimeObjectName_ReusesTheNameOfARejectedTask")]
+    public async Task CheckOrGenerateTimeObjectName_ReadsTheStatesOfTheWorkflow(int taskState, string expectedName)
+    {
+        WorkflowConfigurationPhase objectPhase = CreateWorkflowConfigurationPhase(WorkflowPhases.recertification, false, 299, 349, 2);
+        objectPhase.TaskType = WfTaskType.object_create.ToString();
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            WorkflowConfigurations =
+                [CreateWorkflowConfiguration("active", CreateWorkflowConfigurationPhase(WorkflowPhases.implementation, true, 99, 249, 1), objectPhase)],
+            ImplementationTimeObjects =
+            [
+                new ImplementationTimeObject
+                {
+                    Name = "20261231",
+                    StartTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                    Task = new ImplementationTimeObjectTask
+                    {
+                        StateId = taskState,
+                        Stop = kNow.UtcDateTime,
+                        Management = new ImplementationTimeObjectManagement(),
+                        ReqTask = new ImplementationTimeObjectRequest { Ticket = new ImplementationTimeObjectTicket { StateId = 249 } }
+                    }
+                }
+            ]
+        };
+
+        TimeObjectNameResult result = await CreateService(apiConnection, new GlobalConfig()).CheckOrGenerateTimeObjectNameAsync(
+            new TimeObjectNameParameters { EndTime = new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc) });
+
+        Assert.That(result.Name, Is.EqualTo(expectedName));
+    }
+
     [Test]
     public async Task CreateTicket_StoresAPastStartAsAtOnceButKeepsItWithoutEnd()
     {
@@ -3781,6 +3818,7 @@ internal class WorkflowTicketServiceTest
         public List<FlowTimeObject> FlowTimeObjects { get; set; } = [];
         public List<TimeObject> FirewallTimeObjects { get; set; } = [];
         public List<WfReqElement> RequestedTimeObjects { get; set; } = [];
+        public List<ImplementationTimeObject> ImplementationTimeObjects { get; set; } = [];
         public List<WfExtState> ExtStates { get; set; } = [];
         public List<WorkflowConfiguration> WorkflowConfigurations { get; set; } =
         [
@@ -3870,10 +3908,15 @@ internal class WorkflowTicketServiceTest
                 return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
             }
 
-            if (query == ModellingQueries.getTimeObjectsByNames || query == RequestQueries.getImplementationTimeObjectsByNames)
+            if (query == ModellingQueries.getTimeObjectsByNames)
             {
-                // the names of these time objects are checked in TimeObjectNameServiceTest
+                // the names of the modelling are checked in TimeObjectNameServiceTest
                 return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
+            }
+
+            if (query == RequestQueries.getImplementationTimeObjectsByNames)
+            {
+                return Task.FromResult((QueryResponseType)(object)ImplementationTimeObjects);
             }
 
             if (query == ModellingQueries.getFirewallTimeObjectsByNames)

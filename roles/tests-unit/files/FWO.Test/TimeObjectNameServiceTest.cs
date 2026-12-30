@@ -19,7 +19,9 @@ namespace FWO.Test
     [Parallelizable]
     internal class TimeObjectNameServiceTest
     {
-        private const int kTicketCompletedState = 600;
+        private const int kTicketCompletedState = 249;
+        private const int kHighestPhaseEndState = 349;
+        private const int kRejectedState = 610;
         private static readonly DateTime kStart = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
         private static readonly DateTime kEnd = new(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc);
         private static readonly DateTime kOtherStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -73,7 +75,8 @@ namespace FWO.Test
             TimeZoneInfo? zone = null)
         {
             ModellingNamingConvention convention = new() { TimeObjectPrefix = prefix, TimeObjectApproverPrefix = approverPrefix };
-            return new TimeObjectNameService(api, convention, TimeObjectNamingHelper.ParseSuffixes(suffixes), zone ?? TimeZoneInfo.Utc, kTicketCompletedState);
+            return new TimeObjectNameService(api, convention, TimeObjectNamingHelper.ParseSuffixes(suffixes), zone ?? TimeZoneInfo.Utc,
+                kTicketCompletedState, kHighestPhaseEndState);
         }
 
         private static TimeObjectNameParameters Request(string? name = null, TimeObjectOrigin origin = TimeObjectOrigin.Requester,
@@ -287,9 +290,11 @@ namespace FWO.Test
             Assert.That(api.FlowPatterns(), Is.EqualTo((List<string?>)["a\\_b\\%c\\\\"]));
         }
 
-        [TestCase(599, "20261231_2", TestName = "Generate_AvoidsNamesGivenInThePlanningOfAnOpenTicket")]
-        [TestCase(600, "20261231", TestName = "Generate_ReusesNamesOfARejectedTicketAtOnce")]
-        public async Task Generate_TakesTheNamesOfImplementationTasksIntoAccount(int ticketState, string expectedName)
+        /// <summary>The management has not been imported since the tasks were finished.</summary>
+        [TestCase(kTicketCompletedState - 1, false, "20261231_2", TestName = "Generate_AvoidsNamesGivenInThePlanningOfAnOpenTicket")]
+        [TestCase(kTicketCompletedState, true, "20261231_2", TestName = "Generate_AvoidsNamesOfAnImplementedTicketNotImportedYet")]
+        [TestCase(kRejectedState, true, "20261231", TestName = "Generate_ReusesNamesOfATicketRejectedAfterThePlanningAtOnce")]
+        public async Task Generate_TakesTheNamesOfImplementationTasksIntoAccount(int state, bool finished, string expectedName)
         {
             NameApiConnection api = new()
             {
@@ -302,7 +307,10 @@ namespace FWO.Test
                         EndTime = kEnd,
                         Task = new ImplementationTimeObjectTask
                         {
-                            ReqTask = new ImplementationTimeObjectRequest { Ticket = new ImplementationTimeObjectTicket { StateId = ticketState } }
+                            StateId = state,
+                            Stop = finished ? kStart : null,
+                            Management = new ImplementationTimeObjectManagement(),
+                            ReqTask = new ImplementationTimeObjectRequest { Ticket = new ImplementationTimeObjectTicket { StateId = state } }
                         }
                     }
                 ]

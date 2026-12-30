@@ -12,7 +12,7 @@ namespace FWO.Services.Workflow
     /// <summary>
     /// Checks and generates the names of new time objects, so that they fit Check Point and do not collide with other
     /// time objects. Taken are the names of time objects in the modelling and on the firewalls, of those a request can
-    /// select from the Flow catalog, of open tickets, and of finished implementation tasks no import has seen yet, see
+    /// select from the Flow catalog, of open tickets, and of implemented tasks no import has seen yet, see
     /// <see cref="TimeObjectNameRegistry"/>. Runs with the rights of the middleware, which may read all of them.
     /// </summary>
     /// <param name="apiConnection">Connection to the API, with read access to all sources.</param>
@@ -20,8 +20,9 @@ namespace FWO.Services.Workflow
     /// <param name="originSuffixes">The configured origin suffixes, see <see cref="TimeObjectNamingHelper.ParseSuffixes"/>.</param>
     /// <param name="installationZone">Zone whose calendar gives the dates in generated names.</param>
     /// <param name="ticketCompletedState">Lowest state of a completed ticket; tickets below it are open.</param>
+    /// <param name="highestPhaseEndState">Highest end state of the workflow phases; tasks above it were rejected or discarded.</param>
     public class TimeObjectNameService(ApiConnection apiConnection, ModellingNamingConvention convention,
-        IReadOnlyDictionary<string, string> originSuffixes, TimeZoneInfo installationZone, int ticketCompletedState)
+        IReadOnlyDictionary<string, string> originSuffixes, TimeZoneInfo installationZone, int ticketCompletedState, int highestPhaseEndState)
     {
         /// <summary>Most name patterns in one query, so that a request with many time objects does not build a huge one.</summary>
         public const int kMaxPatternsPerQuery = 100;
@@ -162,7 +163,7 @@ namespace FWO.Services.Workflow
                 .. firewallObjects.Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
                 .. flowObjects.Where(FlowObjectEligibility.IsRequestable).Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
                 .. requestElements.Select(element => Entry(element.Name, element.StartTime, element.EndTime)),
-                .. implementationElements.Where(element => element.TakesName(ticketCompletedState))
+                .. implementationElements.Where(element => element.TakesName(ticketCompletedState, highestPhaseEndState))
                     .Select(element => Entry(element.Name, element.StartTime, element.EndTime))
             ];
         }

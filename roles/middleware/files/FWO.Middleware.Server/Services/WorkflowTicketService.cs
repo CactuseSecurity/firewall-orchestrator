@@ -23,6 +23,7 @@ public sealed class WorkflowTicketService
     private readonly ApiConnection apiConnection;
     private readonly GlobalConfig globalConfig;
     private readonly WorkflowTicketFlowReferenceService flowReferenceService;
+    private readonly TimeProvider timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the type.
@@ -30,8 +31,10 @@ public sealed class WorkflowTicketService
     /// <param name="apiConnection">Connection of the middleware server.</param>
     /// <param name="globalConfig">Config loaded at the start of the middleware. Its settings are not used, as they may
     /// have changed since; see <see cref="ReadCurrentConfigAsync"/>.</param>
-    public WorkflowTicketService(ApiConnection apiConnection, GlobalConfig globalConfig)
+    /// <param name="timeProvider">Clock that decides whether the start of a new time object is in the past; the system clock by default.</param>
+    public WorkflowTicketService(ApiConnection apiConnection, GlobalConfig globalConfig, TimeProvider? timeProvider = null)
     {
+        this.timeProvider = timeProvider ?? TimeProvider.System;
         this.apiConnection = apiConnection;
         this.globalConfig = globalConfig;
         flowReferenceService = new WorkflowTicketFlowReferenceService(apiConnection);
@@ -74,7 +77,7 @@ public sealed class WorkflowTicketService
         Dictionary<string, int> protocolIds = await ResolveProtocolIdsAsync();
         FlowReferenceCatalog flowReferences = await flowReferenceService.ResolveAsync(request);
         WorkflowTicketTimeObjectNames timeObjectNames = await WorkflowTicketTimeObjectNames.ResolveAsync(request,
-            CreateTimeObjectNameService(currentConfig), currentConfig.InstallationZone());
+            await CreateTimeObjectNameServiceAsync(currentConfig), currentConfig.InstallationZone(), timeProvider.GetUtcNow().UtcDateTime);
         WfTicket ticket;
         try
         {
@@ -436,14 +439,21 @@ public sealed class WorkflowTicketService
     {
         ArgumentNullException.ThrowIfNull(parameters);
         using GlobalConfig currentConfig = await ReadCurrentConfigAsync();
-        return await CreateTimeObjectNameService(currentConfig).CheckOrGenerate(parameters);
+        TimeObjectNameService nameService = await CreateTimeObjectNameServiceAsync(currentConfig);
+        return await nameService.CheckOrGenerate(parameters);
     }
 
-    /// <summary>Creates the time object name service with the naming settings of the given config.</summary>
+    /// <summary>
+    /// Creates the time object name service with the naming settings of the given config and the state from which on a
+    /// ticket counts as completed.
+    /// </summary>
     /// <param name="config">The settings as they are stored now.</param>
-    internal TimeObjectNameService CreateTimeObjectNameService(GlobalConfig config) =>
-        new(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
-            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone());
+    private async Task<TimeObjectNameService> CreateTimeObjectNameServiceAsync(GlobalConfig config)
+    {
+        StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
+        return new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
+            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(), stateMatrix.TicketCompletedState());
+    }
 
     /// <summary>
     /// Reads the settings as they are stored now. The config loaded at the start of the middleware would keep values

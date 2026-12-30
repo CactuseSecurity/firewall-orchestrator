@@ -187,6 +187,7 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
             return;
         }
         newTask.Title = timeElement.Name ?? "";
+        newTask.TargetBeginDate = timeElement.StartTime;
 
         InitializeNewObjectTaskState(newTask);
         context.WfHandler.SelectReqTask(newTask, ObjAction.add);

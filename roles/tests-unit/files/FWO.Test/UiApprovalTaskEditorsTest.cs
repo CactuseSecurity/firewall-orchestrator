@@ -5,13 +5,17 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
+using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Request;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Reflection;
+using System.Security.Claims;
 
 namespace FWO.Test;
 
@@ -129,6 +133,99 @@ internal sealed class UiApprovalTaskEditorsTest
             Assert.That(saved, Is.SameAs(task));
             Assert.That(displayChanged, Is.False);
             Assert.That(task.Elements.Single().Port, Is.EqualTo(443));
+        });
+    }
+
+    private static WfReqTask NewTimeObjectTask(string name) => new()
+    {
+        TaskType = WfTaskType.object_create.ToString(),
+        Elements =
+        [
+            new WfReqElement
+            {
+                Field = ElemFieldType.time.ToString(),
+                Name = name,
+                EndTime = new DateTime(2096, 12, 31, 12, 0, 0, DateTimeKind.Utc),
+                RequestAction = RequestAction.create.ToString()
+            }
+        ]
+    };
+
+    /// <summary>Saves a new time object in the editor and returns whether it was saved and closed, and what was shown.</summary>
+    private static async Task<(bool Saved, bool Closed, string Markup, List<string> Errors)> SaveTimeObject(WfReqTask task,
+        TimeObjectNameMiddlewareClient middlewareClient)
+    {
+        bool saved = false;
+        bool closed = false;
+        List<string> errors = [];
+        WfHandler handler = new((exception, _, _, _) => errors.Add(exception?.Message ?? ""), new SimulatedUserConfig(), new ClaimsPrincipal(),
+            new SimulatedApiConnection(), middlewareClient, WorkflowPhases.approval)
+        { ActTicket = new WfTicket { Id = 9 } };
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalObjectTaskEditor> cut = context.Render<ApprovalObjectTaskEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.ObjectKind, ObjectTaskKind.Time)
+            .Add(parameter => parameter.Task, task)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.Saved, _ =>
+            {
+                saved = true;
+                return Task.CompletedTask;
+            })
+            .Add(parameter => parameter.DisplayChanged, _ =>
+            {
+                closed = true;
+                return Task.CompletedTask;
+            }));
+
+        await cut.InvokeAsync(() => cut.Find("button.btn-primary").Click());
+        return (saved, closed, cut.Markup, errors);
+    }
+
+    [Test]
+    public async Task ApprovalObjectTaskEditor_StaysOpenForATakenTimeObjectName()
+    {
+        TimeObjectNameMiddlewareClient refusing = new(_ => Task.FromResult(
+            new TimeObjectNameResult { Name = "Q4Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod }));
+
+        (bool saved, bool closed, string markup, List<string> errors) = await SaveTimeObject(NewTimeObjectTask("Q4Ende"), refusing);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saved, Is.False);
+            Assert.That(closed, Is.False);
+            Assert.That(markup, Does.Contain("E5136"));
+            Assert.That(errors, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ApprovalObjectTaskEditor_StaysOpenIfTheNameCannotBeChecked()
+    {
+        (bool saved, bool closed, string markup, List<string> errors) = await SaveTimeObject(NewTimeObjectTask("Q4Ende"),
+            new TimeObjectNameMiddlewareClient { Fails = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saved, Is.False);
+            Assert.That(closed, Is.False);
+            Assert.That(markup, Does.Not.Contain("alert-danger"));
+            Assert.That(errors.Single(), Is.Not.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ApprovalObjectTaskEditor_SavesATimeObjectWithAGeneratedName()
+    {
+        WfReqTask task = NewTimeObjectTask("");
+
+        (bool saved, bool closed, _, _) = await SaveTimeObject(task, new TimeObjectNameMiddlewareClient());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saved, Is.True);
+            Assert.That(closed, Is.True);
+            Assert.That(task.Elements.Single().Name, Is.EqualTo(TimeObjectNameMiddlewareClient.kGeneratedName));
         });
     }
 

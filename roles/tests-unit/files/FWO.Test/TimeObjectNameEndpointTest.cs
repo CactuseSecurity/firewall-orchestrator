@@ -96,6 +96,21 @@ internal class TimeObjectNameEndpointTest
     }
 
     [Test]
+    public async Task Controller_AnswersAnUnexpectedErrorWithoutDetails()
+    {
+        WorkflowTicketController controller = new(null!);
+
+        ActionResult<TimeObjectNameResult> result = await controller.CheckOrGenerateTimeObjectName(new TimeObjectNameParameters());
+
+        ObjectResult answer = (ObjectResult)result.Result!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(answer.StatusCode, Is.EqualTo(500));
+            Assert.That(answer.Value, Is.EqualTo("Internal server error"));
+        });
+    }
+
+    [Test]
     public void ErrorMessage_NamesLimitPeriodOrMissingName()
     {
         TimeObjectNameEntry conflict = new() { Name = "Q1Ende", EndTime = new DateTime(2027, 3, 31, 21, 59, 0, DateTimeKind.Utc) };

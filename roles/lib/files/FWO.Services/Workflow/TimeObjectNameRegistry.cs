@@ -14,9 +14,9 @@ namespace FWO.Services.Workflow
     public sealed class TimeObjectNameRegistry
     {
         private readonly bool forModelling;
-        private readonly List<TimeObjectNameEntry> modelled;
+        private readonly ILookup<string, TimeObjectNameEntry> modelled;
         private readonly HashSet<string> allModelledNames;
-        private readonly List<TimeObjectNameEntry> others;
+        private readonly ILookup<string, TimeObjectNameEntry> others;
 
         /// <summary>Creates the registry from the names found.</summary>
         /// <param name="forModelling">Whether the name is for a modelled time object.</param>
@@ -27,10 +27,13 @@ namespace FWO.Services.Workflow
             IEnumerable<TimeObjectNameEntry> others)
         {
             this.forModelling = forModelling;
-            this.modelled = [.. modelled];
+            this.modelled = ByName(modelled);
             this.allModelledNames = new(allModelledNames, StringComparer.OrdinalIgnoreCase);
-            this.others = [.. others];
+            this.others = ByName(others);
         }
+
+        private static ILookup<string, TimeObjectNameEntry> ByName(IEnumerable<TimeObjectNameEntry> entries) =>
+            entries.ToLookup(entry => entry.Name.Trim(), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Whether a time object with the given period may not get the name.</summary>
         /// <param name="name">The name.</param>
@@ -49,7 +52,7 @@ namespace FWO.Services.Workflow
             {
                 return new TimeObjectNameResult { Name = name, Status = TimeObjectNameStatus.TakenWithOtherPeriod, Conflict = conflict };
             }
-            bool shared = others.Any(entry => SameName(entry.Name, name));
+            bool shared = others[name.Trim()].Any();
             return new TimeObjectNameResult { Name = name, Status = shared ? TimeObjectNameStatus.SamePeriod : TimeObjectNameStatus.Free };
         }
 
@@ -62,17 +65,15 @@ namespace FWO.Services.Workflow
 
         private TimeObjectNameEntry? Conflict(string name, DateTime? start, DateTime? end)
         {
-            TimeObjectNameEntry? modelledEntry = modelled.FirstOrDefault(entry => SameName(entry.Name, name));
+            TimeObjectNameEntry? modelledEntry = modelled[name.Trim()].FirstOrDefault();
             if (modelledEntry != null)
             {
                 return modelledEntry;
             }
             return forModelling
-                ? others.FirstOrDefault(entry => SameName(entry.Name, name) && !allModelledNames.Contains(entry.Name))
-                : others.FirstOrDefault(entry => SameName(entry.Name, name) && !SamePeriod(entry, start, end));
+                ? others[name.Trim()].FirstOrDefault(entry => !allModelledNames.Contains(entry.Name))
+                : others[name.Trim()].FirstOrDefault(entry => !SamePeriod(entry, start, end));
         }
-
-        private static bool SameName(string left, string right) => string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private static bool SameMinute(DateTime? left, DateTime? right)
         {

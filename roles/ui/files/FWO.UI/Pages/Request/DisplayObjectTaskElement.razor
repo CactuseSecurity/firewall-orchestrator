@@ -450,7 +450,7 @@
         {
             return "E5124";
         }
-        if (kind == ObjectTaskKind.Time && ModellingTimeObjectNaming.IsTooLong(requestedElement.Name))
+        if (TimeObjectNameTooLong)
         {
             return "E5135";
         }
@@ -519,9 +519,12 @@
     }
 
     /// <summary>
-    /// Whether the name of the time object, with the origin suffix it is stored with, is longer than Check Point accepts.
+    /// Whether the name given to the time object, with the origin suffix it is stored with, is longer than Check Point
+    /// accepts. An existing time object keeps its name, however long: it may be on a firewall that accepts longer ones.
     /// </summary>
-    private bool TimeObjectNameTooLong => kind == ObjectTaskKind.Time && ModellingTimeObjectNaming.IsTooLong(PersistedTimeObjectName());
+    private bool TimeObjectNameTooLong => kind == ObjectTaskKind.Time
+        && !(IsModify && PersistedTimeObjectName() == original?.Name?.Trim())
+        && ModellingTimeObjectNaming.IsTooLong(PersistedTimeObjectName());
 
     private string? PersistedTimeObjectName()
     {

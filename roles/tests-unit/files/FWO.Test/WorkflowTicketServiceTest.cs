@@ -12,6 +12,7 @@ using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Helpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NUnit.Framework;
@@ -29,6 +30,7 @@ internal class WorkflowTicketServiceTest
     private const int kRestrictedStateId = 21;
     private const int kStoredZoneMatrixId = 7;
     private const string kAccessRequestsAvailable = "[0,1,2,3]";
+    private static readonly DateTimeOffset kNow = new(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
     private static readonly List<string> kUnknownLoggingErrorPaths = ["rules[0].logging"];
     private static readonly List<string> kAllRuleErrorPaths =
         ["rules[0].sourceObjects[0]", "rules[0].action", "rules[0].logging", "rules[0].ownerId", "rules[0].timeObjectId"];
@@ -753,6 +755,66 @@ internal class WorkflowTicketServiceTest
         {
             Assert.That(name.Name, Is.EqualTo("20261231_2"));
             Assert.That(name.Generated, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task CreateTicket_StoresAPastStartAsAtOnceButKeepsItWithoutEnd()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
+
+        await service.CreateTicketAsync(TimeObjectTicketRequest(
+        [
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -2, StartTime = "2025-12-01", EndTime = "2026-12-31" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -3, StartTime = "2025-11-01" }
+        ], -2), WorkflowTicketCallers.AdminCaller(77));
+
+        List<WfReqElementWriter> timeElements = [.. apiConnection.LastTicketWriter!.Tasks
+            .Where(task => task.TaskType == WfTaskType.object_create.ToString())
+            .Select(task => task.Elements.WfElementList.Single())
+            .Where(element => element.Field == ElemFieldType.time.ToString())];
+        WfReqTaskWriter accessTask = apiConnection.LastTicketWriter.Tasks.Single(task => task.TaskType == WfTaskType.access.ToString());
+        Assert.Multiple(() =>
+        {
+            Assert.That(timeElements.Select(element => element.Name), Is.EqualTo((List<string?>)["20261231", "20251101-"]));
+            Assert.That(timeElements[0].StartTime, Is.Null);
+            Assert.That(timeElements[1].StartTime, Is.EqualTo(new DateTime(2025, 11, 1, 0, 0, 0, DateTimeKind.Utc)));
+            Assert.That(accessTask.TargetBeginDate, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task CreateTicket_ReportsUnreadableAndDuplicateTimeObjectsWithoutAskingForTheirNames()
+    {
+        WorkflowTicketServiceApiConn apiConnection = new()
+        {
+            States = [new WfState { Id = 0, Name = "draft" }],
+            Protocols = [new IpProtocol { Id = 6, Name = "tcp" }]
+        };
+        WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig());
+        CreateTicketRequest request = TimeObjectTicketRequest(
+        [
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -2, Name = "Q1Ende", EndTime = "2026-03-31" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -2, Name = "Q2Ende", EndTime = "2026-06-30" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = -3, Name = "Q3Ende", EndTime = "no date" },
+            new CreateTicketRequest.CreateTimeObjectRequest { Id = 4, Name = "Q4Ende", EndTime = "2026-12-31" }
+        ], -2);
+
+        CreateTicketValidationException exception = (await Assert.ThrowsAsync<CreateTicketValidationException>(async () =>
+            await service.CreateTicketAsync(request, WorkflowTicketCallers.AdminCaller(77), aggregateValidationErrors: true)))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception.Errors.Errors.Select(error => error.Path), Has.Some.StartsWith("timeObjects[1]"));
+            Assert.That(exception.Errors.Errors.Select(error => error.Path), Has.Some.StartsWith("timeObjects[2]"));
+            Assert.That(exception.Errors.Errors.Select(error => error.Path), Has.Some.StartsWith("timeObjects[3]"));
+            Assert.That(exception.Errors.Errors.Select(error => error.Path), Has.None.StartsWith("timeObjects[0]"));
+            Assert.That(apiConnection.LastTicketWriter, Is.Null);
         });
     }
 
@@ -3694,12 +3756,12 @@ internal class WorkflowTicketServiceTest
     /// <summary>
     /// Creates the service as the middleware does, with the config loaded at its start, which here holds only defaults,
     /// while the database holds <paramref name="storedSettings"/>. So every test also shows that the service reads the
-    /// settings as they are stored now.
+    /// settings as they are stored now. Its clock stands before the periods the tests request.
     /// </summary>
     private static WorkflowTicketService CreateService(WorkflowTicketServiceApiConn apiConnection, GlobalConfig storedSettings)
     {
         apiConnection.StoredConfigItems = StoredConfigRows.Of(storedSettings);
-        return new WorkflowTicketService(apiConnection, new GlobalConfig());
+        return new WorkflowTicketService(apiConnection, new GlobalConfig(), new FixedTimeProvider(kNow));
     }
 
     private sealed class WorkflowTicketServiceApiConn : SimulatedApiConnection
@@ -3808,18 +3870,19 @@ internal class WorkflowTicketServiceTest
                 return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
             }
 
-            if (query == ModellingQueries.getTimeObjectsByName || query == FlowQueries.getFlowTimeObjectsByName)
+            if (query == ModellingQueries.getTimeObjectsByNames || query == FlowQueries.getOfferedFlowTimeObjectsByNames
+                || query == RequestQueries.getImplementationTimeObjectsByNames)
             {
-                // the names of modelled and Flow time objects are checked in TimeObjectNameServiceTest
+                // the names of these time objects are checked in TimeObjectNameServiceTest
                 return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
             }
 
-            if (query == ModellingQueries.getFirewallTimeObjectsByName)
+            if (query == ModellingQueries.getFirewallTimeObjectsByNames)
             {
                 return Task.FromResult((QueryResponseType)(object)FirewallTimeObjects);
             }
 
-            if (query == RequestQueries.getRequestTimeObjectsByName)
+            if (query == RequestQueries.getRequestTimeObjectsByNames)
             {
                 return Task.FromResult((QueryResponseType)(object)RequestedTimeObjects);
             }

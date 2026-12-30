@@ -84,8 +84,8 @@ public class WorkflowTicketController : ControllerBase
     /// <summary>
     /// Checks the name of a new time object, or generates one if no name is given. The name must fit Check Point (at most
     /// 11 characters, including the origin suffix) and must not be taken by a modelled time object or by a time object
-    /// with another period on a firewall, in the Flow catalog or in a ticket. A time object with the same period may
-    /// share the name.
+    /// with another period on a firewall, in the Flow catalog (as far as a request can select it), in an open ticket or in
+    /// an implemented ticket no import has read yet. A time object with the same period may share the name.
     /// </summary>
     /// <remarks>
     /// Allowed roles: admin, requester, approver, planner and modeller. The taken names are read with the rights of the

@@ -67,10 +67,20 @@ namespace FWO.Data.Modelling
         public static TimeObjectNameParts? NameParts(DateOnly? startDate, DateOnly? endDate, string? prefix, string? suffix,
             ModellingNamingConvention convention)
         {
-            string? datePart = endDate is DateOnly end ? DatePart(end, convention)
-                : startDate is DateOnly start ? DatePart(start, convention) + kOpenEndMarker
-                : null;
-            return datePart == null ? null : new TimeObjectNameParts(prefix?.Trim() ?? "", datePart, suffix ?? "");
+            string datePart;
+            if (endDate is DateOnly end)
+            {
+                datePart = DatePart(end, convention);
+            }
+            else if (startDate is DateOnly start)
+            {
+                datePart = DatePart(start, convention) + kOpenEndMarker;
+            }
+            else
+            {
+                return null;
+            }
+            return new TimeObjectNameParts(prefix?.Trim() ?? "", datePart, suffix ?? "");
         }
 
         /// <summary>

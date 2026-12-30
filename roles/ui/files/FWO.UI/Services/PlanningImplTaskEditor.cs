@@ -209,13 +209,24 @@ namespace FWO.Ui.Services
         public async Task SaveName(string name)
         {
             WfImplTask implementationTask = callbacks.WfHandler().ActImplTask;
-            if (PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask) && !await CheckTimeObjectName(implementationTask, name))
+            if (PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask)
+                && !KeepsTimeObjectName(implementationTask, name)
+                && !await CheckTimeObjectName(implementationTask, name))
             {
                 return;
             }
             PlanningImplTaskDisplayLogic.ApplyName(implementationTask, name);
             await Save();
         }
+
+        /// <summary>
+        /// Whether the time object keeps the name it has in the planning or had before the requested change. Such a name is
+        /// not checked again, as an existing time object may have a longer one than Check Point accepts.
+        /// </summary>
+        private bool KeepsTimeObjectName(WfImplTask implementationTask, string name) =>
+            !string.IsNullOrWhiteSpace(name)
+            && (name.Trim() == PlanningImplTaskDisplayLogic.ObjectName(implementationTask).Trim()
+                || PlanningImplTaskDisplayLogic.IsOriginalTimeObjectName(RequestTask, name));
 
         /// <summary>
         /// Checks the new name of a time object: it is needed, must fit Check Point and must not be taken by a time object

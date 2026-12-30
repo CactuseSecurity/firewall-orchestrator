@@ -492,6 +492,34 @@ internal sealed class PlanningTaskListRowBuilderTest
         });
     }
 
+    [TestCase("maintenance-window", "maintenance-window")]
+    [TestCase("maintenance-window2", "maintenance-window2 (time_object_name_too_long)")]
+    public void Build_MarksALongTimeObjectNameUnlessItIsKept(string plannedName, string expected)
+    {
+        WfImplTask timeImpl = new()
+        {
+            Id = 43,
+            TaskType = WfTaskType.object_modify.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = plannedName, ImplAction = "modify" }]
+        };
+        WfReqTask timeRequest = new()
+        {
+            Id = 4,
+            TaskType = WfTaskType.object_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.time.ToString(), Name = "maintenance-window", RequestAction = "unchanged" },
+                new WfReqElement { Field = ElemFieldType.time.ToString(), Name = "maintenance-window", RequestAction = "modify" }
+            ],
+            ImplementationTasks = [timeImpl]
+        };
+
+        PlanningTaskListRow row = CreateBuilder([timeRequest], true)
+            .Build(Singles(timeRequest), TaskListTable.Other, PlanningTaskListMode.ImplementationTasks).Single(entry => entry.Id == 43);
+
+        Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo(expected));
+    }
+
     [Test]
     public void Build_GroupDeleteImplementationTaskShowsItsGroupNameReadOnly()
     {

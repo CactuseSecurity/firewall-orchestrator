@@ -5,6 +5,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Data.Middleware;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
 using FWO.Data.Workflow;
@@ -773,6 +774,77 @@ internal sealed class UiPlanningImplementationTaskDetailsTest
             Assert.That(renamed, Is.EqualTo("new-time"));
             Assert.That(timeTasks.Single().ImplElements.Single().Name, Is.EqualTo("new-time"));
             Assert.That(((TimeObjectNameMiddlewareClient)handler.MiddlewareClient!).Calls.Single().Origin, Is.EqualTo(TimeObjectOrigin.Planner));
+        });
+    }
+
+    /// <summary>
+    /// A planner may keep the long name of an existing time object and return to it; a new name is checked, and one that is
+    /// taken or cannot be checked is not used.
+    /// </summary>
+    [Test]
+    public static async Task SaveName_ChecksOnlyNewNamesOfAModifiedTimeObject()
+    {
+        const string importedName = "forti-maintenance-window";
+        WfReqTask requestTask = new()
+        {
+            Id = 11,
+            TaskType = WfTaskType.object_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.unchanged.ToString(), Name = importedName },
+                new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.modify.ToString(), Name = importedName }
+            ]
+        };
+        bool taken = false;
+        TimeObjectNameMiddlewareClient middlewareClient = new(parameters => taken
+            ? Task.FromResult(new TimeObjectNameResult { Name = "Q1Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod })
+            : throw new InvalidOperationException("no answer"));
+        List<string> messages = [];
+        WfImplTask timeTask = new(requestTask, false)
+        {
+            TaskNumber = 1,
+            TaskType = WfTaskType.object_modify.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = importedName }]
+        };
+        WfHandler handler = new((exception, _, message, _) => messages.Add(exception?.Message ?? message), new SimulatedUserConfig(),
+            new System.Security.Claims.ClaimsPrincipal(), new SimulatedApiConnection(), middlewareClient, WorkflowPhases.planning)
+        {
+            ActTicket = new WfTicket { Id = 7, Tasks = [requestTask] }
+        };
+        UiRequestWorkflowTest.SetMatrix(handler, requestTask.TaskType, new StateMatrix { LowestInputState = 0, LowestStartedState = 2, LowestEndState = 10 });
+        handler.SelectReqTask(requestTask, ObjAction.display);
+        handler.SelectImplTask(timeTask, ObjAction.edit);
+        List<WfImplTask> timeTasks = [timeTask];
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningImplementationTaskDetails> cut = context.Render<PlanningImplementationTaskDetails>(parameters => parameters
+            .Add(parameter => parameter.ImplementationTasks, timeTasks)
+            .Add(parameter => parameter.RequestTask, requestTask)
+            .Add(parameter => parameter.WfHandler, handler)
+            .Add(parameter => parameter.CreationMode, true));
+        PlanningImplTaskEditor editor = Editor(cut);
+        string? CurrentName() => timeTasks.Single().ImplElements.Single().Name;
+
+        await cut.InvokeAsync(() => editor.OpenName(timeTask, requestTask));
+        await editor.SaveName(importedName);
+        int callsForKeptName = middlewareClient.Calls.Count;
+        await cut.InvokeAsync(() => editor.OpenName(timeTasks.Single(), requestTask));
+        await editor.SaveName("Q1Ende");
+        taken = true;
+        await editor.SaveName("Q1Ende");
+        string? nameAfterRefusals = CurrentName();
+        timeTasks.Single().ImplElements.Single().Name = "Q2Ende";
+        await cut.InvokeAsync(() => editor.OpenName(timeTasks.Single(), requestTask));
+        await editor.SaveName(importedName);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(callsForKeptName, Is.Zero);
+            Assert.That(middlewareClient.Calls, Has.Count.EqualTo(2));
+            Assert.That(messages, Has.Count.EqualTo(2));
+            Assert.That(messages[0], Is.EqualTo("no answer"));
+            Assert.That(messages[1], Does.Contain("E5136"));
+            Assert.That(nameAfterRefusals, Is.EqualTo(importedName));
+            Assert.That(CurrentName(), Is.EqualTo(importedName));
         });
     }
 

@@ -47,10 +47,11 @@ namespace FWO.Test
                 object? result = query switch
                 {
                     _ when query == ModellingQueries.getTimeObjectsByEndDate => SameEnd,
-                    _ when query == ModellingQueries.getTimeObjectsByName => ByName,
-                    _ when query == ModellingQueries.getFirewallTimeObjectsByName => FirewallNames,
-                    _ when query == FlowQueries.getFlowTimeObjectsByName => new List<FlowTimeObject>(),
-                    _ when query == RequestQueries.getRequestTimeObjectsByName => new List<WfReqElement>(),
+                    _ when query == ModellingQueries.getTimeObjectsByNames => ByName,
+                    _ when query == ModellingQueries.getFirewallTimeObjectsByNames => FirewallNames,
+                    _ when query == FlowQueries.getOfferedFlowTimeObjectsByNames => new List<FlowTimeObject>(),
+                    _ when query == RequestQueries.getRequestTimeObjectsByNames => new List<WfReqElement>(),
+                    _ when query == RequestQueries.getImplementationTimeObjectsByNames => new List<ImplementationTimeObject>(),
                     _ when query == ModellingQueries.getTimeObjectUsage => Usage,
                     _ when query == ModellingQueries.getTimeObjectsForApp => new List<ModellingTimeObject> { new() { Id = 1, Name = "20301231", EndDate = kEnd } },
                     _ when query == ModellingQueries.newTimeObject => new ReturnIdWrapper { ReturnIds = [new ReturnId { NewId = 42 }] },

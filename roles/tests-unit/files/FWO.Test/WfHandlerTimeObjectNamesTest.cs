@@ -15,8 +15,9 @@ namespace FWO.Test
     [Parallelizable]
     internal class WfHandlerTimeObjectNamesTest
     {
-        private static readonly DateTime kStart = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
-        private static readonly DateTime kEnd = new(2026, 11, 30, 22, 59, 0, DateTimeKind.Utc);
+        // far ahead, as a start in the past is stored as "at once"
+        private static readonly DateTime kStart = new(2096, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+        private static readonly DateTime kEnd = new(2096, 11, 30, 22, 59, 0, DateTimeKind.Utc);
 
         private static WfReqTask TimeTask(int id, int taskNumber, string? name, long? timeObjId = null) => new()
         {
@@ -62,6 +63,59 @@ namespace FWO.Test
                 Assert.That(call.TicketId, Is.EqualTo(9));
                 Assert.That(call.StartTime, Is.EqualTo(kStart));
                 Assert.That(call.ReservedNames.Select(entry => entry.Name), Is.EqualTo((List<string>)["Q1Ende"]));
+            });
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_ReservesTheNamesGivenInThePlanningOfTheTicket()
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "Q1Ende");
+            ownTask.ImplementationTasks = [PlannedTimeTask("OwnName")];
+            WfReqTask otherTask = TimeTask(2, 2, "Q2Ende");
+            otherTask.ImplementationTasks = [PlannedTimeTask("Planned")];
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new() { ActTicket = new WfTicket { Id = 9, Tasks = [ownTask, otherTask] }, MiddlewareClient = middlewareClient };
+
+            await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.That(middlewareClient.Calls.Single().ReservedNames.Select(entry => entry.Name), Is.EqualTo((List<string>)["Q2Ende", "Planned"]));
+        }
+
+        private static WfImplTask PlannedTimeTask(string name) => new()
+        {
+            TaskType = WfTaskType.object_create.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = name, StartTime = kStart, EndTime = kEnd }]
+        };
+
+        [Test]
+        public async Task CheckOrGenerate_StoresAPastStartAsAtOnceOnlyWithAUsableName()
+        {
+            DateTime pastStart = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfReqTask accepted = TimeTask(1, 1, "Q1Ende");
+            accepted.Elements.Single().StartTime = pastStart;
+            WfReqTask refused = TimeTask(2, 2, "Q1Ende");
+            refused.Elements.Single().StartTime = pastStart;
+            WfReqTask withoutEnd = TimeTask(3, 3, "Q1Ende");
+            withoutEnd.Elements.Single().StartTime = pastStart;
+            withoutEnd.Elements.Single().EndTime = null;
+            TimeObjectNameMiddlewareClient accepting = new();
+            WfHandler acceptingHandler = new() { ActTicket = new WfTicket(), MiddlewareClient = accepting };
+            WfHandler refusingHandler = new()
+            {
+                ActTicket = new WfTicket(),
+                MiddlewareClient = new TimeObjectNameMiddlewareClient(_ => Task.FromResult(new TimeObjectNameResult { Status = TimeObjectNameStatus.TooLong }))
+            };
+
+            await acceptingHandler.CheckOrGenerateTimeObjectName(accepted, TimeObjectOrigin.Requester);
+            await acceptingHandler.CheckOrGenerateTimeObjectName(withoutEnd, TimeObjectOrigin.Requester);
+            await refusingHandler.CheckOrGenerateTimeObjectName(refused, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(accepting.Calls.Select(call => call.StartTime), Is.EqualTo((List<DateTime?>)[null, pastStart]));
+                Assert.That(accepted.Elements.Single().StartTime, Is.Null);
+                Assert.That(withoutEnd.Elements.Single().StartTime, Is.EqualTo(pastStart));
+                Assert.That(refused.Elements.Single().StartTime, Is.EqualTo(pastStart));
             });
         }
 

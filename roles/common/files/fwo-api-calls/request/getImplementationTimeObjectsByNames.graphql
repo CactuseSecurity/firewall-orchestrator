@@ -1,0 +1,48 @@
+query getImplementationTimeObjectsByNames($names: [request_implelement_bool_exp!]!, $excludeTicketId: bigint!, $ticketCompletedState: Int!) {
+  request_implelement(
+    where: {
+      _or: $names
+      field: { _eq: "time" }
+      implementation_action: { _in: ["create", "modify"] }
+      impltask: {
+        task_type: { _in: ["object_create", "object_modify"] }
+        reqtask: { ticket_id: { _neq: $excludeTicketId } }
+        _or: [
+          { reqtask: { ticket: { state_id: { _lt: $ticketCompletedState } } } }
+          { stop: { _is_null: false } }
+        ]
+      }
+    }
+    order_by: { name: asc }
+  ) {
+    name
+    start_time
+    end_time
+    impltask {
+      stop
+      reqtask {
+        ticket {
+          state_id
+        }
+      }
+      management {
+        import_controls(
+          where: { import_type_id: { _eq: 1 }, successful_import: { _eq: true } }
+          order_by: { control_id: desc }
+          limit: 1
+        ) {
+          start_time
+        }
+        management {
+          import_controls(
+            where: { import_type_id: { _eq: 1 }, successful_import: { _eq: true } }
+            order_by: { control_id: desc }
+            limit: 1
+          ) {
+            start_time
+          }
+        }
+      }
+    }
+  }
+}

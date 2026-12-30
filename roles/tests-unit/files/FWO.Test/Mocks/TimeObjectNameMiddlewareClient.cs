@@ -17,6 +17,9 @@ namespace FWO.Test.Mocks
     internal sealed class TimeObjectNameMiddlewareClient(Func<TimeObjectNameParameters, Task<TimeObjectNameResult>>? respond = null)
         : MiddlewareClient("http://localhost/")
     {
+        /// <summary>Lowest state of a completed ticket in <see cref="WithNameService"/>.</summary>
+        public const int kTicketCompletedState = 600;
+
         /// <summary>The name that is generated for a time object without name.</summary>
         public const string kGeneratedName = "20261130";
 
@@ -45,7 +48,8 @@ namespace FWO.Test.Mocks
         /// <param name="userConfig">The user config with naming convention, suffixes and installation zone.</param>
         public static TimeObjectNameMiddlewareClient WithNameService(ApiConnection apiConnection, UserConfig userConfig) =>
             new(parameters => new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(userConfig.ModNamingConvention),
-                TimeObjectNamingHelper.ParseSuffixes(userConfig.ReqTimeObjectOriginSuffixes), userConfig.InstallationZone()).CheckOrGenerate(parameters));
+                TimeObjectNamingHelper.ParseSuffixes(userConfig.ReqTimeObjectOriginSuffixes), userConfig.InstallationZone(),
+                kTicketCompletedState).CheckOrGenerate(parameters));
 
         /// <summary>Uses a given name as it is and generates <see cref="kGeneratedName"/> for a missing one.</summary>
         public static TimeObjectNameResult UseOrGenerate(TimeObjectNameParameters parameters) =>

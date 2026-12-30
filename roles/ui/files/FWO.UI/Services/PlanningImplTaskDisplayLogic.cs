@@ -79,6 +79,16 @@ namespace FWO.Ui.Services
         public static bool IsTimeObjectTask(WfImplTask implementationTask) => implementationTask.ImplElements
             .Any(element => element.Field == ElemFieldType.time.ToString());
 
+        /// <summary>
+        /// Returns whether the name is the one an existing time object already has before its change. Such a name may be
+        /// longer than Check Point accepts, as the time object may be on a firewall that accepts longer ones.
+        /// </summary>
+        /// <param name="requestTask">The request task that orders the time object.</param>
+        /// <param name="name">The name to compare.</param>
+        public static bool IsOriginalTimeObjectName(WfReqTask requestTask, string? name) =>
+            requestTask.TaskType == WfTaskType.object_modify.ToString()
+            && name?.Trim() == WfObjectTaskHelper.GetOriginalElement(requestTask)?.Name?.Trim();
+
         /// <summary>Returns whether the free text is displayed: if it is filled or the task is a generic task.</summary>
         /// <param name="implementationTask">The implementation task.</param>
         public static bool HasFreeText(WfImplTask implementationTask) => !string.IsNullOrWhiteSpace(implementationTask.FreeText)
@@ -330,7 +340,7 @@ namespace FWO.Ui.Services
             }
             if (!string.IsNullOrWhiteSpace(name))
             {
-                name = TimeObjectNameMessages.WithLengthHint(name, userConfig);
+                name = IsOriginalTimeObjectName(requestTask, name) ? name : TimeObjectNameMessages.WithLengthHint(name, userConfig);
             }
             else
             {

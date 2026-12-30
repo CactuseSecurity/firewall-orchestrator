@@ -8,8 +8,9 @@ namespace FWO.Services.Workflow
     {
         /// <summary>
         /// Checks the name of the new time object of an object task, or generates one if it has none, through the
-        /// middleware, and writes a usable name into the time element. Names of the other time objects of the ticket count
-        /// as taken, the stored ones of the ticket itself do not.
+        /// middleware, and writes a usable name into the time element. A start in the past becomes "at once", see
+        /// <see cref="TimeObjectPeriodHelper.EffectiveStart"/>. Names of the other time objects of the ticket count as taken,
+        /// the stored ones of the ticket itself do not.
         /// </summary>
         /// <param name="task">The object task.</param>
         /// <param name="origin">Who introduces the time object; decides prefix and origin suffix.</param>
@@ -22,11 +23,12 @@ namespace FWO.Services.Workflow
             {
                 return null;
             }
-            TimeObjectNameResult result = await CheckOrGenerateTimeObjectName(timeElement.Name, timeElement.StartTime, timeElement.EndTime,
-                origin, task);
+            DateTime? start = TimeObjectPeriodHelper.EffectiveStart(timeElement.StartTime, timeElement.EndTime, DateTime.UtcNow);
+            TimeObjectNameResult result = await CheckOrGenerateTimeObjectName(timeElement.Name, start, timeElement.EndTime, origin, task);
             if (result.IsUsable)
             {
                 timeElement.Name = result.Name;
+                timeElement.StartTime = start;
             }
             return result;
         }
@@ -86,13 +88,16 @@ namespace FWO.Services.Workflow
                 && element.FlowTimeObjectId == null);
         }
 
-        /// <summary>The time objects the other object tasks of the ticket create or change, with their periods.</summary>
+        /// <summary>
+        /// The time objects the other object tasks of the ticket create or change, with their periods and with the names
+        /// given to them in the planning.
+        /// </summary>
         private List<TimeObjectNameEntry> OtherTimeObjectNamesOfTicket(WfReqTask? ownTask)
         {
             return [.. ActTicket.Tasks
                 .Where(task => ownTask == null || !IsSameTask(task, ownTask))
                 .Where(task => WfObjectTaskHelper.IsObjectTask(task.TaskType))
-                .SelectMany(task => task.Elements)
+                .SelectMany(task => task.Elements.Concat<WfElementBase>(task.ImplementationTasks.SelectMany(implTask => implTask.ImplElements)))
                 .Where(element => element.Field == ElemFieldType.time.ToString() && !string.IsNullOrWhiteSpace(element.Name))
                 .Select(element => new TimeObjectNameEntry { Name = element.Name!, StartTime = element.StartTime, EndTime = element.EndTime })
                 .Take(TimeObjectNameParameters.kMaxReservedNames)];

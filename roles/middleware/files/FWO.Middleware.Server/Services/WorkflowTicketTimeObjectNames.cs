@@ -9,78 +9,78 @@ using FWO.Services.Workflow;
 namespace FWO.Middleware.Server.Services;
 
 /// <summary>
-/// The names of the new time objects of a createTicket request, checked or generated before the ticket is built: a
-/// given name must fit Check Point and must not be taken by a time object with another period, a missing name is
-/// generated. Later time objects of the request see the names of the earlier ones as taken.
+/// The new time objects of a createTicket request as they are stored, resolved before the ticket is built: a given name
+/// must fit Check Point and must not be taken by a time object with another period, a missing name is generated, and a
+/// start in the past becomes "at once". Later time objects of the request see the names of the earlier ones as taken.
 /// </summary>
 internal sealed class WorkflowTicketTimeObjectNames
 {
     private const string kNeverText = "never";
     private const string kImmediatelyText = "immediately";
 
-    private readonly Dictionary<long, TimeObjectNameResult> resultsByEntityId;
+    private readonly Dictionary<long, ResolvedTimeObject> resolvedByEntityId;
 
-    private WorkflowTicketTimeObjectNames(Dictionary<long, TimeObjectNameResult> resultsByEntityId)
+    private sealed record ResolvedTimeObject(WorkflowTicketEntity Entity, TimeObjectNameResult Result);
+
+    private WorkflowTicketTimeObjectNames(Dictionary<long, ResolvedTimeObject> resolvedByEntityId)
     {
-        this.resultsByEntityId = resultsByEntityId;
+        this.resolvedByEntityId = resolvedByEntityId;
     }
 
     /// <summary>Checks or generates the names of all new time objects of the request.</summary>
     /// <param name="request">The createTicket request.</param>
     /// <param name="nameService">The name service with the current naming settings.</param>
     /// <param name="zone">Installation zone, in which times without offset are read.</param>
+    /// <param name="now">The current instant, which decides whether a start is in the past.</param>
     public static async Task<WorkflowTicketTimeObjectNames> ResolveAsync(CreateTicketRequest request, TimeObjectNameService nameService,
-        TimeZoneInfo zone)
+        TimeZoneInfo zone, DateTime now)
     {
-        Dictionary<long, TimeObjectNameResult> results = [];
+        // the ticket builder reports invalid and duplicate time objects
+        List<WorkflowTicketEntity> entities = [.. request.TimeObjects
+            .Select(timeObject => TryReadNewTimeObject(timeObject, zone, now))
+            .OfType<WorkflowTicketEntity>()
+            .DistinctBy(entity => entity.Id)];
+        await nameService.Preload([.. entities.Select(entity => NameParameters(entity, []))]);
+
+        Dictionary<long, ResolvedTimeObject> resolved = [];
         List<TimeObjectNameEntry> reserved = [];
-        foreach (CreateTicketRequest.CreateTimeObjectRequest timeObject in request.TimeObjects.Take(CreateTicketRequest.kMaxCollectionCount))
+        foreach (WorkflowTicketEntity entity in entities)
         {
-            WorkflowTicketEntity? entity = TryReadNewTimeObject(timeObject, zone);
-            if (entity == null || results.ContainsKey(timeObject.Id))
-            {
-                // the ticket builder reports invalid and duplicate time objects
-                continue;
-            }
-            TimeObjectNameResult result = await nameService.CheckOrGenerate(new TimeObjectNameParameters
-            {
-                Name = timeObject.Name,
-                StartTime = entity.TimeStart,
-                EndTime = entity.TimeEnd,
-                Origin = TimeObjectOrigin.Requester,
-                ReservedNames = [.. reserved]
-            });
-            results[timeObject.Id] = result;
+            TimeObjectNameResult result = await nameService.CheckOrGenerate(NameParameters(entity, reserved));
+            resolved[entity.Id] = new ResolvedTimeObject(entity with { DisplayName = result.Name }, result);
             if (result.IsUsable)
             {
                 reserved.Add(new TimeObjectNameEntry { Name = result.Name, StartTime = entity.TimeStart, EndTime = entity.TimeEnd });
             }
         }
-        return new WorkflowTicketTimeObjectNames(results);
+        return new WorkflowTicketTimeObjectNames(resolved);
     }
 
+    private static TimeObjectNameParameters NameParameters(WorkflowTicketEntity entity, List<TimeObjectNameEntry> reservedNames) => new()
+    {
+        Name = entity.DisplayName,
+        StartTime = entity.TimeStart,
+        EndTime = entity.TimeEnd,
+        Origin = TimeObjectOrigin.Requester,
+        ReservedNames = reservedNames
+    };
+
     /// <summary>
-    /// The name of a new time object, or an error at the given request path if it may not be used.
+    /// The new time object as it is stored, or an error at the given request path if its name may not be used.
     /// </summary>
-    /// <param name="entityId">The negative id of the time object in the request.</param>
+    /// <param name="entity">The time object as given in the request.</param>
     /// <param name="path">Request path of the name, for the error.</param>
     /// <param name="validationErrors">Receives the error.</param>
-    /// <param name="name">The name, including the origin suffix; null if the time object was not resolved.</param>
-    /// <returns>False if the name may not be used.</returns>
-    public bool TryGetName(long entityId, string path, List<RequestValidationError> validationErrors, out string? name)
+    /// <returns>Null if the name may not be used.</returns>
+    public WorkflowTicketEntity? Resolve(WorkflowTicketEntity entity, string path, List<RequestValidationError> validationErrors)
     {
-        name = null;
-        if (!resultsByEntityId.TryGetValue(entityId, out TimeObjectNameResult? result))
+        ResolvedTimeObject resolved = resolvedByEntityId[entity.Id];
+        if (resolved.Result.IsUsable)
         {
-            return true;
+            return resolved.Entity;
         }
-        if (!result.IsUsable)
-        {
-            validationErrors.Add(new RequestValidationError { Path = path, Message = ErrorMessage(path, result) });
-            return false;
-        }
-        name = result.Name;
-        return true;
+        validationErrors.Add(new RequestValidationError { Path = path, Message = ErrorMessage(path, resolved.Result) });
+        return null;
     }
 
     /// <summary>The message for a name that may not be used.</summary>
@@ -99,7 +99,8 @@ internal sealed class WorkflowTicketTimeObjectNames
         };
     }
 
-    private static WorkflowTicketEntity? TryReadNewTimeObject(CreateTicketRequest.CreateTimeObjectRequest timeObject, TimeZoneInfo zone)
+    private static WorkflowTicketEntity? TryReadNewTimeObject(CreateTicketRequest.CreateTimeObjectRequest timeObject, TimeZoneInfo zone,
+        DateTime now)
     {
         if (timeObject.Id >= 0)
         {
@@ -107,7 +108,8 @@ internal sealed class WorkflowTicketTimeObjectNames
         }
         try
         {
-            return WorkflowTicketEntity.FromTimeObject(timeObject.Id, timeObject, zone);
+            WorkflowTicketEntity entity = WorkflowTicketEntity.FromTimeObject(timeObject.Id, timeObject, zone);
+            return entity with { TimeStart = TimeObjectPeriodHelper.EffectiveStart(entity.TimeStart, entity.TimeEnd, now) };
         }
         catch (ArgumentException)
         {

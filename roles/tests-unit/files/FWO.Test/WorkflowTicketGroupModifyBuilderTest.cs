@@ -1,9 +1,11 @@
 using FWO.Config.Api;
 using FWO.Data.Flow;
+using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
 using FWO.Middleware.Server.Services;
+using FWO.Services.Workflow;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -476,15 +478,24 @@ internal class WorkflowTicketGroupModifyBuilderTest
         };
     }
 
+    /// <summary>The builder for a request without time objects, whose names are resolved without asking the API.</summary>
+    private static WorkflowTicketBuilder CreateBuilder(CreateTicketRequest request)
+    {
+        TimeObjectNameService nameService = new(new SimulatedApiConnection(), new ModellingNamingConvention(),
+            new Dictionary<string, string>(), TimeZoneInfo.Utc, int.MaxValue);
+        return new WorkflowTicketBuilder(new GlobalConfig(),
+            WorkflowTicketTimeObjectNames.ResolveAsync(request, nameService, TimeZoneInfo.Utc, DateTime.UtcNow).GetAwaiter().GetResult());
+    }
+
     private static WfTicket Build(CreateTicketRequest request)
     {
-        WorkflowTicketBuilder builder = new(new GlobalConfig());
+        WorkflowTicketBuilder builder = CreateBuilder(request);
         return builder.Build(request, kTicketStateId, kRequesterId, CreateLookups(), CreateProtocolIds(), CreateFlowReferences());
     }
 
     private static List<RequestValidationError> BuildErrors(CreateTicketRequest request, FlowReferenceCatalog? flowReferences = null)
     {
-        WorkflowTicketBuilder builder = new(new GlobalConfig());
+        WorkflowTicketBuilder builder = CreateBuilder(request);
         CreateTicketValidationException exception = Assert.Throws<CreateTicketValidationException>(() =>
             builder.Build(request, kTicketStateId, kRequesterId, CreateLookups(), CreateProtocolIds(), flowReferences ?? CreateFlowReferences()))!;
         return exception.Errors.Errors;

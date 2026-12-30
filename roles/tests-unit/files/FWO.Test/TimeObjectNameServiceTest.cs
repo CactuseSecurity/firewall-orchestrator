@@ -7,6 +7,7 @@ using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using NUnit.Framework;
+using System.Text.Json;
 
 namespace FWO.Test
 {
@@ -18,6 +19,7 @@ namespace FWO.Test
     [Parallelizable]
     internal class TimeObjectNameServiceTest
     {
+        private const int kTicketCompletedState = 600;
         private static readonly DateTime kStart = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
         private static readonly DateTime kEnd = new(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc);
         private static readonly DateTime kOtherStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -28,18 +30,22 @@ namespace FWO.Test
             public List<TimeObject> Firewall { get; set; } = [];
             public List<FlowTimeObject> Flow { get; set; } = [];
             public List<WfReqElement> Requested { get; set; } = [];
+            public List<ImplementationTimeObject> Implemented { get; set; } = [];
+            public List<string> Queries { get; } = [];
             public Dictionary<string, object?> VariablesByQuery { get; } = [];
 
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 QueryChunkingOptions? chunkingOptions = null)
             {
+                Queries.Add(query);
                 VariablesByQuery[query] = variables;
                 object result = query switch
                 {
-                    _ when query == ModellingQueries.getTimeObjectsByName => Modelled,
-                    _ when query == ModellingQueries.getFirewallTimeObjectsByName => Firewall,
-                    _ when query == FlowQueries.getFlowTimeObjectsByName => Flow,
-                    _ when query == RequestQueries.getRequestTimeObjectsByName => Requested,
+                    _ when query == ModellingQueries.getTimeObjectsByNames => Modelled,
+                    _ when query == ModellingQueries.getFirewallTimeObjectsByNames => Firewall,
+                    _ when query == FlowQueries.getOfferedFlowTimeObjectsByNames => Flow,
+                    _ when query == RequestQueries.getRequestTimeObjectsByNames => Requested,
+                    _ when query == RequestQueries.getImplementationTimeObjectsByNames => Implemented,
                     _ => throw new AssertionException($"Unexpected query: {query}")
                 };
                 return Task.FromResult((QueryResponseType)result);
@@ -50,13 +56,18 @@ namespace FWO.Test
                 object? variables = VariablesByQuery.GetValueOrDefault(query);
                 return variables?.GetType().GetProperty(name)?.GetValue(variables);
             }
+
+            /// <summary>The name patterns the query was last sent with, read from the column it compares.</summary>
+            public List<string?> Patterns(string query, string column = "name") =>
+                [.. JsonSerializer.SerializeToElement(Variable(query, "names")).EnumerateArray()
+                    .Select(condition => condition.GetProperty(column).GetProperty("_ilike").GetString())];
         }
 
         private static TimeObjectNameService Service(NameApiConnection api, string suffixes = "", string prefix = "", string approverPrefix = "",
             TimeZoneInfo? zone = null)
         {
             ModellingNamingConvention convention = new() { TimeObjectPrefix = prefix, TimeObjectApproverPrefix = approverPrefix };
-            return new TimeObjectNameService(api, convention, TimeObjectNamingHelper.ParseSuffixes(suffixes), zone ?? TimeZoneInfo.Utc);
+            return new TimeObjectNameService(api, convention, TimeObjectNamingHelper.ParseSuffixes(suffixes), zone ?? TimeZoneInfo.Utc, kTicketCompletedState);
         }
 
         private static TimeObjectNameParameters Request(string? name = null, TimeObjectOrigin origin = TimeObjectOrigin.Requester,
@@ -78,7 +89,8 @@ namespace FWO.Test
                 Assert.That(requested.Status, Is.EqualTo(TimeObjectNameStatus.Free));
                 Assert.That(requested.Generated, Is.True);
                 Assert.That(approved.Name, Is.EqualTo("g20261231_G"));
-                Assert.That(api.Variable(ModellingQueries.getTimeObjectsByName, "pattern"), Is.EqualTo("%20261231%"));
+                Assert.That(api.Patterns(ModellingQueries.getTimeObjectsByNames), Is.EqualTo((List<string?>)["%20261231%"]));
+                Assert.That(api.Patterns(ModellingQueries.getFirewallTimeObjectsByNames, "time_obj_name"), Is.EqualTo((List<string?>)["%20261231%"]));
             });
         }
 
@@ -117,7 +129,10 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(result.Name, Is.EqualTo("20261231_4"));
-                Assert.That(api.Variable(RequestQueries.getRequestTimeObjectsByName, "excludeTicketId"), Is.EqualTo(7L));
+                Assert.That(api.Variable(RequestQueries.getRequestTimeObjectsByNames, "excludeTicketId"), Is.EqualTo(7L));
+                Assert.That(api.Variable(RequestQueries.getRequestTimeObjectsByNames, "ticketCompletedState"), Is.EqualTo(kTicketCompletedState));
+                Assert.That(api.Variable(RequestQueries.getImplementationTimeObjectsByNames, "excludeTicketId"), Is.EqualTo(7L));
+                Assert.That(api.Variable(RequestQueries.getImplementationTimeObjectsByNames, "ticketCompletedState"), Is.EqualTo(kTicketCompletedState));
             });
         }
 
@@ -234,7 +249,72 @@ namespace FWO.Test
 
             await Service(api).CheckOrGenerate(Request("a_b%c\\"));
 
-            Assert.That(api.Variable(FlowQueries.getFlowTimeObjectsByName, "pattern"), Is.EqualTo("a\\_b\\%c\\\\"));
+            Assert.That(api.Patterns(FlowQueries.getOfferedFlowTimeObjectsByNames), Is.EqualTo((List<string?>)["a\\_b\\%c\\\\"]));
+        }
+
+        [TestCase(599, "20261231_2", TestName = "Generate_AvoidsNamesGivenInThePlanningOfAnOpenTicket")]
+        [TestCase(600, "20261231", TestName = "Generate_ReusesNamesOfARejectedTicketAtOnce")]
+        public async Task Generate_TakesTheNamesOfImplementationTasksIntoAccount(int ticketState, string expectedName)
+        {
+            NameApiConnection api = new()
+            {
+                Implemented =
+                [
+                    new ImplementationTimeObject
+                    {
+                        Name = "20261231",
+                        StartTime = kOtherStart,
+                        EndTime = kEnd,
+                        Task = new ImplementationTimeObjectTask
+                        {
+                            ReqTask = new ImplementationTimeObjectRequest { Ticket = new ImplementationTimeObjectTicket { StateId = ticketState } }
+                        }
+                    }
+                ]
+            };
+
+            TimeObjectNameResult result = await Service(api).CheckOrGenerate(Request());
+
+            Assert.That(result.Name, Is.EqualTo(expectedName));
+        }
+
+        [Test]
+        public async Task Preload_AsksEverySourceOnceForManyNames()
+        {
+            NameApiConnection api = new() { Firewall = [new TimeObject { Name = "NAME5", StartTime = kOtherStart, EndTime = kEnd }] };
+            TimeObjectNameService service = Service(api);
+            List<TimeObjectNameParameters> requests = [.. Enumerable.Range(1, 20).Select(number => Request($"name{number}")), Request(), new()];
+
+            await service.Preload(requests);
+            int queriesOfPreload = api.Queries.Count;
+            List<TimeObjectNameResult> results = [];
+            foreach (TimeObjectNameParameters request in requests)
+            {
+                results.Add(await service.CheckOrGenerate(request));
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(queriesOfPreload, Is.EqualTo(5));
+                Assert.That(api.Queries, Has.Count.EqualTo(5));
+                Assert.That(api.Patterns(FlowQueries.getOfferedFlowTimeObjectsByNames), Has.Count.EqualTo(21));
+                Assert.That(results.Where(result => !result.IsUsable).Select(result => result.Name), Is.EqualTo((List<string>)["name5", ""]));
+            });
+        }
+
+        [Test]
+        public async Task Preload_SplitsVeryManyNamesIntoSeveralQueries()
+        {
+            NameApiConnection api = new();
+            int nameCount = TimeObjectNameService.kMaxPatternsPerQuery + 1;
+
+            await Service(api).Preload([.. Enumerable.Range(1, nameCount).Select(number => Request($"name{number}"))]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(api.Queries.Count(query => query == RequestQueries.getRequestTimeObjectsByNames), Is.EqualTo(2));
+                Assert.That(api.Patterns(RequestQueries.getRequestTimeObjectsByNames), Is.EqualTo((List<string?>)[$"name{nameCount}"]));
+            });
         }
     }
 }

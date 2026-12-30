@@ -436,7 +436,18 @@ namespace FWO.Services.Workflow
         int ConfigurationId,
         string ConfigurationName,
         Dictionary<WorkflowPhases, StateMatrix> Matrices,
-        Dictionary<WorkflowPhases, StateMatrixPhaseBinding> PhaseBindings);
+        Dictionary<WorkflowPhases, StateMatrixPhaseBinding> PhaseBindings)
+    {
+        /// <summary>
+        /// Lowest state of a completed ticket: the lowest end state of the last active phase, like
+        /// <see cref="StateMatrix.MinTicketCompleted"/>. Without active phase no ticket counts as completed.
+        /// </summary>
+        public int TicketCompletedState()
+        {
+            List<WorkflowPhases> activePhases = [.. Matrices.Where(entry => entry.Value.Active).Select(entry => entry.Key)];
+            return activePhases.Count == 0 ? int.MaxValue : Matrices[activePhases.Max()].LowestEndState;
+        }
+    }
 
     public record StateMatrixPhaseBinding(
         int PhaseMatrixId,

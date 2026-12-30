@@ -205,6 +205,44 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         Assert.That(state.DisplayElementsEditor, Is.False);
     }
 
+    /// <summary>The editor works on a copy, so that a refused or cancelled input does not show up in the ticket.</summary>
+    [Test]
+    public async Task ElementsEditor_ChangesAnExistingObjectTaskOnlyWhenItIsSaved()
+    {
+        WfReqTask timeTask = new()
+        {
+            Id = 22,
+            TicketId = 6,
+            TaskNumber = 1,
+            TaskType = WfTaskType.object_create.ToString(),
+            Elements = [new WfReqElement { Id = 221, Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.create.ToString(), Name = "Q3Ende" }]
+        };
+        WfTicket ticket = new() { Id = 6, Tasks = [timeTask] };
+        WfHandler handler = new() { ActTicket = ticket, TicketList = [ticket] };
+        UiRequestWorkflowTest.SetMatrix(handler, timeTask.TaskType, new StateMatrix { LowestInputState = 1 });
+        ApprovalTaskDetailsEditorContext context = new();
+        ApprovalTaskDetailsEditorState state = new();
+        context.Configure(handler, new SimulatedUserConfig(), () => Task.CompletedTask);
+        ApprovalTaskDetailsElementsEditor editor = new(context, state, () => Task.CompletedTask);
+
+        await editor.OpenExistingObjectTaskEditor(timeTask);
+        // with another action than the stored element, so that this one counts as removed
+        WfObjectTaskHelper.ReplaceElements(state.NewObjectTask,
+            [new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.modify.ToString(), Name = "Q4Ende" }]);
+        string? nameBeforeSaving = ticket.Tasks.Single().Elements.Single().Name;
+        int removedBeforeSaving = timeTask.RemovedElements.Count;
+        int removedInTheEditor = state.NewObjectTask.RemovedElements.Count;
+        await editor.SaveObjectTaskCore(state.NewObjectTask);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nameBeforeSaving, Is.EqualTo("Q3Ende"));
+            Assert.That(removedInTheEditor, Is.EqualTo(1));
+            Assert.That(removedBeforeSaving, Is.Zero);
+            Assert.That(ticket.Tasks.Single().Elements.Single().Name, Is.EqualTo("Q4Ende"));
+        });
+    }
+
     [Test]
     public void ElementsEditor_DetectsObjectTaskReferencesInTicket()
     {
@@ -785,10 +823,13 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         return task;
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task TimeObjectEditor_GeneratesTheApproverNameOrKeepsTheEditorOpenForATakenName(bool taken)
+    [TestCase(NameAnswer.Usable)]
+    [TestCase(NameAnswer.Taken)]
+    [TestCase(NameAnswer.Failure)]
+    public async Task TimeObjectEditor_GeneratesTheApproverNameOrKeepsTheEditorOpen(NameAnswer answer)
     {
+        bool taken = answer == NameAnswer.Taken;
+        bool usable = answer == NameAnswer.Usable;
         WfReqTask accessTask = new()
         {
             Id = 141,
@@ -801,9 +842,12 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         WfTicket ticket = new() { Id = 15, Tasks = [accessTask], TenantId = 3 };
         TimeObjectNameMiddlewareClient middlewareClient = new(parameters => Task.FromResult(taken
             ? new TimeObjectNameResult { Name = "Q1Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod }
-            : TimeObjectNameMiddlewareClient.UseOrGenerate(parameters)));
+            : TimeObjectNameMiddlewareClient.UseOrGenerate(parameters)))
+        {
+            Fails = answer == NameAnswer.Failure
+        };
         List<string> messages = [];
-        WfHandler handler = new((_, _, message, _) => messages.Add(message), new SimulatedUserConfig(), new ClaimsPrincipal(),
+        WfHandler handler = new((exception, _, message, _) => messages.Add(exception == null ? message : "exception"), new SimulatedUserConfig(), new ClaimsPrincipal(),
             new SimulatedApiConnection(), middlewareClient, WorkflowPhases.approval)
         {
             ActTicket = ticket,
@@ -817,17 +861,32 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
         ApprovalTaskDetailsTimeObjectEditor editor = new(context, state, new ApprovalTaskDetailsLookupService(context, state), (_, _) => true,
             () => Task.CompletedTask);
 
-        await editor.CreateTimeObjectTaskCore(new TargetDatesEditorModel { FlowTimeObjectName = taken ? "Q1Ende" : "", EndDate = new DateTime(2026, 11, 30, 18, 0, 0) });
+        await editor.CreateTimeObjectTaskCore(new TargetDatesEditorModel
+        {
+            FlowTimeObjectName = usable ? "" : "Q1Ende",
+            BeginDate = new DateTime(2020, 1, 1, 8, 0, 0),
+            EndDate = new DateTime(2096, 11, 30, 18, 0, 0)
+        });
 
         List<WfReqTask> created = [.. ticket.Tasks.Where(task => task.TaskType == WfTaskType.object_create.ToString())];
         Assert.Multiple(() =>
         {
             Assert.That(middlewareClient.Calls.Single().Origin, Is.EqualTo(TimeObjectOrigin.Approver));
             Assert.That(middlewareClient.Calls.Single().TicketId, Is.EqualTo(15));
-            Assert.That(state.DisplayTimeObjectTaskEditor, Is.EqualTo(taken));
-            Assert.That(created.Select(task => task.Title), Is.EqualTo(taken ? new List<string>() : [TimeObjectNameMiddlewareClient.kGeneratedName]));
-            Assert.That(messages, taken ? Has.Some.Contains("E5136") : Is.Empty);
+            Assert.That(state.DisplayTimeObjectTaskEditor, Is.EqualTo(!usable));
+            Assert.That(created.Select(task => task.Title), Is.EqualTo(usable ? [TimeObjectNameMiddlewareClient.kGeneratedName] : new List<string>()));
+            Assert.That(created.Select(task => task.TargetBeginDate), Is.All.Null, "a start in the past is stored as at once");
+            Assert.That(messages.Any(message => message.Contains("E5136")), Is.EqualTo(taken));
+            Assert.That(messages.Contains("exception"), Is.EqualTo(answer == NameAnswer.Failure));
         });
+    }
+
+    /// <summary>What the middleware answers when it is asked for the name of a time object.</summary>
+    public enum NameAnswer
+    {
+        Usable,
+        Taken,
+        Failure
     }
 
     [Test]

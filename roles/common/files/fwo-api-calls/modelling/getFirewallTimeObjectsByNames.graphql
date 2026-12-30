@@ -1,0 +1,8 @@
+query getFirewallTimeObjectsByNames($names: [time_object_bool_exp!]!) {
+  time_object(where: { _or: $names, removed: { _is_null: true } }, order_by: { time_obj_name: asc }) {
+    time_obj_id
+    time_obj_name
+    start_time
+    end_time
+  }
+}

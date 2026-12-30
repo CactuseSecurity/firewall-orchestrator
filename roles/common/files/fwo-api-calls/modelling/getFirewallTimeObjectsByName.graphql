@@ -1,8 +1,0 @@
-query getFirewallTimeObjectsByName($pattern: String!) {
-  time_object(where: { time_obj_name: { _ilike: $pattern }, removed: { _is_null: true } }, order_by: { time_obj_name: asc }) {
-    time_obj_id
-    time_obj_name
-    start_time
-    end_time
-  }
-}

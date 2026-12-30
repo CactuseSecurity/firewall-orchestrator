@@ -41,6 +41,29 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task FlowTimeObjectsPage_RefusesNamesTooLongForCheckPoint()
+        {
+            const string tooLongName = "ProjektQ1Ende";
+            await using BunitContext context = CreateContext(out FlowSettingsPagesTestApiConn apiConnection);
+            IRenderedComponent<SettingsFlowTimeObjects> component = RenderPage<SettingsFlowTimeObjects>(context);
+            List<string> messages = [];
+            SetMember(component.Instance, "DisplayMessageInUi", new Action<Exception?, string, string, bool>((_, _, message, _) => messages.Add(message)));
+
+            SetMember(component.Instance, "EditFlowTimeObject", new FlowTimeObject { Id = 1, Name = tooLongName });
+            await InvokePageMethod(component, "SaveTimeObject");
+            SetMember(component.Instance, "newCustomObjectName", tooLongName);
+            await InvokePageMethod(component, "SaveCustomObject");
+
+            string expected = new SimulatedUserConfig().GetText("E5135");
+            Assert.Multiple(() =>
+            {
+                Assert.That(messages, Is.EqualTo(new List<string> { expected, expected }));
+                Assert.That(apiConnection.Queries, Does.Not.Contain(FlowMutations.updateFlowTimeObject));
+                Assert.That(apiConnection.InsertedTimeObjectNames, Is.Empty);
+            });
+        }
+
+        [Test]
         public async Task FlowTimeObjectsPage_RendersWithoutErrors()
         {
             await using BunitContext context = CreateContext();

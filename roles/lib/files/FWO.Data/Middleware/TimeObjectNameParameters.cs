@@ -23,7 +23,8 @@ namespace FWO.Data.Middleware
 
     /// <summary>
     /// Asks for the name of a new time object: a given name is checked, without a name one is generated. Names of time
-    /// objects in the modelling, on the firewalls, in the Flow catalog and in tickets count as taken.
+    /// objects in the modelling, on the firewalls, in the Flow catalog (those a request can select), in open tickets and in
+    /// implemented tickets not imported yet count as taken.
     /// </summary>
     public class TimeObjectNameParameters
     {

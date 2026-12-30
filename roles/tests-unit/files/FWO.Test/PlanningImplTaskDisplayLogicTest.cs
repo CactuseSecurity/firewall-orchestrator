@@ -538,6 +538,23 @@ internal sealed class PlanningImplTaskDisplayLogicTest
         });
     }
 
+    [TestCase(WfTaskType.object_modify, "maintenance-window", "maintenance-window")]
+    [TestCase(WfTaskType.object_modify, "maintenance-window2", "maintenance-window2 (time_object_name_too_long)")]
+    [TestCase(WfTaskType.object_create, "maintenance-window", "maintenance-window (time_object_name_too_long)")]
+    public void TimeRestriction_MarksLongNamesExceptTheOneOfAnExistingTimeObject(WfTaskType taskType, string name, string expected)
+    {
+        WfReqTask requestTask = new()
+        {
+            TaskType = taskType.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.unchanged.ToString(), Name = "maintenance-window" }]
+        };
+        WfImplTask implementationTask = new() { ImplElements = [new WfImplElement { Field = ElemFieldType.time.ToString(), Name = name }] };
+
+        string timeRestriction = CreateLogic().TimeRestriction(implementationTask, requestTask, new AccessTaskFieldVisibilityConfig());
+
+        Assert.That(timeRestriction, Is.EqualTo(expected));
+    }
+
     [Test]
     public void TimeRestriction_ShowsTheTimeObjectNameOfTheRequestRow()
     {

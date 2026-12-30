@@ -795,7 +795,7 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject> { new() { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) } });
                 }
 
-                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsByName)
+                if (typeof(QueryResponseType) == typeof(List<ModellingTimeObject>) && query == ModellingQueries.getTimeObjectsByNames)
                 {
                     return Task.FromResult((QueryResponseType)(object)new List<ModellingTimeObject>());
                 }
@@ -805,8 +805,8 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)TimeObjectsByEndDate);
                 }
 
-                if (query == ModellingQueries.getFirewallTimeObjectsByName || query == FlowQueries.getFlowTimeObjectsByName
-                    || query == RequestQueries.getRequestTimeObjectsByName)
+                if (query == ModellingQueries.getFirewallTimeObjectsByNames || query == FlowQueries.getOfferedFlowTimeObjectsByNames
+                    || query == RequestQueries.getRequestTimeObjectsByNames || query == RequestQueries.getImplementationTimeObjectsByNames)
                 {
                     return Task.FromResult(Activator.CreateInstance<QueryResponseType>());
                 }

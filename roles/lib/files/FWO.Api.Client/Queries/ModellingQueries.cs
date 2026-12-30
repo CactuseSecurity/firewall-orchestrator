@@ -122,7 +122,8 @@ namespace FWO.Api.Client.Queries
         public static readonly string getTimeObjectsByEndDate;
         public static readonly string getTimeObjectsByName;
         public static readonly string getTimeObjectUsage;
-        public static readonly string getFirewallTimeObjectsByName;
+        public static readonly string getTimeObjectsByNames;
+        public static readonly string getFirewallTimeObjectsByNames;
         public static readonly string newTimeObject;
         public static readonly string updateTimeObject;
         public static readonly string updateTimeObjectRemoved;
@@ -273,7 +274,8 @@ namespace FWO.Api.Client.Queries
                 getTimeObjectsByEndDate = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsByEndDate.graphql");
                 getTimeObjectsByName = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsByName.graphql");
                 getTimeObjectUsage = GetQueryText("modelling/getTimeObjectUsage.graphql");
-                getFirewallTimeObjectsByName = GetQueryText("modelling/getFirewallTimeObjectsByName.graphql");
+                getTimeObjectsByNames = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsByNames.graphql");
+                getFirewallTimeObjectsByNames = GetQueryText("modelling/getFirewallTimeObjectsByNames.graphql");
                 newTimeObject = GetQueryText("modelling/newTimeObject.graphql");
                 updateTimeObject = GetQueryText("modelling/updateTimeObject.graphql");
                 updateTimeObjectRemoved = GetQueryText("modelling/updateTimeObjectRemoved.graphql");

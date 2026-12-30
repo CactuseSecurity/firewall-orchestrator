@@ -368,7 +368,9 @@ namespace FWO.Ui.Services
             else if (WfObjectTaskHelper.IsObjectTask(implementationTask.TaskType))
             {
                 string objectName = PlanningImplTaskDisplayLogic.ObjectName(implementationTask);
-                cells[ApprovalTaskListRowBuilder.kObject] = Cell(PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask)
+                bool isGivenName = PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask)
+                    && !PlanningImplTaskDisplayLogic.IsOriginalTimeObjectName(requestTask, objectName);
+                cells[ApprovalTaskListRowBuilder.kObject] = Cell(isGivenName
                     ? TimeObjectNameMessages.WithLengthHint(objectName, userConfig)
                     : objectName, editName);
                 cells[ApprovalTaskListRowBuilder.kContent] = ReadOnly(PlanningImplTaskDisplayLogic.IsTimeObjectTask(implementationTask)

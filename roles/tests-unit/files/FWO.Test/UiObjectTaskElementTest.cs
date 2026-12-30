@@ -1035,6 +1035,39 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// An existing time object keeps its name, however long, while its period changes; a new name must fit.
+        /// </summary>
+        [Test]
+        public async Task ModifiedTimeTask_MayKeepALongNameButGetsNoNewOne()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { Id = 5, TaskType = WfTaskType.object_modify.ToString() };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, true, kManagementId, fixedKind: ObjectTaskKind.Time);
+            await InvokePrivate(component, "SelectTimeObject",
+                new TimeObject { Id = 77, Name = "forti-maintenance-window", StartTime = kTimeStart, EndTime = kTimeEnd });
+            component.Find("#objEndDate").Input("2026-12-01");
+
+            string? keptName = component.Instance.ApplyToTask();
+            string markupWithKeptName = component.Markup;
+            SetMember(component.Instance, "objectName", "forti-maintenance-window2");
+            component.Render();
+            string? longNewName = component.Instance.ApplyToTask();
+            string markupWithLongName = component.Markup;
+            SetMember(component.Instance, "objectName", "maint");
+            string? shortNewName = component.Instance.ApplyToTask();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(keptName, Is.Null);
+                Assert.That(markupWithKeptName, Does.Not.Contain("is-invalid"));
+                Assert.That(longNewName, Is.EqualTo("E5135"));
+                Assert.That(markupWithLongName, Does.Contain("is-invalid"));
+                Assert.That(shortNewName, Is.Null);
+                Assert.That(WfObjectTaskHelper.GetRequestedElement(task)?.Name, Is.EqualTo("maint"));
+            });
+        }
+
         [Test]
         public async Task NewTimeTask_MayHaveNoNameButNoTooLongOne()
         {

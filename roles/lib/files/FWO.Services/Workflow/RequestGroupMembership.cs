@@ -39,32 +39,48 @@ namespace FWO.Services.Workflow
         {
             foreach (WfReqElement change in changes)
             {
-                if (!TryParseAction(change, out RequestAction action))
+                GroupMemberChangeFailure failure = ApplyStrictly(members, change, sameAddress);
+                if (failure != GroupMemberChangeFailure.None)
                 {
-                    return GroupMemberChangeFailure.InvalidAction;
+                    return failure;
                 }
-                if (IsAddition(action))
-                {
-                    members.Add(change);
-                    continue;
-                }
-                if (action is not (RequestAction.modify or RequestAction.delete))
-                {
-                    continue;
-                }
-                List<int> matches = MatchIndexes(members, change, action, sameAddress);
-                if (matches.Count != 1)
-                {
-                    return matches.Count > 1 ? GroupMemberChangeFailure.Ambiguous : GroupMemberChangeFailure.NoMatch;
-                }
-                if (action == RequestAction.modify)
-                {
-                    members[matches[0]] = change;
-                }
-                else
-                {
-                    members.RemoveAt(matches[0]);
-                }
+            }
+            return GroupMemberChangeFailure.None;
+        }
+
+        /// <summary>
+        /// Applies one member change, see <see cref="ApplyStrictly(List{WfReqElement}, IEnumerable{WfReqElement}, Func{WfReqElement, WfReqElement, bool})"/>:
+        /// an addition is appended without match, a modification or removal must match exactly one member, any other
+        /// action changes nothing.
+        /// </summary>
+        private static GroupMemberChangeFailure ApplyStrictly(List<WfReqElement> members, WfReqElement change,
+            Func<WfReqElement, WfReqElement, bool> sameAddress)
+        {
+            if (!TryParseAction(change, out RequestAction action))
+            {
+                return GroupMemberChangeFailure.InvalidAction;
+            }
+            if (IsAddition(action))
+            {
+                members.Add(change);
+                return GroupMemberChangeFailure.None;
+            }
+            if (action is not (RequestAction.modify or RequestAction.delete))
+            {
+                return GroupMemberChangeFailure.None;
+            }
+            List<int> matches = MatchIndexes(members, change, action, sameAddress);
+            if (matches.Count != 1)
+            {
+                return matches.Count > 1 ? GroupMemberChangeFailure.Ambiguous : GroupMemberChangeFailure.NoMatch;
+            }
+            if (action == RequestAction.modify)
+            {
+                members[matches[0]] = change;
+            }
+            else
+            {
+                members.RemoveAt(matches[0]);
             }
             return GroupMemberChangeFailure.None;
         }

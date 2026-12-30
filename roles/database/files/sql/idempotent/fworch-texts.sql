@@ -721,6 +721,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Audit-Log: &Auml;nderungen von Administratoren an den Einstellungen werden im Audit-Log protokolliert, mit Loginname und DN des Benutzers. Globale Einstellungen zeigen den alten und neuen Wert; Passw&ouml;rter und andere vertrauliche Werte werden nicht protokolliert.</li>
     <li>Workflow: Ticket-IDs werden mit einem einstellbaren Pr&auml;fix angezeigt (Einstellungen - Anpassungen, Standard &quot;FWOT&quot;, z.B. FWOT123), auch in E-Mails und in an Firewalls oder externe Ticketsysteme &uuml;bergebenen Texten. Suche und Aufruf eines Tickets akzeptieren die ID mit und ohne Pr&auml;fix.</li>
     <li>Workflow-Planung: Beim Anlegen der Implementierungs-Auftr&auml;ge k&ouml;nnen mehrere Gateways gleichzeitig gew&auml;hlt werden (ein Auftrag je Gateway). Unter Einstellungen &gt; Gateways kann einem Gateway sein Cluster zugeordnet werden; Cluster-Mitglieder werden in Workflows nicht mehr als Gateway angeboten. Ein Hinweis zeigt an, wenn keine Zonen-Matrix f&uuml;r die Zonenspalten festgelegt ist.</li>
+    <li>Flow-REST-API: <code>getFlowsByFilter</code> liefert die auf den Firewalls umgesetzten Flows zu einem Eigent&uuml;mer, einer IP-Adresse oder einer Regel-UID, mit aufgel&ouml;sten Objekten, Zeitraum, letzter Nutzung und den umsetzenden Regeln.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -754,6 +755,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Audit log: Changes that administrators make to the settings are written to the audit log, with login name and DN of the user. Global settings show the old and the new value; passwords and other confidential values are not logged.</li>
     <li>Workflow: ticket ids are shown with a configurable prefix (Settings - Customizing, default &quot;FWOT&quot;, e.g. FWOT123), also in emails and in texts handed to firewalls or external ticket systems. Searching and opening a ticket accept the id with and without the prefix.</li>
     <li>Workflow planning: several gateways can be selected at once when creating implementation tasks (one task per gateway). Under Settings &gt; Gateways a gateway can be assigned to its cluster; cluster members are no longer offered as gateways in workflows. A hint shows when no zone matrix is set for the zone columns.</li>
+    <li>Flow REST API: <code>getFlowsByFilter</code> returns the flows implemented on the firewalls for an owner, an IP address or a rule UID, with resolved objects, period, last use and the implementing rules.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -4992,6 +4994,8 @@ INSERT INTO txt VALUES ('flow_api',             'German',   'Flow API');
 INSERT INTO txt VALUES ('flow_api',             'English',  'Flow API');
 INSERT INTO txt VALUES ('flow_catalog_api',     'German',   'Flow-Katalog');
 INSERT INTO txt VALUES ('flow_catalog_api',     'English',  'Flow Catalog');
+INSERT INTO txt VALUES ('flow_access_api',      'German',   'Flow-Abfrage');
+INSERT INTO txt VALUES ('flow_access_api',      'English',  'Flow Lookup');
 INSERT INTO txt VALUES ('flow_compliance_api',  'German',   'Flow-Compliance');
 INSERT INTO txt VALUES ('flow_compliance_api',  'English',  'Flow Compliance');
 INSERT INTO txt VALUES ('flow_request_api',     'German',   'Flow-Antr&auml;ge');
@@ -10012,29 +10016,33 @@ INSERT INTO txt VALUES ('H6937', 'English', 'The endpoint <code>POST /api/Rule/G
 INSERT INTO txt VALUES ('H6938', 'German',  '<ul><li><code>managementId</code>: Pflichtfeld; Datenbank-Id des Managements, gr&ouml;&szlig;er als 0.</li><li><code>options</code>: optional, Standard <code>{}</code>.</li><li><code>options.limit</code>: Seitengr&ouml;&szlig;e zwischen 1 und dem konfigurierten <code>maxRestResponseObjectLimit</code> (Standard 10000); ohne Angabe oder mit <code>null</code> gilt das Maximum. Werte au&szlig;erhalb des Bereichs werden abgelehnt.</li><li><code>options.offset</code>: Anzahl der zu &uuml;berspringenden Regeln, mindestens 0.</li><li><code>options.filter</code>: alle Schl&uuml;ssel sind optional, <code>null</code> schr&auml;nkt nicht ein; angegebene Schl&uuml;ssel m&uuml;ssen alle zutreffen.</li><li><code>filter.mgmId</code>: exakte Management-Id; ein anderer Wert als <code>managementId</code> liefert keine Regel.</li><li><code>filter.ruleUid</code>: Liste mit 1 bis 100 Regel-UIDs; eine Regel passt, wenn ihre UID exakt einer davon entspricht.</li><li><code>filter.ruleName</code>, <code>filter.gatewayName</code>: Suche ohne Beachtung der Gro&szlig;-/Kleinschreibung; <code>*</code> steht f&uuml;r beliebig viele Zeichen, <code>?</code> f&uuml;r ein Zeichen, Text ohne Platzhalter wird als Teilstring gesucht. Textfilter sind auf 256 Zeichen begrenzt.</li><li><code>filter.lastHitAfter</code> (einschlie&szlig;lich), <code>filter.lastHitBefore</code> (ausschlie&szlig;lich): Zeitraum des j&uuml;ngsten Treffers im Format ISO 8601 mit Zeitzone. Nie getroffene Regeln passen nicht.</li><li><code>filter.neverHit</code>: <code>true</code> liefert nur Regeln ohne Treffer, <code>false</code> nur Regeln mit Treffer; <code>true</code> ist nicht zusammen mit einer Zeitgrenze erlaubt.</li><li><code>filter.devId</code>, <code>filter.gatewayName</code>: w&auml;hlen die Regeln mit Treffer auf einem passenden Gateway und beschr&auml;nken <code>gateways</code> auf die passenden Gateways.</li><li><code>gateways</code>: je Regel h&ouml;chstens 1000 Gateways, sortiert nach Gateway-Id; <code>gatewaysTruncated</code> zeigt an, dass es weitere gibt. Gateways ohne Treffer werden nicht aufgef&uuml;hrt.</li><li>Beispiel: Regeln des Managements 5, die zuletzt vor dem 01.01.2026 getroffen wurden. Nie getroffene Regeln liefert eine zweite Abfrage mit <code>&quot;neverHit&quot;: true</code>.</li></ul>');
 INSERT INTO txt VALUES ('H6938', 'English', '<ul><li><code>managementId</code>: required; database id of the management, greater than 0.</li><li><code>options</code>: optional, defaults to <code>{}</code>.</li><li><code>options.limit</code>: page size between 1 and the configured <code>maxRestResponseObjectLimit</code> (default 10000); omitted or <code>null</code> selects the maximum. Values out of range are rejected.</li><li><code>options.offset</code>: number of rules to skip, at least 0.</li><li><code>options.filter</code>: every key is optional, <code>null</code> does not restrict; all supplied keys must match.</li><li><code>filter.mgmId</code>: exact management id; a value other than <code>managementId</code> returns no rule.</li><li><code>filter.ruleUid</code>: list of 1 to 100 rule UIDs; a rule matches when its UID exactly equals one of them.</li><li><code>filter.ruleName</code>, <code>filter.gatewayName</code>: case-insensitive search; <code>*</code> matches any character sequence, <code>?</code> a single character, text without wildcards is a contains search. Text filters are limited to 256 characters.</li><li><code>filter.lastHitAfter</code> (inclusive), <code>filter.lastHitBefore</code> (exclusive): time range of the latest hit in ISO 8601 format with time zone. Rules never hit do not match.</li><li><code>filter.neverHit</code>: <code>true</code> returns only rules without a hit, <code>false</code> only rules with a hit; <code>true</code> is not allowed together with a time bound.</li><li><code>filter.devId</code>, <code>filter.gatewayName</code>: select the rules hit on a matching gateway and limit <code>gateways</code> to the matching gateways.</li><li><code>gateways</code>: at most 1000 gateways per rule, ordered by gateway id; <code>gatewaysTruncated</code> tells that there are more. Gateways without a hit are not listed.</li><li>Example: rules of management 5 that were last hit before 2026-01-01. Rules never hit are returned by a second request with <code>&quot;neverHit&quot;: true</code>.</li></ul>');
 INSERT INTO txt VALUES ('H6940', 'German',  'Die Flow-REST-API wird unter dem gemeinsamen Pr&auml;fix <code>/api/flow</code> bereitgestellt.
-    Die Endpunkte sind aus Gr&uuml;nden der Lesbarkeit auf drei Controller verteilt, geh&ouml;ren aber fachlich zusammen.
+    Die Endpunkte sind aus Gr&uuml;nden der Lesbarkeit auf vier Controller verteilt, geh&ouml;ren aber fachlich zusammen.
     <ul>
         <li><b>FlowCatalogController</b>: Lesezugriffe auf Adress-, Dienst- und Zeitobjekte f&uuml;r Flow- und Request-bezogene Auswahllisten sowie Id-Aufl&ouml;sungen.</li>
+        <li><b>FlowAccessController</b>: Abfrage der auf den Firewalls umgesetzten Flows nach Eigent&uuml;mer, IP-Adresse oder Regel-UID.</li>
         <li><b>FlowComplianceController</b>: Policy-Auswahl und Compliance-Pr&uuml;fung f&uuml;r synthetische Flows.</li>
         <li><b>WorkflowTicketController</b>: Endpunkte f&uuml;r Workflow-Ticket-Erzeugung und Statusabfrage.</li>
     </ul>
-    Die folgenden Seiten dokumentieren die drei Controller getrennt, damit die einzelnen Endpunkte schneller auffindbar bleiben.
+    Die folgenden Seiten dokumentieren die vier Controller getrennt, damit die einzelnen Endpunkte schneller auffindbar bleiben.
     <ul>
         <li><a href="/help/API/flow/catalog">Flow-Katalog</a></li>
+        <li><a href="/help/API/flow/access">Flow-Abfrage</a></li>
         <li><a href="/help/API/flow/compliance">Flow-Compliance</a></li>
          <li><a href="/help/API/workflow/ticket">Workflow-Tickets</a></li>
     </ul>
 ');
 INSERT INTO txt VALUES ('H6940', 'English', 'The Flow REST API is exposed below the shared <code>/api/flow</code> prefix.
-    The endpoints are split across three controllers for readability, but they belong to one functional API area.
+    The endpoints are split across four controllers for readability, but they belong to one functional API area.
     <ul>
         <li><b>FlowCatalogController</b>: Read-only lookups for address, service, and time objects that support flow and request selection workflows as well as id resolution.</li>
+        <li><b>FlowAccessController</b>: Lookup of the flows implemented on the firewalls by owner, IP address, or rule UID.</li>
         <li><b>FlowComplianceController</b>: Policy selection and compliance checks for synthetic flows.</li>
         <li><b>WorkflowTicketController</b>: Endpoints for workflow ticket creation and status lookups.</li>
     </ul>
-    The following pages document the three controllers separately so the individual endpoints stay easy to find.
+    The following pages document the four controllers separately so the individual endpoints stay easy to find.
     <ul>
         <li><a href="/help/API/flow/catalog">Flow Catalog</a></li>
+        <li><a href="/help/API/flow/access">Flow Lookup</a></li>
         <li><a href="/help/API/flow/compliance">Flow Compliance</a></li>
          <li><a href="/help/API/workflow/ticket">Workflow Tickets</a></li>
     </ul>
@@ -10119,6 +10127,26 @@ INSERT INTO txt VALUES ('H6942', 'English', 'The <b>FlowComplianceController</b>
     The response returns one block per requested policy with <code>policy</code> and <code>violations</code>.
     When a flow is compliant, the <code>violations</code> list is empty.
 ');
+INSERT INTO txt VALUES ('H6942a', 'German',  'Der Endpunkt <code>POST /api/flow/getFlowsByFilter</code> gibt die aktiven Flows zur&uuml;ck, die zu <code>query.ownerId</code>, <code>query.ipAddress</code> oder <code>query.ruleUid</code> passen. Er ist das Gegenst&uuml;ck zu <a href="/help/API/rulesbyfilter">GetRulesByFilter</a> f&uuml;r Flows und f&uuml;r Admins und Auditoren verf&uuml;gbar.
+    <ul>
+        <li>Ein Flow ist ein Zugriff unabh&auml;ngig von den Regeln, die ihn umsetzen: Regeln mit gleichem Inhalt geh&ouml;ren zum selben Flow, auch &uuml;ber mehrere Managements hinweg.</li>
+        <li>Aktiv ist ein Flow, solange ihn mindestens eine aktuelle, nicht deaktivierte Regel umsetzt. Ein abgelaufener Zeitraum macht ihn nicht inaktiv.</li>
+        <li>Flows entstehen beim Flow-Sync nach einem Import aus Zugriffsregeln, die Verkehr erlauben und kein negiertes Feld haben. NAT-Regeln und Regeln, die der Flow-Sync nicht zuordnen konnte, haben keinen Flow.</li>
+    </ul>
+    <code>source</code>, <code>destination</code> und <code>service</code> sind aufgel&ouml;st (Gruppen durch ihre Mitglieder ersetzt); <code>sourceShort</code>, <code>destinationShort</code> und <code>serviceShort</code> nennen die Gruppen und die Objekte, die in keiner dieser Gruppen sind. <code>time</code> enth&auml;lt die Zeitr&auml;ume mit <code>startTime</code> und <code>endTime</code>.
+    <code>rules</code> nennt die umsetzenden Regeln mit UID, Management, Name, Kommentar, Eigent&uuml;mer und Change-ID, h&ouml;chstens 1000 je Flow; gibt es mehr, ist <code>rulesTruncated</code> <code>true</code>. Es sind alle Regeln des Flows, auch die anderer Eigent&uuml;mer.
+    <code>creationDate</code> des Flows ist das fr&uuml;heste Erstellungsdatum und <code>lastHitDate</code> der sp&auml;teste Treffer seiner Regeln. Das Erstellungsdatum einer Regel ist der Import ihrer aktuellen Version. Fehlende Werte sind <code>null</code>; nur <code>extAppId</code> und <code>changeId</code> entfallen dann ganz.');
+INSERT INTO txt VALUES ('H6942a', 'English', 'The endpoint <code>POST /api/flow/getFlowsByFilter</code> returns the active flows that match <code>query.ownerId</code>, <code>query.ipAddress</code>, or <code>query.ruleUid</code>. It is the counterpart of <a href="/help/API/rulesbyfilter">GetRulesByFilter</a> for flows and is available to admins and auditors.
+    <ul>
+        <li>A flow is an access independent of the rules implementing it: rules with the same content belong to the same flow, also across several managements.</li>
+        <li>A flow is active as long as at least one current rule that is not disabled implements it. An expired period does not make it inactive.</li>
+        <li>Flows are created by the flow sync after an import from access rules that accept traffic and have no negated field. NAT rules and rules the flow sync could not map have no flow.</li>
+    </ul>
+    <code>source</code>, <code>destination</code>, and <code>service</code> are resolved (groups replaced by their members); <code>sourceShort</code>, <code>destinationShort</code>, and <code>serviceShort</code> list the groups and the objects that are in none of these groups. <code>time</code> contains the periods with <code>startTime</code> and <code>endTime</code>.
+    <code>rules</code> lists the implementing rules with UID, management, name, comment, owner, and change ID, at most 1000 per flow; if there are more, <code>rulesTruncated</code> is <code>true</code>. These are all rules of the flow, also those of other owners.
+    <code>creationDate</code> of the flow is the earliest creation date and <code>lastHitDate</code> the latest hit of its rules. The creation date of a rule is the import of its current version. Missing values are <code>null</code>; only <code>extAppId</code> and <code>changeId</code> are left out instead.');
+INSERT INTO txt VALUES ('H6942b', 'German',  '<ul><li><code>query</code>: Pflichtfeld mit genau einem von <code>ownerId</code> (Flows der Regeln, die dem Eigent&uuml;mer &uuml;ber das Custom Field zugeordnet sind), <code>ipAddress</code> (IPv4-Adresse ohne Maske, die in Quelle oder Ziel enthalten ist) und <code>ruleUid</code> (exakte UID, h&ouml;chstens 256 Zeichen).</li><li><code>query.filter</code>: optional, wirkt nur bei <code>ipAddress</code>. <code>inField</code>: <code>source</code>, <code>destination</code> oder <code>both</code> (Standard, eine der beiden Seiten). <code>action</code>: <code>accept</code>, <code>deny</code> oder <code>any</code> (Standard). <code>minPrefixLength</code>: 0 bis 32 (Standard 0); alle IPv4-Objekte in Quelle und Ziel m&uuml;ssen mindestens diese Prefix-L&auml;nge haben.</li><li><code>options.limit</code>, <code>options.offset</code>: optionales Paging, geordnet nach <code>flowId</code>. Der Antwort-Header <code>X-Has-More</code> zeigt an, ob weitere Flows folgen.</li><li><code>requestContext</code>: optionaler Benutzer der aufrufenden Anwendung, nur f&uuml;r das Audit-Log.</li></ul>Ung&uuml;ltige oder unbekannte Felder werden mit 400 abgelehnt; die Antwort nennt alle Fehler.');
+INSERT INTO txt VALUES ('H6942b', 'English', '<ul><li><code>query</code>: required, with exactly one of <code>ownerId</code> (flows of the rules mapped to the owner by custom field), <code>ipAddress</code> (IPv4 address without mask that source or destination contains), and <code>ruleUid</code> (exact UID, at most 256 characters).</li><li><code>query.filter</code>: optional, only used with <code>ipAddress</code>. <code>inField</code>: <code>source</code>, <code>destination</code>, or <code>both</code> (default, either side). <code>action</code>: <code>accept</code>, <code>deny</code>, or <code>any</code> (default). <code>minPrefixLength</code>: 0 to 32 (default 0); all IPv4 objects in source and destination must have at least this prefix length.</li><li><code>options.limit</code>, <code>options.offset</code>: optional paging, ordered by <code>flowId</code>. The response header <code>X-Has-More</code> tells whether further flows follow.</li><li><code>requestContext</code>: optional user of the calling application, only used for the audit log.</li></ul>Invalid or unknown fields are rejected with 400; the response names all errors.');
 INSERT INTO txt VALUES ('H6943', 'German',  'Der <b>WorkflowTicketController</b> stellt die Workflow-Ticket-Funktionen unter <code>/api/workflow</code> bereit.
     <table class="table table-sm">
         <thead><tr><th>Endpunkt</th><th>Zweck</th><th>Aktueller Stand</th></tr></thead>

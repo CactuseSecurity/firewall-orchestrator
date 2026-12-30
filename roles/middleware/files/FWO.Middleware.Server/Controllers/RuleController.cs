@@ -1,8 +1,6 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using JsonRequired = System.Text.Json.Serialization.JsonRequiredAttribute;
 using FWO.Api.Client;
@@ -36,21 +34,15 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
 {
     private const int OwnerMappingIdCustomField = 2;
     private const int UnsetPortEnd = 0;
-    private const string kSiemLogTitle = "Log type: portal-application";
-    private const string kSiemResultOk = "ok";
-    private const string kSiemResultRejected = "rejected";
-    private const string kSiemResultError = "error";
-    private const string kCallerNameClaim = "unique_name";
-    private const string kCallerIdClaim = "x-hasura-user-id";
+
+    /// <summary>
+    /// Port returned for a service without port.
+    /// </summary>
+    internal const int kNoPort = -1;
+
     private const string kRuleTypesPath = "options.filter.ruleTypes";
     private const int kMaxLoggedRuleTypeLength = 32;
     private const string kRuleLastHitRoles = $"{Roles.Admin}, {Roles.Auditor}, {Roles.Reporter}, {Roles.ReporterViewAll}, {Roles.Recertifier}";
-
-    // Relaxed escaping keeps non-ASCII names readable; quotes, backslashes and control characters are still escaped.
-    private static readonly JsonSerializerOptions kSiemValueSerializerOptions = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
 
     /// <summary>
     /// Returns the last hits of the rules of a management: the latest hit across all gateways and the hit per gateway.
@@ -148,7 +140,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
     {
         DateTime requestTime = DateTime.UtcNow;
         string resolvedRequestId = requestId ?? Guid.NewGuid().ToString();
-        string siemResult = kSiemResultError;
+        string siemResult = PortalSiemLog.kResultError;
         try
         {
             RulesByFilterOptions options = request.Options ?? new RulesByFilterOptions();
@@ -156,7 +148,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             string? requestValidationError = ValidateRequest(request.Query, options, maxLimit);
             if (requestValidationError is not null)
             {
-                siemResult = kSiemResultRejected;
+                siemResult = PortalSiemLog.kResultRejected;
                 return BadRequest(requestValidationError);
             }
             Dictionary<string, object> ruleTypeExpression =
@@ -192,14 +184,14 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
 
                 if (validationError is not null)
                 {
-                    siemResult = kSiemResultRejected;
+                    siemResult = PortalSiemLog.kResultRejected;
                     return BadRequest(validationError);
                 }
 
                 rules = fetchedRules ?? new ListPage<RuleDetail>([], false);
             }
 
-            siemResult = kSiemResultOk;
+            siemResult = PortalSiemLog.kResultOk;
             ListPaging.SetHasMoreHeader(HttpContext, rules.HasMore);
             return Ok(CreateRulesByFilterResponse(resolvedRequestId, rules.Items));
         }
@@ -210,7 +202,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
         }
         finally
         {
-            Log.WriteInfo(kSiemLogTitle, BuildSiemEntry(request, resolvedRequestId, User, siemResult, requestTime));
+            Log.WriteInfo(PortalSiemLog.kLogTitle, BuildSiemEntry(request, resolvedRequestId, User, siemResult, requestTime));
         }
     }
 
@@ -351,43 +343,25 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
     internal static string BuildSiemEntry(RulesByFilterRequest request, string requestId, ClaimsPrincipal? caller,
         string result, DateTime timestamp)
     {
-        string callerName = caller?.FindFirstValue(kCallerNameClaim) ?? caller?.Identity?.Name ?? "";
-        int callerId = int.TryParse(caller?.FindFirstValue(kCallerIdClaim), out int parsedCallerId) ? parsedCallerId : 0;
-
-        List<string> fields =
-        [
-            $"DateTime: {timestamp:O}",
-            $"RequestId: {QuoteSiemValue(requestId)}",
-            $"CallerName: {QuoteSiemValue(callerName)}",
-            $"CallerId: {callerId}",
-            $"UserID: {QuoteSiemValue(request.RequestContext.UserID)}",
-            $"UserName: {QuoteSiemValue(request.RequestContext.UserName)}"
-        ];
+        List<string> fields = PortalSiemLog.BuildCallerFields(request.RequestContext, requestId, caller, timestamp);
         if (request.Query.OwnerId is not null)
         {
             fields.Add($"OwnerId: {request.Query.OwnerId}");
         }
         if (request.Query.IpAddress is not null)
         {
-            fields.Add($"IpAddress: {QuoteSiemValue(request.Query.IpAddress)}");
+            fields.Add($"IpAddress: {PortalSiemLog.Quote(request.Query.IpAddress)}");
         }
         if (request.Query.RuleUid is not null)
         {
-            string ruleUidPreview = request.Query.RuleUid[..Math.Min(
-                request.Query.RuleUid.Length,
-                RulesByFilterQuery.kMaxRuleUidLength)];
-            fields.Add($"RuleUid: {QuoteSiemValue(ruleUidPreview)}");
-            if (request.Query.RuleUid.Length > RulesByFilterQuery.kMaxRuleUidLength)
-            {
-                fields.Add($"RuleUidLength: {request.Query.RuleUid.Length}");
-            }
+            fields.AddRange(PortalSiemLog.BuildRuleUidFields(request.Query.RuleUid, RulesByFilterQuery.kMaxRuleUidLength));
         }
         if (request.Query.Filter is not null)
         {
             fields.Add("Filter: {"
                 + $"MinPrefixLength: {request.Query.Filter.MinPrefixLength}, "
-                + $"InField: {QuoteSiemValue(request.Query.Filter.InField)}, "
-                + $"Action: {QuoteSiemValue(request.Query.Filter.Action)}"
+                + $"InField: {PortalSiemLog.Quote(request.Query.Filter.InField)}, "
+                + $"Action: {PortalSiemLog.Quote(request.Query.Filter.Action)}"
                 + "}");
         }
         List<string?>? ruleTypes = request.Options?.Filter?.RuleTypes;
@@ -396,17 +370,12 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             // Bounded like the RuleUid: an oversized list is rejected, but must not flood the log either.
             IEnumerable<string> loggedRuleTypes = ruleTypes
                 .Take(RuleTypeFilter.kMaxRuleTypeValues + 1)
-                .Select(ruleType => QuoteSiemValue(ruleType?[..Math.Min(ruleType.Length, kMaxLoggedRuleTypeLength)]));
+                .Select(ruleType => PortalSiemLog.Quote(PortalSiemLog.Cut(ruleType, kMaxLoggedRuleTypeLength)));
             fields.Add($"RuleTypes: [{string.Join(", ", loggedRuleTypes)}]");
         }
         fields.Add($"Result: {result}");
 
         return string.Join(", ", fields);
-    }
-
-    private static string QuoteSiemValue(string? value)
-    {
-        return System.Text.Json.JsonSerializer.Serialize(value ?? "", kSiemValueSerializerOptions);
     }
 
     /// <summary>
@@ -653,7 +622,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             {
                 Name = service.Name,
                 Protocol = service.Protocol?.Name ?? RuleFieldSourceResolver.NotFoundValue,
-                Port = service.DestinationPort ?? -1,
+                Port = service.DestinationPort ?? kNoPort,
                 PortEnd = NormalizePortEnd(service.DestinationPort, service.DestinationPortEnd)
             })
             .ToList();
@@ -662,7 +631,7 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
     /// <summary>
     /// Returns a range end only when the service contains a distinct starting port and ending port.
     /// </summary>
-    private static int? NormalizePortEnd(int? port, int? portEnd)
+    internal static int? NormalizePortEnd(int? port, int? portEnd)
     {
         return port is null || portEnd is null || portEnd == UnsetPortEnd || portEnd == port
             ? null

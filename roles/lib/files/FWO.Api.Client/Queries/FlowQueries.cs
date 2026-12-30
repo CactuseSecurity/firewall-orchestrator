@@ -9,6 +9,9 @@ namespace FWO.Api.Client.Queries
         public static readonly string flowSvcGroupWithMembersFragment;
         public static readonly string flowSvcObjectFragment;
         public static readonly string flowTimeObjectFragment;
+        public static readonly string getActiveRulesOfFlowAccesses;
+        public static readonly string getFlowAccessAddressRanges;
+        public static readonly string getFlowAccessesByFilter;
         public static readonly string getFlowAddressGroups;
         public static readonly string getFlowAddressObjectId;
         public static readonly string getFlowAddressObjects;
@@ -89,6 +92,13 @@ namespace FWO.Api.Client.Queries
                 flowSvcGroupWithMembersFragment = GetQueryText("flow/fragments/flowSvcGroupWithMembersFragment.graphql");
                 flowSvcObjectFragment = GetQueryText("flow/fragments/flowSvcObjectFragment.graphql");
                 flowTimeObjectFragment = GetQueryText("flow/fragments/flowTimeObjectFragment.graphql");
+
+                getActiveRulesOfFlowAccesses =
+                    GetQueryText("flow/getActiveRulesOfFlowAccesses.graphql");
+                getFlowAccessAddressRanges =
+                    GetQueryText("flow/getFlowAccessAddressRanges.graphql");
+                getFlowAccessesByFilter =
+                    GetQueryText("flow/getFlowAccessesByFilter.graphql");
 
                 getFlowAddressGroups =
                     flowNwGroupWithMembersFragment +

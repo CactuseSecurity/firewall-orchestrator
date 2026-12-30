@@ -109,6 +109,108 @@ namespace FWO.Test
                 Is.EqualTo((List<(string, DateTime?)>)[("First", kStart), ("Last", kStart), ("Renamed", kStart), ("First", null)]));
         }
 
+        /// <summary>A ticket with the task that needs a name and more other time objects than fit into one call.</summary>
+        private static WfTicket TicketWithMoreNamesThanOneCallTakes(WfReqTask ownTask, params WfReqTask[] lastTasks)
+        {
+            IEnumerable<WfReqTask> firstTasks = Enumerable.Range(2, TimeObjectNameParameters.kMaxReservedNames).Select(number => TimeTask(number, number, $"T{number}"));
+            return new WfTicket { Id = 9, Tasks = [ownTask, .. firstTasks, .. lastTasks] };
+        }
+
+        private static WfReqTask TimeTaskWithoutStart(int id, string name)
+        {
+            WfReqTask task = TimeTask(id, id, name);
+            task.Elements.Single().StartTime = null;
+            return task;
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_RefusesAnEnteredNameOfTheTicketThatDoesNotFitIntoTheCall()
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "q1ende");
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new()
+            {
+                ActTicket = TicketWithMoreNamesThanOneCallTakes(ownTask, TimeTaskWithoutStart(900, "Q1Ende")),
+                MiddlewareClient = middlewareClient
+            };
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Status, Is.EqualTo(TimeObjectNameStatus.TakenWithOtherPeriod));
+                Assert.That(result?.Conflict?.Name, Is.EqualTo("Q1Ende"));
+                Assert.That(middlewareClient.Calls.Single().ReservedNames, Has.Count.EqualTo(TimeObjectNameParameters.kMaxReservedNames));
+            });
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_SharesANameWithTheSamePeriodThatDoesNotFitIntoTheCall()
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "Q1Ende");
+            WfHandler handler = new()
+            {
+                ActTicket = TicketWithMoreNamesThanOneCallTakes(ownTask, TimeTask(900, 900, "Q1Ende")),
+                MiddlewareClient = new TimeObjectNameMiddlewareClient()
+            };
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.That(result?.IsUsable, Is.True);
+        }
+
+        /// <summary>The names the ticket already has are sent first in the next call, so the generator skips them.</summary>
+        [Test]
+        public async Task CheckOrGenerate_GeneratesAnotherNameIfTheTicketHasItOutsideTheCall()
+        {
+            const string secondName = TimeObjectNameMiddlewareClient.kGeneratedName + "_2";
+            const string thirdName = TimeObjectNameMiddlewareClient.kGeneratedName + "_3";
+            WfReqTask ownTask = TimeTask(1, 1, "");
+            TimeObjectNameMiddlewareClient middlewareClient = new(parameters => Task.FromResult(new TimeObjectNameResult
+            {
+                Name = ((List<string>)[TimeObjectNameMiddlewareClient.kGeneratedName, secondName, thirdName])
+                    .First(name => parameters.ReservedNames.All(entry => entry.Name != name)),
+                Generated = true
+            }));
+            WfHandler handler = new()
+            {
+                ActTicket = TicketWithMoreNamesThanOneCallTakes(ownTask, TimeTaskWithoutStart(900, TimeObjectNameMiddlewareClient.kGeneratedName),
+                    TimeTaskWithoutStart(901, secondName)),
+                MiddlewareClient = middlewareClient
+            };
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.IsUsable, Is.True);
+                Assert.That(ownTask.Elements.Single().Name, Is.EqualTo(thirdName));
+                Assert.That(middlewareClient.Calls, Has.Count.EqualTo(3));
+                Assert.That(middlewareClient.Calls.Select(call => call.ReservedNames.Count), Is.All.EqualTo(TimeObjectNameParameters.kMaxReservedNames));
+            });
+        }
+
+        [Test]
+        public async Task CheckOrGenerate_EndsWithoutNameIfTheMiddlewareKeepsGeneratingANameOfTheTicket()
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "");
+            TimeObjectNameMiddlewareClient middlewareClient = new();
+            WfHandler handler = new()
+            {
+                ActTicket = TicketWithMoreNamesThanOneCallTakes(ownTask, TimeTaskWithoutStart(900, TimeObjectNameMiddlewareClient.kGeneratedName)),
+                MiddlewareClient = middlewareClient
+            };
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Status, Is.EqualTo(TimeObjectNameStatus.NoFreeName));
+                Assert.That(ownTask.Elements.Single().Name, Is.Empty);
+                Assert.That(middlewareClient.Calls, Has.Count.EqualTo(2));
+            });
+        }
+
         private static WfImplTask PlannedTimeTask(string name) => new()
         {
             TaskType = WfTaskType.object_create.ToString(),

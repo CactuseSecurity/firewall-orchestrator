@@ -777,6 +777,32 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>A browser reports every digit of a typed year, so the end is before the start until the year is complete.</summary>
+        [Test]
+        public async Task ApplyToTask_AcceptsAnEndDateWhoseYearIsTypedAfterTheStart()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { TaskType = WfTaskType.object_create.ToString() };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId);
+            component.Find("#objKindTime").Change(true);
+            SetMember(component.Instance, "objectName", "maintenance");
+
+            component.Find("#objStartDate").Input("2026-11-01");
+            component.Find("#objEndDate").Input("0002-11-30");
+            component.Find("#objEndDate").Input("0020-11-30");
+            component.Find("#objEndDate").Input("0202-11-30");
+            string? errorWhileTyping = component.Instance.ApplyToTask();
+            component.Find("#objEndDate").Input("2026-11-30");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errorWhileTyping, Is.EqualTo("E5124"));
+                Assert.That(component.Find("#objEndDate").ClassList, Does.Contain("is-valid"));
+                Assert.That(component.Instance.ApplyToTask(), Is.Null);
+                Assert.That(task.Elements, Has.Count.EqualTo(1));
+            });
+        }
+
         [Test]
         public async Task KindButtons_SwitchToTheTimeInputs()
         {

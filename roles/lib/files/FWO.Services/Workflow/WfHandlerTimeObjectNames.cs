@@ -35,7 +35,9 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Checks a time object name, or generates one if the name is empty, through the middleware. A period that starts
-        /// after it ends is refused without asking the middleware.
+        /// after it ends is refused without asking the middleware. A call takes only
+        /// <see cref="TimeObjectNameParameters.kMaxReservedNames"/> names of the ticket, so the answer is checked against all
+        /// of them here, and a generated name that the ticket already has is asked for again.
         /// </summary>
         /// <param name="name">The name entered, without origin suffix.</param>
         /// <param name="start">Start of the validity, null for "immediately".</param>
@@ -50,19 +52,45 @@ namespace FWO.Services.Workflow
             {
                 return new TimeObjectNameResult { Name = name?.Trim() ?? "", Status = TimeObjectNameStatus.InvalidPeriod };
             }
+            List<TimeObjectNameEntry> namesOfTicket = OtherTimeObjectNamesOfTicket(ownTask);
+            TimeObjectNameRegistry ticketRegistry = new(false, [], [], namesOfTicket);
+            List<TimeObjectNameEntry> conflicts = [];
+            while (conflicts.Count < TimeObjectNameParameters.kMaxReservedNames)
+            {
+                TimeObjectNameResult result = await AskForTimeObjectName(new TimeObjectNameParameters
+                {
+                    Name = name,
+                    StartTime = start,
+                    EndTime = end,
+                    Origin = origin,
+                    TicketId = ActTicket.Id > 0 ? ActTicket.Id : null,
+                    ReservedNames = [.. conflicts.Union(namesOfTicket).Take(TimeObjectNameParameters.kMaxReservedNames)]
+                });
+                TimeObjectNameResult ticketResult = ticketRegistry.Check(result.Name, start, end);
+                if (!result.IsUsable || ticketResult.Conflict == null)
+                {
+                    return result;
+                }
+                if (!result.Generated)
+                {
+                    return ticketResult;
+                }
+                if (conflicts.Contains(ticketResult.Conflict))
+                {
+                    break;
+                }
+                conflicts.Add(ticketResult.Conflict);
+            }
+            return new TimeObjectNameResult { Status = TimeObjectNameStatus.NoFreeName };
+        }
+
+        private async Task<TimeObjectNameResult> AskForTimeObjectName(TimeObjectNameParameters parameters)
+        {
             if (MiddlewareClient == null)
             {
                 throw new InvalidOperationException("The middleware is needed to check time object names.");
             }
-            RestResponse<TimeObjectNameResult> response = await MiddlewareClient.CheckOrGenerateTimeObjectName(new TimeObjectNameParameters
-            {
-                Name = name,
-                StartTime = start,
-                EndTime = end,
-                Origin = origin,
-                TicketId = ActTicket.Id > 0 ? ActTicket.Id : null,
-                ReservedNames = OtherTimeObjectNamesOfTicket(ownTask)
-            });
+            RestResponse<TimeObjectNameResult> response = await MiddlewareClient.CheckOrGenerateTimeObjectName(parameters);
             if (!response.IsSuccessful || response.Data == null)
             {
                 throw new InvalidOperationException($"Middleware answered {(int)response.StatusCode} {response.StatusDescription}. " +
@@ -100,8 +128,7 @@ namespace FWO.Services.Workflow
                 .SelectMany(task => task.Elements.Concat<WfElementBase>(task.ImplementationTasks.SelectMany(implTask => implTask.ImplElements)))
                 .Where(element => element.Field == ElemFieldType.time.ToString() && !string.IsNullOrWhiteSpace(element.Name))
                 .Select(element => new TimeObjectNameEntry { Name = element.Name!, StartTime = element.StartTime, EndTime = element.EndTime })
-                .DistinctBy(entry => (entry.Name, entry.StartTime, entry.EndTime))
-                .Take(TimeObjectNameParameters.kMaxReservedNames)];
+                .DistinctBy(entry => (entry.Name, entry.StartTime, entry.EndTime))];
         }
 
         private static bool IsSameTask(WfReqTask task, WfReqTask ownTask) =>

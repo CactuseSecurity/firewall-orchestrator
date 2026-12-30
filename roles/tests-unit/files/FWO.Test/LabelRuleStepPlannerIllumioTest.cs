@@ -322,6 +322,12 @@ namespace FWO.Test
                 Assert.That(GuardicoreRulesets.RulesetOfRulebase("3 Allow APP-1", "3 Allow"), Is.EqualTo("APP-1"));
                 Assert.That(GuardicoreRulesets.RulesetOfRulebase("2 Deny APP-1", "3 Allow"), Is.Null);
                 Assert.That(GuardicoreWriteDefaults.IsAllowRulebase("3 Allowed", "3 Allow"), Is.False);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kIllumioManagement, "2 Deny Billing"), Is.True);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kIllumioManagement, "3 Allow Billing"), Is.False);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kGuardicoreManagement, "01 Override Allow Billing"), Is.True);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kGuardicoreManagement, "04 Allow Billing"), Is.False);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kGuardicoreManagement, null), Is.False);
+                Assert.That(FirewallVendors.IsOutsideWrittenSection(FirewallVendors.kCheckPointR8x, "Network"), Is.False);
             });
         }
     }

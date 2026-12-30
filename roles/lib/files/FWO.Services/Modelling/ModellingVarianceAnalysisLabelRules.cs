@@ -183,19 +183,6 @@ namespace FWO.Services.Modelling
                 : FindModelledMarker(rule, MarkerLocationOf(mgtId));
 
         /// <summary>
-        /// Whether a rule of a management that writes labels lies in another policy section than the one FWO writes its
-        /// rules to (Guardicore: Allow; Illumio: the allow rules), by the name the import gives its rulebase. FWO neither writes nor deletes such rules,
-        /// so they are no implementation of a connection even if they carry its marker. A rule without rulebase name counts
-        /// as inside.
-        /// </summary>
-        private static bool IsOutsideWrittenSection(Management mgt, Rule rule)
-        {
-            string rulebaseName = rule.Rulebase?.Name ?? "";
-            return WritesLabelRules(mgt) && rulebaseName.Length > 0
-                && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName, FirewallVendors.AllowRulebaseName(mgt.DeviceType.Id));
-        }
-
-        /// <summary>
         /// Whether a rule of a management that writes labels lies in the ruleset the writer puts the rules of the connection
         /// in by the positioning algorithm of the management (see <see cref="GuardicoreRulesets"/>), so that a rule in another
         /// ruleset, e.g. after the algorithm changed, the app was renamed or the connection became a common service, is

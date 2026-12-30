@@ -16,8 +16,12 @@ namespace FWO.Services
     {
         private static readonly ConcurrentDictionary<string, Regex> NameFieldRegexCache = new();
 
-        // managements whose rules carry the marker in the comment, read together with the connections to map
-        private HashSet<int> commentMarkerManagementIds = [];
+        // device types of the managements whose rules carry the marker in the comment, by management id; read together with
+        // the connections to map
+        private Dictionary<int, int> commentMarkerDeviceTypes = [];
+
+        // whether only the connections of the changed owners are loaded (owner import), not all with an active owner
+        private bool hasOnlyConnectionsOfChangedOwners;
 
         public override OwnerMappingSourceStm Source => OwnerMappingSourceStm.NameField;
 
@@ -46,23 +50,26 @@ namespace FWO.Services
         /// Delegates loading of changed rules, modelling connections, and removable mappings for a NameField rule import.
         /// </summary>
         private async Task<(List<Rule> rulesToMap, List<ModellingConnection> owners, List<RuleOwner> RuleOwnersToRemove)> HandleRuleImportNameField(ImportControl import) =>
-            await HandleRuleImport(import, RuleQueries.getChangedRulesForRuleOwnerMappingNameField, () => LoadConnections(ModellingQueries.getOwnersForRuleOwnerNameField));
+            await HandleRuleImport(import, RuleQueries.getChangedRulesForRuleOwnerMappingNameField, () => LoadConnections());
 
         /// <summary>
         /// Loads the modelled connections to map the rules to, and which managements keep the marker of the connection in
         /// the rule comment: those that write labels (Guardicore, Illumio), as their rules are named by the ruleset. The
-        /// variance analysis reads the marker of their rules from the comment as well.
+        /// variance analysis reads the marker of their rules from the comment as well, in the same policy section.
         /// </summary>
-        /// <param name="connectionsQuery">Query of the connections.</param>
-        /// <param name="variables">Variables of the query.</param>
+        /// <param name="changedOwnerIds">Ids of the owners to load the connections of, null for those of all active owners.</param>
         /// <returns>The connections with their owner.</returns>
-        private async Task<List<ModellingConnection>> LoadConnections(string connectionsQuery, object? variables = null)
+        private async Task<List<ModellingConnection>> LoadConnections(List<int>? changedOwnerIds = null)
         {
             List<Management> managements = await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getUsedMgmDeviceTypes);
-            commentMarkerManagementIds = [.. managements
+            commentMarkerDeviceTypes = managements
                 .Where(management => FirewallVendors.WritesLabelRules(management.DeviceType.Id))
-                .Select(management => management.Id)];
-            return await apiConnection.SendQueryAsync<List<ModellingConnection>>(connectionsQuery, variables);
+                .ToDictionary(management => management.Id, management => management.DeviceType.Id);
+            hasOnlyConnectionsOfChangedOwners = changedOwnerIds != null;
+            return changedOwnerIds == null
+                ? await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getOwnersForRuleOwnerNameField)
+                : await apiConnection.SendQueryAsync<List<ModellingConnection>>(ModellingQueries.getOwnersForRuleOwnerNameFieldFilteredByOwner,
+                    new { ownerIds = changedOwnerIds });
         }
 
         private async Task<(List<Rule> RulesToMap, List<ModellingConnection> connectionOwners, List<RuleOwner> RuleOwnersToRemove)> HandleOwnerImportNameField(ImportControl import)
@@ -82,7 +89,7 @@ namespace FWO.Services
             if (ownersToAdd.Count != 0)
             {
                 rulesToMap = await apiConnection.SendQueryAsync<List<Rule>>(RuleQueries.getRulesForRuleOwnerNameField);
-                connectionOwnersToAdd = await LoadConnections(ModellingQueries.getOwnersForRuleOwnerNameFieldFilteredByOwner, new { ownerIds = ownersToAdd.Select(o => o.Id).ToList() });
+                connectionOwnersToAdd = await LoadConnections([.. ownersToAdd.Select(owner => owner.Id)]);
             }
 
             if (ownersToRemove.Count != 0)
@@ -96,7 +103,7 @@ namespace FWO.Services
         /// Delegates the full reinitialize flow to the shared base implementation using NameField rules and modelling connections.
         /// </summary>
         private async Task<bool> RunFullReinitialize() =>
-            await RunFullReinitialize(RuleQueries.getRulesForOwnerMappingNameField, () => LoadConnections(ModellingQueries.getOwnersForRuleOwnerNameField), BuildNewRuleOwnersNameField);
+            await RunFullReinitialize(RuleQueries.getRulesForOwnerMappingNameField, () => LoadConnections(), BuildNewRuleOwnersNameField);
 
         private List<RuleOwner> BuildNewRuleOwnersNameField(List<Rule> rulesToMap, List<ModellingConnection> connectionOwnersToMap)
         {
@@ -117,8 +124,8 @@ namespace FWO.Services
             // iterate through rules and create new mappings based on NameField
             foreach (Rule rule in rulesToMap)
             {
-                int? nameFieldValue = commentMarkerManagementIds.Contains(rule.MgmtId)
-                    ? ExtractCommentValue(rule, globalConfig.ModModelledMarker, out string? errorMessage, out NameFieldExtractionStatus status)
+                int? nameFieldValue = commentMarkerDeviceTypes.TryGetValue(rule.MgmtId, out int deviceTypeId)
+                    ? ExtractCommentValue(rule, deviceTypeId, globalConfig.ModModelledMarker, out string? errorMessage, out NameFieldExtractionStatus status)
                     : ExtractNameFieldValue(rule, globalConfig.ModModelledMarker, out errorMessage, out status);
 
                 if (nameFieldValue.HasValue && connectionsToOwnerMap.TryGetValue(nameFieldValue.Value, out var ownerId))
@@ -141,9 +148,8 @@ namespace FWO.Services
                 }
                 else if (nameFieldValue.HasValue)
                 {
-                    // the marker is there but points nowhere, which usually is a real modelling problem
                     rulesWithoutMatchingConnection++;
-                    MappingLog.Warning($"Rule {rule.Id}: marker points to connection {nameFieldValue.Value}, which has no active owner.");
+                    LogUnmatchedConnection(rule.Id, nameFieldValue.Value);
                 }
                 else
                 {
@@ -152,12 +158,30 @@ namespace FWO.Services
                 }
             }
 
+            string unmatchedRules = hasOnlyConnectionsOfChangedOwners ? "rules of connections of other owners" : "rules without matching connection/owner";
             Log.WriteInfo(LogMessageTitle,
                 $"NameField rule_owner mapping checked {rulesToMap.Count} rules, created {newRuleOwners.Count} mappings, " +
-                $"skipped {rulesWithoutMarker} rules without marker, {rulesWithoutMatchingConnection} rules without matching connection/owner, " +
+                $"skipped {rulesWithoutMarker} rules without marker, {rulesWithoutMatchingConnection} {unmatchedRules}, " +
                 $"{invalidRules} invalid rules.");
 
             return newRuleOwners;
+        }
+
+        /// <summary>
+        /// Logs a rule whose marker names none of the loaded connections. With all connections loaded the marker points
+        /// nowhere, which usually is a real modelling problem. An owner import only loads those of the changed owners, so
+        /// there it says nothing about the rule, which normally belongs to a connection of another owner.
+        /// </summary>
+        /// <param name="ruleId">Rule the marker was read from.</param>
+        /// <param name="connectionId">Connection the marker names.</param>
+        private void LogUnmatchedConnection(long ruleId, int connectionId)
+        {
+            if (hasOnlyConnectionsOfChangedOwners)
+            {
+                MappingLog.Debug($"Rule {ruleId}: marker points to connection {connectionId}, which belongs to none of the changed owners.");
+                return;
+            }
+            MappingLog.Warning($"Rule {ruleId}: marker points to connection {connectionId}, which has no active owner.");
         }
 
         /// <summary>
@@ -237,15 +261,25 @@ namespace FWO.Services
 
         /// <summary>
         /// Reads the id of the connection from the comment of a rule of a management that writes labels, the way its writer
-        /// and the variance analysis find the rules of a connection (see <see cref="GuardicoreRules.FindConnectionId"/>).
+        /// and the variance analysis find the rules of a connection (see <see cref="GuardicoreRules.FindConnectionId"/>). A
+        /// rule outside the policy section FWO writes to, e.g. a deny rule, implements no connection, whatever its comment says
+        /// (see <see cref="FirewallVendors.IsOutsideWrittenSection"/>).
         /// </summary>
         /// <param name="rule">Rule to read the comment of.</param>
+        /// <param name="deviceTypeId">Device type of the management of the rule.</param>
         /// <param name="modelledMarker">The configured marker.</param>
         /// <param name="errorMessage">Why no id could be read, otherwise null.</param>
         /// <param name="status">Result of the extraction.</param>
         /// <returns>The id of the connection, null if the comment names none.</returns>
-        private static int? ExtractCommentValue(Rule rule, string modelledMarker, out string? errorMessage, out NameFieldExtractionStatus status)
+        private static int? ExtractCommentValue(Rule rule, int deviceTypeId, string modelledMarker, out string? errorMessage, out NameFieldExtractionStatus status)
         {
+            string? rulebaseName = rule.Rulebase?.Name;
+            if (FirewallVendors.IsOutsideWrittenSection(deviceTypeId, rulebaseName))
+            {
+                status = NameFieldExtractionStatus.NoMarker;
+                errorMessage = $"The rulebase '{rulebaseName}' is not in the policy section of modelled connections";
+                return null;
+            }
             string? markedId = GuardicoreRules.FindConnectionId(rule.Comment, modelledMarker);
             if (markedId == null)
             {

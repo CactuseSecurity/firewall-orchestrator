@@ -83,6 +83,18 @@ namespace FWO.ExternalSystems.FirewallWrite
             return name ?? GuardicoreWriteDefaults.kAllowRulebaseName;
         }
 
+        /// <summary>
+        /// Whether a rule of a management of the device type lies in another policy section than the one FWO writes its label
+        /// rules to (Guardicore: Allow; Illumio: the allow rules), by the name the import gives its rulebase. FWO neither
+        /// writes nor deletes such rules, so they are no implementation of a connection even if they carry its marker. A rule
+        /// without rulebase name counts as inside, as do all rules of device types FWO writes no label rules to.
+        /// </summary>
+        /// <param name="deviceTypeId">Device type of the management.</param>
+        /// <param name="rulebaseName">Name of the rulebase of the rule, null or empty if unknown.</param>
+        public static bool IsOutsideWrittenSection(int deviceTypeId, string? rulebaseName) =>
+            WritesLabelRules(deviceTypeId) && !string.IsNullOrEmpty(rulebaseName)
+                && !GuardicoreWriteDefaults.IsAllowRulebase(rulebaseName, AllowRulebaseName(deviceTypeId));
+
         /// <summary>Whether the App label of an app is assigned to its hosts on a management of the device type, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
         public static bool AssignsAppLabels(int deviceTypeId) => Has(deviceTypeId, profile => profile.AssignsAppLabels);
 

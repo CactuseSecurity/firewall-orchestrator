@@ -4,6 +4,9 @@ query getRulesForRuleOwnerNameField {
     rule_name
     rule_comment
     mgm_id
+    rulebase {
+      name
+    }
     removed
     rule_uid
     rule_metadatum {

@@ -1,3 +1,13 @@
+fragment lastSuccessfulImportOfManagement on management {
+  import_controls(
+    where: { import_type_id: { _eq: 1 }, successful_import: { _eq: true } }
+    order_by: { control_id: desc }
+    limit: 1
+  ) {
+    start_time
+  }
+}
+
 query getImplementationTimeObjectsByNames($names: [request_implelement_bool_exp!]!, $excludeTicketId: bigint!, $ticketCompletedState: Int!) {
   request_implelement(
     where: {
@@ -25,23 +35,17 @@ query getImplementationTimeObjectsByNames($names: [request_implelement_bool_exp!
         ticket {
           state_id
         }
+        management {
+          ...lastSuccessfulImportOfManagement
+          management {
+            ...lastSuccessfulImportOfManagement
+          }
+        }
       }
       management {
-        import_controls(
-          where: { import_type_id: { _eq: 1 }, successful_import: { _eq: true } }
-          order_by: { control_id: desc }
-          limit: 1
-        ) {
-          start_time
-        }
+        ...lastSuccessfulImportOfManagement
         management {
-          import_controls(
-            where: { import_type_id: { _eq: 1 }, successful_import: { _eq: true } }
-            order_by: { control_id: desc }
-            limit: 1
-          ) {
-            start_time
-          }
+          ...lastSuccessfulImportOfManagement
         }
       }
     }

@@ -36,12 +36,14 @@ namespace FWO.Data.Workflow
             {
                 return true;
             }
-            // without management there is no import to wait for
-            if (Task?.Stop is not DateTime finished || Task.StateId == rejectedTaskState || Task.Management == null)
+            // a task without its own management is implemented on the one of the request task; without both there is no
+            // import to wait for
+            ImplementationTimeObjectManagement? management = Task?.Management ?? Task?.ReqTask?.Management;
+            if (Task?.Stop is not DateTime finished || Task.StateId == rejectedTaskState || management == null)
             {
                 return false;
             }
-            DateTime? importStart = Task.Management.LastImportStart();
+            DateTime? importStart = management.LastImportStart();
             return importStart == null || FwoTime.Utc(importStart.Value) < FwoTime.Utc(finished);
         }
     }
@@ -58,6 +60,7 @@ namespace FWO.Data.Workflow
         [JsonProperty("reqtask"), JsonPropertyName("reqtask")]
         public ImplementationTimeObjectRequest? ReqTask { get; set; }
 
+        /// <summary>The management the task is implemented on; null means the management of the request task.</summary>
         [JsonProperty("management"), JsonPropertyName("management")]
         public ImplementationTimeObjectManagement? Management { get; set; }
     }
@@ -67,6 +70,10 @@ namespace FWO.Data.Workflow
     {
         [JsonProperty("ticket"), JsonPropertyName("ticket")]
         public ImplementationTimeObjectTicket? Ticket { get; set; }
+
+        /// <summary>The management the request is for; null if it is for all managements.</summary>
+        [JsonProperty("management"), JsonPropertyName("management")]
+        public ImplementationTimeObjectManagement? Management { get; set; }
     }
 
     /// <summary>The ticket an <see cref="ImplementationTimeObjectRequest"/> belongs to.</summary>

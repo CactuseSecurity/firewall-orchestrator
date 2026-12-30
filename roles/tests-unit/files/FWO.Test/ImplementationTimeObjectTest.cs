@@ -72,6 +72,25 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>A task planned by hand may have no management; it is then implemented on the one of the request task.</summary>
+        [Test]
+        public void TakesName_WithoutOwnManagementUntilTheNextImportOfTheRequestedOne()
+        {
+            ImplementationTimeObject notImported = TimeObject(kCompletedState, kStop);
+            notImported.Task!.ReqTask!.Management = Management(kBeforeStop);
+            ImplementationTimeObject imported = TimeObject(kCompletedState, kStop);
+            imported.Task!.ReqTask!.Management = Management(null, Management(kAfterStop));
+            ImplementationTimeObject importedOnOwnManagement = TimeObject(kCompletedState, kStop, Management(kAfterStop));
+            importedOnOwnManagement.Task!.ReqTask!.Management = Management(kBeforeStop);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(notImported.TakesName(kCompletedState, kRejectedState), Is.True);
+                Assert.That(imported.TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(importedOnOwnManagement.TakesName(kCompletedState, kRejectedState), Is.False);
+            });
+        }
+
         /// <summary>
         /// A rejected task has a stop like an implemented one, but there is nothing an import could find. The state of the
         /// task decides, as a completed ticket may contain implemented and rejected tasks. Tasks in other final states were
@@ -110,7 +129,10 @@ namespace FWO.Test
                   "impltask": {
                     "state_id": 610,
                     "stop": "2026-07-01T12:00:00Z",
-                    "reqtask": { "ticket": { "state_id": 249 } },
+                    "reqtask": {
+                      "ticket": { "state_id": 249 },
+                      "management": { "import_controls": [{ "start_time": "2026-07-01T11:00:00Z" }], "management": null }
+                    },
                     "management": {
                       "import_controls": [],
                       "management": { "import_controls": [{ "start_time": "2026-07-01T13:00:00Z" }] }
@@ -128,6 +150,7 @@ namespace FWO.Test
                 Assert.That(timeObject.Task?.ReqTask?.Ticket?.StateId, Is.EqualTo(kCompletedState));
                 Assert.That(timeObject.Task?.Stop?.ToUniversalTime(), Is.EqualTo(kStop));
                 Assert.That(timeObject.Task?.Management?.LastImportStart()?.ToUniversalTime(), Is.EqualTo(kAfterStop));
+                Assert.That(timeObject.Task?.ReqTask?.Management?.LastImportStart()?.ToUniversalTime(), Is.EqualTo(kBeforeStop));
                 Assert.That(timeObject.TakesName(kCompletedState, kRejectedState), Is.False);
             });
         }

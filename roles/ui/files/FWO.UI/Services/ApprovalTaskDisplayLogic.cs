@@ -451,7 +451,7 @@ namespace FWO.Ui.Services
         /// resolved stays as it is. A ticket group without remaining members gives no row in the resolved mode and stays
         /// as it is in the others.
         /// </summary>
-        private IEnumerable<WfReqElement> ExpandTicketGroup(WfReqElement element, ElemFieldType field)
+        private List<WfReqElement> ExpandTicketGroup(WfReqElement element, ElemFieldType field)
         {
             IReadOnlyCollection<WfReqTask> tasks = wfHandler.ActTicket.Tasks;
             bool isService = field == ElemFieldType.service;

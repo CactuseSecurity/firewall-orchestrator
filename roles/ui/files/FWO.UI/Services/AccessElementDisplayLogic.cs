@@ -211,41 +211,27 @@ namespace FWO.Ui.Services
         {
             WfReqElement resolved = WfObjectTaskHelper.ResolveReferencedElement(
                 element.ToReqElement(ElemFieldType.source), ticketTasks);
-            return new NwObjectElement
-            {
-                ElemId = element.ElemId,
-                TaskId = element.TaskId,
-                NetworkId = resolved.NetworkId,
-                FlowNetworkObjectId = resolved.FlowNetworkObjectId,
-                FlowNetworkGroupId = resolved.FlowNetworkGroupId,
-                ObjectTaskId = element.ObjectTaskId,
-                GroupName = element.GroupName,
-                RequestAction = element.RequestAction,
-                Name = resolved.Name,
-                IpString = resolved.IpString ?? resolved.Cidr?.CidrString ?? "",
-                IpEndString = resolved.IpEnd ?? resolved.CidrEnd?.CidrString ?? ""
-            };
+            // the values of the referenced object, shown in the place of the element
+            NwObjectElement display = NwObjectElement.FromReqElement(resolved);
+            display.ElemId = element.ElemId;
+            display.TaskId = element.TaskId;
+            display.ObjectTaskId = element.ObjectTaskId;
+            display.GroupName = element.GroupName;
+            display.RequestAction = element.RequestAction;
+            return display;
         }
 
         private NwServiceElement ResolveServiceElement(NwServiceElement element)
         {
             WfReqElement resolved = WfObjectTaskHelper.ResolveReferencedElement(element.ToReqElement(), ticketTasks);
-            return new NwServiceElement
-            {
-                ElemId = element.ElemId,
-                TaskId = element.TaskId,
-                Port = resolved.Port,
-                PortEnd = resolved.PortEnd,
-                ProtoId = resolved.ProtoId ?? 0,
-                HasProtocol = resolved.ProtoId.HasValue,
-                ServiceId = resolved.ServiceId,
-                FlowServiceObjectId = resolved.FlowServiceObjectId,
-                FlowServiceGroupId = resolved.FlowServiceGroupId,
-                ObjectTaskId = element.ObjectTaskId,
-                GroupName = element.GroupName,
-                RequestAction = element.RequestAction,
-                Name = resolved.Name
-            };
+            // the values of the referenced object, shown in the place of the element
+            NwServiceElement display = NwServiceElement.FromReqElement(resolved);
+            display.ElemId = element.ElemId;
+            display.TaskId = element.TaskId;
+            display.ObjectTaskId = element.ObjectTaskId;
+            display.GroupName = element.GroupName;
+            display.RequestAction = element.RequestAction;
+            return display;
         }
 
         private bool IsFromAnotherTicketTask(long elementTaskId)

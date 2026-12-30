@@ -186,52 +186,12 @@ namespace FWO.Data.Workflow
 
         public List<NwObjectElement> GetNwObjectElements(ElemFieldType field)
         {
-            List<NwObjectElement> elements = [];
-            foreach (var implElem in ImplElements)
-            {
-                if (implElem.Field == field.ToString())
-                {
-                    NwObjectElement element = new()
-                    {
-                        ElemId = implElem.Id,
-                        TaskId = implElem.ImplTaskId,
-                        NetworkId = implElem.NetworkId,
-                        FlowNetworkObjectId = implElem.FlowNetworkObjectId,
-                        FlowNetworkGroupId = implElem.FlowNetworkGroupId,
-                        Name = implElem.Name,
-                        GroupName = implElem.GroupName ?? ""
-                    };
-                    ApplyNetworkAddress(element, implElem.Cidr, implElem.CidrEnd, implElem.IpString, implElem.IpEnd);
-                    elements.Add(element);
-                }
-            }
-            return elements;
+            return [.. ImplElements.Where(implElem => implElem.Field == field.ToString()).Select(NwObjectElement.FromImplElement)];
         }
 
         public List<NwServiceElement> GetServiceElements()
         {
-            List<NwServiceElement> elements = [];
-            foreach (var implElem in ImplElements)
-            {
-                if (implElem.Field == ElemFieldType.service.ToString())
-                {
-                    elements.Add(new NwServiceElement()
-                    {
-                        ElemId = implElem.Id,
-                        TaskId = implElem.ImplTaskId,
-                        Port = implElem.Port,
-                        PortEnd = implElem.PortEnd,
-                        ProtoId = implElem.ProtoId ?? 0,
-                        HasProtocol = implElem.ProtoId != null,
-                        ServiceId = implElem.ServiceId,
-                        FlowServiceObjectId = implElem.FlowServiceObjectId,
-                        FlowServiceGroupId = implElem.FlowServiceGroupId,
-                        Name = implElem.Name,
-                        GroupName = implElem.GroupName
-                    });
-                }
-            }
-            return elements;
+            return [.. ImplElements.Where(implElem => implElem.Field == ElemFieldType.service.ToString()).Select(NwServiceElement.FromImplElement)];
         }
 
         /// <summary>

@@ -92,19 +92,8 @@ namespace FWO.Data.Workflow
             {
                 if (reqElem.Field == field.ToString())
                 {
-                    NwObjectElement element = new()
-                    {
-                        ElemId = reqElem.Id,
-                        TaskId = reqElem.TaskId,
-                        NetworkId = reqElem.NetworkId,
-                        FlowNetworkObjectId = reqElem.FlowNetworkObjectId,
-                        FlowNetworkGroupId = reqElem.FlowNetworkGroupId,
-                        ObjectTaskId = reqElem.ObjectTaskId ?? (WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null),
-                        RequestAction = reqElem.RequestAction,
-                        Name = reqElem.Name,
-                        GroupName = reqElem.GroupName ?? ""
-                    };
-                    ApplyNetworkAddress(element, reqElem.Cidr, reqElem.CidrEnd, reqElem.IpString, reqElem.IpEnd);
+                    NwObjectElement element = NwObjectElement.FromReqElement(reqElem);
+                    element.ObjectTaskId ??= WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null;
                     elements.Add(element);
                 }
             }

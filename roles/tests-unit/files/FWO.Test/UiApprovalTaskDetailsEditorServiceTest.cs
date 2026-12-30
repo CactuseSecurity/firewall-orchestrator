@@ -1,9 +1,13 @@
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
+using FWO.Middleware.Client;
 using FWO.Services.Workflow;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
 using NUnit.Framework;
+using RestSharp;
+using System.Security.Claims;
 
 namespace FWO.Test;
 
@@ -992,5 +996,41 @@ internal sealed class UiApprovalTaskDetailsEditorServiceTest
             Assert.That(ApprovalTaskDetailsEditorService.DetailsOpen(objectTask), Is.Null);
             Assert.That(ApprovalTaskDetailsEditorService.TaskIds([accessTask, objectTask]), Is.EqualTo("120, 121"));
         });
+    }
+
+    [Test]
+    public async Task ResolveMissingZonesAsync_WithAnUnreachableGroupResolver_KeepsTheTicketUsableAndAsksAgainNextTime()
+    {
+        WfReqElement catalogGroup = new() { Field = ElemFieldType.source.ToString(), Name = "AR-Db", GroupName = "AR-Db", FlowNetworkGroupId = 7 };
+        WfReqTask accessTask = new() { Id = 130, TaskType = WfTaskType.access.ToString(), Elements = [catalogGroup] };
+        UnreachableGroupMiddlewareClient middlewareClient = new();
+        SimulatedUserConfig userConfig = new();
+        WfHandler handler = new((_, _, _, _) => { }, userConfig, new ClaimsPrincipal(), new SimulatedApiConnection(), middlewareClient,
+            WorkflowPhases.approval) { ActTicket = new WfTicket { Id = 13, Tasks = [accessTask] } };
+        ApprovalTaskDetailsEditorContext context = new();
+        context.Configure(handler, userConfig, () => Task.CompletedTask);
+        ApprovalTaskDetailsEditorState state = new() { ZoneLookup = new() };
+        ApprovalTaskDetailsLookupService lookup = new(context, state);
+
+        await lookup.ResolveMissingZonesAsync();
+        await lookup.ResolveMissingZonesAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(middlewareClient.GroupCalls, Is.EqualTo(2), "the unresolved group is asked for again");
+            Assert.That(state.ZoneLookup.ElementMembers(catalogGroup, handler.ActTicket.Tasks), Is.EqualTo(new List<WfReqElement> { catalogGroup }),
+                "the group is shown as it is");
+        });
+    }
+
+    private sealed class UnreachableGroupMiddlewareClient() : MiddlewareClient("http://localhost/")
+    {
+        public int GroupCalls { get; private set; }
+
+        public override Task<RestResponse<FlowGroupResolutionResult>> ResolveFlowGroupMembers(FlowGroupResolutionParameters parameters)
+        {
+            GroupCalls++;
+            throw new HttpRequestException("middleware unreachable");
+        }
     }
 }

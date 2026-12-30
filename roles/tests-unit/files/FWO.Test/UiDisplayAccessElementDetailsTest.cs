@@ -117,6 +117,60 @@ internal class UiDisplayAccessElementDetailsTest
         });
     }
 
+    [Test]
+    public async Task DisplayFlowElementDetails_OfACatalogNetworkGroup_ShowsTheResolvedMembersInsteadOfTheKnownOnes()
+    {
+        await using BunitContext context = CreateContext();
+        FlowNwGroup group = new()
+        {
+            Id = 7,
+            Name = "AR-Db",
+            NwGroupMembers = [new FlowNwGroupMember { NwObjectId = 8, NwObject = new FlowNwObject { Id = 8, Name = "stale", IpStart = "10.0.0.8" } }]
+        };
+
+        IRenderedComponent<DisplayFlowElementDetails> popup = context.Render<DisplayFlowElementDetails>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.NetworkGroup, group)
+            .Add(p => p.ResolvedNetworkMembers, ["db-host (10.0.0.9)"]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(popup.Markup, Does.Contain("db-host (10.0.0.9)"));
+            Assert.That(popup.Markup, Does.Not.Contain("stale"));
+        });
+    }
+
+    [Test]
+    public async Task DisplayFlowElementDetails_OfACatalogServiceGroup_ShowsTheResolvedMembersAndANestedGroupByItsName()
+    {
+        await using BunitContext context = CreateContext();
+        FlowSvcGroup group = new()
+        {
+            Id = 7,
+            Name = "Web",
+            SvcGroupMembers = [new FlowSvcGroupMember { SvcObjectId = 8, SvcObject = new FlowSvcObject { Id = 8, Name = "stale", PortStart = 8080, ProtoId = 6 } }]
+        };
+        List<NwServiceElement> resolved =
+        [
+            new() { Name = "https", Port = 443, ProtoId = 6, HasProtocol = true },
+            new() { Name = " ", GroupName = " Nested " }
+        ];
+
+        IRenderedComponent<DisplayFlowElementDetails> popup = context.Render<DisplayFlowElementDetails>(parameters => parameters
+            .Add(p => p.Display, true)
+            .Add(p => p.ServiceGroup, group)
+            .Add(p => p.ResolvedServiceMembers, resolved)
+            .Add(p => p.IpProtocols, kProtocols));
+
+        List<string> members = [.. popup.FindAll("div.col-sm-8 > div").Select(member => member.TextContent.Trim())];
+        Assert.Multiple(() =>
+        {
+            Assert.That(members, Has.Some.Contains("https").And.Some.Contains("443"));
+            Assert.That(members, Has.Some.EqualTo("Nested"), "a member without service details is shown by its group name");
+            Assert.That(popup.Markup, Does.Not.Contain("stale"));
+        });
+    }
+
     private static BunitContext CreateContext()
     {
         BunitContext context = new();

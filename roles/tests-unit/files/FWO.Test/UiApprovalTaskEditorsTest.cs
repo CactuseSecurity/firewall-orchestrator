@@ -6,6 +6,7 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
 using FWO.Data.Workflow;
+using FWO.Ui.Display;
 using FWO.Ui.Pages.Request;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
@@ -486,6 +487,63 @@ internal sealed class UiApprovalTaskEditorsTest
 
         await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
         Assert.That(cut.FindAll("button.dropdown-item").Any(option => option.TextContent.Contains("web-services (https", StringComparison.Ordinal)), Is.True);
+    }
+
+    [Test]
+    public async Task ApprovalTaskElementsEditor_TicketGroupChoices_ShowRangeMembersAndGroupsNotOrderedInTheTicketByName()
+    {
+        WfReqTask currentTask = new() { Id = 60 };
+        WfReqTask groupTask = new() { Id = 61, TaskType = WfTaskType.group_create.ToString() };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "range-group");
+        groupTask.Elements.Add(new WfReqElement
+        {
+            TaskId = groupTask.Id,
+            Field = ElemFieldType.source.ToString(),
+            Name = "range-member",
+            GroupName = "range-group",
+            IpString = "192.0.2.10",
+            IpEnd = "192.0.2.20"
+        });
+        WfReqTask accessTask = new() { Id = 62 };
+        accessTask.Elements.Add(new NwObjectElement("", accessTask.Id) { Name = "range-group", GroupName = "range-group" }
+            .ToReqElement(ElemFieldType.source));
+        accessTask.Elements.Add(new NwObjectElement("", accessTask.Id) { Name = "foreign-group", GroupName = "foreign-group" }
+            .ToReqElement(ElemFieldType.destination));
+
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Source)
+            .Add(parameter => parameter.TicketTasks, [currentTask, groupTask, accessTask]));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+        List<string> choices = [.. cut.FindAll("button.dropdown-item").Select(option => option.TextContent.Trim())];
+        string range = NwObjDisplay.DisplayIp("192.0.2.10", "192.0.2.20");
+        Assert.Multiple(() =>
+        {
+            Assert.That(choices, Has.Some.Contains($"range-group (range-member ({range}))"), string.Join(" | ", choices));
+            Assert.That(choices, Has.Some.EqualTo("foreign-group"), "a group not ordered in the ticket has no members to show");
+        });
+    }
+
+    [Test]
+    public async Task ApprovalTaskElementsEditor_TicketServiceChoices_ShowAServiceGroupNotOrderedInTheTicketByName()
+    {
+        WfReqTask currentTask = new() { Id = 63 };
+        WfReqTask accessTask = new() { Id = 64 };
+        accessTask.Elements.Add(new NwServiceElement { Name = "foreign-services", GroupName = "foreign-services" }.ToReqElement());
+
+        await using BunitContext context = CreateContext(new EditorApiConnection());
+        IRenderedComponent<ApprovalTaskElementsEditor> cut = context.Render<ApprovalTaskElementsEditor>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.Task, currentTask)
+            .Add(parameter => parameter.FieldKey, WorkflowEditableFieldKeys.Services)
+            .Add(parameter => parameter.TicketTasks, [currentTask, accessTask]));
+
+        await cut.InvokeAsync(() => cut.Find("input[id^='dropdown-input-']").Focus());
+        List<string> choices = [.. cut.FindAll("button.dropdown-item").Select(option => option.TextContent.Trim())];
+        Assert.That(choices, Has.Some.EqualTo("foreign-services"), string.Join(" | ", choices));
     }
 
     [Test]

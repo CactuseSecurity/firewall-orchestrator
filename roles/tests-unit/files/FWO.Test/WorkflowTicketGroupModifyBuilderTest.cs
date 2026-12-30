@@ -482,7 +482,7 @@ internal class WorkflowTicketGroupModifyBuilderTest
     private static WorkflowTicketBuilder CreateBuilder(CreateTicketRequest request)
     {
         TimeObjectNameService nameService = new(new SimulatedApiConnection(), new ModellingNamingConvention(),
-            new Dictionary<string, string>(), TimeZoneInfo.Utc, int.MaxValue, int.MaxValue);
+            new Dictionary<string, string>(), TimeZoneInfo.Utc, int.MaxValue, null);
         return new WorkflowTicketBuilder(new GlobalConfig(),
             WorkflowTicketTimeObjectNames.ResolveAsync(request, nameService, TimeZoneInfo.Utc, DateTime.UtcNow).GetAwaiter().GetResult());
     }

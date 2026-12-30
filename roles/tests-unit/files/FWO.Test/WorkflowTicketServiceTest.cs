@@ -759,19 +759,21 @@ internal class WorkflowTicketServiceTest
     }
 
     /// <summary>
-    /// The states come from the active workflow: the end of the ticket from the master matrix, the highest regular state
-    /// from the matrices of all task types.
+    /// The end of the ticket comes from the master matrix of the active workflow, the state of a rejected task from the
+    /// external state ExtReqRejected. If that is not assigned or cannot be read, the name stays taken.
     /// </summary>
-    [TestCase(349, "20261231_2", TestName = "CheckOrGenerateTimeObjectName_AvoidsTheNameOfAnImplementedTask")]
-    [TestCase(610, "20261231", TestName = "CheckOrGenerateTimeObjectName_ReusesTheNameOfARejectedTask")]
-    public async Task CheckOrGenerateTimeObjectName_ReadsTheStatesOfTheWorkflow(int taskState, string expectedName)
+    [TestCase(600, "ExtReqRejected", false, "20261231_2", TestName = "CheckOrGenerateTimeObjectName_AvoidsTheNameOfADoneTask")]
+    [TestCase(610, "ExtReqRejected", false, "20261231", TestName = "CheckOrGenerateTimeObjectName_ReusesTheNameOfARejectedTask")]
+    [TestCase(610, "Rejected", false, "20261231_2", TestName = "CheckOrGenerateTimeObjectName_AvoidsTheNameIfTheRejectedStateIsNotAssigned")]
+    [TestCase(610, "ExtReqRejected", true, "20261231_2", TestName = "CheckOrGenerateTimeObjectName_AvoidsTheNameIfTheExternalStatesCannotBeRead")]
+    public async Task CheckOrGenerateTimeObjectName_ReadsTheStatesOfTheWorkflow(int taskState, string rejectedName, bool extStatesFail, string expectedName)
     {
-        WorkflowConfigurationPhase objectPhase = CreateWorkflowConfigurationPhase(WorkflowPhases.recertification, false, 299, 349, 2);
-        objectPhase.TaskType = WfTaskType.object_create.ToString();
         WorkflowTicketServiceApiConn apiConnection = new()
         {
             WorkflowConfigurations =
-                [CreateWorkflowConfiguration("active", CreateWorkflowConfigurationPhase(WorkflowPhases.implementation, true, 99, 249, 1), objectPhase)],
+                [CreateWorkflowConfiguration("active", CreateWorkflowConfigurationPhase(WorkflowPhases.implementation, true, 99, 249, 1))],
+            ExtStates = [new WfExtState { Name = ExtStates.ExtReqDone.ToString(), StateId = 600 }, new WfExtState { Name = rejectedName, StateId = 610 }],
+            ExtStateErrors = extStatesFail ? ["no connection"] : null,
             ImplementationTimeObjects =
             [
                 new ImplementationTimeObject
@@ -2913,7 +2915,7 @@ internal class WorkflowTicketServiceTest
             Protocols = [new IpProtocol { Id = 6, Name = "tcp" }],
             WorkflowConfigurations = [CreateWorkflowConfiguration("request-active", CreateWorkflowConfigurationPhase(WorkflowPhases.request, true, 17, 18, 17))],
             ThrowOnStateLookupAfterCreation = stateNamesFail,
-            ThrowOnExternalStateLookup = !stateNamesFail
+            ThrowOnExternalStateLookupAfterCreation = !stateNamesFail
         };
         WorkflowTicketService service = CreateService(apiConnection, new GlobalConfig { ReqApiTicketInitialStateId = 17 });
 
@@ -3849,7 +3851,7 @@ internal class WorkflowTicketServiceTest
         public string[]? ExtStateErrors { get; set; }
         public bool ThrowOnStateLookup { get; set; }
         public bool ThrowOnStateLookupAfterCreation { get; set; }
-        public bool ThrowOnExternalStateLookup { get; set; }
+        public bool ThrowOnExternalStateLookupAfterCreation { get; set; }
         public WfTicketWriter? LastTicketWriter { get; private set; }
         public int AddHistoryEntryCallCount { get; private set; }
         public List<object?> AlertVariables { get; } = [];
@@ -4047,7 +4049,7 @@ internal class WorkflowTicketServiceTest
 
             if (typeof(QueryResponseType) == typeof(List<WfExtState>))
             {
-                if (ThrowOnExternalStateLookup)
+                if (ThrowOnExternalStateLookupAfterCreation && CreatedTicket != null)
                 {
                     throw new InvalidOperationException("Simulated external state query failure");
                 }

@@ -20,9 +20,9 @@ namespace FWO.Services.Workflow
     /// <param name="originSuffixes">The configured origin suffixes, see <see cref="TimeObjectNamingHelper.ParseSuffixes"/>.</param>
     /// <param name="installationZone">Zone whose calendar gives the dates in generated names.</param>
     /// <param name="ticketCompletedState">Lowest state of a completed ticket; tickets below it are open.</param>
-    /// <param name="highestPhaseEndState">Highest end state of the workflow phases; tasks above it were rejected or discarded.</param>
+    /// <param name="rejectedTaskState">State of a rejected implementation task, see <see cref="ImplementationTimeObject.TakesName"/>.</param>
     public class TimeObjectNameService(ApiConnection apiConnection, ModellingNamingConvention convention,
-        IReadOnlyDictionary<string, string> originSuffixes, TimeZoneInfo installationZone, int ticketCompletedState, int highestPhaseEndState)
+        IReadOnlyDictionary<string, string> originSuffixes, TimeZoneInfo installationZone, int ticketCompletedState, int? rejectedTaskState)
     {
         /// <summary>Most name patterns in one query, so that a request with many time objects does not build a huge one.</summary>
         public const int kMaxPatternsPerQuery = 100;
@@ -163,7 +163,7 @@ namespace FWO.Services.Workflow
                 .. firewallObjects.Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
                 .. flowObjects.Where(FlowObjectEligibility.IsRequestable).Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
                 .. requestElements.Select(element => Entry(element.Name, element.StartTime, element.EndTime)),
-                .. implementationElements.Where(element => element.TakesName(ticketCompletedState, highestPhaseEndState))
+                .. implementationElements.Where(element => element.TakesName(ticketCompletedState, rejectedTaskState))
                     .Select(element => Entry(element.Name, element.StartTime, element.EndTime))
             ];
         }

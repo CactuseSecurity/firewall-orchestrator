@@ -23,21 +23,21 @@ namespace FWO.Data.Workflow
         public ImplementationTimeObjectTask? Task { get; set; }
 
         /// <summary>
-        /// Whether the task still takes the name: while its ticket is open, and after that as long as the implemented task is
-        /// not contained in an import. From then on the imported time objects tell whether the name is in use. A rejected or
-        /// discarded task created nothing, so it frees the name when the ticket is completed, although it has a stop as well.
+        /// Whether the task still takes the name: while its ticket is open, and after that as long as the finished task is
+        /// not contained in an import. From then on the imported time objects tell whether the name is in use. A rejected
+        /// task created nothing, so it frees the name when the ticket is completed, although it has a stop as well.
         /// </summary>
         /// <param name="ticketCompletedState">Lowest state of a completed ticket.</param>
-        /// <param name="highestPhaseEndState">Highest end state of the workflow phases; a task in a state above it was
-        /// rejected or discarded.</param>
-        public bool TakesName(int ticketCompletedState, int highestPhaseEndState)
+        /// <param name="rejectedTaskState">State of a rejected task; null if it is not known, a rejected task then takes the
+        /// name until the next import like an implemented one.</param>
+        public bool TakesName(int ticketCompletedState, int? rejectedTaskState)
         {
             if (Task?.ReqTask?.Ticket is { } ticket && ticket.StateId < ticketCompletedState)
             {
                 return true;
             }
             // without management there is no import to wait for
-            if (Task?.Stop is not DateTime finished || Task.StateId > highestPhaseEndState || Task.Management == null)
+            if (Task?.Stop is not DateTime finished || Task.StateId == rejectedTaskState || Task.Management == null)
             {
                 return false;
             }

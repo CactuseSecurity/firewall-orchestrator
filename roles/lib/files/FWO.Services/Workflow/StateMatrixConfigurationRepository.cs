@@ -447,12 +447,6 @@ namespace FWO.Services.Workflow
             List<WorkflowPhases> activePhases = [.. Matrices.Where(entry => entry.Value.Active).Select(entry => entry.Key)];
             return activePhases.Count == 0 ? int.MaxValue : Matrices[activePhases.Max()].LowestEndState;
         }
-
-        /// <summary>
-        /// Highest end state of all phases, like <see cref="StateMatrix.HighestPhaseEndState"/>. A state above it lies outside
-        /// the regular workflow, e.g. that of a rejected or discarded task.
-        /// </summary>
-        public int HighestPhaseEndState() => Matrices.Values.Select(matrix => matrix.LowestEndState).DefaultIfEmpty().Max();
     }
 
     public record StateMatrixPhaseBinding(

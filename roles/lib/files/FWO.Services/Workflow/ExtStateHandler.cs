@@ -31,6 +31,17 @@ namespace FWO.Services.Workflow
 
         public int? GetInternalStateId(ExtStates extState)
         {
+            return GetInternalStateId(extStates, extState);
+        }
+
+        /// <summary>
+        /// Returns the internal state a static external state is assigned to.
+        /// </summary>
+        /// <param name="extStates">The external states with their assignments.</param>
+        /// <param name="extState">The external state.</param>
+        /// <returns>The internal state; null if none is assigned.</returns>
+        public static int? GetInternalStateId(IEnumerable<WfExtState> extStates, ExtStates extState)
+        {
             return extStates.FirstOrDefault(e => e.Name == extState.ToString() && e.StateId != null)?.StateId;
         }
 

@@ -13,7 +13,8 @@ namespace FWO.Test
     internal class ImplementationTimeObjectTest
     {
         private const int kCompletedState = 249;
-        private const int kHighestPhaseEndState = 349;
+        private const int kDecertifiedState = 400;
+        private const int kDoneState = 600;
         private const int kRejectedState = 610;
         private static readonly DateTime kStop = new(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
         private static readonly DateTime kBeforeStop = kStop.AddHours(-1);
@@ -43,8 +44,8 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(TimeObject(kCompletedState - 1, null).TakesName(kCompletedState, kHighestPhaseEndState), Is.True);
-                Assert.That(TimeObject(kCompletedState - 1, kStop, Management(kAfterStop)).TakesName(kCompletedState, kHighestPhaseEndState), Is.True);
+                Assert.That(TimeObject(kCompletedState - 1, null).TakesName(kCompletedState, kRejectedState), Is.True);
+                Assert.That(TimeObject(kCompletedState - 1, kStop, Management(kAfterStop)).TakesName(kCompletedState, kRejectedState), Is.True);
             });
         }
 
@@ -53,9 +54,9 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(TimeObject(kCompletedState, kStop, Management(null)).TakesName(kCompletedState, kHighestPhaseEndState), Is.True, "never imported");
-                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop)).TakesName(kCompletedState, kHighestPhaseEndState), Is.True, "imported before");
-                Assert.That(TimeObject(kCompletedState, kStop, Management(kAfterStop)).TakesName(kCompletedState, kHighestPhaseEndState), Is.False, "imported after");
+                Assert.That(TimeObject(kCompletedState, kStop, Management(null)).TakesName(kCompletedState, kRejectedState), Is.True, "never imported");
+                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop)).TakesName(kCompletedState, kRejectedState), Is.True, "imported before");
+                Assert.That(TimeObject(kCompletedState, kStop, Management(kAfterStop)).TakesName(kCompletedState, kRejectedState), Is.False, "imported after");
             });
         }
 
@@ -64,26 +65,29 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(TimeObject(kCompletedState, kStop, Management(null, Management(kAfterStop))).TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
-                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop, Management(kAfterStop))).TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
-                Assert.That(TimeObject(kCompletedState, kStop, Management(kAfterStop, Management(kBeforeStop))).TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
-                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop, Management(null))).TakesName(kCompletedState, kHighestPhaseEndState), Is.True);
+                Assert.That(TimeObject(kCompletedState, kStop, Management(null, Management(kAfterStop))).TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop, Management(kAfterStop))).TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(TimeObject(kCompletedState, kStop, Management(kAfterStop, Management(kBeforeStop))).TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(TimeObject(kCompletedState, kStop, Management(kBeforeStop, Management(null))).TakesName(kCompletedState, kRejectedState), Is.True);
             });
         }
 
         /// <summary>
         /// A rejected task has a stop like an implemented one, but there is nothing an import could find. The state of the
-        /// task decides, as a completed ticket may contain implemented and rejected tasks.
+        /// task decides, as a completed ticket may contain implemented and rejected tasks. Tasks in other final states were
+        /// implemented, whatever the number of the state, and without a known rejected state every task counts as such.
         /// </summary>
-        [TestCase(kRejectedState, kCompletedState - 1, true, TestName = "TakesName_OfARejectedTaskWhileTheTicketIsOpen")]
-        [TestCase(kRejectedState, kRejectedState, false, TestName = "TakesName_NotOfARejectedTaskInARejectedTicket")]
-        [TestCase(kRejectedState, kCompletedState, false, TestName = "TakesName_NotOfARejectedTaskInAnImplementedTicket")]
-        [TestCase(kHighestPhaseEndState, kCompletedState, true, TestName = "TakesName_OfATaskInTheLastRegularState")]
-        public void TakesName_DependsOnTheStateOfTheTask(int taskState, int ticketState, bool takesName)
+        [TestCase(kRejectedState, kCompletedState - 1, kRejectedState, true, TestName = "TakesName_OfARejectedTaskWhileTheTicketIsOpen")]
+        [TestCase(kRejectedState, kRejectedState, kRejectedState, false, TestName = "TakesName_NotOfARejectedTaskInARejectedTicket")]
+        [TestCase(kRejectedState, kCompletedState, kRejectedState, false, TestName = "TakesName_NotOfARejectedTaskInAnImplementedTicket")]
+        [TestCase(kRejectedState, kRejectedState, null, true, TestName = "TakesName_OfARejectedTaskWithoutKnownRejectedState")]
+        [TestCase(kDecertifiedState, kDecertifiedState, kRejectedState, true, TestName = "TakesName_OfADecertifiedTask")]
+        [TestCase(kDoneState, kDoneState, kRejectedState, true, TestName = "TakesName_OfADoneTask")]
+        public void TakesName_DependsOnTheStateOfTheTask(int taskState, int ticketState, int? rejectedTaskState, bool takesName)
         {
             ImplementationTimeObject timeObject = TimeObject(ticketState, kStop, Management(kBeforeStop), taskState);
 
-            Assert.That(timeObject.TakesName(kCompletedState, kHighestPhaseEndState), Is.EqualTo(takesName));
+            Assert.That(timeObject.TakesName(kCompletedState, rejectedTaskState), Is.EqualTo(takesName));
         }
 
         [Test]
@@ -91,9 +95,9 @@ namespace FWO.Test
         {
             Assert.Multiple(() =>
             {
-                Assert.That(TimeObject(kCompletedState, null, Management(kBeforeStop)).TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
-                Assert.That(TimeObject(kCompletedState, kStop).TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
-                Assert.That(new ImplementationTimeObject().TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
+                Assert.That(TimeObject(kCompletedState, null, Management(kBeforeStop)).TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(TimeObject(kCompletedState, kStop).TakesName(kCompletedState, kRejectedState), Is.False);
+                Assert.That(new ImplementationTimeObject().TakesName(kCompletedState, kRejectedState), Is.False);
             });
         }
 
@@ -124,7 +128,7 @@ namespace FWO.Test
                 Assert.That(timeObject.Task?.ReqTask?.Ticket?.StateId, Is.EqualTo(kCompletedState));
                 Assert.That(timeObject.Task?.Stop?.ToUniversalTime(), Is.EqualTo(kStop));
                 Assert.That(timeObject.Task?.Management?.LastImportStart()?.ToUniversalTime(), Is.EqualTo(kAfterStop));
-                Assert.That(timeObject.TakesName(kCompletedState, kHighestPhaseEndState), Is.False);
+                Assert.That(timeObject.TakesName(kCompletedState, kRejectedState), Is.False);
             });
         }
     }

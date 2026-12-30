@@ -445,16 +445,31 @@ public sealed class WorkflowTicketService
 
     /// <summary>
     /// Creates the time object name service with the naming settings of the given config, the state from which on a ticket
-    /// counts as completed, and the state above which a task of any type counts as rejected or discarded.
+    /// counts as completed, and the state of a rejected task.
     /// </summary>
     /// <param name="config">The settings as they are stored now.</param>
     private async Task<TimeObjectNameService> CreateTimeObjectNameServiceAsync(GlobalConfig config)
     {
-        Dictionary<WfTaskType, StateMatrixConfigurationSnapshot> stateMatrices = await StateMatrixConfigurationRepository.LoadActiveForAllTaskTypes(apiConnection);
-        int ticketCompletedState = stateMatrices[WfTaskType.master].TicketCompletedState();
-        int highestPhaseEndState = stateMatrices.Values.Max(stateMatrix => stateMatrix.HighestPhaseEndState());
+        StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
+        int? rejectedTaskState = await LoadRejectedTaskStateAsync();
         return new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
-            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(), ticketCompletedState, highestPhaseEndState);
+            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(),
+            stateMatrix.TicketCompletedState(), rejectedTaskState);
+    }
+
+    /// <summary>
+    /// Loads the state of a rejected task, the one assigned to the external state <see cref="ExtStates.ExtReqRejected"/>.
+    /// </summary>
+    /// <returns>The state; null if none is assigned or the external states cannot be read.</returns>
+    private async Task<int?> LoadRejectedTaskStateAsync()
+    {
+        ApiResponse<List<WfExtState>> extStateResponse = await apiConnection.SendQuerySafeAsync<List<WfExtState>>(RequestQueries.getExtStates);
+        if (extStateResponse.HasErrors || extStateResponse.Result == null)
+        {
+            Log.WriteWarning("Time object names", "Could not fetch the external workflow states. Names of rejected tasks count as taken until the next import.");
+            return null;
+        }
+        return ExtStateHandler.GetInternalStateId(extStateResponse.Result, ExtStates.ExtReqRejected);
     }
 
     /// <summary>

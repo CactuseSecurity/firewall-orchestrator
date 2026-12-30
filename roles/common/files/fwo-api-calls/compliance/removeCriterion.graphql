@@ -9,4 +9,13 @@ mutation removeCriterion(
   }) {
     updatedId: id
   }
+  update_compliance_policy_criterion(
+    where: {
+      criterion_id: { _eq: $id }
+      removed: { _is_null: true }
+    }
+    _set: { removed: $removed }
+  ) {
+    affected_rows
+  }
 }

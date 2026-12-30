@@ -65,15 +65,60 @@ internal sealed class UiComplianceSettingsCoverageTest
         Invoke(component, "EditCriterion", criterion);
         Assert.That(GetField<ComplianceCriterion>(component, "ActCrit"), Is.SameAs(criterion));
 
-        Invoke(component, "RequestDeleteCriterion", criterion);
+        await wrapper.InvokeAsync(() => InvokeTask(component, "RequestDeleteCriterion", criterion));
         Assert.Multiple(() =>
         {
             Assert.That(GetField<bool>(component, "DeleteCritMode"), Is.True);
             Assert.That(GetField<string>(component, "DeleteMessage"), Does.Contain(criterion.Name));
+            Assert.That(GetField<string>(component, "DeleteWarning"), Is.Empty);
         });
 
         Invoke(component, "Cancel");
         Assert.That(component.Display, Is.False);
+    }
+
+    [Test]
+    public async Task ComplianceFixCriteria_RequestDelete_NamesPoliciesUsingTheCriterion()
+    {
+        ComplianceSettingsApiConnection apiConnection = new()
+        {
+            PoliciesUsingCriterion = [new CompliancePolicy { Id = 5, Name = "Policy A" }, new CompliancePolicy { Id = 6, Name = "Policy B" }]
+        };
+        await using BunitContext context = CreateContext(apiConnection);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = RenderFixCriteria(context);
+        ComplianceFixCriteria component = wrapper.FindComponent<ComplianceFixCriteria>().Instance;
+        ComplianceCriterion criterion = new() { Id = 2, Name = "Source", CriterionType = CriterionType.ForbidZonesAsSource.ToString() };
+
+        await wrapper.InvokeAsync(() => InvokeTask(component, "RequestDeleteCriterion", criterion));
+        MethodInfo stateHasChanged = typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        await wrapper.InvokeAsync(() => stateHasChanged.Invoke(component, null));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(apiConnection.LastPolicyQueryCriterionId, Is.EqualTo(2));
+            Assert.That(GetField<bool>(component, "DeleteCritMode"), Is.True);
+            Assert.That(GetField<string>(component, "DeleteWarning"), Is.EqualTo("Removed from policies: Policy A, Policy B"));
+            Assert.That(wrapper.Find("div.alert-warning").TextContent, Is.EqualTo("Removed from policies: Policy A, Policy B"));
+        });
+    }
+
+    [Test]
+    public async Task ComplianceFixCriteria_RequestDeleteWithoutPolicyList_ReportsErrorAndDoesNotAsk()
+    {
+        ComplianceSettingsApiConnection apiConnection = new() { ThrowOnGetPoliciesForCrit = true };
+        List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
+        await using BunitContext context = CreateContext(apiConnection);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = RenderFixCriteria(context, messages);
+        ComplianceFixCriteria component = wrapper.FindComponent<ComplianceFixCriteria>().Instance;
+
+        await wrapper.InvokeAsync(() => InvokeTask(component, "RequestDeleteCriterion", new ComplianceCriterion { Id = 2, Name = "Source" }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(messages, Has.Count.EqualTo(1));
+            Assert.That(messages[0].IsError, Is.True);
+            Assert.That(GetField<bool>(component, "DeleteCritMode"), Is.False);
+        });
     }
 
     [Test]
@@ -306,9 +351,9 @@ internal sealed class UiComplianceSettingsCoverageTest
         };
     }
 
-    private static async Task InvokeTask(object instance, string methodName)
+    private static async Task InvokeTask(object instance, string methodName, params object?[] parameters)
     {
-        await (Task)(Invoke(instance, methodName) ?? throw new InvalidOperationException($"{methodName} returned null."));
+        await (Task)(Invoke(instance, methodName, parameters) ?? throw new InvalidOperationException($"{methodName} returned null."));
     }
 
     private static T GetField<T>(object instance, string fieldName)
@@ -334,6 +379,9 @@ internal sealed class UiComplianceSettingsCoverageTest
         ];
 
         public int RemoveCriterionCalls { get; private set; }
+        public List<CompliancePolicy> PoliciesUsingCriterion { get; init; } = [];
+        public bool ThrowOnGetPoliciesForCrit { get; init; }
+        public int? LastPolicyQueryCriterionId { get; private set; }
         public int UpsertConfigCalls { get; private set; }
         public bool ThrowOnRemoveCriterion { get; init; }
         public bool ThrowOnDeleteAllViolations { get; set; }
@@ -344,6 +392,15 @@ internal sealed class UiComplianceSettingsCoverageTest
             if (query == ComplianceQueries.getCriteria && typeof(QueryResponseType) == typeof(List<ComplianceCriterion>))
             {
                 return Task.FromResult((QueryResponseType)(object)criteria.ToList());
+            }
+            if (query == ComplianceQueries.getPoliciesForCrit && typeof(QueryResponseType) == typeof(List<CompliancePolicy>))
+            {
+                if (ThrowOnGetPoliciesForCrit)
+                {
+                    throw new InvalidOperationException("policy query failed");
+                }
+                LastPolicyQueryCriterionId = variables?.GetType().GetProperty("critId")?.GetValue(variables) as int?;
+                return Task.FromResult((QueryResponseType)(object)PoliciesUsingCriterion.ToList());
             }
             if (query == ComplianceQueries.removeCriterion)
             {

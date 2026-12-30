@@ -3870,8 +3870,7 @@ internal class WorkflowTicketServiceTest
                 return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper());
             }
 
-            if (query == ModellingQueries.getTimeObjectsByNames || query == FlowQueries.getOfferedFlowTimeObjectsByNames
-                || query == RequestQueries.getImplementationTimeObjectsByNames)
+            if (query == ModellingQueries.getTimeObjectsByNames || query == RequestQueries.getImplementationTimeObjectsByNames)
             {
                 // the names of these time objects are checked in TimeObjectNameServiceTest
                 return Task.FromResult(Activator.CreateInstance<QueryResponseType>());

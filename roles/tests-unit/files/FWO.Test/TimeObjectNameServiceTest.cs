@@ -43,7 +43,7 @@ namespace FWO.Test
                 {
                     _ when query == ModellingQueries.getTimeObjectsByNames => Modelled,
                     _ when query == ModellingQueries.getFirewallTimeObjectsByNames => Firewall,
-                    _ when query == FlowQueries.getOfferedFlowTimeObjectsByNames => Flow,
+                    _ when query == FlowQueries.getFlowTimeObjects => Flow,
                     _ when query == RequestQueries.getRequestTimeObjectsByNames => Requested,
                     _ when query == RequestQueries.getImplementationTimeObjectsByNames => Implemented,
                     _ => throw new AssertionException($"Unexpected query: {query}")
@@ -59,8 +59,14 @@ namespace FWO.Test
 
             /// <summary>The name patterns the query was last sent with, read from the column it compares.</summary>
             public List<string?> Patterns(string query, string column = "name") =>
-                [.. JsonSerializer.SerializeToElement(Variable(query, "names")).EnumerateArray()
-                    .Select(condition => condition.GetProperty(column).GetProperty("_ilike").GetString())];
+                Patterns(JsonSerializer.SerializeToElement(Variable(query, "names")), column);
+
+            /// <summary>The name patterns the Flow catalog was last asked for, which takes a whole filter.</summary>
+            public List<string?> FlowPatterns() =>
+                Patterns(JsonSerializer.SerializeToElement(Variable(FlowQueries.getFlowTimeObjects, "where")).GetProperty("_or"), "name");
+
+            private static List<string?> Patterns(JsonElement conditions, string column) =>
+                [.. conditions.EnumerateArray().Select(condition => condition.GetProperty(column).GetProperty("_ilike").GetString())];
         }
 
         private static TimeObjectNameService Service(NameApiConnection api, string suffixes = "", string prefix = "", string approverPrefix = "",
@@ -100,7 +106,7 @@ namespace FWO.Test
             NameApiConnection api = new()
             {
                 Firewall = [new TimeObject { Name = "20261231", StartTime = kOtherStart, EndTime = kEnd }],
-                Flow = [new FlowTimeObject { Name = "20261231_2", StartTime = kStart, EndTime = kEnd }]
+                Flow = [new FlowTimeObject { Name = "20261231_2", StartTime = kStart, EndTime = kEnd, ShowInRequestModule = true }]
             };
 
             TimeObjectNameResult result = await Service(api).CheckOrGenerate(Request());
@@ -110,6 +116,35 @@ namespace FWO.Test
                 Assert.That(result.Name, Is.EqualTo("20261231_2"));
                 Assert.That(result.Status, Is.EqualTo(TimeObjectNameStatus.SamePeriod));
             });
+        }
+
+        /// <summary>A Flow time object takes its name as long as a request can select it; hiding it frees the name.</summary>
+        [TestCase(true, FlowState.Requested, false, "20261231_2")]
+        [TestCase(true, FlowState.Implemented, false, "20261231_2")]
+        [TestCase(false, FlowState.Implemented, false, "20261231")]
+        [TestCase(true, FlowState.Denied, false, "20261231")]
+        [TestCase(true, FlowState.Implemented, true, "20261231")]
+        public async Task Generate_AvoidsOnlyFlowNamesARequestCanSelect(bool shown, string state, bool removed, string expectedName)
+        {
+            NameApiConnection api = new()
+            {
+                Flow =
+                [
+                    new FlowTimeObject
+                    {
+                        Name = "20261231",
+                        StartTime = kOtherStart,
+                        EndTime = kEnd,
+                        ShowInRequestModule = shown,
+                        State = state,
+                        RemovedDate = removed ? kStart : null
+                    }
+                ]
+            };
+
+            TimeObjectNameResult result = await Service(api).CheckOrGenerate(Request());
+
+            Assert.That(result.Name, Is.EqualTo(expectedName));
         }
 
         [Test]
@@ -249,7 +284,7 @@ namespace FWO.Test
 
             await Service(api).CheckOrGenerate(Request("a_b%c\\"));
 
-            Assert.That(api.Patterns(FlowQueries.getOfferedFlowTimeObjectsByNames), Is.EqualTo((List<string?>)["a\\_b\\%c\\\\"]));
+            Assert.That(api.FlowPatterns(), Is.EqualTo((List<string?>)["a\\_b\\%c\\\\"]));
         }
 
         [TestCase(599, "20261231_2", TestName = "Generate_AvoidsNamesGivenInThePlanningOfAnOpenTicket")]
@@ -297,7 +332,7 @@ namespace FWO.Test
             {
                 Assert.That(queriesOfPreload, Is.EqualTo(5));
                 Assert.That(api.Queries, Has.Count.EqualTo(5));
-                Assert.That(api.Patterns(FlowQueries.getOfferedFlowTimeObjectsByNames), Has.Count.EqualTo(21));
+                Assert.That(api.FlowPatterns(), Has.Count.EqualTo(21));
                 Assert.That(results.Where(result => !result.IsUsable).Select(result => result.Name), Is.EqualTo((List<string>)["name5", ""]));
             });
         }

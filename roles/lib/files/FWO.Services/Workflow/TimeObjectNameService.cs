@@ -152,7 +152,7 @@ namespace FWO.Services.Workflow
             List<TimeObject> firewallObjects = await apiConnection.SendQueryAsync<List<TimeObject>>(
                 ModellingQueries.getFirewallTimeObjectsByNames, new { names = firewallNames });
             List<FlowTimeObject> flowObjects = await apiConnection.SendQueryAsync<List<FlowTimeObject>>(
-                FlowQueries.getOfferedFlowTimeObjectsByNames, new { names });
+                FlowQueries.getFlowTimeObjects, new { where = new { _or = names } });
             List<WfReqElement> requestElements = await apiConnection.SendQueryAsync<List<WfReqElement>>(
                 RequestQueries.getRequestTimeObjectsByNames, new { names, excludeTicketId, ticketCompletedState });
             List<ImplementationTimeObject> implementationElements = await apiConnection.SendQueryAsync<List<ImplementationTimeObject>>(
@@ -160,7 +160,7 @@ namespace FWO.Services.Workflow
             return
             [
                 .. firewallObjects.Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
-                .. flowObjects.Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
+                .. flowObjects.Where(FlowObjectEligibility.IsRequestable).Select(timeObject => Entry(timeObject.Name, timeObject.StartTime, timeObject.EndTime)),
                 .. requestElements.Select(element => Entry(element.Name, element.StartTime, element.EndTime)),
                 .. implementationElements.Where(element => element.TakesName(ticketCompletedState))
                     .Select(element => Entry(element.Name, element.StartTime, element.EndTime))

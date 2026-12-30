@@ -49,7 +49,7 @@ namespace FWO.Test
                     _ when query == ModellingQueries.getTimeObjectsByEndDate => SameEnd,
                     _ when query == ModellingQueries.getTimeObjectsByNames => ByName,
                     _ when query == ModellingQueries.getFirewallTimeObjectsByNames => FirewallNames,
-                    _ when query == FlowQueries.getOfferedFlowTimeObjectsByNames => new List<FlowTimeObject>(),
+                    _ when query == FlowQueries.getFlowTimeObjects => new List<FlowTimeObject>(),
                     _ when query == RequestQueries.getRequestTimeObjectsByNames => new List<WfReqElement>(),
                     _ when query == RequestQueries.getImplementationTimeObjectsByNames => new List<ImplementationTimeObject>(),
                     _ when query == ModellingQueries.getTimeObjectUsage => Usage,

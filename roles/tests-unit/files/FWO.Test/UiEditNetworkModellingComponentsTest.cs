@@ -805,7 +805,7 @@ namespace FWO.Test
                     return Task.FromResult((QueryResponseType)(object)TimeObjectsByEndDate);
                 }
 
-                if (query == ModellingQueries.getFirewallTimeObjectsByNames || query == FlowQueries.getOfferedFlowTimeObjectsByNames
+                if (query == ModellingQueries.getFirewallTimeObjectsByNames || query == FlowQueries.getFlowTimeObjects
                     || query == RequestQueries.getRequestTimeObjectsByNames || query == RequestQueries.getImplementationTimeObjectsByNames)
                 {
                     return Task.FromResult(Activator.CreateInstance<QueryResponseType>());

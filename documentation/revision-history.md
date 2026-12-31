@@ -2,6 +2,7 @@
 
 
 ## 10.3.5 - Unreleased
+- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
 - workflow: the approval and planning pages resolve the groups of a request task: groups ordered in the ticket and Flow catalog groups (e.g. app roles, network areas, read through the middleware) show their members in the list, card and resolved views and in the details popup of an element; network and service groups are resolved by the same rules, nested groups are expanded
 - workflow: the routing based path analysis analyzes the members of groups instead of finding no gateway for them; its popup lists the analyzed addresses per element
 - workflow: an open page shows a rule position that is recalculated after it was loaded (e.g. after a device change), and reads it again while the calculation is pending
@@ -20,9 +21,6 @@
 - workflow: if the routing based path analysis query of a path fails, the result is incomplete and the user is told how many paths failed: "write to device list" keeps the device list, "create implementation tasks" and the check of the implementation tasks change nothing, instead of taking the gateways of the other paths as the complete list (new text `path_analysis_paths_failed`)
 - workflow: the members of a group task are folded without comparing added members (create, addAfterCreation) to the members before them; a group of 1000 new members no longer needs about 500,000 comparisons
 - help: the workflow help (approval and planning phase) and the release highlights explain how groups are resolved, what "No address resolved" in the path analysis means, and that the routing based path analysis checks the first address of each displayed range
-
-## 10.3.4 - Unreleased
-- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
 
 ## 10.3.4 - 30.12.2026
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication

@@ -733,7 +733,7 @@ internal class WorkflowTicketServiceTest
             Assert.That(exception.Errors.Errors.Select(error => error.Path),
                 Is.EquivalentTo((List<string>)["timeObjects[0].name", "timeObjects[1].name", "rules[0].timeObjectId"]));
             Assert.That(exception.Errors.Errors[0].Message, Does.Contain("at most 11"));
-            Assert.That(exception.Errors.Errors[1].Message, Does.Contain("2027-03-31T21:59:00"));
+            Assert.That(exception.Errors.Errors[1].Message, Does.Contain("already taken").And.Not.Contain("2027"));
             Assert.That(apiConnection.LastTicketWriter, Is.Null);
         });
     }

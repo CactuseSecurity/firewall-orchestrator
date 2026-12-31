@@ -1,4 +1,3 @@
-using FWO.Basics;
 using FWO.Data.Middleware;
 using FWO.Data.Modelling;
 using FWO.Data.Workflow;
@@ -15,9 +14,6 @@ namespace FWO.Middleware.Server.Services;
 /// </summary>
 internal sealed class WorkflowTicketTimeObjectNames
 {
-    private const string kNeverText = "never";
-    private const string kImmediatelyText = "immediately";
-
     private readonly Dictionary<long, ResolvedTimeObject> resolvedByEntityId;
 
     private sealed record ResolvedTimeObject(WorkflowTicketEntity Entity, TimeObjectNameResult Result);
@@ -83,7 +79,10 @@ internal sealed class WorkflowTicketTimeObjectNames
         return null;
     }
 
-    /// <summary>The message for a name that may not be used.</summary>
+    /// <summary>
+    /// The message for a name that may not be used. For a taken name it does not tell which time object has it, as the
+    /// caller may not be allowed to see that one.
+    /// </summary>
     /// <param name="path">Request path of the name.</param>
     /// <param name="result">The result of the check.</param>
     public static string ErrorMessage(string path, TimeObjectNameResult result)
@@ -93,8 +92,8 @@ internal sealed class WorkflowTicketTimeObjectNames
             TimeObjectNameStatus.TooLong => $"'{path}' gives the time object name '{result.Name}' with {result.Name.Length} characters, " +
                 $"but Check Point accepts at most {ModellingTimeObjectNaming.kMaxNameLength}, including the origin suffix.",
             TimeObjectNameStatus.InvalidPeriod => $"'{path}': the time object starts after it ends.",
-            TimeObjectNameStatus.TakenWithOtherPeriod => $"'{path}': the time object name '{result.Name}' is already used by a time object " +
-                $"valid from {Bound(result.Conflict?.StartTime, kImmediatelyText)} until {Bound(result.Conflict?.EndTime, kNeverText)}.",
+            TimeObjectNameStatus.TakenWithOtherPeriod => $"'{path}': the time object name '{result.Name}' is already taken; " +
+                "give another name, or none to have one generated.",
             _ => $"'{path}': no time object name of at most {ModellingTimeObjectNaming.kMaxNameLength} characters is free for this period; give a name."
         };
     }
@@ -117,6 +116,4 @@ internal sealed class WorkflowTicketTimeObjectNames
             return null;
         }
     }
-
-    private static string Bound(DateTime? instant, string openText) => instant is DateTime value ? FwoTime.Iso(value) : openText;
 }

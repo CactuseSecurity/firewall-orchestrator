@@ -144,6 +144,33 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// The middleware does not tell which time object has a taken name. The user may see those of the own ticket, so
+        /// only for them the result names the time object. Another reason of the middleware stays.
+        /// </summary>
+        [TestCase("Q1Ende", TimeObjectNameStatus.TakenWithOtherPeriod, true)]
+        [TestCase("Q2Ende", TimeObjectNameStatus.TakenWithOtherPeriod, false)]
+        [TestCase("Q1Ende", TimeObjectNameStatus.TooLong, false)]
+        public async Task CheckOrGenerate_NamesTheTimeObjectWithATakenNameOnlyIfItIsPartOfTheTicket(string otherName, TimeObjectNameStatus answer,
+            bool named)
+        {
+            WfReqTask ownTask = TimeTask(1, 1, "Q1Ende");
+            WfHandler handler = new()
+            {
+                ActTicket = new WfTicket { Id = 9, Tasks = [ownTask, TimeTaskWithoutStart(2, otherName)] },
+                MiddlewareClient = new TimeObjectNameMiddlewareClient(parameters => Task.FromResult(
+                    new TimeObjectNameResult { Name = parameters.Name ?? "", Status = answer }))
+            };
+
+            TimeObjectNameResult? result = await handler.CheckOrGenerateTimeObjectName(ownTask, TimeObjectOrigin.Requester);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Status, Is.EqualTo(answer));
+                Assert.That(result?.Conflict?.EndTime, Is.EqualTo(named ? kEnd : null));
+            });
+        }
+
         [Test]
         public async Task CheckOrGenerate_SharesANameWithTheSamePeriodThatDoesNotFitIntoTheCall()
         {
@@ -309,7 +336,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Messages_NameTheReasonAndThePeriodOfTheExistingTimeObject()
+        public void Messages_NameTheReasonAndThePeriodOfTheTimeObjectInTheTicket()
         {
             SimulatedUserConfig userConfig = new();
             TimeObjectNameEntry conflict = new() { Name = "Q1Ende", StartTime = kStart, EndTime = kEnd };
@@ -319,7 +346,7 @@ namespace FWO.Test
                 Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TooLong }, userConfig), Is.EqualTo("E5135"));
                 Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.NoFreeName }, userConfig), Is.EqualTo("E5137"));
                 Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TakenWithOtherPeriod, Conflict = conflict }, userConfig),
-                    Does.StartWith("E5136 (").And.Contain(userConfig.FormatTime(kEnd)));
+                    Does.StartWith("E5136 time_object_in_ticket: ").And.Contain(userConfig.FormatTime(kEnd)));
                 Assert.That(TimeObjectNameMessages.Text(new TimeObjectNameResult { Status = TimeObjectNameStatus.TakenWithOtherPeriod }, userConfig), Is.EqualTo("E5136"));
                 Assert.That(TimeObjectNameMessages.WithLengthHint("ProjektQ1Ende", userConfig), Is.EqualTo("ProjektQ1Ende (time_object_name_too_long)"));
                 Assert.That(TimeObjectNameMessages.WithLengthHint("Q1Ende", userConfig), Is.EqualTo("Q1Ende"));

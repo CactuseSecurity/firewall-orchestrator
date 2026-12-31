@@ -37,7 +37,8 @@ namespace FWO.Services.Workflow
         /// Checks a time object name, or generates one if the name is empty, through the middleware. A period that starts
         /// after it ends is refused without asking the middleware. A call takes only
         /// <see cref="TimeObjectNameParameters.kMaxReservedNames"/> names of the ticket, so the answer is checked against all
-        /// of them here, and a generated name that the ticket already has is asked for again.
+        /// of them here, and a generated name that the ticket already has is asked for again. The result names the time object
+        /// that has an entered name only if it belongs to the ticket.
         /// </summary>
         /// <param name="name">The name entered, without origin suffix.</param>
         /// <param name="start">Start of the validity, null for "immediately".</param>
@@ -67,7 +68,8 @@ namespace FWO.Services.Workflow
                     ReservedNames = [.. conflicts.Union(namesOfTicket).Take(TimeObjectNameParameters.kMaxReservedNames)]
                 });
                 TimeObjectNameResult ticketResult = ticketRegistry.Check(result.Name, start, end);
-                if (!result.IsUsable || ticketResult.Conflict == null)
+                bool refusedForAnotherReason = !result.IsUsable && result.Status != TimeObjectNameStatus.TakenWithOtherPeriod;
+                if (refusedForAnotherReason || ticketResult.Conflict == null)
                 {
                     return result;
                 }

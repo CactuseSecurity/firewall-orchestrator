@@ -9,7 +9,7 @@ public static class TimeObjectNameMessages
 {
     /// <summary>
     /// The message for a name that may not be used: too long, taken by a time object with another period (with that
-    /// period), no free name found, or a period that starts after it ends.
+    /// period, if the time object belongs to the same ticket), no free name found, or a period that starts after it ends.
     /// </summary>
     /// <param name="result">The result of the check.</param>
     /// <param name="userConfig">The user config, for texts and time format.</param>
@@ -19,7 +19,7 @@ public static class TimeObjectNameMessages
         {
             TimeObjectNameStatus.TooLong => userConfig.GetText("E5135"),
             TimeObjectNameStatus.InvalidPeriod => userConfig.GetText("E5119"),
-            TimeObjectNameStatus.TakenWithOtherPeriod => $"{userConfig.GetText("E5136")} {Period(result.Conflict, userConfig)}".TrimEnd(),
+            TimeObjectNameStatus.TakenWithOtherPeriod => $"{userConfig.GetText("E5136")} {PeriodInTicket(result.Conflict, userConfig)}".TrimEnd(),
             _ => userConfig.GetText("E5137")
         };
     }
@@ -35,7 +35,7 @@ public static class TimeObjectNameMessages
         return ModellingTimeObjectNaming.IsTooLong(name) ? $"{name} ({userConfig.GetText("time_object_name_too_long")})" : name ?? "";
     }
 
-    private static string Period(TimeObjectNameEntry? conflict, UserConfig userConfig)
+    private static string PeriodInTicket(TimeObjectNameEntry? conflict, UserConfig userConfig)
     {
         List<string> bounds = [];
         if (conflict?.StartTime is DateTime start)
@@ -46,6 +46,6 @@ public static class TimeObjectNameMessages
         {
             bounds.Add($"{userConfig.GetText("valid_to")} {userConfig.FormatTime(end)}");
         }
-        return bounds.Count == 0 ? "" : $"({string.Join(", ", bounds)})";
+        return bounds.Count == 0 ? "" : $"{userConfig.GetText("time_object_in_ticket")}: {string.Join(", ", bounds)}";
     }
 }

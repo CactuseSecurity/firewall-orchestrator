@@ -47,6 +47,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Checks the entered name, or generates one if none is entered. Names of the modelling are always generated.
+        /// For a taken name the result does not tell which time object has it, as the names are read with the rights of the
+        /// middleware and not with those of the caller.
         /// </summary>
         /// <param name="parameters">Name, period, origin and the names that do not count or are reserved.</param>
         public async Task<TimeObjectNameResult> CheckOrGenerate(TimeObjectNameParameters parameters)
@@ -69,7 +71,10 @@ namespace FWO.Services.Workflow
                 return new TimeObjectNameResult { Name = name, Status = TimeObjectNameStatus.TooLong };
             }
             TimeObjectNameRegistry registry = await LoadRegistry(parameters);
-            return registry.Check(name, parameters.StartTime, parameters.EndTime);
+            TimeObjectNameResult result = registry.Check(name, parameters.StartTime, parameters.EndTime);
+            // the caller may not be allowed to see the time object that has the name, e.g. on a hidden management
+            result.Conflict = null;
+            return result;
         }
 
         private async Task<TimeObjectNameResult> Generate(TimeObjectNameParameters parameters)

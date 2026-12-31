@@ -89,8 +89,8 @@ public class WorkflowTicketController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Allowed roles: admin, requester, approver, planner and modeller. The taken names are read with the rights of the
-    /// middleware, so that the caller does not need read access to all of them; only the name and its status are returned,
-    /// and for a taken name the period of the time object that has it. The endpoint returns <c>400</c> for invalid or
+    /// middleware, so that the caller does not need read access to all of them; therefore only the name and its status are
+    /// returned, and nothing about the time object that has a taken name. The endpoint returns <c>400</c> for invalid or
     /// oversized values and <c>413</c> when the serialized request body exceeds the body limit.
     /// </remarks>
     [Authorize(Roles = $"{Roles.Admin}, {Roles.Requester}, {Roles.Approver}, {Roles.Planner}, {Roles.Modeller}")]

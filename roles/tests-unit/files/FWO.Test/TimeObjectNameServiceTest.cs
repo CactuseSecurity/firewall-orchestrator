@@ -265,18 +265,57 @@ namespace FWO.Test
             });
         }
 
-        [Test]
-        public async Task Check_ReportsTheTimeObjectWithAnotherPeriod()
+        private static IEnumerable<TestCaseData> SourcesWithATakenName()
         {
-            NameApiConnection api = new() { Firewall = [new TimeObject { Name = "Q1Ende", StartTime = kOtherStart, EndTime = kEnd }] };
+            yield return new TestCaseData(new NameApiConnection
+            {
+                Firewall = [new TimeObject { Name = "Q1Ende", StartTime = kOtherStart, EndTime = kEnd }]
+            }).SetArgDisplayNames("firewall");
+            yield return new TestCaseData(new NameApiConnection
+            {
+                Flow = [new FlowTimeObject { Name = "Q1Ende", StartTime = kOtherStart, EndTime = kEnd, ShowInRequestModule = true }]
+            }).SetArgDisplayNames("Flow catalog");
+            yield return new TestCaseData(new NameApiConnection
+            {
+                Modelled = [new ModellingTimeObject { Id = 1, Name = "Q1Ende", StartDate = new DateOnly(2026, 1, 1), EndDate = new DateOnly(2026, 12, 31) }]
+            }).SetArgDisplayNames("modelling");
+            yield return new TestCaseData(new NameApiConnection
+            {
+                Requested = [new WfReqElement { Name = "Q1Ende", StartTime = kOtherStart, EndTime = kEnd }]
+            }).SetArgDisplayNames("request task");
+            yield return new TestCaseData(new NameApiConnection
+            {
+                Implemented =
+                [
+                    new ImplementationTimeObject
+                    {
+                        Name = "Q1Ende",
+                        StartTime = kOtherStart,
+                        EndTime = kEnd,
+                        Task = new ImplementationTimeObjectTask
+                        {
+                            ReqTask = new ImplementationTimeObjectRequest { Ticket = new ImplementationTimeObjectTicket() }
+                        }
+                    }
+                ]
+            }).SetArgDisplayNames("implementation task");
+        }
 
-            TimeObjectNameResult result = await Service(api).CheckOrGenerate(Request("Q1Ende"));
+        /// <summary>
+        /// The names are read with the rights of the middleware, so the caller learns that a name is taken, but nothing about
+        /// the time object that has it, which can belong to a management hidden from the caller.
+        /// </summary>
+        [TestCaseSource(nameof(SourcesWithATakenName))]
+        public async Task Check_RefusesATakenNameWithoutTellingWhichTimeObjectHasIt(object apiConnection)
+        {
+            TimeObjectNameResult result = await Service((NameApiConnection)apiConnection).CheckOrGenerate(Request("Q1Ende"));
 
             Assert.Multiple(() =>
             {
+                Assert.That(result.Name, Is.EqualTo("Q1Ende"));
                 Assert.That(result.Status, Is.EqualTo(TimeObjectNameStatus.TakenWithOtherPeriod));
-                Assert.That(result.Conflict?.StartTime, Is.EqualTo(kOtherStart));
                 Assert.That(result.IsUsable, Is.False);
+                Assert.That(result.Conflict, Is.Null);
             });
         }
 

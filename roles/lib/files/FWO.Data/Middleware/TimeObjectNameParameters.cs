@@ -115,8 +115,11 @@ namespace FWO.Data.Middleware
         [JsonProperty("generated"), JsonPropertyName("generated")]
         public bool Generated { get; set; }
 
-        /// <summary>The time object that already has the name, for <see cref="TimeObjectNameStatus.TakenWithOtherPeriod"/>.</summary>
-        [JsonProperty("conflict"), JsonPropertyName("conflict")]
+        /// <summary>
+        /// The time object of the same ticket that already has the name, for <see cref="TimeObjectNameStatus.TakenWithOtherPeriod"/>.
+        /// Never part of an answer of the middleware, as the caller may not be allowed to see the time object.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public TimeObjectNameEntry? Conflict { get; set; }
 
         /// <summary>Whether the name may be used: free, or used by time objects with the same period.</summary>

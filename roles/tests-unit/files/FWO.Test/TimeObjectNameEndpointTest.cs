@@ -111,20 +111,44 @@ internal class TimeObjectNameEndpointTest
     }
 
     [Test]
-    public void ErrorMessage_NamesLimitPeriodOrMissingName()
+    public void ErrorMessage_NamesTheReason()
     {
-        TimeObjectNameEntry conflict = new() { Name = "Q1Ende", EndTime = new DateTime(2027, 3, 31, 21, 59, 0, DateTimeKind.Utc) };
         Assert.Multiple(() =>
         {
             Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
                 new TimeObjectNameResult { Name = "ProjektQ1Ende", Status = TimeObjectNameStatus.TooLong }), Does.Contain("13 characters"));
             Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
-                new TimeObjectNameResult { Name = "Q1Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod, Conflict = conflict }),
-                Does.Contain("from immediately until 2027-03-31T21:59:00"));
+                new TimeObjectNameResult { Name = "Q1Ende", Status = TimeObjectNameStatus.TakenWithOtherPeriod }),
+                Does.Contain("'Q1Ende' is already taken"));
             Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
                 new TimeObjectNameResult { Status = TimeObjectNameStatus.NoFreeName }), Does.Contain("give a name"));
             Assert.That(WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name",
                 new TimeObjectNameResult { Status = TimeObjectNameStatus.InvalidPeriod }), Does.Contain("starts after it ends"));
+        });
+    }
+
+    /// <summary>The caller may not be allowed to see the time object that has a taken name.</summary>
+    [Test]
+    public void TakenName_IsAnsweredWithoutTheTimeObjectThatHasIt()
+    {
+        TimeObjectNameResult result = new()
+        {
+            Name = "Q1Ende",
+            Status = TimeObjectNameStatus.TakenWithOtherPeriod,
+            Conflict = new TimeObjectNameEntry { Name = "Q1Ende", EndTime = new DateTime(2027, 3, 31, 21, 59, 0, DateTimeKind.Utc) }
+        };
+        List<string> answers =
+        [
+            System.Text.Json.JsonSerializer.Serialize(result),
+            Newtonsoft.Json.JsonConvert.SerializeObject(result),
+            WorkflowTicketTimeObjectNames.ErrorMessage("timeObjects[0].name", result)
+        ];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(answers, Has.All.Contains("Q1Ende"));
+            Assert.That(answers, Has.None.Contains("conflict").IgnoreCase);
+            Assert.That(answers, Has.None.Contains("2027"));
         });
     }
 }

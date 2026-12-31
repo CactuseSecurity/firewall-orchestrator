@@ -458,6 +458,123 @@ class TestSides:
         assert any("leaving out Illumio rule set RS" in call.args[0] for call in warning.call_args_list)
 
 
+APPS = [f"/orgs/1/labels/app{index}" for index in range(41)]
+ROLES = [f"/orgs/1/labels/role{index}" for index in range(41)]
+AMS = {"actors": "ams"}
+
+
+def labels(hrefs: list[str]) -> list[dict[str, Any]]:
+    return [label(href) for href in hrefs]
+
+
+class TestAndGroupLimit:
+    """
+    The limit of AND-groups counts what the labels of a rule side expand to together with the scopes of the rule set: 25
+    apps x 40 roles are at the limit, 31 apps x 33 roles (1023) above it, though each of them alone is far below.
+    """
+
+    @staticmethod
+    def normalize_with_rule(
+        rule: dict[str, Any], scopes: list[list[dict[str, Any]]], management_controller: ManagementController
+    ) -> tuple[dict[str, RuleNormalized], set[str]]:
+        """Return the imported rules of the rule by uid, and the uids of the network objects only the rule added."""
+        native_config = with_rule_set({"href": "r/1", "consumers": [AMS], "providers": [AMS], **rule}, scopes)
+        native_config["labels"] += [
+            {"href": href, "key": key, "value": href.rsplit("/", 1)[-1]}
+            for key, hrefs in (("app", APPS), ("role", ROLES))
+            for href in hrefs
+        ]
+        config = normalize(native_config, management_controller)
+        native_config["rule_sets"][0]["rules"] = []
+        without_rule = normalize(native_config, management_controller)
+        return config.rulebases[0].rules, set(config.network_objects) - set(without_rule.network_objects)
+
+    @pytest.mark.parametrize("side", ["consumers", "providers"])
+    def test_scope_and_side_at_the_limit_are_imported(
+        self, side: str, management_controller: ManagementController
+    ) -> None:
+        rules, objects = self.normalize_with_rule(
+            {side: labels(ROLES[:40])}, [labels(APPS[:25])], management_controller
+        )
+
+        refs = rules["r/1"].rule_src_refs if side == "consumers" else rules["r/1"].rule_dst_refs
+        assert len(refs.split("|")) == il_const.IL_MAX_AND_GROUPS
+        assert len(objects) == il_const.IL_MAX_AND_GROUPS
+
+    @pytest.mark.parametrize("side", ["consumers", "providers"])
+    def test_scope_and_side_above_the_limit_leave_the_rule_out_without_objects(
+        self, side: str, management_controller: ManagementController, mocker: MockerFixture
+    ) -> None:
+        warning = mocker.patch("fwo_log.FWOLogger.warning")
+        other_side = "providers" if side == "consumers" else "consumers"
+
+        rules, objects = self.normalize_with_rule(
+            {side: labels(ROLES[:33]), other_side: [label(ROLES[0]), {"workload": {"href": "/orgs/1/workloads/gone"}}]},
+            [labels(APPS[:31])],
+            management_controller,
+        )
+
+        assert rules == {}
+        assert objects == set()
+        assert any(
+            f"leaving out Illumio rule: Illumio rule r/1 {side}" in call.args[0] for call in warning.call_args_list
+        )
+
+    @pytest.mark.parametrize(("app_count", "role_count", "expected"), [(25, 40, 1000), (31, 33, 0)])
+    def test_extra_scope_providers_count_over_all_scopes(
+        self, app_count: int, role_count: int, expected: int, management_controller: ManagementController
+    ) -> None:
+        rule = {"providers": labels(ROLES[:role_count]), "unscoped_consumers": True}
+
+        rules, objects = self.normalize_with_rule(
+            rule, [[label(app)] for app in APPS[:app_count]], management_controller
+        )
+
+        assert len(rules) == (1 if expected else 0)
+        # with the group of all workloads as unrestricted source
+        assert len(objects) == (expected + 1 if expected else 0)
+
+    @pytest.mark.parametrize(("app_count", "role_count", "expected"), [(25, 40, 1000), (31, 33, 0)])
+    def test_intra_scope_rule_counts_over_its_rules_per_scope(
+        self, app_count: int, role_count: int, expected: int, management_controller: ManagementController
+    ) -> None:
+        rule = {"consumers": labels(ROLES[:role_count])}
+
+        rules, objects = self.normalize_with_rule(
+            rule, [[label(app)] for app in APPS[:app_count]], management_controller
+        )
+
+        assert len(rules) == (app_count if expected else 0)
+        assert len(objects) == expected
+
+    @pytest.mark.parametrize(("role_count", "is_imported"), [(39, True), (40, False)])
+    def test_all_workloads_of_the_scope_count_as_well(
+        self, role_count: int, is_imported: bool, management_controller: ManagementController
+    ) -> None:
+        # 25 apps x 39 roles and the 25 apps themselves are at the limit
+        rule = {"consumers": [AMS, *labels(ROLES[:role_count])]}
+
+        rules, _ = self.normalize_with_rule(rule, [labels(APPS[:25])], management_controller)
+
+        assert list(rules) == (["r/1"] if is_imported else [])
+
+    def test_groups_of_overlapping_scopes_count_once(self, management_controller: ManagementController) -> None:
+        # 25 and 24 of the same apps with 40 roles: 1960 pairs, but 1000 different AND-groups
+        rule = {"providers": labels(ROLES[:40]), "unscoped_consumers": True}
+
+        rules, _ = self.normalize_with_rule(rule, [labels(APPS[:25]), labels(APPS[:24])], management_controller)
+
+        assert len(rules["r/1"].rule_dst_refs.split("|")) == il_const.IL_MAX_AND_GROUPS
+
+    def test_conflicting_labels_do_not_count(self, management_controller: ManagementController) -> None:
+        # each of the 40 apps of the scope matches only its own 25 of the 1000 AND-groups of the side
+        rule = {"consumers": labels(APPS[:40] + ROLES[:25])}
+
+        rules, _ = self.normalize_with_rule(rule, [labels(APPS[:40])], management_controller)
+
+        assert len(rules["r/1"].rule_src_refs.split("|")) == il_const.IL_MAX_AND_GROUPS
+
+
 class TestServices:
     def test_service_objects_by_href(self, normalized: FwConfigNormalized) -> None:
         rule = get_rule(normalized, f"{BILLING}/sec_rules/1")

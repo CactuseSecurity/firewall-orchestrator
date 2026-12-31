@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import fwo_const
 from fw_modules.illumiomanagementREST import il_const
-from fw_modules.illumiomanagementREST.il_label_logic import IlLabelResolver, TooManyAndGroupsError, get_and_group_key
+from fw_modules.illumiomanagementREST.il_label_logic import (
+    AndGroupLimit,
+    IlLabelResolver,
+    TooManyAndGroupsError,
+    get_and_group_key,
+    unique_and_groups,
+)
 from fw_modules.illumiomanagementREST.il_models import IlRuleService
 from fw_modules.illumiomanagementREST.il_service import build_port_entry_service
 from fwo_log import FWOLogger
@@ -17,6 +23,8 @@ from models.rulebase_link import RulebaseLinkUidBased
 from models.serviceobject import ServiceObject
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fw_modules.illumiomanagementREST.il_label_logic import LabelAndGroup
     from fw_modules.illumiomanagementREST.il_models import IlActor, IlRule, IlRuleSet
     from fw_modules.illumiomanagementREST.il_network import IlNetworkObjectCollector
@@ -43,6 +51,13 @@ class IlRuleContext:
     mgm_uid: str
 
 
+class InstanceGroups(NamedTuple):
+    """The labels of both sides of a rule instance as ORed AND-groups, ANDed with its scope."""
+
+    consumers: list[LabelAndGroup]
+    providers: list[LabelAndGroup]
+
+
 class SideResult(NamedTuple):
     """A resolved rule side: the uids of its network objects (ORed) and its labels as ORed AND-groups."""
 
@@ -62,21 +77,57 @@ def resolves_workloads(rule: IlRule, side: str) -> bool:
     return il_const.IL_RESOLVE_AS_WORKLOADS in rule.resolve_labels_as.get(side, [il_const.IL_RESOLVE_AS_WORKLOADS])
 
 
-def get_all_workloads_parts(
-    scope_groups: ScopeGroups | None, ctx: IlRuleContext
-) -> tuple[list[LabelAndGroup], list[str]]:
+def get_side_actors(rule: IlRule, side: str) -> list[IlActor]:
+    return rule.consumers if side == il_const.IL_SIDE_CONSUMERS else rule.providers
+
+
+def get_side_context(rule: IlRule, side: str) -> str:
+    """Name a rule side in log messages."""
+    return f"Illumio rule {rule.href} {side}"
+
+
+def iterate_side_groups(
+    label_groups: list[LabelAndGroup], has_all_workloads: bool, scope_groups: ScopeGroups | None
+) -> Iterator[LabelAndGroup]:
     """
-    Return the AND-groups and object uids of "all workloads" on a side: all workloads, managed and unmanaged,
-    restricted by the scope to the scope's labels; in the global scope (or unrestricted) the group of all workloads.
+    Yield the AND-groups of a side in a scope one by one: its labels, ANDed with the scope if the side is restricted to
+    it, and for "all workloads" the labels of the scope. Without scope labels, "all workloads" is no AND-group, see
+    includes_all_workloads.
     """
-    groups: list[LabelAndGroup] = []
-    uids: list[str] = []
-    for scope_group in scope_groups if scope_groups is not None else [{}]:
-        if scope_group:
-            groups.append(scope_group)
-        else:
-            uids.append(ctx.collector.add_all_workloads())
-    return groups, uids
+    if scope_groups is None:
+        yield from label_groups
+        return
+    yield from IlLabelResolver.restrict(label_groups, scope_groups)
+    if has_all_workloads:
+        yield from (scope_group for scope_group in scope_groups if scope_group)
+
+
+def get_side_groups(
+    rule: IlRule, side: str, scopes: list[ScopeGroups | None], resolver: IlLabelResolver
+) -> list[list[LabelAndGroup]]:
+    """
+    Return the AND-groups of a rule side in each of the scopes, without adding network objects.
+
+    Raises:
+        TooManyAndGroupsError: If the side expands to too many AND-groups, counted over all scopes.
+
+    """
+    actors = get_side_actors(rule, side)
+    context = get_side_context(rule, side)
+    label_groups = resolver.get_and_groups(actors, context) if resolver.has_labels(actors) else []
+    has_all_workloads = any(actor.actors == il_const.IL_ACTORS_ALL_WORKLOADS for actor in actors)
+    limit = AndGroupLimit(context)
+    return [
+        unique_and_groups(limit.check(iterate_side_groups(label_groups, has_all_workloads, scope_groups)))
+        for scope_groups in scopes
+    ]
+
+
+def includes_all_workloads(actor: IlActor, scope_groups: ScopeGroups | None) -> bool:
+    """Tell whether an actor stands for all workloads, managed and unmanaged: not if a scope restricts it to its labels."""
+    if actor.actors != il_const.IL_ACTORS_ALL_WORKLOADS:
+        return False
+    return scope_groups is None or any(not scope_group for scope_group in scope_groups)
 
 
 def get_workload_uids(actor: IlActor, scope_groups: ScopeGroups | None, context: str, ctx: IlRuleContext) -> list[str]:
@@ -118,30 +169,18 @@ def to_rule_labels(groups: list[LabelAndGroup], resolver: IlLabelResolver) -> Ru
 
 
 def resolve_side(
-    actors: list[IlActor], scope_groups: ScopeGroups | None, rule: IlRule, side: str, ctx: IlRuleContext
+    rule: IlRule, side: str, groups: list[LabelAndGroup], scope_groups: ScopeGroups | None, ctx: IlRuleContext
 ) -> SideResult:
     """
-    Resolve a rule side: its labels (ANDed with the scope if the side is restricted to it) as AND-groups, each becoming
-    one network object, its IP lists, which the scope does not restrict, and its named workloads, which the scope
-    filters.
-
-    Raises:
-        TooManyAndGroupsError: If the labels of the side expand to too many AND-groups.
-
+    Resolve a rule side: its AND-groups of labels (see get_side_groups), each becoming one network object, its IP lists,
+    which the scope does not restrict, and its named workloads, which the scope filters.
     """
-    context = f"Illumio rule {rule.href} {side}"
-    groups: list[LabelAndGroup] = []
+    context = get_side_context(rule, side)
     other_uids: list[str] = []
-    if ctx.resolver.has_labels(actors):
-        side_groups = ctx.resolver.get_and_groups(actors, context)
-        groups += IlLabelResolver.restrict(side_groups, scope_groups) if scope_groups is not None else side_groups
-    for actor in actors:
-        if actor.actors == il_const.IL_ACTORS_ALL_WORKLOADS:
-            ams_groups, ams_uids = get_all_workloads_parts(scope_groups, ctx)
-            groups += ams_groups
-            other_uids += ams_uids
+    for actor in get_side_actors(rule, side):
+        if includes_all_workloads(actor, scope_groups):
+            other_uids.append(ctx.collector.add_all_workloads())
         other_uids += get_actor_uids(actor, scope_groups, context, ctx)
-    groups = sorted({get_and_group_key(group): group for group in groups}.values(), key=get_and_group_key)
     if resolves_workloads(rule, side):
         label_uids = [ctx.collector.add_and_group(group) for group in groups]
     else:
@@ -240,12 +279,32 @@ def get_rule_instances(rule: IlRule, scopes: list[IlScope], resolver: IlLabelRes
     return instances
 
 
+def get_instance_groups(rule: IlRule, instances: list[RuleInstance], resolver: IlLabelResolver) -> list[InstanceGroups]:
+    """
+    Return the AND-groups of both sides of each instance of a rule.
+
+    Raises:
+        TooManyAndGroupsError: If a side expands to too many AND-groups, counted over all instances.
+
+    """
+    consumer_scopes = [instance.consumer_scope for instance in instances]
+    provider_scopes: list[ScopeGroups | None] = [instance.provider_scope for instance in instances]
+    consumers = get_side_groups(rule, il_const.IL_SIDE_CONSUMERS, consumer_scopes, resolver)
+    providers = get_side_groups(rule, il_const.IL_SIDE_PROVIDERS, provider_scopes, resolver)
+    return [InstanceGroups(*sides) for sides in zip(consumers, providers, strict=True)]
+
+
 def normalize_rule_instance(
-    rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, instance: RuleInstance, ctx: IlRuleContext
+    rule: IlRule,
+    rule_set: IlRuleSet,
+    kind: il_const.IlRuleKind,
+    instance: RuleInstance,
+    groups: InstanceGroups,
+    ctx: IlRuleContext,
 ) -> RuleNormalized:
     """Normalize one FWO rule of an Illumio rule: consumers are the source, providers the destination."""
-    consumers = resolve_side(rule.consumers, instance.consumer_scope, rule, il_const.IL_SIDE_CONSUMERS, ctx)
-    providers = resolve_side(rule.providers, instance.provider_scope, rule, il_const.IL_SIDE_PROVIDERS, ctx)
+    consumers = resolve_side(rule, il_const.IL_SIDE_CONSUMERS, groups.consumers, instance.consumer_scope, ctx)
+    providers = resolve_side(rule, il_const.IL_SIDE_PROVIDERS, groups.providers, instance.provider_scope, ctx)
     services = get_rule_services(rule, ctx)
     return RuleNormalized(
         rule_num_numeric=0,  # set during import
@@ -276,13 +335,20 @@ def normalize_rule_instance(
 def normalize_rule(
     rule: IlRule, rule_set: IlRuleSet, kind: il_const.IlRuleKind, scopes: list[IlScope], ctx: IlRuleContext
 ) -> dict[str, RuleNormalized]:
-    """Return the FWO rules of an Illumio rule by uid; none, with a warning, if its labels expand too far."""
+    """
+    Return the FWO rules of an Illumio rule by uid; none, with a warning, if its labels expand too far. This is checked
+    for the whole rule first, so that a rule left out adds no network objects.
+    """
+    instances = get_rule_instances(rule, scopes, ctx.resolver)
     try:
-        instances = get_rule_instances(rule, scopes, ctx.resolver)
-        return {instance.uid: normalize_rule_instance(rule, rule_set, kind, instance, ctx) for instance in instances}
+        instance_groups = get_instance_groups(rule, instances, ctx.resolver)
     except TooManyAndGroupsError as exc:
         FWOLogger.warning(f"leaving out Illumio rule: {exc}")
         return {}
+    return {
+        instance.uid: normalize_rule_instance(rule, rule_set, kind, instance, groups, ctx)
+        for instance, groups in zip(instances, instance_groups, strict=True)
+    }
 
 
 def get_rules_by_kind(rule_set: IlRuleSet) -> list[tuple[il_const.IlRuleKind, list[IlRule]]]:

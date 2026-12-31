@@ -82,7 +82,8 @@ IL_RESOLVE_AS_WORKLOADS = "workloads"
 IL_DEFAULT_NETWORK_TYPE = "brn"
 # label groups may contain label groups; deeper nesting is not followed
 IL_MAX_LABEL_GROUP_DEPTH = 100
-# a rule side whose labels expand to more AND-groups is not imported
+# a rule is not imported if the labels of one of its sides, combined with the scopes of its rule set, expand to more
+# AND-groups; each AND-group becomes a network object
 IL_MAX_AND_GROUPS = 1000
 # an intra-scope rule of a rule set with several scopes becomes one rule per scope, uid "<rule href>@scope:<scope key>";
 # the scope key names the labels and label groups of the scope by their last two path segments, e.g. "labels/3&labels/5"

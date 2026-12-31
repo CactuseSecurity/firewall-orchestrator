@@ -8,6 +8,8 @@ from fwo_exceptions import FwoImporterError
 from fwo_log import FWOLogger
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
     from fw_modules.illumiomanagementREST.il_models import IlActor, IlLabel, IlLabelGroup
     from models.rule import RuleLabelGroup
 
@@ -35,10 +37,38 @@ def merge_and_groups(first: LabelAndGroup, second: LabelAndGroup) -> LabelAndGro
     return merged
 
 
-def unique_and_groups(groups: list[LabelAndGroup]) -> list[LabelAndGroup]:
+def unique_and_groups(groups: Iterable[LabelAndGroup]) -> list[LabelAndGroup]:
     """Return the AND-groups without duplicates, sorted, so that another order in the PCE is no rule change."""
     groups_by_key = {get_and_group_key(group): group for group in groups}
     return [groups_by_key[key] for key in sorted(groups_by_key)]
+
+
+class AndGroupLimit:
+    """
+    Counts the distinct AND-groups of one side of an Illumio rule while they are generated, over all scopes of its rule
+    set. The labels of a scope and of a side multiply, so counting them afterwards could exhaust the memory.
+    """
+
+    def __init__(self, context: str) -> None:
+        self.context: str = context
+        self.keys: set[tuple[str, ...]] = set()
+
+    def check(self, groups: Iterable[LabelAndGroup]) -> Iterator[LabelAndGroup]:
+        """
+        Pass the AND-groups on one by one.
+
+        Raises:
+            TooManyAndGroupsError: At the first AND-group above IL_MAX_AND_GROUPS distinct ones.
+
+        """
+        for group in groups:
+            self.keys.add(get_and_group_key(group))
+            if len(self.keys) > il_const.IL_MAX_AND_GROUPS:
+                raise TooManyAndGroupsError(
+                    f"{self.context}: its labels, combined with the scopes of the rule set, expand to more than "
+                    f"{il_const.IL_MAX_AND_GROUPS} AND-groups"
+                )
+            yield group
 
 
 class IlLabelResolver:
@@ -172,15 +202,16 @@ class IlLabelResolver:
         return unique_and_groups([dict(zip(keys, combination, strict=True)) for combination in combinations])
 
     @staticmethod
-    def restrict(groups: list[LabelAndGroup], scope_groups: list[LabelAndGroup]) -> list[LabelAndGroup]:
-        """Return the AND-groups ANDed with the scope groups, leaving out combinations no workload can match."""
-        restricted: list[LabelAndGroup] = []
+    def restrict(groups: list[LabelAndGroup], scope_groups: list[LabelAndGroup]) -> Iterator[LabelAndGroup]:
+        """
+        Yield the AND-groups ANDed with the scope groups one by one, leaving out combinations no workload can match. The
+        same AND-group may come several times.
+        """
         for scope_group in scope_groups:
             for group in groups:
                 merged = merge_and_groups(scope_group, group)
                 if merged is not None:
-                    restricted.append(merged)
-        return unique_and_groups(restricted)
+                    yield merged
 
     def to_rule_label_group(self, group: LabelAndGroup) -> RuleLabelGroup:
         """Return an AND-group as the rule labels store it: {"env": "Production", "role": "Web"}."""

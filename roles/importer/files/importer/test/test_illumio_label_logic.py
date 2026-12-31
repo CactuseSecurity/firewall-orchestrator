@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fw_modules.illumiomanagementREST import il_const
 from fw_modules.illumiomanagementREST.il_label_logic import (
+    AndGroupLimit,
     IlLabelResolver,
     TooManyAndGroupsError,
     get_and_group_key,
@@ -14,6 +15,9 @@ from fw_modules.illumiomanagementREST.il_label_logic import (
 from fw_modules.illumiomanagementREST.il_models import IlActor, IlLabel, IlLabelGroup
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from fw_modules.illumiomanagementREST.il_label_logic import LabelAndGroup
     from pytest_mock import MockerFixture
 
 GROUPS = "/orgs/1/sec_policy/active/label_groups"
@@ -227,13 +231,37 @@ class TestAndGroups:
         assert len(limited.get_and_groups([label(item.href) for item in labels], "ctx")) == il_const.IL_MAX_AND_GROUPS
 
 
+class TestAndGroupLimit:
+    def test_stops_at_the_first_group_above_the_limit(self) -> None:
+        generated: list[int] = []
+
+        def generate() -> Iterator[LabelAndGroup]:
+            for index in range(il_const.IL_MAX_AND_GROUPS * 10):
+                generated.append(index)
+                yield {"role": f"/l/{index}"}
+
+        with pytest.raises(TooManyAndGroupsError, match=r"ctx: .* more than 1000 AND-groups"):
+            unique_and_groups(AndGroupLimit("ctx").check(generate()))
+
+        assert len(generated) == il_const.IL_MAX_AND_GROUPS + 1
+
+    def test_counts_distinct_groups_over_all_calls(self) -> None:
+        groups: list[LabelAndGroup] = [{"role": f"/l/{index}"} for index in range(il_const.IL_MAX_AND_GROUPS)]
+        limit = AndGroupLimit("ctx")
+
+        assert list(limit.check(groups + groups)) == groups + groups
+        assert list(limit.check(groups[:1])) == groups[:1]
+        with pytest.raises(TooManyAndGroupsError):
+            list(limit.check([{"role": WEB}]))
+
+
 class TestRestrict:
     def test_side_is_anded_with_each_scope_group(self) -> None:
         groups = [{"role": WEB}, {"role": API}]
         scope = [{"env": PROD}, {"loc": DC1}]
 
         # sorted by the label hrefs of each group
-        assert IlLabelResolver.restrict(groups, scope) == [
+        assert unique_and_groups(IlLabelResolver.restrict(groups, scope)) == [
             {"loc": DC1, "role": API},
             {"env": PROD, "role": API},
             {"loc": DC1, "role": WEB},
@@ -241,12 +269,12 @@ class TestRestrict:
         ]
 
     def test_conflicting_scope_drops_the_group(self) -> None:
-        assert IlLabelResolver.restrict([{"env": TEST}, {"env": PROD, "role": WEB}], [{"env": PROD}]) == [
-            {"env": PROD, "role": WEB}
-        ]
+        restricted = IlLabelResolver.restrict([{"env": TEST}, {"env": PROD, "role": WEB}], [{"env": PROD}])
+
+        assert list(restricted) == [{"env": PROD, "role": WEB}]
 
     def test_global_scope_keeps_the_groups(self) -> None:
-        assert IlLabelResolver.restrict([{"role": WEB}], [{}]) == [{"role": WEB}]
+        assert list(IlLabelResolver.restrict([{"role": WEB}], [{}])) == [{"role": WEB}]
 
     def test_rule_label_group_uses_label_values(self, resolver: IlLabelResolver) -> None:
         assert resolver.to_rule_label_group({"role": WEB, "env": PROD}) == {"env": "Production", "role": "Web"}

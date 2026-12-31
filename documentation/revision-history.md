@@ -65,7 +65,10 @@
   - an owner import no longer logs a warning for every rule that carries the marker of a connection of another owner (all managements); rule imports and full runs still warn about markers without active owner
   - existing rules are mapped when they change; to map all of them at once, recalculate the owner mapping in the settings. If this adds mappings, an alert says once that the incremental mapping missed these changes, and the monitoring page shows a deviation. This is expected here: acknowledge the alert and recalculate once more, which finds no deviation and resets the monitoring page
 
-## 10.3.4 - 31.12.2026
+## 10.3.5 - Unreleased
+- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
+
+## 10.3.4 - 30.12.2026
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities

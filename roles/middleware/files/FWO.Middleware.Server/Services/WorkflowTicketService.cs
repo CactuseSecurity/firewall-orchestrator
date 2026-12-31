@@ -3,6 +3,8 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data.Workflow;
 using FWO.Data;
+using FWO.Data.Middleware;
+using FWO.Data.Modelling;
 using FWO.Logging;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -21,6 +23,7 @@ public sealed class WorkflowTicketService
     private readonly ApiConnection apiConnection;
     private readonly GlobalConfig globalConfig;
     private readonly WorkflowTicketFlowReferenceService flowReferenceService;
+    private readonly TimeProvider timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the type.
@@ -28,8 +31,10 @@ public sealed class WorkflowTicketService
     /// <param name="apiConnection">Connection of the middleware server.</param>
     /// <param name="globalConfig">Config loaded at the start of the middleware. Its settings are not used, as they may
     /// have changed since; see <see cref="ReadCurrentConfigAsync"/>.</param>
-    public WorkflowTicketService(ApiConnection apiConnection, GlobalConfig globalConfig)
+    /// <param name="timeProvider">Clock that decides whether the start of a new time object is in the past; the system clock by default.</param>
+    public WorkflowTicketService(ApiConnection apiConnection, GlobalConfig globalConfig, TimeProvider? timeProvider = null)
     {
+        this.timeProvider = timeProvider ?? TimeProvider.System;
         this.apiConnection = apiConnection;
         this.globalConfig = globalConfig;
         flowReferenceService = new WorkflowTicketFlowReferenceService(apiConnection);
@@ -71,11 +76,13 @@ public sealed class WorkflowTicketService
         Dictionary<string, int> trackingIds = await ResolveTrackingIdsAsync();
         Dictionary<string, int> protocolIds = await ResolveProtocolIdsAsync();
         FlowReferenceCatalog flowReferences = await flowReferenceService.ResolveAsync(request);
+        WorkflowTicketTimeObjectNames timeObjectNames = await WorkflowTicketTimeObjectNames.ResolveAsync(request,
+            await CreateTimeObjectNameServiceAsync(currentConfig), currentConfig.InstallationZone(), timeProvider.GetUtcNow().UtcDateTime);
         WfTicket ticket;
         try
         {
             RuleTaskLookups lookups = new(ownersById, ruleActionIds, trackingIds);
-            WorkflowTicketBuilder ticketBuilder = new(currentConfig);
+            WorkflowTicketBuilder ticketBuilder = new(currentConfig, timeObjectNames);
             ticket = ticketBuilder.Build(request, ticketStateId, caller.Id, lookups, protocolIds, flowReferences, caller.ActualRequester);
         }
         catch (CreateTicketValidationException exception) when (!aggregateValidationErrors)
@@ -421,6 +428,48 @@ public sealed class WorkflowTicketService
         UserConfig userConfig = UserConfig.ForGlobalSettings(currentConfig, apiConnection, currentConfig.DefaultLanguage);
         userConfig.User.Name = callerName ?? "";
         return userConfig;
+    }
+
+    /// <summary>
+    /// Checks the name of a new time object, or generates one if none is given, with the naming settings as they are
+    /// stored now. Taken names are read with the rights of the middleware, see <see cref="TimeObjectNameService"/>.
+    /// </summary>
+    /// <param name="parameters">Name, period, origin and the names that do not count or are reserved.</param>
+    public async Task<TimeObjectNameResult> CheckOrGenerateTimeObjectNameAsync(TimeObjectNameParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        using GlobalConfig currentConfig = await ReadCurrentConfigAsync();
+        TimeObjectNameService nameService = await CreateTimeObjectNameServiceAsync(currentConfig);
+        return await nameService.CheckOrGenerate(parameters);
+    }
+
+    /// <summary>
+    /// Creates the time object name service with the naming settings of the given config, the state from which on a ticket
+    /// counts as completed, and the state of a rejected task.
+    /// </summary>
+    /// <param name="config">The settings as they are stored now.</param>
+    private async Task<TimeObjectNameService> CreateTimeObjectNameServiceAsync(GlobalConfig config)
+    {
+        StateMatrixConfigurationSnapshot stateMatrix = await StateMatrixConfigurationRepository.Load(apiConnection, WfTaskType.master);
+        int? rejectedTaskState = await LoadRejectedTaskStateAsync();
+        return new TimeObjectNameService(apiConnection, ModellingNamingConvention.FromJson(config.ModNamingConvention),
+            TimeObjectNamingHelper.ParseSuffixes(config.ReqTimeObjectOriginSuffixes), config.InstallationZone(),
+            stateMatrix.TicketCompletedState(), rejectedTaskState);
+    }
+
+    /// <summary>
+    /// Loads the state of a rejected task, the one assigned to the external state <see cref="ExtStates.ExtReqRejected"/>.
+    /// </summary>
+    /// <returns>The state; null if none is assigned or the external states cannot be read.</returns>
+    private async Task<int?> LoadRejectedTaskStateAsync()
+    {
+        ApiResponse<List<WfExtState>> extStateResponse = await apiConnection.SendQuerySafeAsync<List<WfExtState>>(RequestQueries.getExtStates);
+        if (extStateResponse.HasErrors || extStateResponse.Result == null)
+        {
+            Log.WriteWarning("Time object names", "Could not fetch the external workflow states. Names of rejected tasks count as taken until the next import.");
+            return null;
+        }
+        return ExtStateHandler.GetInternalStateId(extStateResponse.Result, ExtStates.ExtReqRejected);
     }
 
     /// <summary>

@@ -68,7 +68,7 @@ namespace FWO.Test
             Assert.That(messages, Has.Some.Matches<(string Title, string Message, bool IsError)>(message => message.IsError));
             Assert.That(apiConnection.Queries, Does.Not.Contain(spec.UpdateMutation));
 
-            editor.GetType().GetProperty("Name")!.SetValue(editor, "Updated name");
+            editor.GetType().GetProperty("Name")!.SetValue(editor, "Updated");
             await InvokePageMethod(component, spec.SaveMethod);
             Assert.That(apiConnection.Queries, Does.Contain(spec.UpdateMutation));
 
@@ -214,7 +214,7 @@ namespace FWO.Test
 
             await InvokePageMethod(component, actionSpec.EditMethod, flowObject);
             object editor = GetMember(component.Instance, actionSpec.EditorField)!;
-            editor.GetType().GetProperty("Name")!.SetValue(editor, "Failure case");
+            editor.GetType().GetProperty("Name")!.SetValue(editor, "Failing");
             apiConnection.FailingQuery = actionSpec.UpdateMutation;
             await InvokePageMethod(component, actionSpec.SaveMethod);
             Assert.That(messages[^1].Message, Does.Contain("Simulated failure"));

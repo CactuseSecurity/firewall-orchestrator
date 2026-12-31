@@ -312,7 +312,7 @@ namespace FWO.Ui.Services
                     AddObjectCells(cells, task, table);
                     break;
                 default:
-                    cells[kObject] = new(NonEmptyValues(task.Elements.Select(element => element.Name ?? "")), ObjectTaskEdit(task));
+                    cells[kObject] = new(NonEmptyValues(task.Elements.Select(element => NameInOtherTable(task, element))), ObjectTaskEdit(task));
                     break;
             }
             if (IsObjectOrGroupTask(task))
@@ -411,6 +411,18 @@ namespace FWO.Ui.Services
             cells[kContent] = new(SingleValue(Change(original == null ? null : ObjectContent(original, table),
                 requested == null ? null : ObjectContent(requested, table))), edit);
             cells[kZone] = new(SingleValue(requested == null ? "" : context.DisplayLogic.ZonesOf(requested)), edit);
+        }
+
+        /// <summary>
+        /// The name of an element in the table of the other tasks, which lists the time objects. The name given to a time
+        /// object is marked if Check Point does not accept it because of its length.
+        /// </summary>
+        private string NameInOtherTable(WfReqTask task, WfReqElement element)
+        {
+            bool isGivenTimeObjectName = WfObjectTaskHelper.IsObjectTask(task.TaskType)
+                && element.Field == ElemFieldType.time.ToString()
+                && !PlanningImplTaskDisplayLogic.IsOriginalTimeObjectName(task, element.Name);
+            return isGivenTimeObjectName ? TimeObjectNameMessages.WithLengthHint(element.Name, userConfig) : element.Name ?? "";
         }
 
         /// <summary>Opens the object-task editor of an object task (network, service or time object), if editable.</summary>

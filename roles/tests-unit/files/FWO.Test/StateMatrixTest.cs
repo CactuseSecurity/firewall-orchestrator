@@ -49,6 +49,23 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>A ticket is completed from the lowest end state of the last active phase on.</summary>
+        [Test]
+        public void TicketCompletedState_IsTheEndOfTheLastActivePhase()
+        {
+            StateMatrixConfigurationSnapshot withInactivePhase = Snapshot(CreateMatrix(20, 21, 30, true), CreateMatrix(30, 31, 40, false));
+            StateMatrixConfigurationSnapshot withoutActivePhase = Snapshot(CreateMatrix(20, 21, 30, false), CreateMatrix(30, 31, 40, false));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withInactivePhase.TicketCompletedState(), Is.EqualTo(30));
+                Assert.That(withoutActivePhase.TicketCompletedState(), Is.EqualTo(int.MaxValue));
+            });
+        }
+
+        private static StateMatrixConfigurationSnapshot Snapshot(StateMatrix planning, StateMatrix implementation) => new(1, "test",
+            new Dictionary<WorkflowPhases, StateMatrix> { [WorkflowPhases.implementation] = implementation, [WorkflowPhases.planning] = planning }, []);
+
         private static StateMatrix CreateMatrix(int lowestInputState, int lowestStartedState, int lowestEndState, bool active)
         {
             return new()

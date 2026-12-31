@@ -1,5 +1,7 @@
 @using FWO.Data
+@using FWO.Data.Middleware
 @using FWO.Data.Workflow
+@using FWO.Services.Workflow
 
 @inject UserConfig userConfig
 
@@ -10,6 +12,10 @@
             @if (!string.IsNullOrWhiteSpace(validationError))
             {
                 <div class="alert alert-danger" role="alert">@(userConfig.GetText(validationError))</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(timeObjectNameError))
+            {
+                <div class="alert alert-danger" role="alert">@timeObjectNameError</div>
             }
             <DisplayObjectTaskElement @ref="objectTaskElement" ReqTask="Task" IsModify="IsModify"
                 ManagementId="@Task.ManagementId" EditMode="true" SelectableIpProtos="SelectableIpProtos"
@@ -33,8 +39,12 @@
     [Parameter] public bool IsModify { get; set; }
     [Parameter] public Func<WfReqTask, Task> Saved { get; set; } = _ => System.Threading.Tasks.Task.CompletedTask;
 
+    /// <summary>Checks the name of a new time object through the middleware; without it, the name is not checked here.</summary>
+    [Parameter] public WfHandler? WfHandler { get; set; }
+
     private DisplayObjectTaskElement? objectTaskElement;
     private string? validationError;
+    private string? timeObjectNameError;
     private string ObjectName => WfObjectTaskHelper.GetOriginalElement(Task)?.Name
         ?? WfObjectTaskHelper.GetRequestedElement(Task)?.Name
         ?? "";
@@ -55,7 +65,8 @@
         }
 
         validationError = objectTaskElement.ApplyToTask();
-        if (validationError != null)
+        timeObjectNameError = validationError == null ? await CheckTimeObjectName() : null;
+        if (validationError != null || timeObjectNameError != null)
         {
             await InvokeAsync(StateHasChanged);
             return;
@@ -63,6 +74,29 @@
 
         await Saved(Task);
         Close();
+    }
+
+    /// <summary>
+    /// Checks the name of a new time object, or generates one if none is entered; the name keeps the origin of the
+    /// request task. Returns the message if the name may not be used (empty after an error already shown), else null.
+    /// </summary>
+    private async Task<string?> CheckTimeObjectName()
+    {
+        if (WfHandler == null)
+        {
+            return null;
+        }
+        try
+        {
+            TimeObjectNameResult? result = await WfHandler.CheckOrGenerateTimeObjectName(Task, TimeObjectOrigin.Requester);
+            return result == null || result.IsUsable ? null : TimeObjectNameMessages.Text(result, userConfig);
+        }
+        catch (Exception exception)
+        {
+            // the message shows the error; an empty text keeps the editor open without a second alert
+            WfHandler.DisplayMessage(exception, PopupTitle, "", true);
+            return "";
+        }
     }
 
     private void Close()

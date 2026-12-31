@@ -1,11 +1,13 @@
 @using FWO.Basics
 @using FWO.Services.EventMediator.Events
 @using FWO.Services.EventMediator.Interfaces
+@using FWO.Middleware.Client
 @inject IEventMediator EventMediator
 @implements IDisposable
 
 @inject UserConfig userConfig
 @inject ApiConnection apiConnection
+@inject MiddlewareClient middlewareClient
 
 @if(ConnHandler != null)
 {
@@ -307,7 +309,7 @@
         if (timeObjectHandler == null || timeObjectHandlerAppId != ConnHandler.Application.Id)
         {
             timeObjectHandlerAppId = ConnHandler.Application.Id;
-            timeObjectHandler = new ModellingTimeObjectHandler(apiConnection, userConfig, ConnHandler.Application, DisplayMessageInUi);
+            timeObjectHandler = new ModellingTimeObjectHandler(apiConnection, userConfig, ConnHandler.Application, DisplayMessageInUi, middlewareClient);
             await timeObjectHandler.Load();
         }
     }

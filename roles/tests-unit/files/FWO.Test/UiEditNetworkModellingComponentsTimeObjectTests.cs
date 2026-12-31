@@ -3,6 +3,7 @@ using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Services.Modelling;
 using FWO.Ui.Pages.NetworkModelling;
+using FWO.Test.Mocks;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -25,7 +26,8 @@ namespace FWO.Test
                 new() { Id = 1, Name = "own", AppId = 19, App = new FwoOwner { Id = 19, Name = "own app" } },
                 new() { Id = 2, Name = kQuotePayload, AppId = 99, App = new FwoOwner { Id = 99, Name = kElementPayload } }
             ];
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             await handler.Edit(SampleTimeObject());
 
             IRenderedComponent<EditTimeObject> component = context.Render<EditTimeObject>(parameters => parameters
@@ -47,7 +49,8 @@ namespace FWO.Test
         public async Task EditTimeObject_NewTimeObjectStartsImmediatelyUntilTheBoxIsUnchecked()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             handler.Create();
 
             IRenderedComponent<EditTimeObject> component = context.Render<EditTimeObject>(parameters => parameters
@@ -74,7 +77,8 @@ namespace FWO.Test
         public async Task EditTimeObject_MarksAnEndInThePast()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             handler.Create();
 
             IRenderedComponent<EditTimeObject> component = context.Render<EditTimeObject>(parameters => parameters
@@ -172,7 +176,8 @@ namespace FWO.Test
             userConfig.ModTimeObjects = true;
             ModellingConnection connection = new() { Id = 3, Name = "conn" };
             ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, connection);
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             await handler.Load();
 
             IRenderedComponent<EditConnTimeObjects> component = context.Render<EditConnTimeObjects>(parameters => parameters
@@ -201,7 +206,8 @@ namespace FWO.Test
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
             userConfig.ModTimeObjects = true;
             ModellingConnectionHandler connHandler = CreateConnectionHandler(apiConn, userConfig, new ModellingConnection { Id = 3, Name = "conn" });
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             await handler.Load();
             int handlerChangedCalls = 0;
 
@@ -229,7 +235,8 @@ namespace FWO.Test
         public async Task EditTimeObject_ShowsThePreliminaryNameAndAnUnusedTimeObject()
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             await handler.Edit(new ModellingTimeObject { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) });
             IRenderedComponent<EditTimeObject> unused = context.Render<EditTimeObject>(parameters => parameters
                 .Add(editor => editor.Display, true)
@@ -303,7 +310,8 @@ namespace FWO.Test
         {
             await using BunitContext context = CreateContext(out RecordingApiConnection apiConn, out SimulatedUserConfig userConfig);
             apiConn.TimeObjectUsage = [new() { Id = 1, Name = "conn", AppId = 19, App = new FwoOwner { Id = 19, Name = "own app" } }];
-            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { });
+            ModellingTimeObjectHandler handler = new(apiConn, userConfig, new FwoOwner { Id = 19 }, (_, _, _, _) => { },
+                TimeObjectNameMiddlewareClient.WithNameService(apiConn, userConfig));
             await handler.Edit(SampleTimeObject());
             IRenderedComponent<EditTimeObject> used = context.Render<EditTimeObject>(parameters => parameters
                 .Add(editor => editor.Display, true)

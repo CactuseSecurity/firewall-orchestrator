@@ -548,11 +548,31 @@ internal class UiApprovalTaskListRowBuilderTest
         });
     }
 
+    [TestCase("maintenance-window", "maintenance-window, maintenance-window")]
+    [TestCase("maintenance-window2", "maintenance-window, maintenance-window2 (time_object_name_too_long)")]
+    public void Build_MarksALongTimeObjectNameUnlessItIsKept(string requestedName, string expected)
+    {
+        WfReqTask task = new()
+        {
+            Id = 25,
+            TaskType = WfTaskType.object_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.unchanged.ToString(), Name = "maintenance-window" },
+                new WfReqElement { Field = ElemFieldType.time.ToString(), RequestAction = RequestAction.modify.ToString(), Name = requestedName }
+            ]
+        };
+
+        ApprovalTaskListRow row = CreateBuilder(task, kNoFields).Build(Groups(task), TaskListTable.Other)[0];
+
+        Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task Build_TimeObjectTaskInOtherTableOpensObjectTaskEditor()
     {
         WfReqTask task = ObjectTask(24, ElemFieldType.time);
-        task.Elements[0].Name = "office-hours";
+        task.Elements[0].Name = "office";
         ApprovalTaskListRowBuilder builder = CreateBuilder(task, kContentOnly);
 
         ApprovalTaskListRow row = builder.Build(Groups(task), TaskListTable.Other)[0];
@@ -560,7 +580,7 @@ internal class UiApprovalTaskListRowBuilderTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("office-hours"));
+            Assert.That(row.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("office"));
             Assert.That(editCalls, Is.EqualTo(new List<string> { "object_task" }));
         });
     }

@@ -307,5 +307,12 @@ namespace FWO.Test
         {
             Assert.That(WfObjectSearch.ToContainsPattern(text), Is.EqualTo(expected));
         }
+
+        [TestCase("web", "web")]
+        [TestCase("a_b%c\\", "a\\_b\\%c\\\\")]
+        public void ToExactPattern_EscapesWildcardsAndAddsNone(string text, string expected)
+        {
+            Assert.That(WfObjectSearch.ToExactPattern(text), Is.EqualTo(expected));
+        }
     }
 }

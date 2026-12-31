@@ -1,6 +1,8 @@
 using FWO.Basics;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
+using FWO.Ui.Services;
 
 namespace FWO.Ui.Pages.Request;
 
@@ -148,6 +150,10 @@ public partial class DisplayRequestTask
         else
         {
             error = elementEditor.ApplyObjectTask();
+            if (error == null && !await ResolveTimeObjectName())
+            {
+                return false;
+            }
         }
         if (error != null)
         {
@@ -160,6 +166,28 @@ public partial class DisplayRequestTask
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Checks the name of a new time object, or generates one if none is entered, and shows why a name may not be used.
+    /// </summary>
+    /// <returns>False if the task may not be saved.</returns>
+    private async Task<bool> ResolveTimeObjectName()
+    {
+        try
+        {
+            TimeObjectNameResult? result = await WfHandler.CheckOrGenerateTimeObjectName(WfHandler.ActReqTask, TimeObjectOrigin.Requester);
+            if (result == null || result.IsUsable)
+            {
+                return true;
+            }
+            DisplayMessageInUi(null, userConfig.GetText("save_task"), TimeObjectNameMessages.Text(result, userConfig), true);
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("save_task"), "", true);
+        }
+        return false;
     }
 
     private async Task<bool> CheckTaskValues()

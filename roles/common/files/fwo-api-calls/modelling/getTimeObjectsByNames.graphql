@@ -1,0 +1,5 @@
+query getTimeObjectsByNames($names: [modelling_time_object_bool_exp!]!) {
+  modelling_time_object(where: { _or: $names }, order_by: { name: asc }) {
+    ...timeObjectDetails
+  }
+}

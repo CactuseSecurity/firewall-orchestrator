@@ -1,4 +1,5 @@
 @using FWO.Data
+@using FWO.Data.Modelling
 @using FWO.Data.Workflow
 @using FWO.Ui.Display
 
@@ -57,9 +58,26 @@
     <div class="form-group row mt-2">
         <label class="col-sm-3 col-form-label col-form-label-sm text-nowrap">@(userConfig.GetText("name")):</label>
         <div class="col-sm-8">
-            <input type="text" class="form-control form-control-sm" @bind="objectName" />
+            @if (kind == ObjectTaskKind.Time)
+            {
+                <input type="text" class="form-control form-control-sm @(TimeObjectNameTooLong ? "is-invalid" : "")" @bind="objectName"
+                    placeholder="@(IsModify ? "" : userConfig.GetText("generated_on_save"))" data-toggle="tooltip" title="@(userConfig.PureLine("H8220"))"
+                    aria-describedby="timeObjectNameFeedback" />
+            }
+            else
+            {
+                <input type="text" class="form-control form-control-sm" @bind="objectName" />
+            }
         </div>
     </div>
+    @if (TimeObjectNameTooLong)
+    {
+        <div class="row">
+            <div id="timeObjectNameFeedback" class="col-sm-8 offset-sm-3 text-danger" aria-live="polite">
+                <span class="@Icons.Warning pe-1"></span>@(userConfig.GetText("E5135"))
+            </div>
+        </div>
+    }
     @if (kind == ObjectTaskKind.Network)
     {
         <div class="form-group row mt-2">
@@ -432,6 +450,10 @@
         {
             return "E5124";
         }
+        if (TimeObjectNameTooLong)
+        {
+            return "E5135";
+        }
         if (IsModify && IsUnchanged(original!, requestedElement))
         {
             return "E5125";
@@ -492,8 +514,17 @@
             TimeObjId = IsModify ? original?.TimeObjId : null,
             RequestAction = requestAction
         };
-        return WfObjectTaskHelper.HasTimeMinimum(element) ? element : null;
+        // a new time object without name gets a generated one when the task is saved
+        return WfObjectTaskHelper.HasTimeMinimum(element, requireName: IsModify) ? element : null;
     }
+
+    /// <summary>
+    /// Whether the name given to the time object, with the origin suffix it is stored with, is longer than Check Point
+    /// accepts. An existing time object keeps its name, however long: it may be on a firewall that accepts longer ones.
+    /// </summary>
+    private bool TimeObjectNameTooLong => kind == ObjectTaskKind.Time
+        && !(IsModify && PersistedTimeObjectName() == original?.Name?.Trim())
+        && ModellingTimeObjectNaming.IsTooLong(PersistedTimeObjectName());
 
     private string? PersistedTimeObjectName()
     {

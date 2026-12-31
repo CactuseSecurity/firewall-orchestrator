@@ -1,3 +1,4 @@
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Shared;
@@ -139,6 +140,7 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
     {
         if (state.EditingTargetDatesTask == null || !CanCreateTimeObjectTask)
         {
+            state.DisplayTimeObjectTaskEditor = false;
             return;
         }
 
@@ -180,6 +182,13 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
             ]
         };
 
+        if (!await ResolveTimeObjectName(newTask))
+        {
+            return;
+        }
+        newTask.Title = timeElement.Name ?? "";
+        newTask.TargetBeginDate = timeElement.StartTime;
+
         InitializeNewObjectTaskState(newTask);
         context.WfHandler.SelectReqTask(newTask, ObjAction.add);
         await context.WfHandler.AddReqTask(allowLockedApprovalUpdate: true);
@@ -208,6 +217,30 @@ internal sealed class ApprovalTaskDetailsTimeObjectEditor
         state.DisplayTimeObjectTaskEditor = false;
         state.DisplayTargetDatesEditor = true;
         await context.RefreshUi();
+    }
+
+    /// <summary>
+    /// Checks the name of the new time object, or generates one with the prefix and suffix of the approver if none is
+    /// entered. Shows why a name may not be used; the editor then stays open.
+    /// </summary>
+    /// <returns>False if the task may not be created.</returns>
+    private async Task<bool> ResolveTimeObjectName(WfReqTask newTask)
+    {
+        string title = context.UserConfig.GetText("create_time_object_task");
+        try
+        {
+            TimeObjectNameResult? result = await context.WfHandler.CheckOrGenerateTimeObjectName(newTask, TimeObjectOrigin.Approver);
+            if (result == null || result.IsUsable)
+            {
+                return true;
+            }
+            context.WfHandler.DisplayMessage(null, title, TimeObjectNameMessages.Text(result, context.UserConfig), true);
+        }
+        catch (Exception exception)
+        {
+            context.WfHandler.DisplayMessage(exception, title, "", true);
+        }
+        return false;
     }
 
     internal void InitializeNewObjectTaskState(WfReqTask task)

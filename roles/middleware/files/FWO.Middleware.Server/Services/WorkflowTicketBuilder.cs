@@ -1,6 +1,7 @@
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.Modelling;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server.Requests;
 using FWO.Middleware.Server.Responses;
@@ -15,14 +16,17 @@ namespace FWO.Middleware.Server.Services;
 internal sealed class WorkflowTicketBuilder
 {
     private readonly GlobalConfig globalConfig;
+    private readonly WorkflowTicketTimeObjectNames timeObjectNames;
 
     /// <summary>
     /// Initializes a new ticket builder.
     /// </summary>
     /// <param name="globalConfig">The settings read for the current request, used for time object names and task ordering.</param>
-    public WorkflowTicketBuilder(GlobalConfig globalConfig)
+    /// <param name="timeObjectNames">The new time objects with their checked or generated names.</param>
+    public WorkflowTicketBuilder(GlobalConfig globalConfig, WorkflowTicketTimeObjectNames timeObjectNames)
     {
         this.globalConfig = globalConfig;
+        this.timeObjectNames = timeObjectNames;
     }
 
     /// <summary>
@@ -32,10 +36,8 @@ internal sealed class WorkflowTicketBuilder
         Dictionary<string, int> protocolIds, FlowReferenceCatalog flowReferences, string actualRequester = "")
     {
         TicketBuildContext context = new();
-        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes =
-            TimeObjectNamingHelper.ParseSuffixes(globalConfig.ReqTimeObjectOriginSuffixes);
         Dictionary<long, WorkflowTicketEntity> entities =
-            BuildEntityIndex(request, protocolIds, context, timeObjectOriginSuffixes);
+            BuildEntityIndex(request, protocolIds, context);
         List<WfReqTask> tasks = [];
         tasks.AddRange(BuildObjectTasks(request, entities, ticketStateId, context));
         tasks.AddRange(BuildGroupTasks(request, entities, ticketStateId, flowReferences, context));
@@ -173,8 +175,7 @@ internal sealed class WorkflowTicketBuilder
     /// Builds all group/entity lookup entries and checks for duplicate ids.
     /// </summary>
     private Dictionary<long, WorkflowTicketEntity> BuildEntityIndex(CreateTicketRequest request,
-        Dictionary<string, int> protocolIds, TicketBuildContext context,
-        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
+        Dictionary<string, int> protocolIds, TicketBuildContext context)
     {
         Dictionary<long, WorkflowTicketEntity> entities = [];
 
@@ -209,7 +210,7 @@ internal sealed class WorkflowTicketBuilder
         }
 
         AddGroupEntities(request, entities, context);
-        AddTimeObjectEntities(request, entities, context, timeObjectOriginSuffixes);
+        AddTimeObjectEntities(request, entities, context);
 
         return entities;
     }
@@ -313,8 +314,7 @@ internal sealed class WorkflowTicketBuilder
     private sealed record GroupEntryReference(string? Predicate, long Id, string Path);
 
     private void AddTimeObjectEntities(CreateTicketRequest request,
-        Dictionary<long, WorkflowTicketEntity> entities, TicketBuildContext context,
-        IReadOnlyDictionary<string, string> timeObjectOriginSuffixes)
+        Dictionary<long, WorkflowTicketEntity> entities, TicketBuildContext context)
     {
         for (int index = 0; index < request.TimeObjects.Count; index++)
         {
@@ -323,15 +323,13 @@ internal sealed class WorkflowTicketBuilder
                 CreateTicketRequest.CreateTimeObjectRequest timeObject = request.TimeObjects[index];
                 long entityId = ParseLocalEntityId(timeObject.Id, "time object");
                 WorkflowTicketEntity entity = WorkflowTicketEntity.FromTimeObject(entityId, timeObject, globalConfig.InstallationZone());
-                if (entityId < 0)
+                WorkflowTicketEntity? resolved = timeObjectNames.Resolve(entity, $"timeObjects[{index}].name", context.ValidationErrors);
+                if (resolved == null)
                 {
-                    entity = entity with
-                    {
-                        DisplayName = TimeObjectNamingHelper.BuildDisplayName(
-                            entity.DisplayName, TimeObjectOrigin.Requester, timeObjectOriginSuffixes)
-                    };
+                    context.InvalidEntityIds.Add(entityId);
+                    continue;
                 }
-                AddEntity(entities, entityId, entity);
+                AddEntity(entities, entityId, resolved);
             }
             catch (ArgumentException exception)
             {
@@ -650,6 +648,11 @@ internal sealed class WorkflowTicketBuilder
         {
             if (flowReferences.TimeObjects.TryGetValue(timeObjectId, out FlowTimeObject? flowTimeObject))
             {
+                if (ModellingTimeObjectNaming.IsTooLong(flowTimeObject.Name))
+                {
+                    throw new ArgumentException($"The Flow time object {timeObjectId} is named '{flowTimeObject.Name.Trim()}', which is longer than " +
+                        $"the {ModellingTimeObjectNaming.kMaxNameLength} characters Check Point accepts. Rename it in the Flow settings or declare a new time object.");
+                }
                 return WorkflowTicketEntity.FromFlowTimeObject(flowTimeObject);
             }
 

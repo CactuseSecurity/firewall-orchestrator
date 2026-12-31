@@ -130,13 +130,15 @@ namespace FWO.Test
             };
         }
 
-        internal static WfHandler CreateWorkflowHandler(WorkflowPhases phase, string taskType, WfTicket ticket)
+        internal static WfHandler CreateWorkflowHandler(WorkflowPhases phase, string taskType, WfTicket ticket,
+            MiddlewareClient? middlewareClient = null)
         {
             WfHandler handler = new()
             {
                 Phase = phase,
                 ActTicket = ticket,
-                MasterStateMatrix = CreateWorkflowMatrix()
+                MasterStateMatrix = CreateWorkflowMatrix(),
+                MiddlewareClient = middlewareClient
             };
             handler.userConfig.User.Dn = "cn=current";
             handler.userConfig.User.DbId = 10;

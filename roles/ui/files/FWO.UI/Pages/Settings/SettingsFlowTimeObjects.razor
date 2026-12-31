@@ -4,6 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
+@using FWO.Data.Modelling
 @using FWO.Services.Flow
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
@@ -446,6 +447,11 @@ else
                 DisplayMessageInUi(null, userConfig.GetText("edit_flow_object"), userConfig.GetText("E5102"), true);
                 return;
             }
+            if (ModellingTimeObjectNaming.IsTooLong(EditFlowTimeObject.Name))
+            {
+                DisplayMessageInUi(null, userConfig.GetText("edit_flow_object"), userConfig.GetText("E5135"), true);
+                return;
+            }
 
             workInProgress = true;
             StateHasChanged();
@@ -757,6 +763,11 @@ else
             if (string.IsNullOrWhiteSpace(newCustomObjectName))
             {
                 DisplayMessageInUi(null, userConfig.GetText("create_custom_time_object"), userConfig.GetText("E5121"), true);
+                return;
+            }
+            if (ModellingTimeObjectNaming.IsTooLong(newCustomObjectName))
+            {
+                DisplayMessageInUi(null, userConfig.GetText("create_custom_time_object"), userConfig.GetText("E5135"), true);
                 return;
             }
             if (selectedManagements.Count == 0)

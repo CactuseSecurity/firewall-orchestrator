@@ -186,9 +186,13 @@
         await NotifyTargetDatesValid();
     }
 
+    /// <summary>
+    /// Reports whether both inputs are complete dates. The order of the dates is not part of it: this runs before the new
+    /// value arrives, so it would be compared with the previous date. The parent checks the order when it saves.
+    /// </summary>
     private async Task NotifyTargetDatesValid()
     {
-        await TargetDatesValidChanged.InvokeAsync(targetBeginDateValid && EndDateInputValid);
+        await TargetDatesValidChanged.InvokeAsync(targetBeginDateValid && targetEndDateValid);
     }
 
     private string FormatDateTimeDisplay(DateTime? dateTime, bool isEndDate)

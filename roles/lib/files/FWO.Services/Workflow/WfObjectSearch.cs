@@ -252,10 +252,15 @@ namespace FWO.Services.Workflow
         /// Builds an ilike pattern matching names that contain the text literally, so that a typed % or _
         /// is not taken as wildcard.
         /// </summary>
-        public static string ToContainsPattern(string text)
+        public static string ToContainsPattern(string text) => kLikeWildcard + ToExactPattern(text) + kLikeWildcard;
+
+        /// <summary>
+        /// Builds an ilike pattern matching names that equal the text, ignoring upper and lower case; a % or _ in the text
+        /// is not taken as wildcard.
+        /// </summary>
+        public static string ToExactPattern(string text)
         {
             StringBuilder pattern = new();
-            pattern.Append(kLikeWildcard);
             foreach (char character in text)
             {
                 if (character == kLikeEscape || character == kLikeWildcard || character == kLikeSingleCharacter)
@@ -264,7 +269,6 @@ namespace FWO.Services.Workflow
                 }
                 pattern.Append(character);
             }
-            pattern.Append(kLikeWildcard);
             return pattern.ToString();
         }
     }

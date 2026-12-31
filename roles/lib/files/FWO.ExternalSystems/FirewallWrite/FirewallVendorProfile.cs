@@ -1,3 +1,5 @@
+using FWO.Data.Modelling;
+
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
@@ -23,7 +25,6 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         private const string kCheckPointPolicyTargets = "Policy Targets";
         private const string kCheckPointAnyTime = "Any";
-        private const int kCheckPointMaxTimeNameLength = 11;
         private const string kEnabledField = "enabled";
 
         private static readonly FirewallVendorProfile CheckPoint = new("Any", "Accept", "Drop", "Log", "None", true, false)
@@ -33,7 +34,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             AddressesRulesInImportedLayer = true,
             RuleEnabledField = kEnabledField,
             AnyTimeName = kCheckPointAnyTime,
-            MaxTimeNameLength = kCheckPointMaxTimeNameLength
+            MaxTimeNameLength = ModellingTimeObjectNaming.kMaxNameLength
         };
         private static readonly FirewallVendorProfile FortiOs = new("ALL", "accept", "deny", "all", "disable", false, false)
         {

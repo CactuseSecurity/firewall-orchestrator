@@ -3,10 +3,12 @@ using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Mocks;
 using FWO.Ui.Pages.Request;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -1835,6 +1837,58 @@ namespace FWO.Test
                 Assert.That(valid, Is.EqualTo(expectedValid));
                 Assert.That(handler.ActReqTask.Elements, Has.Count.EqualTo(1));
                 Assert.That(handler.ActReqTask.Elements[0].Id, Is.EqualTo(141));
+            });
+        }
+
+        /// <summary>
+        /// A new time object without name gets a generated one, a taken name or an unreachable middleware keeps the task unsaved.
+        /// </summary>
+        [TestCase("", false, false, true)]
+        [TestCase("Q4Ende", true, false, false)]
+        [TestCase("Q4Ende", false, true, false)]
+        public async Task DisplayRequestTask_TimeObjectCreate_ChecksTheNameOnSave(string name, bool taken, bool fails, bool expectedValid)
+        {
+            RequestWorkflowUserConfig userConfig = new() { ReqAvailableTaskTypes = "[8]" };
+            TimeObjectNameMiddlewareClient middlewareClient = new(parameters => Task.FromResult(taken
+                ? new TimeObjectNameResult { Name = name, Status = TimeObjectNameStatus.TakenWithOtherPeriod }
+                : TimeObjectNameMiddlewareClient.UseOrGenerate(parameters)))
+            { Fails = fails };
+            WfHandler handler = new()
+            {
+                DisplayReqTaskMode = true,
+                EditReqTaskMode = true,
+                MiddlewareClient = middlewareClient,
+                ActReqTask = new WfReqTask { Id = 14, Title = "Time object", TaskType = WfTaskType.object_create.ToString(), ManagementId = 3 }
+            };
+            handler.ActReqTask.Elements.Add(new WfReqElement
+            {
+                Id = 141,
+                TaskId = 14,
+                Field = ElemFieldType.time.ToString(),
+                RequestAction = RequestAction.create.ToString(),
+                Name = name,
+                EndTime = new DateTime(2096, 12, 31, 12, 0, 0, DateTimeKind.Utc)
+            });
+            handler.ActTicket.Tasks.Add(handler.ActReqTask);
+            await using BunitContext context = new();
+            context.Services.AddSingleton<UserConfig>(userConfig);
+            context.Services.AddSingleton<ApiConnection>(new RequestWorkflowApiConn { Managements = [new Management { Id = 3, Name = "mgmt-3" }] });
+            IRenderedComponent<DisplayRequestTask> component = RenderDisplayRequestTask(context, handler,
+                new WfStateDict { Name = { [0] = "Draft" } }, Roles.Requester);
+            List<(bool Failed, string Message)> messages = [];
+            SetMember(component.Instance, "DisplayMessageInUi",
+                (Action<Exception?, string, string, bool>)((exception, _, message, _) => messages.Add((exception != null, message))));
+
+            bool valid = await component.InvokeAsync(() => UiRequestCoverageTest.InvokePrivateTaskResult<bool>(component.Instance, "RejectInvalidObjectTask"));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.EqualTo(expectedValid));
+                Assert.That(middlewareClient.Calls.Single().Origin, Is.EqualTo(TimeObjectOrigin.Requester));
+                Assert.That(messages, Has.Count.EqualTo(expectedValid ? 0 : 1));
+                Assert.That(messages.Any(message => message.Failed), Is.EqualTo(fails));
+                Assert.That(handler.ActReqTask.Elements.Single().Name,
+                    Is.EqualTo(expectedValid ? TimeObjectNameMiddlewareClient.kGeneratedName : name));
             });
         }
 

@@ -37,9 +37,13 @@ internal sealed class ApprovalTaskDetailsElementsEditor
         return OpenElementsEditor(task, fieldKey);
     }
 
+    /// <summary>
+    /// Opens the editor of an object task of the ticket on a copy, so that an input that is refused or cancelled leaves the
+    /// ticket as it is. The copy constructor shares the lists; the editor replaces the elements but adds to the removed ones.
+    /// </summary>
     internal Task OpenExistingObjectTaskEditor(WfReqTask task)
     {
-        state.NewObjectTask = task;
+        state.NewObjectTask = new WfReqTask(task) { RemovedElements = [.. task.RemovedElements] };
         state.ObjectTaskIsExisting = true;
         state.ObjectTaskIsModify = task.TaskType == WfTaskType.object_modify.ToString();
         state.NewObjectTaskKind = WfObjectTaskHelper.GetKind(WfObjectTaskHelper.GetRequestedElement(task)

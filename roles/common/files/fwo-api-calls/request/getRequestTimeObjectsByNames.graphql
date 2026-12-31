@@ -1,0 +1,20 @@
+query getRequestTimeObjectsByNames($names: [request_reqelement_bool_exp!]!, $excludeTicketId: bigint!, $ticketCompletedState: Int!) {
+  request_reqelement(
+    where: {
+      _or: $names
+      field: { _eq: "time" }
+      request_action: { _in: ["create", "modify"] }
+      reqtask: {
+        task_type: { _in: ["object_create", "object_modify"] }
+        ticket_id: { _neq: $excludeTicketId }
+        ticket: { state_id: { _lt: $ticketCompletedState } }
+      }
+    }
+    order_by: { name: asc }
+  ) {
+    id
+    name
+    start_time
+    end_time
+  }
+}

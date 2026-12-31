@@ -5,14 +5,18 @@ using FWO.Basics;
 namespace FWO.Data.Workflow
 {
     /// <summary>
-    /// Identifies the workflow participant that introduced a time object.
+    /// Identifies who introduced a time object: a workflow participant or the network modelling.
     /// </summary>
     public enum TimeObjectOrigin
     {
         /// <summary>The original requester.</summary>
         Requester,
         /// <summary>An approver or responsible approval department.</summary>
-        Approver
+        Approver,
+        /// <summary>The network modelling; its names get no origin suffix.</summary>
+        Modelling,
+        /// <summary>A planner renaming the time object; the name is used as entered, without origin suffix.</summary>
+        Planner
     }
 
     /// <summary>
@@ -148,6 +152,36 @@ namespace FWO.Data.Workflow
     }
 
     /// <summary>
+    /// Rules for the period of a time object that hold for its name, its display and its storage alike.
+    /// </summary>
+    public static class TimeObjectPeriodHelper
+    {
+        /// <summary>
+        /// The start a new time object is stored with: a start that is not in the future means "at once" (null), as a
+        /// firewall treats a past start like an immediate one. So requests with different past starts and the same end
+        /// share one time object. Without end the start is kept, as the time object needs at least one bound; so is a start
+        /// after the end, for the check of the period to refuse it.
+        /// </summary>
+        /// <param name="start">The entered start, null for "at once".</param>
+        /// <param name="end">The entered end, null for "never ends".</param>
+        /// <param name="now">The current instant.</param>
+        public static DateTime? EffectiveStart(DateTime? start, DateTime? end, DateTime now)
+        {
+            if (start is not DateTime entered || end is not DateTime until || FwoTime.Utc(entered) > FwoTime.Utc(until))
+            {
+                return start;
+            }
+            return FwoTime.Utc(entered) <= FwoTime.Utc(now) ? null : start;
+        }
+
+        /// <summary>
+        /// A clock reading on the last day an end bound includes: an end at midnight belongs to the day before.
+        /// </summary>
+        /// <param name="endClock">The end bound as clock reading.</param>
+        public static DateTime OnLastValidDay(DateTime endClock) => endClock.TimeOfDay == TimeSpan.Zero ? endClock.AddDays(-1) : endClock;
+    }
+
+    /// <summary>
     /// Formats time-object values according to the configured precision.
     /// </summary>
     public static class TimeObjectDisplayHelper
@@ -171,9 +205,9 @@ namespace FWO.Data.Workflow
             string normalizedPrecision = precision.Trim().ToLowerInvariant();
             if (normalizedPrecision == FlowIntegrationTimePrecisionOptions.Date)
             {
-                if (isEndDate && date.TimeOfDay == TimeSpan.Zero)
+                if (isEndDate)
                 {
-                    date = date.AddDays(-1);
+                    date = TimeObjectPeriodHelper.OnLastValidDay(date);
                 }
                 return date.ToString(dateFormat, CultureInfo.InvariantCulture);
             }

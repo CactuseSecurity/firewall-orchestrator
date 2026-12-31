@@ -777,6 +777,32 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>A browser reports every digit of a typed year, so the end is before the start until the year is complete.</summary>
+        [Test]
+        public async Task ApplyToTask_AcceptsAnEndDateWhoseYearIsTypedAfterTheStart()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { TaskType = WfTaskType.object_create.ToString() };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId);
+            component.Find("#objKindTime").Change(true);
+            SetMember(component.Instance, "objectName", "maintenance");
+
+            component.Find("#objStartDate").Input("2026-11-01");
+            component.Find("#objEndDate").Input("0002-11-30");
+            component.Find("#objEndDate").Input("0020-11-30");
+            component.Find("#objEndDate").Input("0202-11-30");
+            string? errorWhileTyping = component.Instance.ApplyToTask();
+            component.Find("#objEndDate").Input("2026-11-30");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(errorWhileTyping, Is.EqualTo("E5124"));
+                Assert.That(component.Find("#objEndDate").ClassList, Does.Contain("is-valid"));
+                Assert.That(component.Instance.ApplyToTask(), Is.Null);
+                Assert.That(task.Elements, Has.Count.EqualTo(1));
+            });
+        }
+
         [Test]
         public async Task KindButtons_SwitchToTheTimeInputs()
         {
@@ -1032,6 +1058,64 @@ namespace FWO.Test
                 Assert.That(GetMember<int>(component.Instance, "protoId"), Is.EqualTo(kTcp));
                 Assert.That(component.FindAll("div.form-group.row"), Has.Count.EqualTo(3));
                 Assert.That(component.FindAll("label.col-sm-3"), Has.Count.EqualTo(3));
+            });
+        }
+
+        /// <summary>
+        /// An existing time object keeps its name, however long, while its period changes; a new name must fit.
+        /// </summary>
+        [Test]
+        public async Task ModifiedTimeTask_MayKeepALongNameButGetsNoNewOne()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { Id = 5, TaskType = WfTaskType.object_modify.ToString() };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, true, kManagementId, fixedKind: ObjectTaskKind.Time);
+            await InvokePrivate(component, "SelectTimeObject",
+                new TimeObject { Id = 77, Name = "forti-maintenance-window", StartTime = kTimeStart, EndTime = kTimeEnd });
+            component.Find("#objEndDate").Input("2026-12-01");
+
+            string? keptName = component.Instance.ApplyToTask();
+            string markupWithKeptName = component.Markup;
+            SetMember(component.Instance, "objectName", "forti-maintenance-window2");
+            component.Render();
+            string? longNewName = component.Instance.ApplyToTask();
+            string markupWithLongName = component.Markup;
+            SetMember(component.Instance, "objectName", "maint");
+            string? shortNewName = component.Instance.ApplyToTask();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(keptName, Is.Null);
+                Assert.That(markupWithKeptName, Does.Not.Contain("is-invalid"));
+                Assert.That(longNewName, Is.EqualTo("E5135"));
+                Assert.That(markupWithLongName, Does.Contain("is-invalid"));
+                Assert.That(shortNewName, Is.Null);
+                Assert.That(WfObjectTaskHelper.GetRequestedElement(task)?.Name, Is.EqualTo("maint"));
+            });
+        }
+
+        [Test]
+        public async Task NewTimeTask_MayHaveNoNameButNoTooLongOne()
+        {
+            await using BunitContext context = CreateContext();
+            WfReqTask task = new() { Id = 8, TaskType = WfTaskType.object_create.ToString(), ManagementId = kManagementId };
+            IRenderedComponent<DisplayObjectTaskElement> component = RenderElement(context, task, false, kManagementId, fixedKind: ObjectTaskKind.Time);
+            SetMember(component.Instance, "startTime", kTimeStart);
+            SetMember(component.Instance, "endTime", kTimeEnd);
+
+            string? withoutName = component.Instance.ApplyToTask();
+            string? nameAfterApply = task.Elements.Single().Name;
+            SetMember(component.Instance, "objectName", "ProjektQ1Ende");
+            component.Render();
+            string? tooLong = component.Instance.ApplyToTask();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withoutName, Is.Null);
+                Assert.That(nameAfterApply, Is.Null);
+                Assert.That(tooLong, Is.EqualTo("E5135"));
+                Assert.That(component.Markup, Does.Contain("is-invalid"));
+                Assert.That(component.Markup, Does.Contain("generated_on_save"));
             });
         }
 

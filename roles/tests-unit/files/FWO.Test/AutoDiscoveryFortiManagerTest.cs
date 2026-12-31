@@ -82,7 +82,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void BuildAdomDeviceVdomStructure_PreCanceledToken_StopsBeforeQueryingDevices()
+        public async Task BuildAdomDeviceVdomStructure_PreCanceledToken_StopsBeforeQueryingDevices()
         {
             Management superManagement = new()
             {
@@ -94,13 +94,13 @@ namespace FWO.Test
             List<FortiGate> existingDevices = [new FortiGate { Name = "gw-1" }];
             Adom adom = new() { Name = "root", DeviceList = existingDevices };
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await discovery.BuildAdomDeviceVdomStructure("session", [adom], new FortiManagerClient(superManagement, checkCertificates: true), new CancellationToken(canceled: true)));
             Assert.That(adom.DeviceList, Is.SameAs(existingDevices));
         }
 
         [Test]
-        public void Run_PreCanceledToken_StopsBeforeAuthenticating()
+        public async Task Run_PreCanceledToken_StopsBeforeAuthenticating()
         {
             Management superManagement = new()
             {
@@ -111,7 +111,7 @@ namespace FWO.Test
             RecordingQueryApiConnection apiConnection = new();
             AutoDiscoveryBase discovery = new(superManagement, apiConnection, checkCertificates: true);
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await discovery.Run(new CancellationToken(canceled: true)));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await discovery.Run(new CancellationToken(canceled: true)));
             Assert.That(apiConnection.QueryCount, Is.EqualTo(0), "no deltas may be calculated for a stopped discovery");
         }
 

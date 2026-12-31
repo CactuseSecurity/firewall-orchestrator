@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data.Report;
 using FWO.Report.Data;
 using FWO.Report;
@@ -8,7 +7,6 @@ using FWO.Report.Filter;
 using NSubstitute;
 using NUnit.Framework;
 using PuppeteerSharp;
-using PuppeteerSharp.Media;
 using System.Text;
 
 namespace FWO.Test
@@ -458,9 +456,9 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GatedPdfRenderPropagatesRenderFailures()
+        public async Task GatedPdfRenderPropagatesRenderFailures()
         {
-            Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
                 await GatedRenderReportBase.RunGated(() => throw new NotSupportedException("bad paper format")));
         }
 
@@ -470,7 +468,7 @@ namespace FWO.Test
             // a slot leaked on the failure path would deadlock every later export
             for (int attempt = 0; attempt < kFailedRenderAttempts; attempt++)
             {
-                Assert.ThrowsAsync<NotSupportedException>(async () =>
+                await Assert.ThrowsAsync<NotSupportedException>(async () =>
                     await GatedRenderReportBase.RunGated(() => throw new NotSupportedException("bad paper format")));
             }
 
@@ -575,7 +573,7 @@ namespace FWO.Test
             GateOccupation occupation = await SaturateTheGate();
             try
             {
-                Assert.ThrowsAsync<TimeoutException>(async () => await GatedRenderReportBase.RunGated(
+                await Assert.ThrowsAsync<TimeoutException>(async () => await GatedRenderReportBase.RunGated(
                     () => Task.FromResult<string?>("pdf"), TimeSpan.FromMilliseconds(kShortGateWaitMilliseconds)));
             }
             finally
@@ -590,7 +588,7 @@ namespace FWO.Test
             GateOccupation occupation = await SaturateTheGate();
             try
             {
-                Assert.ThrowsAsync<TimeoutException>(async () => await GatedRenderReportBase.RunGated(
+                await Assert.ThrowsAsync<TimeoutException>(async () => await GatedRenderReportBase.RunGated(
                     () => Task.FromResult<string?>("pdf"), TimeSpan.FromMilliseconds(kShortGateWaitMilliseconds)));
             }
             finally
@@ -697,18 +695,18 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RenderInLaunchedBrowserReportsAnUnknownPaperFormatAsUnsupported()
+        public async Task RenderInLaunchedBrowserReportsAnUnknownPaperFormatAsUnsupported()
         {
             IBrowser browser = SubstituteBrowser(out _);
             BrowserRenderReportBase report = new();
 
-            Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
                 await report.RenderIn(browser, kRenderedHtml, (FWO.Report.PaperFormat)kUnknownPaperFormat));
             browser.Received(1).Dispose();
         }
 
         [Test]
-        public void RenderInLaunchedBrowserRethrowsRenderFailuresInsteadOfBlamingThePaperFormat()
+        public async Task RenderInLaunchedBrowserRethrowsRenderFailuresInsteadOfBlamingThePaperFormat()
         {
             // a timed out or crashed render used to surface as "this paper kind is not supported",
             // which sends whoever has to diagnose it looking in entirely the wrong place
@@ -716,21 +714,21 @@ namespace FWO.Test
             page.PdfDataAsync(Arg.Any<PdfOptions>()).Returns<byte[]>(_ => throw new TimeoutException("render wedged"));
             BrowserRenderReportBase report = new();
 
-            TimeoutException? failure = Assert.ThrowsAsync<TimeoutException>(async () =>
+            TimeoutException? failure = await Assert.ThrowsAsync<TimeoutException>(async () =>
                 await report.RenderIn(browser, kRenderedHtml, FWO.Report.PaperFormat.A4));
 
             Assert.That(failure?.Message, Is.EqualTo("render wedged"));
         }
 
         [Test]
-        public void RenderInLaunchedBrowserStillShutsTheBrowserDownAfterAFailedRender()
+        public async Task RenderInLaunchedBrowserStillShutsTheBrowserDownAfterAFailedRender()
         {
             // a browser left behind by a failed render keeps its memory until the service restarts
             IBrowser browser = SubstituteBrowser(out IPage page);
             page.PdfDataAsync(Arg.Any<PdfOptions>()).Returns<byte[]>(_ => throw new TimeoutException("render wedged"));
             BrowserRenderReportBase report = new();
 
-            Assert.ThrowsAsync<TimeoutException>(async () =>
+            await Assert.ThrowsAsync<TimeoutException>(async () =>
                 await report.RenderIn(browser, kRenderedHtml, FWO.Report.PaperFormat.A4));
 
             browser.Received(1).Dispose();

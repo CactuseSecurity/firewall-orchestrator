@@ -24,21 +24,24 @@ internal static class CheckPointRulePositioningFailureMapper
             category,
             failure.Category,
             failure.Diagnostic,
-            failure.OriginatingBlockKind);
+            failure.OriginatingBlockKind,
+            failure.Detail);
     }
 
-    /// <summary>Creates a failure from one typed lower-level cause.</summary>
+    /// <summary>Creates a failure from one typed lower-level cause, with an optional detail for the technical log.</summary>
     internal static RulePositioningFailure KnownFailure(
         string stage,
         RulePositioningFailureCategory category,
         Enum specificCategory,
         string diagnostic,
-        string? originatingBlockKind = null)
+        string? originatingBlockKind = null,
+        string? detail = null)
     {
         string block = originatingBlockKind == null ? "" : $" / {originatingBlockKind}";
+        string detailText = detail == null ? "" : $" {detail}";
         return new RulePositioningFailure(
             category,
-            $"{stage}{block} / {specificCategory}: {diagnostic}");
+            $"{stage}{block} / {specificCategory}: {diagnostic}{detailText}");
     }
 }
 

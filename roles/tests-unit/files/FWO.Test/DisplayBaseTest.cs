@@ -127,11 +127,46 @@ namespace FWO.Test
             Assert.That(DisplayBase.DisplayNameOrIp(networkObject), Is.EqualTo(expected));
         }
 
-        [Test]
-        public void DisplayIpRangeThrowsForMixedIpFamilies()
+        [TestCase("10.0.0.1", "::1")]
+        [TestCase("::1", "10.0.0.1")]
+        public void DisplayIpRangeIsEmptyForMixedIpFamilies(string ip1, string ip2)
         {
-            // current behaviour: the object type is determined before the ip families are checked
-            Assert.Throws<FormatException>(() => DisplayBase.DisplayIpRange("10.0.0.1", "::1"));
+            Assert.That(DisplayBase.DisplayIpRange(ip1, ip2), Is.EqualTo(""));
+            Assert.That(DisplayBase.DisplayIpRange(ip1, ip2), Is.EqualTo(DisplayBase.DisplayIp(ip1, ip2)));
+        }
+
+        [TestCase("::1", "", "::1")]
+        [TestCase("2001:db8::1/128", "2001:db8::5/128", "2001:db8::1-2001:db8::5")]
+        public void DisplayIpRangeFormatsIpv6(string ip1, string ip2, string expected)
+        {
+            Assert.That(DisplayBase.DisplayIpRange(ip1, ip2), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void DisplayIpRangeDoesNotThrowForAnInvalidEndIp()
+        {
+            Assert.That(() => DisplayBase.DisplayIpRange("10.0.0.1", "10.0.0.x", true), Throws.Nothing);
+        }
+
+        [TestCase(true, " (10.0.0.1-10.0.0.x)")]
+        [TestCase(false, "10.0.0.1-10.0.0.x")]
+        public void DisplayIpRangeShowsAnInvalidEndIpUnformattedWithBothBrackets(bool inBrackets, string expected)
+        {
+            Assert.That(DisplayBase.DisplayIpRange("10.0.0.1", "10.0.0.x", inBrackets), Is.EqualTo(expected));
+        }
+
+        // an end ip of no known family is shown unformatted for both families, not rejected as a mixed pair
+        [TestCase("10.0.0.1", "garbage", "10.0.0.1-garbage")]
+        [TestCase("2001:db8::1", "garbage", "2001:db8::1-garbage")]
+        public void DisplayIpRangeShowsAnUnparsableEndIpUnformattedForBothFamilies(string ip1, string ip2, string expected)
+        {
+            Assert.That(DisplayBase.DisplayIpRange(ip1, ip2), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void DisplayIpRangeTreatsAnIpv4MappedIpv6EndAsIpv6()
+        {
+            Assert.That(DisplayBase.DisplayIpRange("::ffff:10.0.0.1", "::ffff:10.0.0.5"), Is.EqualTo("::ffff:10.0.0.1-::ffff:10.0.0.5"));
         }
     }
 }

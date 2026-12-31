@@ -27,6 +27,7 @@ namespace FWO.Test
             ["nwgroup_member"] = ["nwgroup", "nwobject"],
             ["svcgroup_member"] = ["svcgroup", "svcobject"]
         };
+        private static readonly List<string> kFlowNamedTables = ["nwobject", "nwgroup", "svcobject", "svcgroup", "timeobject"];
         private static readonly List<string> kAuditorReadableFlowTables = ["nwobject", "nwgroup", "nwgroup_member", "svcobject", "svcgroup", "svcgroup_member", "timeobject"];
         private static readonly List<string> kWritePermissionKinds = ["insert_permissions", "update_permissions", "delete_permissions"];
         private static readonly List<string> kUnrestrictedReadRoles = ["middleware-server", "auditor"];
@@ -115,6 +116,25 @@ namespace FWO.Test
                 Assert.That(Serialize(FindPermission(table, "select_permissions", "middleware-server")?["filter"]), Is.EqualTo("{}"),
                     $"flow.{tableName}");
             }
+        }
+
+        /// <summary>
+        /// The flow sync names new flow objects in a final step (FlowNaming), so the middleware has to be allowed to write
+        /// the name. Without it the naming step fails on every run.
+        /// </summary>
+        [Test]
+        public void FlowObjectTables_LetTheMiddlewareWriteTheName()
+        {
+            Assert.Multiple(() =>
+            {
+                foreach (string tableName in kFlowNamedTables)
+                {
+                    JsonNode table = FindTable("flow", tableName);
+                    List<string> columns = [.. (FindPermission(table, "update_permissions", "middleware-server")?["columns"]?.AsArray() ?? [])
+                        .Select(column => column?.GetValue<string>() ?? "")];
+                    Assert.That(columns, Does.Contain("name"), $"flow.{tableName}");
+                }
+            });
         }
 
         /// <summary>

@@ -1,3 +1,5 @@
+using FWO.Api.Client;
+using FWO.Api.Client.Queries;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using System.Text.Json;
@@ -6,6 +8,41 @@ namespace FWO.Test
 {
     internal static class StateMatrixConfigurationTestHelper
     {
+        /// <summary>
+        /// Answers the query of the active configuration of all task types with what the simulated connection answers to the
+        /// query of each task type, so that a connection simulating the per task type query also simulates the other one, and
+        /// every task type gets the phases it got with one query per task type.
+        /// </summary>
+        /// <param name="apiConnection">The simulated connection.</param>
+        public static async Task<QueryResponseType> AnswerForAllTaskTypes<QueryResponseType>(ApiConnection apiConnection)
+        {
+            WorkflowConfiguration? merged = null;
+            foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
+            {
+                List<WorkflowConfiguration> configurations = await apiConnection.SendQueryAsync<List<WorkflowConfiguration>>(
+                    RequestQueries.getActiveStateMatrixConfiguration, new { taskType = taskType.ToString() });
+                if (configurations.Count != 1)
+                {
+                    return (QueryResponseType)(object)configurations;
+                }
+                merged ??= new()
+                {
+                    Id = configurations[0].Id,
+                    Name = configurations[0].Name,
+                    Description = configurations[0].Description,
+                    IsActive = configurations[0].IsActive
+                };
+                merged.Phases.AddRange(configurations[0].Phases.Select(phase => new WorkflowConfigurationPhase
+                {
+                    TaskType = taskType.ToString(),
+                    Phase = phase.Phase,
+                    PhaseMatrixId = phase.PhaseMatrixId,
+                    PhaseMatrix = phase.PhaseMatrix
+                }));
+            }
+            return (QueryResponseType)(object)new List<WorkflowConfiguration> { merged! };
+        }
+
         public static List<WorkflowConfiguration> FromLegacyJson(string json, WfTaskType taskType = WfTaskType.master)
         {
             GlobalStateMatrix source = JsonSerializer.Deserialize<GlobalStateMatrix>(json)

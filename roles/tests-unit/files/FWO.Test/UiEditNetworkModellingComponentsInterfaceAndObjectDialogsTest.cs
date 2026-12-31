@@ -1,4 +1,3 @@
-using AngleSharp.Dom;
 using Bunit;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
@@ -141,7 +140,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("decomm_interface") && message.Error));
+                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("decomm_interface") && message.Error));
                 Assert.That(displayChanged, Is.True, "the popup stays open");
                 Assert.That(ButtonsWithText(component, userConfig.GetText("decommission")).Single().HasAttribute("disabled"), Is.False);
             });
@@ -287,7 +286,7 @@ namespace FWO.Test
 
             RenderObjectSearch(context, messages, [], []);
 
-            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("fetch_data") && message.Error));
+            Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("fetch_data") && message.Error));
         }
 
         [Test]
@@ -309,7 +308,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
-                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message.Title == userConfig.GetText("fetch_data") && message.Error));
+                Assert.That(messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == userConfig.GetText("fetch_data") && message.Error));
                 Assert.That(objectList, Is.Empty);
             });
         }

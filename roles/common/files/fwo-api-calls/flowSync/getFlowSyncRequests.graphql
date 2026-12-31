@@ -1,0 +1,8 @@
+query getFlowSyncRequests {
+  flow_sync_request(order_by: { mgm_id: asc }) {
+    mgm_id
+    first_requested_at
+    last_requested_at
+    run_now
+  }
+}

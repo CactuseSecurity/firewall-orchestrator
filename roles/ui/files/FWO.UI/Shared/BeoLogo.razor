@@ -1,0 +1,33 @@
+@*
+    Logo of BeO, the AI assistant: a hill myna (German "Beo") facing right, in the colours of the bird (--fwo-beo-* in
+    fwo-theme.css). It is decorative, the text next to it or the chat around it names BeO, so screen readers skip it.
+*@
+<svg class="beo-logo @CssClass" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <path class="beo-outline" d="@kSilhouette" />
+    <path class="beo-plumage" d="@kSilhouette" />
+    <path class="beo-gloss" d="M10.8 14.6 C14.6 12.8 19.6 14.2 22 18.4 C18.2 20.9 13 21 8.6 19.6 C9 17.6 9.7 15.8 10.8 14.6 Z" />
+    <path class="beo-wattle" d="M21 12.2 C19 13.6 16.4 13.2 15.2 11.2 C14.6 10.2 14.7 8.8 15.4 7.8 C15.8 9.6 17.2 10.8 19 11 C19.8 11.1 20.5 11.5 21 12.2 Z" />
+    <ellipse class="beo-wattle" cx="22.3" cy="13.3" rx="1.3" ry="0.9" />
+    <path class="beo-bill" d="M24.6 7.9 C27.4 7.9 29.9 9.2 31.2 11.3 C29.4 12.3 27.1 12.8 24.8 12.7 Z" />
+    <path class="beo-bill-tip" d="M29.4 9.8 C30.2 10.3 30.8 10.8 31.2 11.3 C30.7 11.6 30.1 11.8 29.5 12 Z" />
+    <circle class="beo-eye" cx="22.4" cy="9.2" r="1.55" />
+    <circle class="beo-pupil" cx="22.8" cy="9.2" r="0.85" />
+</svg>
+
+@code
+{
+    /// <summary>
+    /// Head, body and tail of the bird. It is drawn twice: first as a ring (beo-outline), then filled with the plumage,
+    /// which covers the inner half of the ring. Both parts run in the same direction, so the overlap of head and body
+    /// stays filled.
+    /// </summary>
+    private const string kSilhouette = "M15.2 8.6 C10.5 10.5 7.8 15 6.6 19.6 L2.6 27.2 C2.3 27.9 2.9 28.6 3.6 28.3 L9.4 25.4 "
+        + "C12 26.8 16.2 27 19.6 25.4 C23.6 23.5 25.6 19.4 25.2 14.6 Z M26.2 10.5 A6.2 6.2 0 1 0 13.8 10.5 A6.2 6.2 0 1 0 26.2 10.5 Z";
+
+    /// <summary>
+    /// Further classes of the logo: its size (beo-logo-avatar; default 1.25em, the size of an icon next to text),
+    /// beo-logo-on-nav on the navigation colour, or Bootstrap spacing.
+    /// </summary>
+    [Parameter]
+    public string CssClass { get; set; } = "";
+}

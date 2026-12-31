@@ -1,0 +1,5 @@
+mutation deleteExternalMcpServer($id: uuid!, $expectedRevision: uuid!) {
+  delete_ai_external_mcp_server(where: { id: { _eq: $id }, revision: { _eq: $expectedRevision } }) {
+    affected_rows
+  }
+}

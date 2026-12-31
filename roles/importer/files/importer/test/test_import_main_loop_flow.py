@@ -146,15 +146,6 @@ class TestImportSingleManagement:
 
         assert _run_single_management(MagicMock()) is True
 
-    def test_skipped_management_is_not_checked(
-        self, single_mgm_mocks: dict[str, MagicMock], mocker: MockerFixture
-    ) -> None:
-        mocker.patch("import_main_loop.is_excluded_from_main_loop", return_value=True)
-
-        assert _run_single_management(MagicMock()) is False
-        single_mgm_mocks["import_management"].assert_not_called()
-        single_mgm_mocks["left_open"].assert_not_called()
-
     def test_api_unavailable_while_reading_details_is_reraised(self, single_mgm_mocks: dict[str, MagicMock]) -> None:
         single_mgm_mocks["initialize_import"].side_effect = FwoApiServiceUnavailableError("gone")
 

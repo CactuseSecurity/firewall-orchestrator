@@ -9,8 +9,8 @@ mutation updateTicketStateIfUnchanged(
   $id: bigint!
   $expectedState: Int!
   $state: Int!
-  $closed: timestamp
-  $deadline: timestamp
+  $closed: timestamptz
+  $deadline: date
   $priority: Int
   ) {
   update_request_ticket(

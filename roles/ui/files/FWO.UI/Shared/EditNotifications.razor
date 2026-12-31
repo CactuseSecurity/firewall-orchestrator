@@ -16,7 +16,7 @@
 <button type="button" class="col-sm-1 btn btn-sm btn-success" @onclick="AddNotification" @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
 
 <div class="m-2 vheight75">
-    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="FwoNotification" Items="DisplayedNotifications" PageSize="0" ColumnReorder="true">
+    <Table class="table table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="FwoNotification" Items="GetDisplayedNotifications()" PageSize="0" ColumnReorder="true">
         <Column TableItem="FwoNotification" Title="@(userConfig.GetText("action"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
             <Template>
                 <div class="btn-group">
@@ -38,7 +38,7 @@
         </Column>
         <Column TableItem="FwoNotification" Title="@(userConfig.GetText("last_sent"))" Field="@(x => x.LastSent)" Sortable="true" Filterable="false" >
             <Template>
-                @(context.LastSent)
+                @(userConfig.FormatTime(context.LastSent))
                 @if(context.LastSent != null)
                 {
                     <div class="btn-group m-1">
@@ -303,7 +303,10 @@
     public NotificationDeadline? DeadlineFilter { get; set; }
 
     private List<FwoNotification> Notifications = [];
-    private List<FwoNotification> DisplayedNotifications =>
+    /// <summary>
+    /// Returns the notifications matching the deadline and id filters.
+    /// </summary>
+    private List<FwoNotification> GetDisplayedNotifications() =>
         [.. Notifications
             .Where(notification => DeadlineFilter == null || notification.Deadline == DeadlineFilter)
             .Where(notification => NotificationIds == null || NotificationIds.Contains(notification.Id))];
@@ -530,9 +533,13 @@
         return CreateOtherAddressSelection(legacyAddresses);
     }
 
+    /// <summary>
+    /// Converts a legacy owner recipient option of a modelling notification into a configured responsible selection.
+    /// Workflow action notifications keep their owner options: their editor offers them directly.
+    /// </summary>
     private (EmailRecipientOption recipientOption, string recipientValue) MigrateLegacyRecipientSelection(EmailRecipientOption recipientOption, string recipientValue)
     {
-        if (!HasConfiguredResponsibleTypes() || recipientOption == EmailRecipientOption.ConfiguredResponsibles)
+        if (Client.IsWorkflowRecipientClient() || !HasConfiguredResponsibleTypes() || recipientOption == EmailRecipientOption.ConfiguredResponsibles)
         {
             return (recipientOption, recipientValue);
         }
@@ -544,19 +551,23 @@
         return (recipientOption, recipientValue);
     }
 
+    private static readonly IReadOnlyList<int> kMainResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeMain];
+    private static readonly IReadOnlyList<int> kSupportingResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeSupporting];
+    private static readonly IReadOnlyList<int> kSupportingThenMainResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeSupporting, GlobalConst.kOwnerResponsibleTypeMain];
+
     private bool TryCreateSelectionFromLegacyRecipient(EmailRecipientOption recipientOption, out EmailRecipientSelection selection)
     {
         selection = new EmailRecipientSelection();
         switch (recipientOption)
         {
             case EmailRecipientOption.OwnerMainResponsible:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeMain], false, out selection);
+                return TryCreateSelectionForActiveTypes(kMainResponsibleTypeIds, false, out selection);
             case EmailRecipientOption.OwnerGroupOnly:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeSupporting], false, out selection);
+                return TryCreateSelectionForActiveTypes(kSupportingResponsibleTypeIds, false, out selection);
             case EmailRecipientOption.AllOwnerResponsibles:
                 return TryCreateSelectionForActiveTypes(ActiveOwnerResponsibleTypeIds(), false, out selection);
             case EmailRecipientOption.FallbackToMainResponsibleIfOwnerGroupEmpty:
-                return TryCreateSelectionForActiveTypes([GlobalConst.kOwnerResponsibleTypeSupporting, GlobalConst.kOwnerResponsibleTypeMain], true, out selection);
+                return TryCreateSelectionForActiveTypes(kSupportingThenMainResponsibleTypeIds, true, out selection);
             default:
                 return false;
         }
@@ -677,12 +688,14 @@
                 if(AddNotifMode)
                 {
                     actNotification = await NotificationMutationHelper.AddAsync(apiConnection, Client, actNotification);
+                    WriteNotificationAudit("Added");
                     Notifications.Add(actNotification);
                     await AddNotificationId(actNotification.Id);
                 }
                 else
                 {
                     actNotification = await NotificationMutationHelper.UpdateAsync(apiConnection, Client, actNotification);
+                    WriteNotificationAudit("Updated");
                     Notifications[Notifications.FindIndex(x => x.Id == actNotification.Id)] = actNotification;
                 }
                 Close();
@@ -692,6 +705,16 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText(EditNotifString), "", true);
         }
+    }
+
+    /// <summary>
+    /// Writes a stored change of the current notification to the audit log.
+    /// </summary>
+    /// <param name="change">What happened to the notification, e.g. "Added".</param>
+    private void WriteNotificationAudit(string change)
+    {
+        Log.WriteAudit("Notification Settings", $"{change} notification: {actNotification.Name} (id={actNotification.Id}, client={Client}, " +
+            $"channel={actNotification.Channel}, active={actNotification.Active})", userConfig.User.Name, userConfig.User.Dn);
     }
 
     private void SyncAddresses()
@@ -848,6 +871,7 @@
         {
             await RemoveNotificationId(notificationId);
             await NotificationMutationHelper.DeleteAsync(apiConnection, notificationId);
+            WriteNotificationAudit("Deleted");
             Notifications.Remove(actNotification);
             DeleteNotifMode = false;
             StateHasChanged();
@@ -886,6 +910,7 @@
             if(updatedNotifications > 0)
             {
                 actNotification.LastSent = null;
+                WriteNotificationAudit("Reset last sent time of");
             }
             ResetNotifMode = false;
             StateHasChanged();

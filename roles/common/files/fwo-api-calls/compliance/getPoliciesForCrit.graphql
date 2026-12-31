@@ -1,0 +1,15 @@
+query getPoliciesForCrit($critId: Int!) {
+  compliance_policy(
+    where: {
+      disabled: { _eq: false }
+      policy_criterions: {
+        criterion_id: { _eq: $critId }
+        removed: { _is_null: true }
+      }
+    }
+    order_by: { name: asc }
+  ) {
+    id
+    name
+  }
+}

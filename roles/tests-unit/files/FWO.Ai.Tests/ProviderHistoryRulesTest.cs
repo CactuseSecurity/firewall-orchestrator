@@ -67,12 +67,12 @@ internal class ProviderHistoryRulesTest
     /// Verifies that the strict client rejects a broken request with an exception and records the broken rule.
     /// </summary>
     [Test]
-    public void GetResponseAsync_StrictWithBrokenRequest_RejectsRequest()
+    public async Task GetResponseAsync_StrictWithBrokenRequest_RejectsRequest()
     {
         ScriptedChatClient chatClient = new ScriptedChatClient { Strict = true }.RespondWithText(kAnswer);
         List<ChatMessage> request = [User(kQuestion), Call(kCallId)];
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await chatClient.GetResponseAsync(request));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await chatClient.GetResponseAsync(request));
 
         Assert.That(chatClient.Rejections, Has.Count.EqualTo(1));
     }

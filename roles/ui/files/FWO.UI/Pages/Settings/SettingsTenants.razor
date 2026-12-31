@@ -145,7 +145,7 @@
     <Footer>
         <div class="btn-group">
             @* Device-visibility save writes tenant_to_management/tenant_to_device; Hasura grants those writes to admin only. *@
-            <ExecutionModeAuthorizeView Roles="admin">
+            <ExecutionModeAuthorizeView Roles="@Roles.Admin">
                 <Authorized>
                     <button type="button" class="btn btn-sm btn-success" @onclick="async () => await LeaveEditDevicesSelectedForTenantMode(cancel:false)" @onclick:preventDefault>@(userConfig.GetText("save"))</button>
                 </Authorized>
@@ -171,6 +171,8 @@
 
 @code
 {
+        private const string kAuditTitle = "Tenants Settings";
+
         [CascadingParameter]
         Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -321,32 +323,45 @@
     {
         Tenant tenantDevices = (await apiConnection.SendQueryAsync<List<Tenant>>(AuthQueries.getTenants, new { tenant_id = actTenant.Id })).First();
 
-        // set dev visibility for all non-shared managements
+        RestoreManagementVisibility(tenantDevices, allDevs);
+        RestoreGatewayVisibility(tenantDevices, allDevs);
+    }
+
+    /// <summary>
+    /// Sets the management visibility for all non-shared managements from the tenant_to_management table.
+    /// </summary>
+    private static void RestoreManagementVisibility(Tenant tenantDevices, List<ManagementSelect> allDevs)
+    {
         foreach (TenantManagement tenMgm in tenantDevices.TenantManagements)
         {
-            foreach (ManagementSelect mgm in allDevs)
+            foreach (ManagementSelect mgm in allDevs.Where(mgm => mgm.Id == tenMgm.VisibleManagement.Id))
             {
-                if (mgm.Id == tenMgm.VisibleManagement.Id)
-                {
-                    mgm.Visible = true;
-                    mgm.Shared = tenMgm.Shared;
-                }
+                mgm.Visible = true;
+                mgm.Shared = tenMgm.Shared;
             }
         }
-        // set explicit gateway visibilities from tenant_to_device table
+    }
+
+    /// <summary>
+    /// Sets the explicit gateway visibilities from the tenant_to_device table.
+    /// </summary>
+    private static void RestoreGatewayVisibility(Tenant tenantDevices, List<ManagementSelect> allDevs)
+    {
         foreach (TenantGateway tenGw in tenantDevices.TenantGateways)
         {
-            foreach (ManagementSelect mgm in allDevs)
-            {
-                foreach (DeviceSelect dev in mgm.Devices)
-                {
-                    if (dev.Id == tenGw.VisibleGateway.Id)
-                    {
-                        dev.Visible = true;
-                        dev.Shared = tenGw.Shared;
-                    }
-                }
-            }
+            SetGatewayVisible(allDevs, tenGw);
+        }
+    }
+
+    /// <summary>
+    /// Marks the gateway of the tenant gateway entry as visible for the tenant in the gateway selection, with its shared flag.
+    /// </summary>
+    private static void SetGatewayVisible(List<ManagementSelect> allDevs, TenantGateway tenGw)
+    {
+        foreach (DeviceSelect dev in allDevs.SelectMany(mgm => mgm.Devices).Where(dev => dev.Id == tenGw.VisibleGateway.Id))
+        {
+            dev.Visible = true;
+            dev.Shared = tenGw.Shared;
         }
     }
 
@@ -363,6 +378,7 @@
                 comment = ipAdd.Comment
             };
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenantNetwork, Variables);
+            Log.WriteAudit(kAuditTitle, $"Added network {Variables.ip} - {Variables.ipEnd} ({Variables.name}) to tenant: {actTenant.Name} (ID: {actTenant.Id})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
@@ -376,6 +392,7 @@
                 tenNetId = ipDel.ElemId
             };
             await apiConnection.SendQueryAsync<ReturnId>(AuthQueries.deleteTenantNetwork, Variables);
+            Log.WriteAudit(kAuditTitle, $"Deleted network id={ipDel.ElemId} from tenant: {actTenant.Name} (ID: {actTenant.Id})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
@@ -587,7 +604,9 @@
         {
             // delete all tenant to device and management mappings for the current tenant
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.deleteAllGatewaysOfTenant, new { tenantId = actTenant.Id });
+            Log.WriteAudit(kAuditTitle, $"Removed all gateways from tenant: {actTenant.Name} (ID: {actTenant.Id})", userConfig.User.Name, userConfig.User.Dn);
             await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.deleteAllManagementsOfTenant, new { tenantId = actTenant.Id });
+            Log.WriteAudit(kAuditTitle, $"Removed all managements from tenant: {actTenant.Name} (ID: {actTenant.Id})", userConfig.User.Name, userConfig.User.Dn);
         }
         catch (System.Exception exception)
         {
@@ -600,19 +619,29 @@
         try
         {
             // saving tenant to device and management mappings
-            foreach (ManagementSelect mgm in devicesSelectedForTenant.Managements)
+            List<string> assignedDevices = [];
+            try
             {
-                if (mgm.Visible)
+                foreach (ManagementSelect mgm in devicesSelectedForTenant.Managements)
                 {
-                    await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenantToManagement, new { tenantId = actTenant.Id, mgmId = mgm.Id, shared = mgm.Shared });
-                    foreach (DeviceSelect gw in mgm.Devices)
+                    if (mgm.Visible)
                     {
-                        if (gw.Visible)
+                        await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenantToManagement, new { tenantId = actTenant.Id, mgmId = mgm.Id, shared = mgm.Shared });
+                        assignedDevices.Add($"management id={mgm.Id} (shared={mgm.Shared})");
+                        foreach (DeviceSelect gw in mgm.Devices)
                         {
-                            await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenantToGateway, new { tenantId = actTenant.Id, gwId = gw.Id, shared = gw.Shared });
+                            if (gw.Visible)
+                            {
+                                await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenantToGateway, new { tenantId = actTenant.Id, gwId = gw.Id, shared = gw.Shared });
+                                assignedDevices.Add($"gateway id={gw.Id} (shared={gw.Shared})");
+                            }
                         }
                     }
                 }
+            }
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Assigned to tenant {actTenant.Name} (ID: {actTenant.Id}): {(assignedDevices.Count > 0 ? string.Join(", ", assignedDevices) : "nothing")}", userConfig.User.Name, userConfig.User.Dn);
             }
         }
         catch (System.Exception exception)

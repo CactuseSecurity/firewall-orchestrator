@@ -11,7 +11,6 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Collections.Generic;
 using System.Reflection;
 
 namespace FWO.Test;
@@ -404,9 +403,9 @@ internal class UiRequestTaskMetadataEditorTest
 
         PropertyInfo nameProperty = typeof(RequestTaskMetadataEditor).GetProperty("SelectedFlowTimeObjectName",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        PropertyInfo ticketObjectsProperty = typeof(RequestTaskMetadataEditor).GetProperty("TicketTimeObjects",
+        MethodInfo ticketObjectsMethod = typeof(RequestTaskMetadataEditor).GetMethod("GetTicketTimeObjects",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        IReadOnlyList<FlowTimeObject> ticketObjects = (IReadOnlyList<FlowTimeObject>)ticketObjectsProperty.GetValue(component)!;
+        IReadOnlyList<FlowTimeObject> ticketObjects = (IReadOnlyList<FlowTimeObject>)ticketObjectsMethod.Invoke(component, null)!;
 
         Assert.Multiple(() =>
         {

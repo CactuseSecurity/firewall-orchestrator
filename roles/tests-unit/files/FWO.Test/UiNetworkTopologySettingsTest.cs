@@ -107,7 +107,7 @@ namespace FWO.Test
         [Test]
         public async Task InternetPageHidesExclusionRangesWhenAutomaticCalculationIsDisabled()
         {
-            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = false };
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = false };
             NetworkTopologySettingsApiConnection apiConnection = new();
             await using BunitContext context = CreateContext(Roles.Admin, globalConfig, apiConnection);
 
@@ -119,6 +119,54 @@ namespace FWO.Test
                 {
                     Assert.That(page.FindAll("#lbl_auto_calc_internet_zone"), Has.Count.EqualTo(1));
                     Assert.That(page.FindAll("input[id^='cbx_internalZoneRange_']"), Is.Empty);
+                });
+            });
+        }
+
+        [Test]
+        public async Task InternetPageShowsExclusionRangesWhenOnlyUndefinedInternalZoneIsEnabled()
+        {
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = true };
+            NetworkTopologySettingsApiConnection apiConnection = new();
+            await using BunitContext context = CreateContext(Roles.Admin, globalConfig, apiConnection);
+
+            IRenderedComponent<CascadingAuthenticationState> page = RenderPage<SettingsInternet>(context);
+
+            page.WaitForAssertion(() =>
+            {
+                List<string> renderedRangeIds = page.FindAll("input[id^='cbx_internalZoneRange_']")
+                    .Select(element => element.Id)
+                    .Where(id => id != null)
+                    .Cast<string>()
+                    .ToList();
+                Assert.Multiple(() =>
+                {
+                    Assert.That(renderedRangeIds, Is.EquivalentTo(kInternetExclusionRangeIds));
+                    Assert.That(page.Find("#lbl_auto_calc_internet_zone").HasAttribute("disabled"), Is.False);
+                    Assert.That(page.Find("#lbl_auto_calc_internet_zone").HasAttribute("checked"), Is.False);
+                    Assert.That(page.Find("#lbl_auto_calc_undefined_internal_zone").HasAttribute("checked"), Is.True);
+                });
+            });
+        }
+
+        [Test]
+        public async Task InternetPageShowsUndefinedInternalZoneSwitchWhenInternetZoneIsDisabled()
+        {
+            SimulatedGlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = false };
+            NetworkTopologySettingsApiConnection apiConnection = new();
+            await using BunitContext context = CreateContext(Roles.Admin, globalConfig, apiConnection);
+
+            IRenderedComponent<CascadingAuthenticationState> page = RenderPage<SettingsInternet>(context);
+
+            page.WaitForAssertion(() => Assert.That(page.FindAll("#lbl_auto_calc_undefined_internal_zone"), Has.Count.EqualTo(1)));
+            page.Find("#lbl_auto_calc_undefined_internal_zone").Change(true);
+
+            page.WaitForAssertion(() =>
+            {
+                Assert.Multiple(() =>
+                {
+                    Assert.That(page.FindAll("input[id^='cbx_internalZoneRange_']"), Has.Count.EqualTo(kInternetExclusionRangeIds.Length));
+                    Assert.That(page.Find("#lbl_auto_calc_internet_zone").HasAttribute("checked"), Is.False);
                 });
             });
         }

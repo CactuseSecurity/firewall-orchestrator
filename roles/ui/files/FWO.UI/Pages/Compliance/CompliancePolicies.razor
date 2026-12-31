@@ -24,7 +24,9 @@
             </Template>
         </Column>
         <Column TableItem="CompliancePolicy" Title="@(userConfig.GetText("name"))" Field="@(x => x.Name)" Sortable="true" Filterable="true" />
-        <Column TableItem="CompliancePolicy" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.CreatedDate)" Sortable="true" />
+        <Column TableItem="CompliancePolicy" Title="@(userConfig.GetText("creation_date"))" Field="@(x => x.CreatedDate)" Sortable="true">
+            <Template>@userConfig.FormatTime(context.CreatedDate)</Template>
+        </Column>
         <Column TableItem="CompliancePolicy" Title="@(userConfig.GetText("criteria"))" Field="@(x => x.Criteria)" Sortable="true" Filterable="true" >
             <Template>
                 @(ListCriteria(context))
@@ -97,6 +99,8 @@
         try
         {
             await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.disablePolicy, new{ id = SelectedPolicy.Id });
+            Log.WriteAudit("Compliance Policy Settings", $"Disabled policy {SelectedPolicy.Name} (id={SelectedPolicy.Id})",
+                userConfig.User.Name, userConfig.User.Dn);
             policies.Remove(SelectedPolicy);
             SelectedPolicy = new();
             DeleteMode = false;

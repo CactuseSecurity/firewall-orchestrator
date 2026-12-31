@@ -128,37 +128,49 @@
         {
             if(userConfig.ReqOwnerBased && Owner != null)
             {
-                RestResponse<List<GroupGetReturnParameters>> middlewareServerResponse = await middlewareClient.GetInternalGroups();
-                if (middlewareServerResponse.StatusCode == HttpStatusCode.OK && middlewareServerResponse.Data != null)
-                {
-                    foreach (var ldapUserGroup in middlewareServerResponse.Data)
-                    {
-                        if(new DistName(ldapUserGroup.GroupDn).Group == GlobalConst.kModellerGroup + Owner.Name)
-                        {
-                            userAndGroupList = ldapUserGroup.Members.ConvertAll(x => new UiUser(){ Dn = x, Name = new DistName(x).UserName });
-                            break;
-                        }
-                    }
-                }
+                await InitOwnerGroupMembers(Owner);
             }
             else
             {
-                foreach(var role in RoleList)
-                {
-                    List<UiUser> tmpList = await RoleAccess.GetRoleMembers(middlewareClient, role);
-                    foreach(var elem in tmpList)
-                    {
-                        if(!userAndGroupList.Any(x => DistName.DnEquals(x.Dn, elem.Dn)))
-                        {
-                            userAndGroupList.Add(elem);
-                        }
-                    }
-                }
+                await AddRoleMembers();
             }
         }
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("fetch_requests"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Offers the members of the modeller group of the owner.
+    /// </summary>
+    private async Task InitOwnerGroupMembers(FwoOwner owner)
+    {
+        RestResponse<List<GroupGetReturnParameters>> middlewareServerResponse = await middlewareClient.GetInternalGroups();
+        if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null)
+        {
+            return;
+        }
+        GroupGetReturnParameters? ownerGroup = middlewareServerResponse.Data
+            .Find(ldapUserGroup => new DistName(ldapUserGroup.GroupDn).Group == GlobalConst.kModellerGroup + owner.Name);
+        if (ownerGroup != null)
+        {
+            userAndGroupList = ownerGroup.Members.ConvertAll(x => new UiUser(){ Dn = x, Name = new DistName(x).UserName });
+        }
+    }
+
+    /// <summary>
+    /// Offers the members of all roles in the role list, each user once.
+    /// </summary>
+    private async Task AddRoleMembers()
+    {
+        foreach(var role in RoleList)
+        {
+            List<UiUser> tmpList = await RoleAccess.GetRoleMembers(middlewareClient, role);
+            foreach(var elem in tmpList.Where(elem => !userAndGroupList.Any(x => DistName.DnEquals(x.Dn, elem.Dn))))
+            {
+                userAndGroupList.Add(elem);
+            }
         }
     }
 

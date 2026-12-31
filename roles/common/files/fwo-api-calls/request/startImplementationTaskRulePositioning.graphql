@@ -1,0 +1,20 @@
+# $gateway and $management are the target the attempt calculates for: { _eq: <id> }, or { _is_null: true } without one.
+# affected_rows is 0 when the gateway or management of the task was changed in the meantime.
+mutation startImplementationTaskRulePositioning(
+  $id: bigint!
+  $gateway: Int_comparison_exp!
+  $management: Int_comparison_exp!
+  $time: timestamptz!
+) {
+  update_request_impltask(
+    where: { id: { _eq: $id }, device_id: $gateway, mgm_id: $management }
+    _set: {
+      rule_positioning_status: "pending"
+      rule_positioning_failure: null
+      rule_positioning_time: $time
+    }
+    _inc: { rule_positioning_attempts: 1 }
+  ) {
+    affected_rows
+  }
+}

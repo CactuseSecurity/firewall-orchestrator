@@ -1,0 +1,73 @@
+{
+  "is_panorama": true,
+  "shared": {
+    "location": "shared",
+    "name": "shared",
+    "addresses": [
+      {"@name": "dns-server", "ip-netmask": "10.0.0.53"}
+    ],
+    "address_groups": [],
+    "services": [],
+    "service_groups": [],
+    "zones": [],
+    "rulebases": {
+      "pre": [
+        {
+          "@name": "shared-allow-dns",
+          "@uuid": "aaaaaaaa-0000-0000-0000-000000000001",
+          "from": {"member": ["any"]},
+          "to": {"member": ["any"]},
+          "source": {"member": ["any"]},
+          "destination": {"member": ["dns-server"]},
+          "application": {"member": ["dns"]},
+          "service": {"member": ["application-default"]},
+          "action": "allow"
+        }
+      ],
+      "post": [
+        {
+          "@name": "shared-deny-all",
+          "@uuid": "aaaaaaaa-0000-0000-0000-000000000002",
+          "from": {"member": ["any"]},
+          "to": {"member": ["any"]},
+          "source": {"member": ["any"]},
+          "destination": {"member": ["any"]},
+          "application": {"member": ["any"]},
+          "service": {"member": ["any"]},
+          "action": "drop"
+        }
+      ]
+    }
+  },
+  "scopes": [
+    {
+      "location": "device-group",
+      "name": "DG-Branch",
+      "addresses": [
+        {"@name": "branch-net", "ip-netmask": "10.10.0.0/16"}
+      ],
+      "address_groups": [],
+      "services": [
+        {"@name": "tcp-8443", "protocol": {"tcp": {"port": "8443"}}}
+      ],
+      "service_groups": [],
+      "zones": [],
+      "rulebases": {
+        "pre": [
+          {
+            "@name": "branch-to-dns",
+            "@uuid": "bbbbbbbb-0000-0000-0000-000000000001",
+            "from": {"member": ["inside"]},
+            "to": {"member": ["outside"]},
+            "source": {"member": ["branch-net"]},
+            "destination": {"member": ["dns-server"]},
+            "application": {"member": ["any"]},
+            "service": {"member": ["tcp-8443"]},
+            "action": "allow"
+          }
+        ],
+        "post": []
+      }
+    }
+  ]
+}

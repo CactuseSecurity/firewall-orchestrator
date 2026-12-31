@@ -265,13 +265,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Run_Cancelled_Throws()
+        public async Task Run_Cancelled_Throws()
         {
             RunnerApiConnection apiConnection = new() { States = CreateStates(), Tickets = CreateTickets(1) };
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await new WhileSetActionRunner(apiConnection, new RecordingExecutor()).Run(cancellation.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await new WhileSetActionRunner(apiConnection, new RecordingExecutor()).Run(cancellation.Token));
         }
 
         [TestCase(0, WorkflowPhases.request)]
@@ -293,13 +293,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Executor_AfterDispose_RefusesToExecute()
+        public async Task Executor_AfterDispose_RefusesToExecute()
         {
             WorkflowWhileSetActionExecutor executor = new(new RunnerApiConnection(), new SimulatedGlobalConfig(), new WorkflowTicketLocks());
             executor.Dispose();
             executor.Dispose();
 
-            Assert.ThrowsAsync<ObjectDisposedException>(async () => await executor.Execute(1, kCheckedState, CreateAction(kFirstActionId)));
+            await Assert.ThrowsAsync<ObjectDisposedException>(async () => await executor.Execute(1, kCheckedState, CreateAction(kFirstActionId)));
         }
 
         [Test]
@@ -331,7 +331,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Executor_HoldsTicketLockWhileExecutingAndReleasesItOnFailure()
+        public async Task Executor_HoldsTicketLockWhileExecutingAndReleasesItOnFailure()
         {
             const long ticketId = 43;
             WorkflowTicketLocks ticketLocks = new();
@@ -340,7 +340,7 @@ namespace FWO.Test
             WfStateAction action = CreateAction(kFirstActionId);
             action.Phase = WorkflowPhases.review.ToString();
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await executor.Execute(ticketId, kCheckedState, action));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await executor.Execute(ticketId, kCheckedState, action));
 
             Assert.Multiple(() =>
             {
@@ -361,22 +361,22 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Job_ApiFailure_IsReportedAsJobExecutionException()
+        public async Task Job_ApiFailure_IsReportedAsJobExecutionException()
         {
             WhileSetActionJob job = new(new ThrowingJobApiConnection(), new SimulatedGlobalConfig(), new WorkflowTicketLocks());
 
-            JobExecutionException? exception = Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
+            JobExecutionException? exception = await Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
 
             Assert.That(exception, Is.Not.Null);
         }
 
         [Test]
-        public void Job_ConfigReadFailure_FailsTheRunWithAlertBeforeLoadingStates()
+        public async Task Job_ConfigReadFailure_FailsTheRunWithAlertBeforeLoadingStates()
         {
             RunnerApiConnection apiConnection = new() { ConfigReadFails = true, States = CreateStateWithPhaseAction(), Tickets = CreateTickets(1) };
             WhileSetActionJob job = new(apiConnection, new SimulatedGlobalConfig(), new WorkflowTicketLocks());
 
-            Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
+            await Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
 
             Assert.Multiple(() =>
             {
@@ -387,7 +387,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Job_WorkflowEnvironmentUsesConfigChangedAfterMiddlewareStart()
+        public async Task Job_WorkflowEnvironmentUsesConfigChangedAfterMiddlewareStart()
         {
             SimulatedGlobalConfig startupConfig = new() { DefaultLanguage = GlobalConst.kEnglish };
             RunnerApiConnection apiConnection = new()
@@ -399,7 +399,7 @@ namespace FWO.Test
             WhileSetActionJob job = new(apiConnection, startupConfig, new WorkflowTicketLocks());
 
             // without an internal LDAP the actions fail after the user config of the workflow environment was built
-            Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
+            await Assert.ThrowsAsync<JobExecutionException>(async () => await job.Execute(null!));
 
             Assert.Multiple(() =>
             {

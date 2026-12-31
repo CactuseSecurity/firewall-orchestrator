@@ -165,6 +165,10 @@ class SshHostKeyRejectedError(FwoImporterError):
     """Custom exception to signal that the SSH host key of a firewall is unknown or has changed."""
 
 
+class SshKeyExchangeRejectedError(FwoImporterError):
+    """Custom exception to signal that a firewall offers no SSH key exchange method that the importer has enabled."""
+
+
 class FwoImporterErrorInconsistenciesError(Exception):
     """Custom exception to signal a failed import attempt."""
 

@@ -10,6 +10,7 @@ using FWO.Data.Workflow;
 using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using FWO.Services;
+using FWO.Services.RulePositioning;
 using FWO.Services.Workflow;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public partial class WorkflowController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly GlobalConfig globalConfig;
         private readonly List<Ldap> ldaps;
         private readonly JwtWriter jwtWriter;
@@ -209,6 +213,10 @@ namespace FWO.Middleware.Server.Controllers
             WfHandler wfHandler = CreateWorkflowHandler(actionApiConnection, userConfig, phase, result);
             ApplyCallerIdentity(User, userConfig, wfHandler);
             wfHandler.userConfig.User.WorkflowVisibilityGroupIds = GetClaimIds(User, "x-hasura-workflow-visibility-groups").ToList();
+            // promotions of several tasks only move the tasks the caller can see
+            wfHandler.ActsForCaller = true;
+            ClaimsPrincipal caller = User;
+            wfHandler.CallerGroupResolver = () => ResolveCallerGroups(caller, actionApiConnection);
             if (!await InitWorkflowHandler(wfHandler, result))
             {
                 return result;
@@ -245,6 +253,11 @@ namespace FWO.Middleware.Server.Controllers
                 return result;
             }
 
+            if (parameters.RulePositionRecalculationOnly)
+            {
+                return await RecalculateRulePositionOnly(wfHandler, parameters.ExecutionMode, scope, statefulObject, result);
+            }
+
             if (!ValidateExecutionRequest(wfHandler, parameters, scope, phase, statefulObject, result))
             {
                 return result;
@@ -265,7 +278,35 @@ namespace FWO.Middleware.Server.Controllers
             // single flush entry point and removes the bundle itself. Removing it on an action request
             // would discard captured emails whenever the action fails.
             wfHandler.ActionHandler!.EmailBundleCollector = GetEmailBundleCollector(parameters, lockTicketId);
+            // all rule positions calculated for this request share one time limit, see MiddlewareClient.ExecuteWorkflowActions
+            using IDisposable positioningScope = RulePositioningOperationScope.Begin();
             result.Success = await ExecuteResolvedAction(wfHandler, parameters, scope, statefulObject, owner, actionTicketId, userGrpDn);
+            return result;
+        }
+
+        /// <summary>
+        /// Calculates anew the rule position of an implementation task whose gateway or management was changed, the same
+        /// way as after its creation, from the stored task and its loaded ticket. It executes no action and changes no
+        /// state, so it needs no offered action and no claim of a state change. Only a caller who may change the gateway
+        /// of an implementation task may request it: a planner, as only this workflow role may write the gateway (update
+        /// permission of request.impltask), or an admin.
+        /// </summary>
+        private async Task<WorkflowActionResult> RecalculateRulePositionOnly(WfHandler wfHandler, string executionMode,
+            WfObjectScopes scope, WfStatefulObject statefulObject, WorkflowActionResult result)
+        {
+            if (scope != WfObjectScopes.ImplementationTask || statefulObject is not WfImplTask implementationTask)
+            {
+                SetWarning(result, $"A rule position can only be recalculated for an implementation task, not for scope '{scope}'.");
+                return result;
+            }
+            if (!CallerCanUseRole(User, executionMode, Roles.Admin) && !CallerCanUseRole(User, executionMode, Roles.Planner))
+            {
+                SetWarning(result, $"User is not authorized to recalculate the rule position of implementation task {implementationTask.Id}.");
+                return result;
+            }
+
+            await wfHandler.ActionHandler!.RulePositioning.Recalculate(implementationTask);
+            result.Success = true;
             return result;
         }
 
@@ -398,6 +439,14 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
+            // the page may have offered the button before the provisioning marked the task, see WfHandler.IsReadOnlyAsImplementedAutomatically;
+            // like there only in the implementation phase, e.g. a planner works on a marked task sent back to the planning
+            if (phase == WorkflowPhases.implementation && statefulObject is WfImplTask implTask && wfHandler.IsBeingImplementedAutomatically(implTask))
+            {
+                SetWarning(result, $"Action {parameters.ActionId} is refused: implementation task {implTask.Id} is being written to the firewall by FWO.");
+                return false;
+            }
+
             return true;
         }
 
@@ -475,7 +524,7 @@ namespace FWO.Middleware.Server.Controllers
 
             string refusal = $"State-change actions for {scope} {objectId} were already executed for the move into state " +
                 $"{parameters.NewStateId} (request named {parameters.OldStateId}->{parameters.NewStateId}), so this request executed nothing.";
-            Log.WriteAudit("Workflow Actions", refusal);
+            Log.WriteAudit("Workflow Actions", refusal, Caller.Name, Caller.Dn);
             Log.WriteWarning("Workflow Actions", refusal);
             result.Success = true;
             result.Messages.Add(new()
@@ -551,6 +600,11 @@ namespace FWO.Middleware.Server.Controllers
                     parameters.NotificationPlaceholders);
             }
 
+            if (statefulObject is WfImplTask implTask)
+            {
+                // the UI may not write the mark of a task a person finished, so it is removed here, see WfHandler.PersistImplTaskState
+                await wfHandler.HandBackFinishedImplTask(implTask, actionTicketId ?? implTask.TicketId);
+            }
             MarkStateChanged(statefulObject, parameters.OldStateId, parameters.NewStateId, parameters.StateChangedByCreation);
             await wfHandler.ActionHandler!.DoStateChangeActions(statefulObject, scope, owner, actionTicketId, userGrpDn, parameters.NotificationPlaceholders);
             return true;
@@ -649,13 +703,23 @@ namespace FWO.Middleware.Server.Controllers
                 return false;
             }
 
+            List<string> userGroups = await ResolveCallerGroups(user, actionApiConnection);
+            return userGroups.Count > 0 && statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups));
+        }
+
+        /// <summary>
+        /// Resolves the ldap group memberships of the caller in the directory of the caller's local user
+        /// (GHSA-695m-f6mv-9g72). Every call costs an ldap round trip.
+        /// </summary>
+        /// <returns>The group dns; empty if the caller has no local user matching the token.</returns>
+        private async Task<List<string>> ResolveCallerGroups(ClaimsPrincipal user, ApiConnection actionApiConnection)
+        {
             UiUser? caller = await GetCallerLocalUser(user, actionApiConnection);
             if (caller == null)
             {
-                return false;
+                return [];
             }
-            List<string> userGroups = await new UserGroupResolver(ldaps).GetGroupsForUser(caller.Dn, caller.LdapConnection?.Id ?? 0);
-            return statefulObjects.Any(statefulObject => IsExplicitlyAssignedToUserOrGroups(user, statefulObject, userGroups));
+            return await new UserGroupResolver(ldaps).GetGroupsForUser(caller.Dn, caller.LdapConnection?.Id ?? 0);
         }
 
         /// <summary>

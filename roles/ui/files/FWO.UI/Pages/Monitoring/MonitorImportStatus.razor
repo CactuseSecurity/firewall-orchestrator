@@ -42,8 +42,7 @@
                 <Template>
                     @if (context.LastSuccessfulImport != null && context.LastSuccessfulImport.Length > 0)
                     {
-                                        @(context.LastSuccessfulImport[0].StopTime)
-                                    ;
+                                        @userConfig.FormatTime(context.LastSuccessfulImport[0].StopTime)
                     }
                 </Template>
             </Column>
@@ -51,8 +50,7 @@
                 <Template>
                     @if (context.LastImport != null && context.LastImport.Length > 0)
                     {
-                                        @(context.LastImport[0].StopTime)
-                                    ;
+                                        @userConfig.FormatTime(context.LastImport[0].StopTime)
                     }
                 </Template>
             </Column>
@@ -160,7 +158,7 @@ else
     {
         foreach (ImportStatus imp in importStati)
         {
-            ImportStatusMonitor.SetSortPriority(imp, userConfig.MaxImportDuration, userConfig.MaxImportInterval, DateTime.Now);
+            ImportStatusMonitor.SetSortPriority(imp, userConfig.MaxImportDuration, userConfig.MaxImportInterval, DateTime.UtcNow);
         }
     }
 

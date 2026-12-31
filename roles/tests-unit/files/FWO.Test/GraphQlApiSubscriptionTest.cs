@@ -24,6 +24,27 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task ApiSubscriptionDisposeDuringRunningDisposeDoesNotCallImplementationAgain()
+        {
+            using BlockingSubscription subscription = new();
+            Task firstDispose = Task.Run(subscription.Dispose);
+            Assert.That(subscription.Entered.Wait(TimeSpan.FromSeconds(10)), Is.True);
+
+            // the first call is still inside DisposeResources: a concurrent call must return without entering it
+            Task secondDispose = Task.Run(subscription.Dispose);
+            bool secondReturnedWhileFirstRuns = secondDispose.Wait(TimeSpan.FromSeconds(10));
+            subscription.Release.Set();
+            await Task.WhenAll(firstDispose, secondDispose);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(secondReturnedWhileFirstRuns, Is.True);
+                Assert.That(subscription.DisposeCount, Is.EqualTo(1));
+                Assert.That(subscription.DisposedState, Is.True);
+            });
+        }
+
+        [Test]
         public void GraphQlApiSubscriptionCreatesSubscriptionOnConstruction()
         {
             TestApiConnection apiConnection = new();
@@ -141,7 +162,7 @@ namespace FWO.Test
             TestApiConnection apiConnection = new();
             using StreamBackedGraphQlApiSubscription<int> subscription = CreateStreamBackedSubscription<int>(apiConnection, _ => { });
 
-            Assert.Throws<FormatException>(() => stream.Emit(new GraphQLResponse<object> { Data = new JObject { ["test"] = "not-an-int" } }));
+            Assert.Throws<Newtonsoft.Json.JsonReaderException>(() => stream.Emit(new GraphQLResponse<object> { Data = new JObject { ["test"] = "not-an-int" } }));
         }
 
         private static TestGraphQlApiSubscription<T> CreateSubscription<T>(ApiConnection apiConnection)
@@ -198,12 +219,38 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }
 
             public int RebindCount { get; private set; }
+        }
+
+        /// <summary>
+        /// Subscription whose DisposeResources blocks until released, to run a second Dispose call while the first one runs.
+        /// </summary>
+        private sealed class BlockingSubscription : ApiSubscription
+        {
+            private int disposeCount;
+            public int DisposeCount => Volatile.Read(ref disposeCount);
+            public bool DisposedState => IsDisposed;
+            public ManualResetEventSlim Entered { get; } = new();
+            public ManualResetEventSlim Release { get; } = new();
+
+            internal override void Rebind(GraphQLHttpClient graphQlClient)
+            {
+                // not rebound in these tests
+            }
+
+            protected override void DisposeResources(bool disposing)
+            {
+                Interlocked.Increment(ref disposeCount);
+                Entered.Set();
+                Release.Wait(TimeSpan.FromSeconds(10));
+                Entered.Dispose();
+                Release.Dispose();
+            }
         }
 
         private sealed class TestGraphQlApiSubscription<T> : GraphQlApiSubscription<T>
@@ -227,10 +274,10 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
-                base.Dispose(disposing);
+                base.DisposeResources(disposing);
             }
 
             public int RebindCount { get; private set; }
@@ -258,9 +305,9 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
-                base.Dispose(disposing);
+                base.DisposeResources(disposing);
                 Streams.Clear();
             }
 
@@ -357,7 +404,7 @@ namespace FWO.Test
             public override void SwitchBack()
             { }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             { }
 
             public override void DisposeSubscriptions<T>()

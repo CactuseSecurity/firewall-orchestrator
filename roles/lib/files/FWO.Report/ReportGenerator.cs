@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Logging;
@@ -29,6 +28,8 @@ namespace FWO.Report
         /// <remarks>
         /// When <paramref name="token"/> is canceled, the partially generated report is returned (the UI shows it
         /// after the user stops a generation). Callers that persist or send the report must check the token afterwards.
+        /// Any other cancellation, such as a query timeout, fails the generation and returns null.
+        /// A failed generation is also passed to <paramref name="displayMessageInUi"/>, so that the user can tell it from a report without data.
         /// </remarks>
         public static async Task<ReportBase?> GenerateFromTemplate(ReportTemplate reportTemplate, ApiConnection apiConnection, UserConfig userConfig, Action<Exception?, string, string, bool> displayMessageInUi, CancellationToken? token = null, IRuleTreeBuilder? ruleTreeBuilder = null)
         {
@@ -42,7 +43,27 @@ namespace FWO.Report
             catch (Exception exception)
             {
                 Log.WriteError("Report Generator", $"Generating report leads to exception.", exception);
+                ShowGenerationFailure(exception, userConfig, displayMessageInUi);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Tells the user about a failed report generation. A failure of the message display itself is only logged,
+        /// as the generation reports its failure by returning null.
+        /// </summary>
+        /// <param name="exception">Exception that failed the generation.</param>
+        /// <param name="userConfig">User config for the message title.</param>
+        /// <param name="displayMessageInUi">Callback showing the message to the user (a no-op for callers without UI).</param>
+        private static void ShowGenerationFailure(Exception exception, UserConfig userConfig, Action<Exception?, string, string, bool> displayMessageInUi)
+        {
+            try
+            {
+                displayMessageInUi(exception, userConfig.GetText("generate_report"), "", true);
+            }
+            catch (Exception displayException)
+            {
+                Log.WriteWarning("Report Generator", $"Report generation failure could not be displayed: {displayException.Message}");
             }
         }
 
@@ -77,7 +98,9 @@ namespace FWO.Report
                     }
                 }
             }
-            catch (OperationCanceledException e)
+            // only a cancellation by the caller leaves a partial report; any other cancellation (e.g. a query timeout)
+            // is a failed generation, as an incomplete report would look like a report without data
+            catch (OperationCanceledException e) when (token.IsCancellationRequested)
             {
                 Log.WriteDebug("Generate Report", $"Cancelled: {e.Message}");
             }
@@ -111,18 +134,21 @@ namespace FWO.Report
                     report.ReportData.OwnerAdditionalInfoKey = report.ReportData.OwnerAddInfoFilter.Name;
                 }
             }
+            DateOnly today = report.userConfig.Today();
+            DateOnly cutoff = today.AddDays(report.ReportData.RecertificationDisplayPeriod);
             foreach (var owner in report.ReportData.OwnerData.Select(o => o.Owner))
             {
                 if (!owner.RecertActive)
                 {
                     continue;
                 }
-                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod);
-                if (effectiveNextRecertDate < DateTime.Now)
+                DateTime? effectiveNextRecertDate = owner.GetEffectiveNextRecertDate(report.userConfig.RecertificationPeriod, report.userConfig.InstallationZone());
+                DateOnly? dueDate = FwoTime.CalendarDate(effectiveNextRecertDate);
+                if (dueDate < today)
                 {
                     owner.RecertOverdue = true;
                 }
-                else if (effectiveNextRecertDate < DateTime.Now.AddDays(reportTemplate.ReportParams.RecertFilter.RecertificationDisplayPeriod))
+                else if (dueDate <= cutoff)
                 {
                     owner.RecertUpcoming = true;
                 }

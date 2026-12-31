@@ -1,0 +1,5 @@
+query getTicketsPaged($limit: Int!, $offset: Int!, $where: request_ticket_bool_exp!, $orderBy: [request_ticket_order_by!]) {
+  request_ticket(where: $where, order_by: $orderBy, limit: $limit, offset: $offset) {
+    ...ticketDetailsReqTaskOverview
+  }
+}

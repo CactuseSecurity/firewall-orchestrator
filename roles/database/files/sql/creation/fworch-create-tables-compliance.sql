@@ -15,7 +15,7 @@ create table compliance.policy
 (
     id SERIAL PRIMARY KEY,
 	name TEXT,
-	created_date timestamp default now(),
+	created_date timestamptz default now(),
 	disabled bool
 );
 

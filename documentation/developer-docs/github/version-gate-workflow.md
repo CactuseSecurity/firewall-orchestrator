@@ -52,8 +52,10 @@ the version and upgrade-file inputs before it invokes the gate:
 Reading `V` from the **merge result** rather than from the pull request head is deliberate. A
 pull request that never touched `all.yml` inherits the base version automatically, so it is not
 falsely blocked for being out of date, and only pull requests that actually change the version
-are held to the bump rules. This also makes the "require branches to be up to date before
-merging" branch protection setting unnecessary for the gate.
+are held to the bump rules. The verdict itself does not need the "Require branches to be up to
+date before merging" branch protection setting, but keeping it fresh does: the refresh workflow
+below cannot re-run every gate (see [Accepted gap](#accepted-gap)), so that setting is what
+makes a pull request run its gate again before it merges onto a new `develop`.
 
 All inputs are resolved when the job runs. Nothing is baked into the check run, which is
 what lets a plain re-run produce a different, correct verdict later.
@@ -156,6 +158,13 @@ would still merge onto it from green to red. Neither change sends the affected p
 event of their own, so this workflow re-runs the Version gate workflow for each of them with
 `gh run rerun`. That rewrites the same check run in place rather than adding a second signal.
 
+The two triggers protect differently. For `develop` the refresh is early feedback: branch
+protection requires pull requests to be up to date before merging (see
+[Required repository configuration](#required-repository-configuration)), and the push that
+updates a pull request to the new `develop` runs its gate anyway, so a gate result from before
+the advance is never the one a merge relies on. A sealing tag does not move `develop`, so a pull
+request that is up to date stays up to date, and for it the refresh is the protection itself.
+
 It always refreshes after a push to `develop`, skips tags that do not seal a version, and needs no
 checkout at all. For each open pull request it asks GitHub for only the newest gate run matching
 that head SHA:
@@ -197,6 +206,32 @@ gate script are all resolved at run time, so the verdict is current even if the 
 has since changed. If a pull request cannot be refreshed at all — the run query failed, no run
 was found, or the re-run was rejected — the loop counts it and moves on to the next pull request,
 and the job then fails loudly, because that pull request would otherwise keep a stale green gate.
+
+There is one exception. GitHub re-runs a workflow run only within 30 days of its creation
+(`RERUN_MAX_AGE_DAYS`), and re-running does not reset that limit. When the newest gate run of a
+pull request is at least that old, the loop does not try to re-run it and does not count the pull
+request as unrefreshed, because nothing the refresh does would change that. Instead:
+
+- A **draft** is only logged. It cannot be merged, and marking it ready for review starts a fresh
+  gate run.
+- Any other pull request is named in a **warning** annotation of the run. A push to the pull
+  request, or an edit of its title or description, starts a fresh gate run.
+
+The age is taken from the run's `created_at`. A younger run is re-run as before, and a rejected
+re-run of it still fails the job. If `created_at` cannot be read, the run is re-run as well.
+
+### Accepted gap
+
+Together, the two limits leave one case in which a stale green result can be merged: a ready pull
+request whose newest gate run is at least 30 days old, that is still up to date with `develop`,
+when a sealing tag is pushed. Being up to date means `develop` has not advanced since that run
+either, because the update would have started a fresh one. The refresh can only warn about that
+pull request, and branch protection does not ask it to update, so it would merge onto the sealed
+version. This is accepted as unlikely, given how often `develop` advances. If it does happen, the
+`audit-develop` job of the [Version tag guard workflow](#version-tag-guard-workflow) reports
+the merge afterwards, like the race described there. Converting such a pull request to a draft
+would close the gap, but the job token is refused `convertPullRequestToDraft` even with
+`pull-requests: write`, and a separate app or personal token is not worth it for this case.
 
 Right before a re-run, the loop reads the pull request's head again. If it moved since the
 pull request list was read, the push started a gate run of its own after this refresh began,
@@ -252,7 +287,12 @@ tag is pushed, and any direct push that bypassed the required check.
 
 - Branch protection on `develop` must require the check **`Gate pull request version`**.
   The name to enter is the job name; `Version gate` in front of it is only the workflow name.
-- "Require branches to be up to date before merging" is not needed, see above.
+- The same branch protection must enable **"Require branches to be up to date before merging"**
+  (`strict_required_status_checks_policy` in a ruleset). The gate's verdict does not need it,
+  but the refresh workflow cannot re-run a gate run older than 30 days, see
+  [Accepted gap](#accepted-gap). With the setting, such a pull request still has to update, and
+  so run its gate again, before it can merge onto a new `develop`. Without it, a green pull
+  request could be merged after `develop` changed its verdict.
 - An active tag ruleset targeting `*` must enable `Restrict creations` and allow only trusted
   release maintainers to bypass it. This both gives sealing tags their authority and protects
   the tag-triggered refresh workflow's `actions: write` token. Without it, anyone who can push
@@ -317,7 +357,7 @@ Activate the gate in this order:
    `product_version`. Such a script fails every pull request, and the only in-repository exit is
    a pull request that deletes it.
 10. Add **`Gate pull request version`** as a required check in the `develop` branch protection or
-    ruleset. Do not enable "Require branches to be up to date before merging" for this gate.
+    ruleset, and enable "Require branches to be up to date before merging" there.
 11. Verify the required check with a pull request targeting `develop`: it must fail without a
     valid version bump onto a sealed version and pass once the pull request satisfies the
     documented rules.

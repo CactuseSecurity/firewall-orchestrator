@@ -113,13 +113,13 @@ namespace FWO.Test
 
         [TestCase(kSecondObject)]
         [TestCase(null)]
-        public void ResolveLocalUser_RefusesAndEndsSessions_WhenTheDnNamesAnotherDirectoryObject(string? currentObject)
+        public async Task ResolveLocalUser_RefusesAndEndsSessions_WhenTheDnNamesAnotherDirectoryObject(string? currentObject)
         {
             DirectoryObjectApiConnection apiConnection = new();
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
-                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(kDn, currentObject), kLdapId, true))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(kDn, currentObject), kLdapId, true)))!;
 
             Assert.Multiple(() =>
             {
@@ -181,14 +181,14 @@ namespace FWO.Test
 
         [TestCase(kCaseChangedDn)]
         [TestCase(kEscapedDn)]
-        public void ResolveLocalUser_RefusesAnEquivalentDnChangeOntoTheDnOfAnotherLocalUser(string changedDn)
+        public async Task ResolveLocalUser_RefusesAnEquivalentDnChangeOntoTheDnOfAnotherLocalUser(string changedDn)
         {
             DirectoryObjectApiConnection apiConnection = new();
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId + 1, changedDn, null));
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
-                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(changedDn, kFirstObject), kLdapId, true))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(changedDn, kFirstObject), kLdapId, true)))!;
 
             Assert.Multiple(() =>
             {
@@ -199,14 +199,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ResolveLocalUser_RefusesARenameOntoTheDnOfAnotherLocalUser()
+        public async Task ResolveLocalUser_RefusesARenameOntoTheDnOfAnotherLocalUser()
         {
             DirectoryObjectApiConnection apiConnection = new();
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId + 1, kRenamedDn, null));
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
-                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(kRenamedDn, kFirstObject), kLdapId, true))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await UiUserDirectoryObjectBinding.ResolveLocalUser(apiConnection, LoginOf(kRenamedDn, kFirstObject), kLdapId, true)))!;
 
             Assert.Multiple(() =>
             {
@@ -231,39 +231,39 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SynchronizeUiUserContext_PassesTheRefusalOn()
+        public async Task SynchronizeUiUserContext_PassesTheRefusalOn()
         {
             DirectoryObjectApiConnection apiConnection = new();
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
 
-            Assert.ThrowsAsync<AuthenticationException>(async () =>
+            await Assert.ThrowsAsync<AuthenticationException>(async () =>
                 await UiUserHandler.SynchronizeUiUserContext(apiConnection, LoginOf(kDn, kSecondObject), bindDirectoryObject: true));
             Assert.That(apiConnection.UpsertedObjectIds, Is.Empty, "a refused login must not create another local user");
         }
 
         [Test]
-        public void SynchronizeUiUserContext_RefusesWhenTheLocalUserCannotBeLookedUp()
+        public async Task SynchronizeUiUserContext_RefusesWhenTheLocalUserCannotBeLookedUp()
         {
             // a failed lookup must not continue as a first login, which would return the stored local user of the dn
             DirectoryObjectApiConnection apiConnection = new() { FailLookups = true };
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await UiUserHandler.SynchronizeUiUserContext(apiConnection, LoginOf(kDn, kSecondObject), bindDirectoryObject: true));
             Assert.That(apiConnection.UpsertedObjectIds, Is.Empty);
         }
 
         [TestCase(0)]
         [TestCase(kStoredUserId)]
-        public void SynchronizeUiUserContext_RefusesWhenNoLocalUserCanBeAdded(int knownDbId)
+        public async Task SynchronizeUiUserContext_RefusesWhenNoLocalUserCanBeAdded(int knownDbId)
         {
             // without a local user the token would carry user id 0, the system user holding the global settings
             DirectoryObjectApiConnection apiConnection = new() { UpsertReturnsNoId = true };
             UiUser login = LoginOf(kDn, kFirstObject);
             login.DbId = knownDbId;
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await UiUserHandler.SynchronizeUiUserContext(apiConnection, login, bindDirectoryObject: true))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await UiUserHandler.SynchronizeUiUserContext(apiConnection, login, bindDirectoryObject: true)))!;
 
             Assert.Multiple(() =>
             {
@@ -316,15 +316,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AuthenticateAndBuildUser_DoesNotHandTheLocalUserOfADeletedAccountToTheNextHolderOfItsDn()
+        public async Task AuthenticateAndBuildUser_DoesNotHandTheLocalUserOfADeletedAccountToTheNextHolderOfItsDn()
         {
             // A logged in with dn uid=x and object G1; A was deleted and B was created with the same dn and object G2
             DirectoryObjectApiConnection apiConnection = new();
             apiConnection.StoredUsers.Add(StoredUser(kStoredUserId, kDn, kFirstObject));
             object authManager = CreateAuthManager(apiConnection, CreateLdap(CreateDirectoryWithSecondHolder()));
 
-            AuthenticationException exception = Assert.ThrowsAsync<AuthenticationException>(async () =>
-                await AuthenticateAndBuildUser(authManager, new UiUser { Name = "x", Dn = kDn }))!;
+            AuthenticationException exception = (await Assert.ThrowsAsync<AuthenticationException>(async () =>
+                await AuthenticateAndBuildUser(authManager, new UiUser { Name = "x", Dn = kDn })))!;
 
             Assert.Multiple(() =>
             {

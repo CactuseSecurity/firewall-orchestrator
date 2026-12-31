@@ -1,8 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Config.Api.Data;
 using FWO.Data;
-using FWO.Data.Workflow;
 using FWO.Middleware.Server;
 
 namespace FWO.Test
@@ -17,7 +15,7 @@ namespace FWO.Test
         public override void SwitchBack() { }
         public override void DisposeSubscriptions<T>() { }
         public override Task ReconnectSubscriptionsAsync(string jwt, CancellationToken ct) => Task.CompletedTask;
-        protected override void Dispose(bool disposing) { }
+        protected override void DisposeResources(bool disposing) { }
         public override GraphQlApiSubscription<SubscriptionResponseType> GetSubscription<SubscriptionResponseType>(
             Action<Exception> exceptionHandler,
             GraphQlApiSubscription<SubscriptionResponseType>.SubscriptionUpdate subscriptionUpdateHandler,

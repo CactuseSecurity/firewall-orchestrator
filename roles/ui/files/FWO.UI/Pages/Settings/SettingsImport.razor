@@ -113,8 +113,8 @@ else
     private readonly OwnerMappingSourceHandler ownerMappingSourceHandler = new();
 
     private static readonly List<RuleHitImportIntervalUnit> ruleHitIntervalUnits = [.. Enum.GetValues<RuleHitImportIntervalUnit>()];
-    private DateTime ruleHitsDate = DateTime.Today;
-    private DateTime ruleHitsTime = DateTime.Today;
+    private DateTime ruleHitsDate;
+    private DateTime ruleHitsTime;
 
     private string ActiveChangeIdKey = "";
     private List<string> ChangeIdKeys = [];
@@ -174,7 +174,7 @@ else
                 configData.ImportRuleHitsStartAt = ruleHitsDate.Date.Add(ruleHitsTime.TimeOfDay);
                 bool ruleOwnerReinitializeNeeded = ownerMappingSourceHandler.ApplyTo(configData);
 
-                await globalConfig.WriteToDatabase(configData, apiConnection);
+                await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
                 ownerMappingSourceHandler.TakeOverStoredSettings(configData);
                 CommitChangeIdKeys(mergedChangeIdKeys);
 
@@ -217,7 +217,7 @@ else
     {
         ConfigData changeIdKeyConfig = await globalConfig.GetEditableConfig();
         changeIdKeyConfig.CustomFieldChangeIdKey = serializedChangeIdKeys;
-        await globalConfig.WriteToDatabase(changeIdKeyConfig, apiConnection);
+        await globalConfig.WriteToDatabase(changeIdKeyConfig, apiConnection, actingUser: userConfig.User);
     }
 
     /// <summary>

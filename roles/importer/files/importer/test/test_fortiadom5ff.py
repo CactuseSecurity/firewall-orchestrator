@@ -59,8 +59,7 @@ class TestToTimeObject:
     def _expected_as_utc(date_part: str, time_part: str) -> str:
         return (
             datetime.strptime(f"{date_part} {time_part}", "%Y/%m/%d %H:%M")
-            .astimezone()
-            .astimezone(timezone.utc)
+            .replace(tzinfo=timezone.utc)
             .isoformat(timespec="seconds")
         )
 
@@ -224,6 +223,7 @@ def test_handle_svc_protocol_uses_any_protocol_for_ip_without_protocol_number():
 
     handle_svc_protocol({"protocol": FORTI_PROTOCOL_IP}, service_objects, "simple", "svc", "foreground", None)
 
+    assert len(service_objects) == 1
     assert service_objects[0]["ip_proto"] == -1
 
 
@@ -239,6 +239,7 @@ def test_handle_svc_protocol_uses_any_protocol_for_ip_protocol_number_zero():
         None,
     )
 
+    assert len(service_objects) == 1
     assert service_objects[0]["ip_proto"] == -1
     assert service_objects[0]["svc_port"] is None
     assert service_objects[0]["svc_port_end"] is None

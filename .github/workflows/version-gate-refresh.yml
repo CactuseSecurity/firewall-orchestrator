@@ -9,6 +9,10 @@ name: Version gate refresh
 # workflow for every open pull request, which rewrites that same check run with a freshly
 # evaluated result. It deliberately lives in its own file so that it never adds a second,
 # skipped entry to a pull request.
+#
+# For develop this is early feedback only: branch protection requires pull requests to be up
+# to date before merging, and the push that updates a pull request runs its gate anyway. For a
+# sealing tag it is the protection itself, because a tag does not move develop.
 
 on:
   push:
@@ -34,6 +38,8 @@ env:
   # The budget is for the whole loop, not per pull request.
   RUN_WAIT_SECONDS: 15
   RUN_WAIT_BUDGET_SECONDS: 300
+  # GitHub re-runs a workflow run only within 30 days of its creation, see below.
+  RERUN_MAX_AGE_DAYS: 30
 
 jobs:
   refresh-open-prs:
@@ -91,11 +97,42 @@ jobs:
             exit 1
           fi
 
+          # Prints the age of a run in whole days. Fails when the creation time is missing or
+          # cannot be parsed, so the caller tries the re-run like for any other run. The empty
+          # check is needed because date -d "" succeeds with today's midnight.
+          run_age_days() {
+            local created_at="$1"
+            local created_epoch
+            [[ -n "$created_at" ]] || return 1
+            created_epoch="$(date -u -d "$created_at" +%s 2>/dev/null)" || return 1
+            echo $(( ($(date -u +%s) - created_epoch) / 86400 ))
+          }
+
+          # A run older than RERUN_MAX_AGE_DAYS can no longer be re-run, so its result cannot be
+          # refreshed without an event of the pull request itself. This is reported, not counted
+          # as a failure: nothing the refresh does would change it, and a red job on every push to
+          # develop would hide real failures. A draft cannot be merged, and marking it ready for
+          # review starts a fresh gate run, so a draft is only logged. Any other pull request keeps
+          # a result that may be stale and stays mergeable while it is up to date, so it is named
+          # in a warning. That gap is accepted, see "Accepted gap" in
+          # documentation/developer-docs/github/version-gate-workflow.md.
+          report_expired_gate_run() {
+            local number="$1" is_draft="$2" run_id="$3" age_days="$4"
+            if [[ "$is_draft" == "true" ]]; then
+              echo "PR #${number}: run ${run_id} is ${age_days} days old and cannot be re-run;" \
+                "the pull request is a draft, marking it ready for review starts a fresh gate run."
+              return 0
+            fi
+            echo "::warning::PR #${number}: version gate run ${run_id} is ${age_days} days old and cannot be" \
+              "re-run, so its result may be stale. A push to the pull request, or an edit of its title or" \
+              "description, starts a fresh gate run."
+          }
+
           if [[ -n "${SINGLE_PR:-}" ]]; then
-            pull_requests="[$(gh pr view "$SINGLE_PR" --json number,headRefOid)]"
+            pull_requests="[$(gh pr view "$SINGLE_PR" --json number,headRefOid,isDraft)]"
           else
             pull_requests="$(gh pr list --base "$BASE_BRANCH" --state open --limit "$PULL_REQUEST_LIMIT" \
-              --json number,headRefOid)"
+              --json number,headRefOid,isDraft)"
             pull_request_count="$(jq length <<<"$pull_requests")"
             if [[ "$pull_request_count" -ge "$PULL_REQUEST_LIMIT" ]]; then
               # The cap bounds the cost of the loop below. Pull requests beyond it keep their
@@ -129,13 +166,13 @@ jobs:
           # pull requests it never reached would be neither refreshed nor named. Once the budget
           # is used up the remaining unfinished runs are counted at once.
           waited=0
-          while read -r number head_sha; do
+          while read -r number head_sha is_draft; do
             # GitHub returns runs newest first. Filter server-side so refresh cost is
             # bounded by the open pull request count instead of all historical runs.
             # Guarded, so one failing query costs this pull request and not the rest of the loop.
             if ! run_line="$(gh api \
               "repos/${GH_REPO}/actions/workflows/${GATE_WORKFLOW}/runs?event=pull_request_target&head_sha=${head_sha}&per_page=1" \
-              --jq '.workflow_runs[0] | select(. != null) | [.id, .status] | @tsv')"; then
+              --jq '.workflow_runs[0] | select(. != null) | [.id, .status, .created_at] | @tsv')"; then
               echo "PR #${number}: could not query the version gate run for ${head_sha}." >&2
               unrefreshed=$((unrefreshed + 1))
               continue
@@ -148,6 +185,7 @@ jobs:
 
             run_id="$(cut -f1 <<<"$run_line")"
             run_status="$(cut -f2 <<<"$run_line")"
+            run_created_at="$(cut -f3 <<<"$run_line")"
 
             # A run that is still going may have read the base ref or the tag list before the
             # push or tag that started this refresh, and nothing would re-run it afterwards.
@@ -177,10 +215,17 @@ jobs:
               continue
             fi
 
+            # Checked before the re-run, which GitHub would refuse anyway. If the age cannot be
+            # read, the re-run is tried, and a refusal then fails loudly like any other.
+            if age_days="$(run_age_days "$run_created_at")" && [[ "$age_days" -ge "$RERUN_MAX_AGE_DAYS" ]]; then
+              report_expired_gate_run "$number" "$is_draft" "$run_id" "$age_days"
+              continue
+            fi
+
             echo "PR #${number}: re-running version gate run ${run_id}."
             gh run rerun "$run_id" ||
               { echo "PR #${number}: could not re-run ${run_id}." >&2; unrefreshed=$((unrefreshed + 1)); }
-          done < <(jq -r '.[] | "\(.number) \(.headRefOid)"' <<<"$pull_requests")
+          done < <(jq -r '.[] | "\(.number) \(.headRefOid) \(.isDraft)"' <<<"$pull_requests")
 
           # A pull request that could not be refreshed keeps a stale gate result, so make
           # that loud rather than silently leaving a merge unblocked.

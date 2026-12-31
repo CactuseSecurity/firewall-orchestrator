@@ -20,9 +20,8 @@
         }
       ],
       "communication_to": [
-        {
-          "id_string": "datacenter"
-        }
+        { "id_string": "datacenter" },
+        { "id_string": "AUTO_CALCULATED_ZONE_INTERNET" }
       ]
     },
     {
@@ -47,6 +46,20 @@
           ]
         }
       ],
+      "communication_to": []
+    },
+    {
+      "name": "Internet",
+      "id_string": "AUTO_CALCULATED_ZONE_INTERNET",
+      "subnets": [],
+      "communication_to": [
+        { "id_string": "datacenter" }
+      ]
+    },
+    {
+      "name": "Undefined internal",
+      "id_string": "AUTO_CALCULATED_ZONE_UNDEFINED_INTERNAL",
+      "subnets": [],
       "communication_to": []
     }
   ]

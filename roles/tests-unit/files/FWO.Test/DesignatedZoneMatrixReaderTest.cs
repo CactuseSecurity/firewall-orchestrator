@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Compliance.RulePositioning;
 using FWO.Data;
-using FWO.Data.RulePositioning;
 using NUnit.Framework;
 using DesignatedZoneMatrixReadResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Compliance.RulePositioning.DesignatedZoneMatrixReadValue,
@@ -122,13 +121,13 @@ internal class DesignatedZoneMatrixReaderTest
     }
 
     [Test]
-    public void ReadAsync_PropagatesPreCancellationWithoutApiCall()
+    public async Task ReadAsync_PropagatesPreCancellationWithoutApiCall()
     {
         RecordingApiConnection api = new([], []);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await Reader(api).ReadAsync(kCriterionId, cancellation.Token));
         Assert.That(api.Operations, Is.Empty);
     }
@@ -147,7 +146,7 @@ internal class DesignatedZoneMatrixReaderTest
 
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await read);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await read);
         Assert.That(api.Operations, Is.EqualTo(operation == "matrix" ? ["matrix"] : kMatrixAndZoneOperations));
     }
 

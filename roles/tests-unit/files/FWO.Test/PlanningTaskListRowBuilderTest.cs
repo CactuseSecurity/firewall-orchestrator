@@ -258,6 +258,45 @@ internal sealed class PlanningTaskListRowBuilderTest
     }
 
     [Test]
+    public void Build_ImplementationRowsShowGroupsAndIpsLikeTheirRequestRow()
+    {
+        WfReqTask groupTask = new()
+        {
+            Id = 5,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-a", IpString = "10.0.1.1", GroupName = "grp" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "member-b", IpString = "10.0.1.2", GroupName = "grp" }
+            ]
+        };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "grp");
+        WfReqTask accessTask = new()
+        {
+            Id = 6,
+            StateId = 2,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "grp", GroupName = "grp", ObjectTaskId = 5 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "client", IpString = "10.0.2.1" }
+            ]
+        };
+        WfImplTask implementationTask = new(accessTask, false) { Id = 61 };
+        accessTask.ImplementationTasks = [implementationTask];
+
+        List<PlanningTaskListRow> rows = CreateBuilder([groupTask, accessTask], false)
+            .Build(Singles(accessTask), TaskListTable.Access, PlanningTaskListMode.AllTasks);
+
+        List<string> expected = ["member-a (10.0.1.1)", "member-b (10.0.1.2)", "client (10.0.2.1)"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows[0].Cell(ApprovalTaskListRowBuilder.kSource).Values, Is.EqualTo(expected));
+            Assert.That(rows[1].Cell(ApprovalTaskListRowBuilder.kSource).Values, Is.EqualTo(expected));
+        });
+    }
+
+    [Test]
     public void VisibleColumns_OwnerColumnFollowsTheOwnerVisibilityInBothModes()
     {
         AccessTaskFieldVisibilityConfig hidden = new() { ShowOwner = false };
@@ -288,6 +327,25 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(owner.Text, Is.EqualTo("Owner A (APP-1)"));
             Assert.That(owner.CanEdit, Is.False);
             Assert.That(rows.Single(row => row.Id == 81).Cell(ApprovalTaskListRowBuilder.kOwner).Text, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void Build_ImplementationTaskWrittenAutomatically_LabelsItsState()
+    {
+        WfReqTask requestTask = AccessRequestTask(7, [AccessImplTask(71, 7), AccessImplTask(72, 7)]);
+
+        List<PlanningTaskListRow> rows = CreateBuilder([requestTask], false, isImplementedAutomatically: task => task.Id == 71)
+            .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks);
+
+        TaskListCell automatic = rows.Single(row => row.ImplementationTask!.Id == 71).Cell(ApprovalTaskListRowBuilder.kState);
+        TaskListCell manual = rows.Single(row => row.ImplementationTask!.Id == 72).Cell(ApprovalTaskListRowBuilder.kState);
+        Assert.Multiple(() =>
+        {
+            Assert.That(automatic.Badge(0)?.Text, Is.EqualTo("implemented_automatically"));
+            Assert.That(automatic.Text, Is.EqualTo("Planning (implemented_automatically)"), "the label is searchable like the state");
+            Assert.That(automatic.CanEdit, Is.False);
+            Assert.That(manual.Badge(0), Is.Null);
         });
     }
 
@@ -338,10 +396,10 @@ internal sealed class PlanningTaskListRowBuilderTest
         Assert.Multiple(() =>
         {
             Assert.That(access.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
-                Is.EqualTo(access.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+                Is.EqualTo(access.IndexOf(ApprovalTaskListRowBuilder.kId) + 1));
             Assert.That(accessPlanning, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
             Assert.That(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kImplementedRuleUids),
-                Is.EqualTo(ruleDelete.IndexOf(PlanningTaskListRowBuilder.kDevice) + 1));
+                Is.EqualTo(ruleDelete.IndexOf(ApprovalTaskListRowBuilder.kId) + 1));
             Assert.That(generic, Does.Not.Contain(PlanningTaskListRowBuilder.kImplementedRuleUids));
         });
     }
@@ -350,10 +408,10 @@ internal sealed class PlanningTaskListRowBuilderTest
     public void Build_RuleImplementationTasksShowTheirImplementedRuleUids()
     {
         WfImplTask implTask = AccessImplTask(71, 7);
-        implTask.ImplementedRuleUids = ["uid-1", " ", "uid-2"];
+        implTask.SetImplementedRuleUids(["uid-1", " ", "uid-2"]);
         WfReqTask requestTask = AccessRequestTask(7, [implTask]);
         WfReqTask genericTask = RequestTaskWithImplTask(9, WfTaskType.generic);
-        genericTask.ImplementationTasks[0].ImplementedRuleUids = ["uid-generic"];
+        genericTask.ImplementationTasks[0].SetImplementedRuleUids(["uid-generic"]);
 
         PlanningTaskListRow row = CreateBuilder([requestTask], false)
             .Build(Singles(requestTask), TaskListTable.Access, PlanningTaskListMode.ImplementationTasks).Single();
@@ -428,8 +486,8 @@ internal sealed class PlanningTaskListRowBuilderTest
             Assert.That(objectRow.Cell(ApprovalTaskListRowBuilder.kContent).Text, Does.Contain("10.0.0.9"));
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kObject).Text, Is.EqualTo("grp"));
             Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Values, Has.Count.EqualTo(2));
-            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0)!.CssClass, Is.EqualTo("text-bg-success"));
-            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1)!.CssClass, Is.EqualTo("text-bg-danger"));
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(0)!.CssClass, Is.EqualTo("bg-success"));
+            Assert.That(groupRow.Cell(ApprovalTaskListRowBuilder.kContent).Badge(1)!.CssClass, Is.EqualTo("bg-danger"));
             Assert.That(editCalls, Is.EqualTo(new List<string> { "name:41" }));
         });
     }
@@ -574,7 +632,8 @@ internal sealed class PlanningTaskListRowBuilderTest
         };
     }
 
-    private PlanningTaskListRowBuilder CreateBuilder(List<WfReqTask> tasks, bool canEdit, AccessTaskFieldVisibilityConfig? visibility = null)
+    private PlanningTaskListRowBuilder CreateBuilder(List<WfReqTask> tasks, bool canEdit, AccessTaskFieldVisibilityConfig? visibility = null,
+        Func<WfImplTask, bool>? isImplementedAutomatically = null)
     {
         SimulatedUserConfig userConfig = new();
         Management management = new() { Id = 4, Name = "Management A" };
@@ -593,7 +652,8 @@ internal sealed class PlanningTaskListRowBuilderTest
             EditManagement = (task, _) => Record($"management:{task.Id}"),
             EditDevice = (task, _) => Record($"device:{task.Id}"),
             EditFreeText = (task, _) => Record($"free_text:{task.Id}"),
-            EditName = (task, _) => Record($"name:{task.Id}")
+            EditName = (task, _) => Record($"name:{task.Id}"),
+            IsImplementedAutomatically = isImplementedAutomatically ?? (_ => false)
         };
         PlanningImplTaskDisplayLogic implLogic = new(handler, userConfig, kRuleActions, kTrackings, kProtocols);
         return new PlanningTaskListRowBuilder(context, userConfig, new WfStateDict { Name = { [2] = "Approval", [3] = "Planning" } },

@@ -132,7 +132,7 @@ namespace FWO.Compliance
                     case nameof(CriterionType.Matrix):
                         return CheckMatrixCompliance(rule, criterion, resolvedSources, resolvedDestinations);
                     case nameof(CriterionType.ForbiddenService):
-                        return CheckForForbiddenService(rule, criterion);
+                        return CheckForForbiddenService(rule, criterion, await _ipProtocolCatalog.Value);
                     case nameof(CriterionType.MinimumCIDRLength):
                     case nameof(CriterionType.ForbidZonesAsSource):
                     case nameof(CriterionType.ForbidZonesAsDestination):
@@ -328,34 +328,52 @@ namespace FWO.Compliance
         }
 
         /// <summary>
-        /// Validates whether a rule uses a service forbidden by the given criterion.
+        /// Validates whether a rule uses a service forbidden by the given criterion. Port/protocol entries that cannot
+        /// be evaluated make the rule not assessable for this criterion; the valid entries are still checked. An invalid
+        /// entry never finds a violation, so stored violations that the valid entries no longer find are removed.
         /// </summary>
         /// <param name="rule">Rule that may contain forbidden services.</param>
         /// <param name="criterion">Criterion defining the restricted service set.</param>
-        private bool CheckForForbiddenService(Rule rule, ComplianceCriterion criterion)
+        /// <param name="protocolCatalog">Catalog resolving protocol names and numbers.</param>
+        private bool CheckForForbiddenService(Rule rule, ComplianceCriterion criterion, IpProtocolCatalog protocolCatalog)
         {
             bool ruleIsCompliant = true;
+            ForbiddenServiceContent forbiddenServices = ForbiddenServiceContent.Parse(criterion.Content, protocolCatalog);
 
-            List<string> restrictedServices = [.. criterion.Content.Split(',').Select(s => s.Trim())
-                .Where(s => !string.IsNullOrEmpty(s))];
-
-            if (restrictedServices.Count > 0)
+            if (forbiddenServices.InvalidEntries.Count > 0)
             {
-                foreach (NetworkService service in GetServicesForForbiddenServiceCheck(rule)
-                    .Where(service => restrictedServices.Any(restrictedService => MatchesRestrictedService(service, restrictedService))))
-                {
-                    ComplianceCheckResult complianceCheckResult = new(rule, ComplianceViolationType.ServiceViolation)
-                    {
-                        Criterion = criterion,
-                        Service = service
-                    };
+                LogInvalidForbiddenServiceEntries(criterion, forbiddenServices.InvalidEntries);
+                CreateCriterionNotEvaluatedViolation(rule, criterion, kCriterionInvalidContentText, keepStoredViolations: false);
+                ruleIsCompliant = false;
+            }
 
-                    CreateViolation(ComplianceViolationType.ServiceViolation, rule, complianceCheckResult);
-                    ruleIsCompliant = false;
-                }
+            foreach (NetworkService service in GetServicesForForbiddenServiceCheck(rule)
+                .Where(service => forbiddenServices.Matches(service, protocolCatalog)))
+            {
+                ComplianceCheckResult complianceCheckResult = new(rule, ComplianceViolationType.ServiceViolation)
+                {
+                    Criterion = criterion,
+                    Service = service
+                };
+
+                CreateViolation(ComplianceViolationType.ServiceViolation, rule, complianceCheckResult);
+                ruleIsCompliant = false;
             }
 
             return ruleIsCompliant;
+        }
+
+        /// <summary>
+        /// Logs the invalid entries of a forbidden service criterion once per check, not once per rule.
+        /// </summary>
+        /// <param name="criterion">Criterion with invalid entries.</param>
+        /// <param name="invalidEntries">Entries that cannot be evaluated.</param>
+        private void LogInvalidForbiddenServiceEntries(ComplianceCriterion criterion, List<string> invalidEntries)
+        {
+            if (_criteriaWithLoggedInvalidContent.TryAdd(criterion.Id, 0))
+            {
+                Logger.TryWriteError("Compliance Check", $"Criterion {criterion.Id} ({criterion.Name}) has invalid entries for {criterion.CriterionType}: {string.Join(", ", invalidEntries)}.", true);
+            }
         }
 
         /// <summary>
@@ -394,120 +412,6 @@ namespace FWO.Compliance
             {
                 services.Add(serviceKey, service);
             }
-        }
-
-        /// <summary>
-        /// Checks whether a service matches a restricted service entry.
-        /// </summary>
-        /// <param name="service">Service to evaluate.</param>
-        /// <param name="restrictedService">Restricted entry, either a UID or a port/protocol definition.</param>
-        private static bool MatchesRestrictedService(NetworkService service, string restrictedService)
-        {
-            if (TryParseRestrictedServiceDefinition(restrictedService, out int rangeStart, out int rangeEnd, out string protocolToken))
-            {
-                return MatchesRestrictedServiceDefinition(service, rangeStart, rangeEnd, protocolToken);
-            }
-
-            return string.Equals(service.Uid, restrictedService, StringComparison.Ordinal);
-        }
-
-        /// <summary>
-        /// Parses a restricted service definition in the form port/protocol or start-end/protocol.
-        /// </summary>
-        /// <param name="restrictedService">Restricted service entry to parse.</param>
-        /// <param name="rangeStart">Parsed start port.</param>
-        /// <param name="rangeEnd">Parsed end port.</param>
-        /// <param name="protocolToken">Parsed protocol token.</param>
-        private static bool TryParseRestrictedServiceDefinition(string restrictedService, out int rangeStart, out int rangeEnd, out string protocolToken)
-        {
-            rangeStart = 0;
-            rangeEnd = 0;
-            protocolToken = "";
-
-            string[] definitionParts = restrictedService.Split('/', StringSplitOptions.TrimEntries);
-            if (definitionParts.Length != 2 || string.IsNullOrWhiteSpace(definitionParts[0]) || string.IsNullOrWhiteSpace(definitionParts[1]))
-            {
-                return false;
-            }
-
-            protocolToken = definitionParts[1];
-            string[] portParts = definitionParts[0].Split('-', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-
-            if (portParts.Length == 1
-                && int.TryParse(portParts[0], out rangeStart)
-                && rangeStart is > 0 and <= GlobalConst.kMaxPortNumber)
-            {
-                rangeEnd = rangeStart;
-                return true;
-            }
-
-            if (portParts.Length == 2
-                && int.TryParse(portParts[0], out rangeStart)
-                && rangeStart is > 0 and <= GlobalConst.kMaxPortNumber
-                && int.TryParse(portParts[1], out rangeEnd)
-                && rangeEnd is > 0 and <= GlobalConst.kMaxPortNumber
-                && rangeStart <= rangeEnd)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Checks whether a service matches a parsed restricted service definition.
-        /// </summary>
-        /// <param name="service">Service to evaluate.</param>
-        /// <param name="rangeStart">Restricted start port.</param>
-        /// <param name="rangeEnd">Restricted end port.</param>
-        /// <param name="protocolToken">Restricted protocol token.</param>
-        private static bool MatchesRestrictedServiceDefinition(NetworkService service, int rangeStart, int rangeEnd, string protocolToken)
-        {
-            if (IsCanonicalAnyService(service))
-            {
-                return true;
-            }
-
-            if (!ServiceProtocolMatches(service, protocolToken) || service.DestinationPort == null)
-            {
-                return false;
-            }
-
-            int serviceRangeStart = service.DestinationPort.Value;
-            int serviceRangeEnd = service.DestinationPortEnd ?? serviceRangeStart;
-
-            return serviceRangeStart <= rangeEnd && serviceRangeEnd >= rangeStart;
-        }
-
-        /// <summary>
-        /// Determines whether a service represents the imported, protocol-agnostic ANY service.
-        /// </summary>
-        /// <param name="service">Service to evaluate.</param>
-        private static bool IsCanonicalAnyService(NetworkService service)
-        {
-            return (service.ProtoId ?? service.Protocol?.Id) == GlobalConst.kAnyIpProtocolId
-                && service.DestinationPort == null
-                && service.DestinationPortEnd == null;
-        }
-
-        /// <summary>
-        /// Checks whether the service protocol matches the requested protocol token.
-        /// </summary>
-        /// <param name="service">Service to evaluate.</param>
-        /// <param name="protocolToken">Restricted protocol token.</param>
-        private static bool ServiceProtocolMatches(NetworkService service, string protocolToken)
-        {
-            if (string.IsNullOrWhiteSpace(protocolToken))
-            {
-                return false;
-            }
-
-            if (int.TryParse(protocolToken, out int protocolId))
-            {
-                return service.ProtoId == protocolId || service.Protocol?.Id == protocolId;
-            }
-
-            return string.Equals(service.Protocol?.Name, protocolToken, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

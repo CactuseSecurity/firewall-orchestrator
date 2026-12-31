@@ -119,6 +119,7 @@ public static class ModellingObjectResponseMapper
         {
             Id = serviceGroup.Id,
             Name = serviceGroup.Name ?? string.Empty,
+            IdString = serviceGroup.IdString,
             Services = serviceGroup.Services.Select(wrapper => ToServiceResponse(wrapper.Content)).ToList()
         };
     }

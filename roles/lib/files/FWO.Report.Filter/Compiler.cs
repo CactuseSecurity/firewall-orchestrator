@@ -37,14 +37,14 @@ namespace FWO.Report.Filter
             else return null;
         }
 
-        public static DynGraphqlQuery Compile(ReportTemplate template)
+        public static DynGraphqlQuery Compile(ReportTemplate template, FWO.Config.Api.UserConfig? userConfig = null)
         {
             ReportType reportType = (ReportType)template.ReportParams.ReportType;
             string deviceFilterLogPart = reportType.IsDeviceRelatedReport()
                 ? $", Device Filter: \"{template.ReportParams.DeviceFilter}\""
                 : "";
             Log.WriteDebug("Filter", $"Input: \"{template.Filter}\", Report Type: \"${template.ReportParams.ReportType}\"{deviceFilterLogPart}");
-            return DynGraphqlQuery.GenerateQuery(template, CompileToAst(template.Filter));
+            return DynGraphqlQuery.GenerateQuery(template, CompileToAst(template.Filter), userConfig);
         }
     }
 }

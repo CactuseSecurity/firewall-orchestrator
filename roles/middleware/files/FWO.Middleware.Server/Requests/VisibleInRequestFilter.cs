@@ -9,13 +9,14 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class VisibleInRequestFilter
 {
     /// <summary>
-    /// Gets the VisibleInRequest value.
+    /// Optional. <c>true</c> returns only objects shown in the request module, <c>false</c> only objects hidden there.
+    /// Omitted or <c>null</c> applies no restriction.
     /// </summary>
     [JsonPropertyName("visibleInRequest")]
     public bool? VisibleInRequest { get; set; }
 
     /// <summary>
-    /// Gets the AdditionalData value.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

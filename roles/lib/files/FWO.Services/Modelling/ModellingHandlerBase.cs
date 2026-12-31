@@ -99,7 +99,7 @@ namespace FWO.Services.Modelling
                 }
             }
             string tooltip = $"data-toggle=\"tooltip\" title=\"{userConfig.GetText(tooltipKey)}\"";
-            string content = $"{userConfig.GetText(rejected ? "InterfaceRejected" : "interface_requested")}: ({userConfig.GetText("ticket")} {ticketId?.ToString()})";
+            string content = $"{userConfig.GetText(rejected ? "InterfaceRejected" : "interface_requested")}: ({userConfig.GetText("ticket")} {HtmlOutputEncoder.EncodeText(userConfig.FormatTicketId(ticketId))})";
             return $"<span class=\"{(rejected ? "text-danger" : "text-warning")}\" {tooltip}><i>{content}</i></span>";
         }
 
@@ -206,7 +206,7 @@ namespace FWO.Services.Modelling
             {
                 if (ConnToDelete.RequestedOnFw || ConnToDelete.IsPublished || ConnToDelete.TicketId != null)
                 {
-                    if ((await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionRemove, new { id = ConnToDelete.Id, removalDate = DateTime.Now })).UpdatedId == ConnToDelete.Id)
+                    if ((await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnectionRemove, new { id = ConnToDelete.Id, removalDate = DateTime.UtcNow })).UpdatedId == ConnToDelete.Id)
                     {
                         if (removeObjectLinks)
                         {

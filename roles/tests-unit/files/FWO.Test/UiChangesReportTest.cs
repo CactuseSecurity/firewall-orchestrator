@@ -107,7 +107,7 @@ namespace FWO.Test
             Assert.That(ColumnTitles(table), Is.EqualTo(Titles("change_time", "change_type", "name", "source_zone", "source", "destination_zone",
                 "destination", "services", "action", "track", "enabled", "enforcing_devices", "uid", "comment")));
             string row = component.Find("tbody tr").TextContent;
-            Assert.That(row, Does.Contain(modification.ChangeImport.Time.ToString()));
+            Assert.That(row, Does.Contain("2026-04-05 06:07:08 +00:00"));
             Assert.That(row, Does.Contain("changed rule"));
             Assert.That(row, Does.Contain("drop").And.Contain("accept"));
         }

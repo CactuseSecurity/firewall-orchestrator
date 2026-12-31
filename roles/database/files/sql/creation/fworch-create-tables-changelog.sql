@@ -1,7 +1,7 @@
 
 Create table "import_changelog"
 (
-	"change_time" Timestamp,
+	"change_time" timestamptz,
 	"management_name" Varchar,
 	"changed_object_name" Varchar,
 	"changed_object_uid" Varchar,
@@ -26,12 +26,12 @@ Create table "changelog_object"
 	"change_action" Char(1) NOT NULL,
 	"changelog_obj_comment" Text,
 	"documented" Boolean NOT NULL Default FALSE,
-	"docu_time" Timestamp,
+	"docu_time" timestamptz,
 	"mgm_id" Integer NOT NULL,
 	"change_type_id" Integer NOT NULL Default 3,
 	"security_relevant" Boolean NOT NULL Default TRUE,
 	"change_request_info" Varchar,
-	"change_time" Timestamp,
+	"change_time" timestamptz,
 	"unique_name" Varchar,
  primary key ("log_obj_id")
 );
@@ -48,12 +48,12 @@ Create table "changelog_service"
 	"change_action" Char(1) NOT NULL,
 	"changelog_svc_comment" Text,
 	"documented" Boolean NOT NULL Default FALSE,
-	"docu_time" Timestamp,
+	"docu_time" timestamptz,
 	"mgm_id" Integer NOT NULL,
 	"change_type_id" Integer NOT NULL Default 3,
 	"security_relevant" Boolean NOT NULL Default TRUE,
 	"change_request_info" Varchar,
-	"change_time" Timestamp,
+	"change_time" timestamptz,
 	"unique_name" Varchar,
  primary key ("log_svc_id")
 );
@@ -70,12 +70,12 @@ Create table "changelog_user"
 	"change_action" Char(1) NOT NULL,
 	"changelog_user_comment" Text,
 	"documented" Boolean NOT NULL Default FALSE,
-	"docu_time" Timestamp,
+	"docu_time" timestamptz,
 	"mgm_id" Integer NOT NULL,
 	"change_type_id" Integer NOT NULL Default 3,
 	"security_relevant" Boolean NOT NULL Default TRUE,
 	"change_request_info" Varchar,
-	"change_time" Timestamp,
+	"change_time" timestamptz,
 	"unique_name" Varchar,
  primary key ("log_usr_id")
 );
@@ -93,13 +93,13 @@ Create table "changelog_rule"
 	"change_action" Char(1) NOT NULL,
 	"changelog_rule_comment" Text,
 	"documented" Boolean NOT NULL Default FALSE,
-	"docu_time" Timestamp,
+	"docu_time" timestamptz,
 	"mgm_id" Integer NOT NULL,
 	"dev_id" Integer,
 	"change_type_id" Integer NOT NULL Default 3,
 	"security_relevant" Boolean NOT NULL Default TRUE,
 	"change_request_info" Varchar,
-	"change_time" Timestamp,
+	"change_time" timestamptz,
 	"unique_name" Varchar,
  primary key ("log_rule_id")
 );

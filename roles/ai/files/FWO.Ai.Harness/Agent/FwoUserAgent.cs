@@ -1,7 +1,6 @@
 using FWO.Ai.Harness.Mcp;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -11,7 +10,8 @@ namespace FWO.Ai.Harness.Agent;
 
 /// <summary>
 /// Agent of one FWO user for one request, created by <see cref="FwoAgentFactory.CreateUserAgent"/>. Each run
-/// connects to the MCP server with the user's JWT, gets the instructions from it, offers the model the tools this user
+/// connects to the MCP server with the user's JWT, gets the instructions from it (naming the language of the user, see
+/// <see cref="UiLanguage"/>), offers the model the tools this user
 /// may call for this run only, and closes the connection when the run ends. The harness is stateless: a run takes the
 /// conversation the client sends (see <see cref="TurnInput"/>), compacts its history once it exceeds the context
 /// window, and ends with the conversation for the next run (see <see cref="ConversationSnapshot"/>). A tool not marked read-only
@@ -28,6 +28,12 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// </summary>
     internal const string kInstructionsPromptName = "fwo_agent_instructions";
 
+    /// <summary>
+    /// Argument of the instructions prompt naming the language the user has chosen in the UI (see <see cref="UiLanguage"/>).
+    /// The MCP server takes it by this name (FWO.Ai.Mcp, AgentPrompts.kLanguageArgumentName), keep both in step.
+    /// </summary>
+    internal const string kInstructionsLanguageArgument = "language";
+
     private static readonly List<AgentResponseUpdate> kNoResponseUpdates = [];
 
     private readonly IChatReducer historyReducer;
@@ -38,6 +44,9 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     private readonly Func<HttpMessageHandler>? mcpHandlerFactory;
     private readonly ILoggerFactory? loggerFactory;
     private readonly ILogger logger;
+
+    private readonly ToolApprovalScope approvalScope;
+    private readonly ExternalMcpRun? externalMcp;
 
     /// <summary>
     /// Creates the user agent, see <see cref="FwoAgentFactory.CreateUserAgent"/>.
@@ -58,6 +67,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
         userRoles = userRun.UserRoles;
         userConnection = userRun.UserConnection;
         runStop = userRun.RunStop;
+        approvalScope = userRun.ApprovalScope;
+        externalMcp = userRun.ExternalMcp;
         this.mcpHandlerFactory = mcpHandlerFactory;
         this.loggerFactory = loggerFactory;
         logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<FwoUserAgent>();
@@ -74,12 +85,13 @@ public sealed class FwoUserAgent : DelegatingAIAgent
 
     /// <summary>
     /// Runs a streaming turn with the tools of the user. The run options are not passed on: the agent only takes the
-    /// conversation and the prompt from them and offers the user's tools, so neither the AG-UI input nor options of the
-    /// client reach the AI provider. The last update holds the snapshot of the conversation. A failed run is logged, as
-    /// the AG-UI hosting reports it to the client without details.
+    /// conversation, the prompt and the page of the FWO UI from them and offers the user's tools, so neither the AG-UI
+    /// input nor options of the client reach the AI provider, except the checked page path in a note of the harness on
+    /// the new user message (see <see cref="UiPage"/>). The last update holds the snapshot of the conversation. A failed
+    /// run is logged, as the AG-UI hosting reports it to the client without details.
     /// </summary>
-    /// <exception cref="ArgumentException">The run has no valid new user input, see <see cref="TurnInput.Read"/>, or
-    /// a run of the reason check sends messages besides its prompt.</exception>
+    /// <exception cref="ArgumentException">The run has no valid new user input, see <see cref="TurnInput.Read"/>, a
+    /// malformed page, or a run of the reason check sends messages besides its prompt.</exception>
     /// <exception cref="NotSupportedException">The AG-UI input declares client tools.</exception>
     /// <exception cref="AgentFeatureDisabledException">The AI function of the run is switched off.</exception>
     /// <exception cref="AgentFeatureNotPermittedException">The AI function of the run is not allowed for the roles of the user.</exception>
@@ -105,7 +117,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     {
         TurnInput turnInput = TurnInput.Read(messages, options);
         AgentFeature feature = AgentFeatureGate.EnsureAllowed(turnInput, agentSettings, userRoles);
-        await using PreparedTurn? turn = await PrepareTurnUnlessStoppedAsync(turnInput, feature, cancellationToken);
+        RunToolApprovals approvals = new(approvalScope, externalMcp);
+        await using PreparedTurn? turn = await PrepareTurnUnlessStoppedAsync(turnInput, feature, approvals, cancellationToken);
         if (turn == null)
         {
             runStop.MarkEndedByStop();
@@ -113,7 +126,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             yield return ConversationSnapshot.CreateStopped(receivedMessages, kNoResponseUpdates);
             yield break;
         }
-        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(turn.RunMessages, session, turn.RunOptions, cancellationToken))
+        await foreach (AgentResponseUpdate update in RunWithSnapshotAsync(turn.RunMessages, session, turn.RunOptions, approvals, cancellationToken))
         {
             yield return update;
         }
@@ -124,7 +137,8 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// tools the turn is offered and the instructions. A stop of the run cancels the preparation.
     /// </summary>
     /// <returns>The turn ready to run; null if the run was stopped before.</returns>
-    private async Task<PreparedTurn?> PrepareTurnUnlessStoppedAsync(TurnInput turnInput, AgentFeature feature, CancellationToken cancellationToken)
+    private async Task<PreparedTurn?> PrepareTurnUnlessStoppedAsync(TurnInput turnInput, AgentFeature feature, RunToolApprovals approvals,
+        CancellationToken cancellationToken)
     {
         using CancellationTokenSource preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, runStop.StopToken);
         CancellationToken preparationToken = preparation.Token;
@@ -137,8 +151,11 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             turn.RunMessages.AddRange(newMessages);
             List<AITool> tools = await GetToolsAsync(turn.McpConnection, feature, turn.ToolCallSlots, preparationToken);
             List<ChatMessage> instructionMessages = await turn.McpConnection.GetPromptMessagesAsync(kInstructionsPromptName,
-                cancellationToken: preparationToken);
+                GetInstructionsArguments(turnInput), preparationToken);
             turn.RunOptions = CreateRunOptions(tools, JoinInstructions(instructionMessages));
+            preparationToken.ThrowIfCancellationRequested();
+            approvals.SetTools(tools);
+            approvals.Verify(turn.RunMessages);
             return turn;
         }
         catch (Exception) when (IsStopped(cancellationToken))
@@ -166,8 +183,12 @@ public sealed class FwoUserAgent : DelegatingAIAgent
         {
             return [];
         }
-        List<AITool> mcpTools = await mcpConnection.ListToolsAsync(cancellationToken);
-        return StoppableTool.WrapAll(ToolApproval.RequireApprovalUnlessReadOnly(mcpTools), runStop, toolCallSlots);
+        List<AITool> tools = await mcpConnection.ListToolsAsync(cancellationToken);
+        if (externalMcp != null)
+        {
+            tools.AddRange(await externalMcp.LoadToolsAsync(loggerFactory, cancellationToken));
+        }
+        return StoppableTool.WrapAll(ToolApproval.RequireApprovalUnlessReadOnly(tools), runStop, toolCallSlots);
     }
 
     /// <summary>
@@ -188,7 +209,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
     /// complete before the stop.
     /// </summary>
     private async IAsyncEnumerable<AgentResponseUpdate> RunWithSnapshotAsync(List<ChatMessage> runMessages, AgentSession? session,
-        ChatClientAgentRunOptions runOptions, [EnumeratorCancellation] CancellationToken cancellationToken)
+        ChatClientAgentRunOptions runOptions, RunToolApprovals approvals, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         List<AgentResponseUpdate> responseUpdates = [];
         HashSet<string> approvedCallIds = ConversationSnapshot.GetApprovedCallIds(runMessages);
@@ -217,6 +238,7 @@ public sealed class FwoUserAgent : DelegatingAIAgent
                 break;
             }
             AgentResponseUpdate update = enumerator.Current;
+            approvals.Register(update);
             responseUpdates.Add(update);
             yield return update;
             AgentResponseUpdate? snapshotAfterApprovedCall = CreateSnapshotAfterApprovedCall(update, approvedCallIds, runMessages, responseUpdates);
@@ -308,6 +330,14 @@ public sealed class FwoUserAgent : DelegatingAIAgent
             logger.LogError(exception, "A run of the FWO agent failed.");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Returns the arguments of the instructions prompt: the language of the user if the run names one, else none.
+    /// </summary>
+    internal static Dictionary<string, object?>? GetInstructionsArguments(TurnInput turnInput)
+    {
+        return turnInput.Language == null ? null : new Dictionary<string, object?> { [kInstructionsLanguageArgument] = turnInput.Language };
     }
 
     /// <summary>

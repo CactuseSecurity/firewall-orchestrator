@@ -360,21 +360,21 @@ public class RulePositioningManagerTest
     }
 
     [Test]
-    public void CalculateAsync_PropagatesPreCancellationWithoutCalculation()
+    public async Task CalculateAsync_PropagatesPreCancellationWithoutCalculation()
     {
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         RecordingStrategy strategy = CheckPointStrategy();
         RulePositioningManager manager = new([strategy]);
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await manager.CalculateAsync(ValidContext(), cancellation.Token));
 
         AssertStrategyCalls(strategy, 1, 0);
     }
 
     [Test]
-    public void CalculateAsync_PropagatesCancellationFromStrategy()
+    public async Task CalculateAsync_PropagatesCancellationFromStrategy()
     {
         using CancellationTokenSource cancellation = new();
         RecordingStrategy strategy = new(
@@ -387,7 +387,7 @@ public class RulePositioningManagerTest
             });
         RulePositioningManager manager = new([strategy]);
 
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await manager.CalculateAsync(ValidContext(), cancellation.Token));
 
         AssertStrategyCalls(strategy, 1, 1);

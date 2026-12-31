@@ -33,6 +33,22 @@
 
         <hr />
         <h4>@(userConfig.GetText("display_settings"))</h4>
+        <SettingsRow LabelKey="userTimeZone" TooltipKey="H5411d">
+            <div class="settings-input-md">
+                <Dropdown Id="userTimeZone" ElementType="string" Elements="FwoTime.ZoneNames.Prepend(string.Empty)"
+                          ElementToString="ZoneLabel" @bind-SelectedElement="configData.UserTimeZone">
+                    <ElementTemplate Context="zone">@ZoneLabel(zone)</ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
+        <SettingsRow LabelKey="dateTimeFormat" TooltipKey="H5411e">
+            <div class="settings-input-md">
+                <Dropdown Id="dateTimeFormat" ElementType="string" Elements="kDateFormats"
+                          ElementToString="@(key => userConfig.GetText("time_format_" + key))" @bind-SelectedElement="configData.DateTimeFormat">
+                    <ElementTemplate Context="key">@userConfig.GetText("time_format_" + key)</ElementTemplate>
+                </Dropdown>
+            </div>
+        </SettingsRow>
         <SettingsRow LabelKey="modIconify" TooltipKey="H5618" LabelFor="cbx_personal_iconify">
             <div class="form-check form-switch">
                 <input id="cbx_personal_iconify" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ModIconify">
@@ -107,6 +123,12 @@ else
 
 @code
 {
+    private static readonly IReadOnlyList<string> kDateFormats = ["iso", "dmy", "mdy"];
+
+    /// <summary>Show the inherited zone explicitly, including after an administrator changes it.</summary>
+    private string ZoneLabel(string zone) => string.IsNullOrEmpty(zone)
+        ? $"{userConfig.GetText("installationTimeZone")} ({globalConfig.InstallationZone().Id})" : zone;
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 

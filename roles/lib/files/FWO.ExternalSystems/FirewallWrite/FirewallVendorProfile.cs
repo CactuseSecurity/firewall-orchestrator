@@ -22,12 +22,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         private const string kFwoRuleCollectionGroup = "FWO";
 
         private const string kCheckPointPolicyTargets = "Policy Targets";
+        private const string kCheckPointAnyTime = "Any";
+        private const int kCheckPointMaxTimeNameLength = 11;
+        private const string kEnabledField = "enabled";
 
         private static readonly FirewallVendorProfile CheckPoint = new("Any", "Accept", "Drop", "Log", "None", true, false)
         {
             WritesRules = true,
             AllTargetsInstallOn = kCheckPointPolicyTargets,
-            AddressesRulesInImportedLayer = true
+            AddressesRulesInImportedLayer = true,
+            RuleEnabledField = kEnabledField,
+            AnyTimeName = kCheckPointAnyTime,
+            MaxTimeNameLength = kCheckPointMaxTimeNameLength
         };
         private static readonly FirewallVendorProfile FortiOs = new("ALL", "accept", "deny", "all", "disable", false, false)
         {
@@ -50,7 +56,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             WritesLabels = true,
             WritesRules = true,
-            NewRulesNeedPosition = false
+            NewRulesNeedPosition = false,
+            RuleEnabledField = kEnabledField
         };
 
         /// <summary>Whether a '/' in a name is escaped as "\/" where the name is part of a JSON-RPC url (FortiManager).</summary>
@@ -79,6 +86,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         public bool WritesRules { get; init; }
 
         /// <summary>
+        /// Top-level boolean field of a rule create body that tells whether the rule is enabled, set to false when new rules
+        /// are provisioned disabled (see <see cref="FWO.Data.DeviceSpecificSettings.GlobalDeviceSpecificSettings.ProvisionNewRulesDisabled"/>);
+        /// null for vendors whose new rules cannot be created disabled by the firewall write library, e.g. Azure, whose
+        /// firewall rules have no such flag.
+        /// </summary>
+        public string? RuleEnabledField { get; init; }
+
+        /// <summary>
         /// Whether a new rule is only written with a calculated position. Not for Guardicore: the order of the rules within
         /// its Allow section does not matter.
         /// </summary>
@@ -101,6 +116,18 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// (Check Point: a rule uid is only valid within its layer); a rule missing in the import is then not written.
         /// </summary>
         public bool AddressesRulesInImportedLayer { get; init; }
+
+        /// <summary>
+        /// Time object of a rule that applies at all times (Check Point: "Any"); null for vendors whose rules have no time
+        /// object list. A rule without time element gets it, a rule whose time element is removed is set back to it.
+        /// </summary>
+        public string? AnyTimeName { get; init; }
+
+        /// <summary>
+        /// Longest name the vendor accepts for a time object (Check Point: 11 characters); null without limit. A longer
+        /// name is refused before anything is sent.
+        /// </summary>
+        public int? MaxTimeNameLength { get; init; }
 
         /// <summary>Returns the profile of a vendor family.</summary>
         public static FirewallVendorProfile For(FirewallVendor vendor) => vendor switch

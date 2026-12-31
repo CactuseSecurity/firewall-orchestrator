@@ -10,6 +10,9 @@ namespace FWO.Data.Modelling
         public List<ModellingServiceGroup> SvcGrpElements { get; set; } = [];
         public ModellingConnection? ConnElement { get; set; }
 
+        /// <summary>The time object dragged from the library; a connection holds at most one.</summary>
+        public ModellingTimeObject? TimeObjectElement { get; set; }
+
         public void Clear()
         {
             AppServerElements = [];
@@ -19,6 +22,7 @@ namespace FWO.Data.Modelling
             SvcElements = [];
             SvcGrpElements = [];
             ConnElement = null;
+            TimeObjectElement = null;
         }
     }
 }

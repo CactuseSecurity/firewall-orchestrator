@@ -1,0 +1,51 @@
+query getFlowSyncSkipCauses($where: flow_sync_skip_cause_bool_exp!) {
+  flow_sync_skip_cause(where: $where, order_by: [{ blocked_rule_count: desc }, { skip_cause_id: asc }]) {
+    skip_cause_id
+    mgm_id
+    reason
+    blocked_rule_count
+    sole_blocker_rule_count
+    sync_time
+    management {
+      id: mgm_id
+      name: mgm_name
+    }
+    nw_object {
+      obj_id
+      obj_name
+      obj_uid
+      obj_ip
+      obj_ip_end
+      flow_nwobj_id
+      flow_nwgrp_id
+      type: stm_obj_typ {
+        name: obj_typ_name
+      }
+    }
+    nw_service {
+      svc_id
+      svc_name
+      svc_uid
+      svc_port
+      svc_port_end
+      ip_proto_id
+      flow_svcobj_id
+      flow_svcgrp_id
+      service_type: stm_svc_typ {
+        name: svc_typ_name
+      }
+      protocol_name: stm_ip_proto {
+        id: ip_proto_id
+        name: ip_proto_name
+      }
+    }
+    time_object {
+      time_obj_id
+      time_obj_name
+      time_obj_uid
+      start_time
+      end_time
+      flow_timeobj_id
+    }
+  }
+}

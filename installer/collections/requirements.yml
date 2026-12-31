@@ -1,17 +1,36 @@
 ---
+# The collections are installed from GitHub, pinned to the commit of the release named behind it.
+# Git checks the content against the commit id, so neither a moved tag nor a tampered download is
+# installed, and ansible-galaxy does not contact galaxy.ansible.com. The release is read by
+# scripts/run-playbook-with-sudo.sh and scripts/sbom/generate_sbom.py.
+#
+# To update a collection, change the commit and the release together. This prints the commit of a
+# release; if there are two lines, take the one ending in ^{}:
+#   git ls-remote --tags <source> '<release>' '<release>^{}'
+# Dependencies of a collection are not installed on their own (--no-deps), so list them here too.
 collections:
   - name: ansible.posix
-    version: 1.5.4
+    type: git
+    source: https://github.com/ansible-collections/ansible.posix.git
+    version: f48515aad3f253fd7f8a2830b42b0bd0fa6cd727  # 1.5.4
   # 2.26.7 or newer is required: cryptography 46.0.5 stopped exposing the
   # elliptic curve classes in ec.__dict__, which is where older releases look
   # them up, so openssl_privatekey fails with "Your cryptography version does
   # not support SECP256R1" on distributions shipping that cryptography
   # (Ubuntu 26.04). See ansible-collections/community.crypto#981.
   - name: community.crypto
-    version: 2.26.9
+    type: git
+    source: https://github.com/ansible-collections/community.crypto.git
+    version: 173ea95bcb245d68367c3c2aa26a941812ffebbb  # 2.26.9
   - name: community.general
-    version: 11.4.2
+    type: git
+    source: https://github.com/ansible-collections/community.general.git
+    version: aeb672e809584414aec7074b44178f548c77248f  # 11.4.2
   - name: community.postgresql
-    version: 2.4.2
+    type: git
+    source: https://github.com/ansible-collections/community.postgresql.git
+    version: dc9ad162918fb5a97dc2670d7b7a193ee61d44f4  # 2.4.2
   - name: containers.podman
-    version: 1.10.2
+    type: git
+    source: https://github.com/containers/ansible-podman-collections.git
+    version: 9b60fc5a33e5d4f27b03b3b3bd21795d67f9bf56  # 1.10.2

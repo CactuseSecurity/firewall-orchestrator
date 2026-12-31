@@ -139,20 +139,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public void FailedProvisioning_DoesNotAbortTheStateChange()
+        public async Task FailedProvisioning_DoesNotAbortTheStateChange()
         {
             RecordingProvisioning provisioning = new(false);
             (ActionHandler actionHandler, WfTicket ticket, _) = Create(true, provisioning);
 
-            Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket), ticket, WfObjectScopes.Ticket));
+            await Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket), ticket, WfObjectScopes.Ticket));
         }
 
         [Test]
-        public void OutsideTheMiddlewareServer_DoesNothing()
+        public async Task OutsideTheMiddlewareServer_DoesNothing()
         {
             (ActionHandler actionHandler, WfTicket ticket, _) = Create(false, null);
 
-            Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket), ticket, WfObjectScopes.Ticket));
+            await Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.Ticket), ticket, WfObjectScopes.Ticket));
         }
 
         [Test]
@@ -185,12 +185,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ImplementationTaskScope_OutsideTheMiddlewareServer_DoesNothing()
+        public async Task ImplementationTaskScope_OutsideTheMiddlewareServer_DoesNothing()
         {
             (ActionHandler actionHandler, _, WfReqTask reqTask) = Create(false, null);
             WfImplTask implTask = new(reqTask) { Id = kImplTaskId };
 
-            Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.ImplementationTask), implTask, WfObjectScopes.ImplementationTask));
+            await Assert.DoesNotThrowAsync(() => actionHandler.CreateExtRequests(Action(WfObjectScopes.ImplementationTask), implTask, WfObjectScopes.ImplementationTask));
         }
     }
 }

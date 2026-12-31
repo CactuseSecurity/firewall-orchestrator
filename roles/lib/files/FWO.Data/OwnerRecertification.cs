@@ -21,7 +21,15 @@ namespace FWO.Data
         public bool Recertified { get; set; } = false;
 
         [JsonProperty("next_recert_date"), JsonPropertyName("next_recert_date")]
-        public DateTime? NextRecertDate { get; set; }
+        public DateOnly? NextRecertDay { get; set; }
+
+        /// <summary>Calendar value for existing date editors and workflow helpers.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? NextRecertDate
+        {
+            get => NextRecertDay?.ToDateTime(TimeOnly.MinValue);
+            set => NextRecertDay = FWO.Basics.FwoTime.CalendarDate(value);
+        }
 
         [JsonProperty("comment"), JsonPropertyName("comment")]
         public string Comment { get; set; } = "";

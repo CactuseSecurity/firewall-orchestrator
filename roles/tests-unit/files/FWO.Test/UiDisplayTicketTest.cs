@@ -858,8 +858,8 @@ namespace FWO.Test
                 new WfStateDict(),
                 _ => throw new InvalidOperationException("start failed"));
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await InvokePrivateTask(component.Instance, "StartRequestPhase", requestTask))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await InvokePrivateTask(component.Instance, "StartRequestPhase", requestTask)))!;
 
             Assert.Multiple(() =>
             {

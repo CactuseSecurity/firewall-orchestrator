@@ -214,7 +214,7 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }
@@ -234,7 +234,7 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }
@@ -252,7 +252,7 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }
@@ -268,7 +268,7 @@ namespace FWO.Test
                 RebindCount++;
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
                 DisposeCount++;
             }

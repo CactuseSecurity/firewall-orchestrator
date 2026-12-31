@@ -405,7 +405,7 @@ internal sealed class UiPlanningTaskListViewTest
         WfStateAction failingAction = new() { ActionType = StateActionTypes.AutoPromote.ToString(), ExternalParams = "{" };
         IReadOnlyList<WfReqTask> taskGroup = [handler.ActTicket.Tasks[0]];
 
-        Assert.ThrowsAsync<System.Text.Json.JsonException>(() => cut.InvokeAsync(() =>
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => cut.InvokeAsync(() =>
             UiRequestWorkflowTest.InvokePrivateTask(cut.Instance, "PerformRequestTaskGroupAction", taskGroup, failingAction)));
 
         Assert.That(resetCount, Is.EqualTo(1));

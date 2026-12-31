@@ -1,5 +1,11 @@
 insert into config (config_key, config_value, config_user) VALUES ('DefaultLanguage', 'English', 0);
-insert into config (config_key, config_value, config_user) VALUES ('colorScheme', 'color_scheme_blue', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiTheme', 'fwo', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeBrand', '#054b8c', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeNav', '#054b8c', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeHeading', '#2684be', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemePageBg', '#eef2f6', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeTableHead', '#e3e9f0', 0);
+insert into config (config_key, config_value, config_user) VALUES ('uiThemeSoftColors', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('uiHostName', 'http://localhost:5000', 0);
 -- insert into config (config_key, config_value, config_user) VALUES ('maxMessages', '3', 0);
 insert into config (config_key, config_value, config_user) VALUES ('elementsPerFetch', '100', 0);
@@ -126,6 +132,8 @@ insert into config (config_key, config_value, config_user) VALUES ('modRolloutBu
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutNatHeuristic', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutRemovedAppServers', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRequestOnlyOwnObjects', 'false', 0);
+insert into config (config_key, config_value, config_user) VALUES ('modRequestServicesAsObjects', 'true', 0);
+insert into config (config_key, config_value, config_user) VALUES ('modTimeObjects', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRolloutErrorText', 'Error during external request', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRecertActive', 'false', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modRecertExpectAllModelled', 'false', 0);
@@ -152,6 +160,8 @@ insert into config (config_key, config_value, config_user) VALUES ('externalRequ
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestStartAt', '00:00:00', 0);
 insert into config (config_key, config_value, config_user) VALUES ('externalRequestWaitCycles', '0', 0);
 insert into config (config_key, config_value, config_user) VALUES ('whileSetActionSleepTime', '10', 0);
+insert into config (config_key, config_value, config_user) VALUES ('rulePositioningTimeout', '60', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqTicketPrefix', 'FWOT', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modExtraConfigs', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modSpecUserAreas', '[]', 0);
 insert into config (config_key, config_value, config_user) VALUES ('modUpdatableObjAreas', '[]', 0);
@@ -225,7 +235,13 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelValu
 INSERT INTO config (config_key, config_value, config_user) VALUES ('groupLabelValueFormat', '{id}', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('labelModellingMode', 'Standard', 0);
 
--- keys of personal settings (properties marked [UserConfigData] in ConfigData.cs)
+-- keys of personal settings (properties marked [UserConfigData] in the partial class ConfigData (ConfigData*.cs))
+INSERT INTO config (config_key, config_value, config_user) VALUES
+    ('installationTimeZone', current_setting('TimeZone'), 0),
+    ('userTimeZone', '', 0),
+    ('dateTimeFormat', 'iso', 0);
+INSERT INTO config_user_key (config_key) VALUES ('userTimeZone');
+INSERT INTO config_user_key (config_key) VALUES ('dateTimeFormat');
 INSERT INTO config_user_key (config_key) VALUES ('maxMessages');
 INSERT INTO config_user_key (config_key) VALUES ('elementsPerFetch');
 INSERT INTO config_user_key (config_key) VALUES ('defaultManagementRulebaseView');
@@ -238,6 +254,7 @@ INSERT INTO config_user_key (config_key) VALUES ('overviewDisplayLines');
 INSERT INTO config_user_key (config_key) VALUES ('modIconify');
 INSERT INTO config_user_key (config_key) VALUES ('resolveNetworkAreas');
 INSERT INTO config_user_key (config_key) VALUES ('reportingPersonalPreferredCollapseState');
+INSERT INTO config_user_key (config_key) VALUES ('reqTaskListUserColumnLayouts');
 
 INSERT INTO device_specific_config_node (node_type, object_key, display_name, sort_order)
 VALUES ('global', 'global', 'Global', 0)

@@ -1,0 +1,17 @@
+mutation replaceCriterion(
+  $oldId: Int!
+  $name: String!
+  $criterionType: String!
+  $content: String
+  $comment: String
+) {
+  compliance_replace_criterion(args: {
+    old_criterion_id: $oldId
+    new_name: $name
+    new_criterion_type: $criterionType
+    new_content: $content
+    new_comment: $comment
+  }) {
+    insertedId: id
+  }
+}

@@ -21,7 +21,7 @@ namespace FWO.Middleware.Server.Services
             {
                 JobId = Guid.NewGuid().ToString(),
                 Status = ComplianceCheckExecutionStatus.Queued,
-                CreatedAt = DateTimeOffset.Now
+                CreatedAt = DateTimeOffset.UtcNow
             };
 
             jobStatuses[jobStatus.JobId] = jobStatus;
@@ -123,14 +123,14 @@ namespace FWO.Middleware.Server.Services
                     JobId = jobId,
                     Status = status,
                     Message = message,
-                    CreatedAt = DateTimeOffset.Now,
-                    FinishedAt = status is ComplianceCheckExecutionStatus.Succeeded or ComplianceCheckExecutionStatus.Failed ? DateTimeOffset.Now : null
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    FinishedAt = status is ComplianceCheckExecutionStatus.Succeeded or ComplianceCheckExecutionStatus.Failed ? DateTimeOffset.UtcNow : null
                 },
                 (_, existingJobStatus) =>
                 {
                     existingJobStatus.Status = status;
                     existingJobStatus.Message = message;
-                    existingJobStatus.FinishedAt = status is ComplianceCheckExecutionStatus.Succeeded or ComplianceCheckExecutionStatus.Failed ? DateTimeOffset.Now : null;
+                    existingJobStatus.FinishedAt = status is ComplianceCheckExecutionStatus.Succeeded or ComplianceCheckExecutionStatus.Failed ? DateTimeOffset.UtcNow : null;
                     return existingJobStatus;
                 });
 

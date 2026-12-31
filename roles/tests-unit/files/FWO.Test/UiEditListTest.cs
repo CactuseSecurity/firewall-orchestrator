@@ -26,7 +26,7 @@ internal class UiEditListTest
             Assert.That(component.FindAll("li"), Has.Count.EqualTo(2));
             Assert.That(component.Markup, Does.Contain("added"));
             Assert.That(component.Markup, Does.Contain("existing"));
-            Assert.That(component.FindAll("li")[0].ClassList, Does.Contain("bg-success-subtle"));
+            Assert.That(component.FindAll("li")[0].ClassList, Does.Contain("edit-list-item"));
         });
     }
 

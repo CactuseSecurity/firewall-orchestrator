@@ -60,7 +60,7 @@ namespace FWO.Test
             using SelfSignedTlsServer server = new();
             OAuthClientCredentials credentials = new(server.GetUrl(kTokenPath), kClientId, kClientSecret);
 
-            OAuthTokenException? exception = Assert.ThrowsAsync<OAuthTokenException>(async () =>
+            OAuthTokenException? exception = await Assert.ThrowsAsync<OAuthTokenException>(async () =>
                 await tokenClient.RequestClientCredentialsTokenAsync(credentials, CancellationToken.None));
             await server.WaitForConnectionEnd().WaitAsync(kConnectionEndTimeout);
 

@@ -100,6 +100,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             // the session is part of the JSON-RPC body
         }
 
+        /// <summary>An add or update of a policy answers its policy id in the data of the first JSON-RPC result; a delete answers none.</summary>
+        protected override string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) =>
+            JsonText(content?[kResult]?[0]?["data"]?["policyid"]);
+
         /// <summary>Successful if the HTTP call succeeded and every JSON-RPC result has status code 0.</summary>
         protected override bool IsSuccess(RestResponse response)
         {

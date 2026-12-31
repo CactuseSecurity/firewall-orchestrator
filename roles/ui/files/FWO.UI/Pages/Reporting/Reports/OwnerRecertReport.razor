@@ -1,9 +1,6 @@
 ﻿@using FWO.Ui.Display
 @using FWO.Config.Api
 @using FWO.Data.Report
-@using FWO.Report
-@using FWO.Report.Filter
-@using FWO.Data.Modelling
 
 
 @inject UserConfig userConfig
@@ -113,7 +110,7 @@ else
             .Concat(upcomingOwners)
             .Concat(furtherOwners)
             .Concat(inactiveOwners)
-            .OrderBy(owner => owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod) ?? DateTime.MaxValue)
+            .OrderBy(owner => owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod, userConfig.InstallationZone()) ?? DateTime.MaxValue)
             .ThenBy(owner => owner.ExtAppId ?? "")
             .ThenBy(owner => owner.Name)
             .ToList();

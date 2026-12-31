@@ -1,15 +1,12 @@
 using Bunit;
 using FWO.Api.Client;
 using FWO.Basics;
-using FWO.Config.Api;
-using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Middleware.Client;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
 using FWO.Ui.Services;
-using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using NetTools;
 using NUnit.Framework;
@@ -356,12 +353,12 @@ internal class ApprovalTaskZoneLookupTest
     }
 
     [Test]
-    public void EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
+    public async Task EditorService_InitializeAsync_KeepsTheTicketUsableWhenTheMiddlewareThrows()
     {
         FakeMiddlewareClient client = new((_, _) => throw new HttpRequestException("unreachable"));
         ApprovalTaskDetailsEditorService service = CreateEditorService(client, designatedMatrixId: 12);
 
-        Assert.DoesNotThrowAsync(async () => await service.InitializeAsync(new SimulatedApiConnection()));
+        await Assert.DoesNotThrowAsync(async () => await service.InitializeAsync(new SimulatedApiConnection()));
         Assert.That(service.zoneLookup.Count, Is.Zero);
     }
 

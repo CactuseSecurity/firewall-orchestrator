@@ -127,6 +127,55 @@ namespace FWO.Test
         }
 
         [Test]
+        public void DescribeWhyNotLive_NamesEachFailedConditionOfAGroup()
+        {
+            FlowNwGroup unnamed = RequestableGroup();
+            unnamed.Name = " ";
+            FlowNwGroup hiddenAndDenied = RequestableGroup();
+            hiddenAndDenied.ShowInRequestModule = false;
+            hiddenAndDenied.State = FlowState.Denied;
+            FlowNwGroup removedByState = RequestableGroup();
+            removedByState.State = FlowState.Removed;
+            FlowNwGroup everything = RequestableGroup();
+            everything.Name = "";
+            everything.ShowInRequestModule = false;
+            everything.RemovedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(unnamed), Is.EqualTo("it has no name"));
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(hiddenAndDenied),
+                    Is.EqualTo("it is hidden from the request module; its state is 'denied'"));
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(removedByState), Is.EqualTo("it was removed"));
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(everything),
+                    Is.EqualTo("it has no name; it is hidden from the request module; it was removed"));
+            });
+        }
+
+        [Test]
+        public void DescribeWhyNotLive_IgnoresTheNameOfObjects()
+        {
+            FlowNwObject nwObject = RequestableNwObject();
+            nwObject.Name = null;
+            nwObject.ShowInRequestModule = false;
+            FlowSvcObject svcObject = RequestableSvcObject();
+            svcObject.Name = "";
+            svcObject.RemovedDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(nwObject), Is.EqualTo("it is hidden from the request module"));
+                Assert.That(FlowObjectEligibility.DescribeWhyNotLive(svcObject), Is.EqualTo("it was removed"));
+            });
+        }
+
+        [Test]
+        public void DescribeWhyNotLive_FallsBackForALiveEntry()
+        {
+            Assert.That(FlowObjectEligibility.DescribeWhyNotLive(RequestableGroup()), Is.EqualTo("it is no longer live"));
+        }
+
+        [Test]
         public void IsRequestable_RejectsTheInternalAnyProtocolServiceButIsLiveAcceptsIt()
         {
             FlowSvcObject anyService = RequestableSvcObject();

@@ -21,6 +21,28 @@ namespace FWO.Test
         private static readonly IPAddressRange[] kDummyInternetZoneRanges = [IpOperations.GetIPAdressRange("8.8.8.0/24")];
 
         [Test]
+        public void DescribeChanges_ListsEveryKindOfChange()
+        {
+            NetworkZoneService.AdditionsDeletions changes = new();
+            changes.IpRangesToAdd.Add(NetTools.IPAddressRange.Parse("10.0.0.0/24"));
+            changes.IpRangesToDelete.Add(NetTools.IPAddressRange.Parse("10.0.1.0/24"));
+            changes.SubzonesToAdd.Add(new NetworkZone { Id = 1, Name = "A" });
+            changes.SubzonesToDelete.Add(new NetworkZone { Id = 2, Name = "B" });
+            changes.SourceZonesToAdd.Add(new NetworkZone { Id = 3, Name = "C" });
+            changes.SourceZonesToDelete.Add(new NetworkZone { Id = 4, Name = "D" });
+            changes.DestinationZonesToAdd.Add(new NetworkZone { Id = 5, Name = "E" });
+            changes.DestinationZonesToDelete.Add(new NetworkZone { Id = 6, Name = "F" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(NetworkZoneService.DescribeChanges(changes), Is.EqualTo("added ip ranges [10.0.0.0/24]; removed ip ranges [10.0.1.0/24]; "
+                    + "added subzones [A (id=1)]; removed subzones [B (id=2)]; allowed sources [C (id=3)]; disallowed sources [D (id=4)]; "
+                    + "allowed destinations [E (id=5)]; disallowed destinations [F (id=6)]"));
+                Assert.That(NetworkZoneService.DescribeChanges(new()), Is.EqualTo("no changed ranges, subzones or communication"));
+            });
+        }
+
+        [Test]
         public void CalculateInternetZone_BasicZonesWithoutOverlaps_InternetZoneCalculatedCorrectly()
         {
             // Arrange
@@ -61,7 +83,7 @@ namespace FWO.Test
 
             // Act
 
-            NetworkZoneService.CalculateInternetZone(internetZone, definedAndExcludedZones);
+            NetworkZoneService.CalculateInternetZone(internetZone, definedAndExcludedZones, []);
 
 
             // Assert
@@ -122,7 +144,7 @@ namespace FWO.Test
 
             // Act
 
-            NetworkZoneService.CalculateInternetZone(internetZone, definedAndExcludedZones);
+            NetworkZoneService.CalculateInternetZone(internetZone, definedAndExcludedZones, []);
 
 
             // Assert
@@ -504,6 +526,160 @@ namespace FWO.Test
                 Assert.That(calculatedRanges.Any(range => range.Contains(IPAddress.Parse("8.8.8.8"))), Is.True);
                 Assert.That(deletedRangeStarts, Does.Contain("8.8.8.0"));
             });
+        }
+
+        [Test]
+        public void CalculateInternetZone_PrivateRanges_AreExcluded()
+        {
+            NetworkZone internetZone = new();
+            List<NetworkZone> definedZones = [new NetworkZone { IPRanges = [IpOperations.GetIPAdressRange("8.8.8.0/24")] }];
+            List<IPAddressRange> privateRanges = [IpOperations.GetIPAdressRange("10.0.0.0/8")];
+
+            NetworkZoneService.CalculateInternetZone(internetZone, definedZones, privateRanges);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(internetZone.IPRanges.Any(range => range.Contains(IPAddress.Parse("10.0.0.1"))), Is.False);
+                Assert.That(internetZone.IPRanges.Any(range => range.Contains(IPAddress.Parse("8.8.8.8"))), Is.False);
+                Assert.That(internetZone.IPRanges.Any(range => range.Contains(IPAddress.Parse("9.9.9.9"))), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_OnlyUndefinedInternalZoneEnabled_AddsOnlyUndefinedInternalZone()
+        {
+            MockApiConnection mock = CreateMockReturningZones([]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = true };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            (string Query, object Variables) addedZone = mock.SentQueries.Single();
+            List<IPAddressRange> addedRanges = ReadRanges(addedZone.Variables, "ipRanges");
+            Assert.Multiple(() =>
+            {
+                Assert.That(addedZone.Query, Is.EqualTo(NetworkZoneQueries.addNetworkZone));
+                Assert.That(GetFromGeneric(addedZone.Variables, "isAutoCalculatedUndefinedInternalZone"), Is.EqualTo(true));
+                Assert.That(GetFromGeneric(addedZone.Variables, "isAutoCalculatedInternetZone"), Is.EqualTo(false));
+                Assert.That(addedRanges.Any(range => range.Contains(IPAddress.Parse("10.0.0.1"))), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_OnlyInternetZoneEnabled_ExcludesPrivateRangesWithoutPersistingUndefinedInternalZone()
+        {
+            MockApiConnection mock = CreateMockReturningZones([]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = true, AutoCalculateUndefinedInternalZone = false };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            (string Query, object Variables) addedZone = mock.SentQueries.Single();
+            List<IPAddressRange> addedRanges = ReadRanges(addedZone.Variables, "ipRanges");
+            Assert.Multiple(() =>
+            {
+                Assert.That(addedZone.Query, Is.EqualTo(NetworkZoneQueries.addNetworkZone));
+                Assert.That(GetFromGeneric(addedZone.Variables, "isAutoCalculatedInternetZone"), Is.EqualTo(true));
+                Assert.That(addedRanges.Any(range => range.Contains(IPAddress.Parse("10.0.0.1"))), Is.False);
+                Assert.That(addedRanges.Any(range => range.Contains(IPAddress.Parse("8.8.8.8"))), Is.True);
+            });
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_BothEnabled_AddsBothZones()
+        {
+            MockApiConnection mock = CreateMockReturningZones([]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = true, AutoCalculateUndefinedInternalZone = true };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(mock.SentQueries.Select(query => query.Query), Is.EqualTo(new List<string> { NetworkZoneQueries.addNetworkZone, NetworkZoneQueries.addNetworkZone }));
+                Assert.That(GetFromGeneric(mock.SentQueries[0].Variables, "isAutoCalculatedUndefinedInternalZone"), Is.EqualTo(true));
+                Assert.That(GetFromGeneric(mock.SentQueries[1].Variables, "isAutoCalculatedInternetZone"), Is.EqualTo(true));
+            });
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_BothDisabled_RemovesExistingSpecialZones()
+        {
+            NetworkZone internetZone = new() { Id = 2, CriterionId = 1, IdString = NetworkZoneService.kAutoCalculatedInternetZoneIdString, IsAutoCalculatedInternetZone = true };
+            NetworkZone undefinedInternalZone = new() { Id = 3, CriterionId = 1, IdString = NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString, IsAutoCalculatedUndefinedInternalZone = true };
+            MockApiConnection mock = CreateMockReturningZones([new NetworkZone { Id = 1, CriterionId = 1 }, internetZone, undefinedInternalZone]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = false };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(mock.SentQueries.Select(query => query.Query), Is.EqualTo(new List<string> { NetworkZoneQueries.removeNetworkZone, NetworkZoneQueries.removeNetworkZone }));
+                Assert.That(GetFromGeneric(mock.SentQueries[0].Variables, "id"), Is.EqualTo(3));
+                Assert.That(GetFromGeneric(mock.SentQueries[1].Variables, "id"), Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_InternetZoneDisabled_KeepsLegacyPlaceholder()
+        {
+            NetworkZone placeholder = new() { Id = 2, CriterionId = 1, IdString = NetworkZoneService.kAutoCalculatedInternetZoneIdString, IPRanges = kDummyInternetZoneRanges };
+            MockApiConnection mock = CreateMockReturningZones([placeholder]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = false };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            Assert.That(mock.SentQueries, Is.Empty);
+        }
+
+        [Test]
+        public async Task UpdateSpecialZones_ExistingSpecialZones_UpdatesInPlaceAndKeepsCommunications()
+        {
+            NetworkZone normalZone = new() { Id = 1, CriterionId = 1, IdString = "normal", IPRanges = [IpOperations.GetIPAdressRange("8.8.8.0/24")] };
+            IPAddressRange staleRange = IpOperations.GetIPAdressRange("1.2.3.0/24");
+            IPAddressRange keptRange = IpOperations.GetIPAdressRange("10.0.0.0/8");
+            NetworkZone undefinedInternalZone = new()
+            {
+                Id = 3,
+                CriterionId = 1,
+                IdString = NetworkZoneService.kAutoCalculatedUndefinedInternalZoneIdString,
+                IsAutoCalculatedUndefinedInternalZone = true,
+                IPRanges = [keptRange, staleRange],
+                AllowedCommunicationSources = [normalZone],
+                AllowedCommunicationDestinations = [normalZone]
+            };
+            MockApiConnection mock = CreateMockReturningZones([normalZone, undefinedInternalZone]);
+            GlobalConfig globalConfig = new() { AutoCalculateInternetZone = false, AutoCalculateUndefinedInternalZone = true };
+
+            await NetworkZoneService.UpdateSpecialZones(1, mock, globalConfig);
+
+            (string Query, object Variables) update = mock.SentQueries.Single();
+            List<IPAddressRange> addedRanges = ReadRanges(update.Variables, "addIpRanges");
+            IEnumerable<string> deletedRangeStarts = ((IEnumerable)GetFromGeneric(update.Variables, "deleteIpRangesExp")!).Cast<object>()
+                .Select(range => GetFromGeneric(GetFromGeneric(range, "ip_range_start")!, "_eq")!.ToString()!);
+            Assert.Multiple(() =>
+            {
+                Assert.That(update.Query, Is.EqualTo(NetworkZoneQueries.updateNetworkZone));
+                Assert.That(GetFromGeneric(update.Variables, "networkZoneId"), Is.EqualTo(3));
+                Assert.That(deletedRangeStarts, Is.EqualTo(new List<string> { "1.2.3.0" }));
+                Assert.That(addedRanges, Does.Not.Contain(keptRange));
+                Assert.That(((IEnumerable)GetFromGeneric(update.Variables, "addZoneCommunication")!).Cast<object>(), Is.Empty);
+                Assert.That(((IEnumerable)GetFromGeneric(update.Variables, "deleteZoneCommunicationExp")!).Cast<object>(), Is.Empty);
+            });
+        }
+
+        private static MockApiConnection CreateMockReturningZones(List<NetworkZone> zones)
+        {
+            MockApiConnection mock = new();
+            mock.Sub
+                .SendQueryAsync<List<NetworkZone>>(NetworkZoneQueries.getNetworkZonesForMatrix, Arg.Any<object>())
+                .Returns(Task.FromResult(zones));
+            return mock;
+        }
+
+        private static List<IPAddressRange> ReadRanges(object variables, string propertyName)
+        {
+            IEnumerable ranges = (IEnumerable)GetFromGeneric(variables, propertyName)!;
+            return ranges.Cast<object>().Select(range => new IPAddressRange(
+                IPAddress.Parse(GetFromGeneric(range, "ip_range_start")!.ToString()!),
+                IPAddress.Parse(GetFromGeneric(range, "ip_range_end")!.ToString()!))).ToList();
         }
 
         private static object? GetFromGeneric(object o, string name) => o.GetType().GetProperty(name)?.GetValue(o);

@@ -42,6 +42,17 @@ class Uid2IdMap:
             outdated_map[uid] = target_map[uid]
         target_map[uid] = db_id
 
+    def clear_local(self) -> None:
+        """Forget the current and outdated mappings of the manager imported last; keep the global ones."""
+        self.local.clear()
+        self.outdated_local.clear()
+
+    def make_local_global(self) -> None:
+        """Turn the mappings of the manager imported last into global ones, which the following managers keep."""
+        self.global_map.update(self.local)
+        self.outdated_global.update(self.outdated_local)
+        self.clear_local()
+
     def update(self, new_mappings: dict[str, int], is_global: bool = False) -> None:
         target_map = self.global_map if is_global else self.local
         outdated_map = self.outdated_global if is_global else self.outdated_local
@@ -84,6 +95,35 @@ class Uid2IdMapper:
         self.timeobj_uid2id = Uid2IdMap()
         self.rule_uid2id = Uid2IdMap()
         self.rulebase_uid2id = Uid2IdMap()
+
+    def get_all_maps(self) -> list[Uid2IdMap]:
+        return [
+            self.nwobj_uid2id,
+            self.svc_uid2id,
+            self.user_uid2id,
+            self.zone_name2id,
+            self.timeobj_uid2id,
+            self.rule_uid2id,
+            self.rulebase_uid2id,
+        ]
+
+    def clear_local_mappings(self) -> None:
+        """
+        Forget the mappings of the manager imported last before the next manager is imported. Sub-managers may hold
+        objects, rules and rulebases with the same uid (e.g. those of an intermediate FMC domain in each domain below
+        it), but with their own database ids: a lookup for the next sub-manager must not find those of the previous
+        one. The global mappings stay.
+        """
+        for uid_map in self.get_all_maps():
+            uid_map.clear_local()
+
+    def make_local_mappings_global(self) -> None:
+        """
+        Keep the mappings of a super manager for its sub-managers, which reference its objects and link to its
+        rulebases (rules and rulebases are mapped without the global flag that objects use).
+        """
+        for uid_map in self.get_all_maps():
+            uid_map.make_local_global()
 
     def get_network_object_id(self, uid: str, before_update: bool = False, local_only: bool = False) -> int:
         """

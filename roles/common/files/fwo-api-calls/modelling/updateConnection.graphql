@@ -12,6 +12,7 @@ mutation updateConnection(
   $connProp: String
   $extraParams: String
   $interfacePermission: String
+  $timeObjectId: Int
   ) {
   update_modelling_connection_by_pk(
     pk_columns: { id: $id }
@@ -28,6 +29,7 @@ mutation updateConnection(
       conn_prop: $connProp
       extra_params: $extraParams
       interface_permission: $interfacePermission
+      time_object_id: $timeObjectId
   }) {
     updatedId: id
   }

@@ -11,7 +11,6 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Services.Workflow;
 using NUnit.Framework;
-using RestSharp;
 
 namespace FWO.Test
 {

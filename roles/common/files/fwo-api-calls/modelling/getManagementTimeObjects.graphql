@@ -1,0 +1,8 @@
+query getManagementTimeObjects($mgmId: Int!, $names: [String!]!) {
+  time_object(where: { mgm_id: { _eq: $mgmId }, time_obj_name: { _in: $names }, removed: { _is_null: true } }) {
+    time_obj_id
+    time_obj_name
+    start_time
+    end_time
+  }
+}

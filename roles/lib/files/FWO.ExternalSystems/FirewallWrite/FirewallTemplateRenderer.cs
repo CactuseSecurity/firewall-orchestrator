@@ -30,6 +30,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             ArgumentNullException.ThrowIfNull(step);
             FirewallWriteEndpoint endpoint = ParseEndpoint(step.Operation, endpointSetting);
+            EnsureRequiredPlaceholdersUsed(step, endpoint.Path, bodyTemplate);
 
             List<string> unresolved = [];
             List<FirewallPlaceholderValue> withoutValue = [];
@@ -100,6 +101,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             }
         }
 
+        /// <summary>
+        /// Fails if the endpoint or body template does not use a placeholder the step requires, so that a requested part of
+        /// the change is never dropped silently, e.g. by a vendor default or a customized template without time objects.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown with <see cref="FirewallWriteErrorKind.Unsupported"/> for a missing placeholder.</exception>
+        private static void EnsureRequiredPlaceholdersUsed(FirewallWriteStep step, string path, string? bodyTemplate)
+        {
+            List<string> unused = [.. step.RequiredPlaceholders
+                .Where(required => !path.Contains(required.Key) && !(bodyTemplate?.Contains(required.Key) ?? false))
+                .Select(required => $"{required.Key} ({required.Value})")];
+            if (unused.Count > 0)
+            {
+                string message = $"Template error in {step.Operation}. The template does not use {string.Join(", ", unused)}.";
+                throw new FirewallWriteException(new FirewallWriteError(FirewallWriteErrorKind.Unsupported, message, Operation: step.Operation), message);
+            }
+        }
+
         private static FirewallWriteEndpoint ParseEndpoint(FirewallWriteOperation operation, string endpointSetting)
         {
             try
@@ -152,7 +170,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>Text values are inserted into JSON strings, JSON values as they are; '@' only occurs inside JSON strings.</summary>
-        private static string EncodeForJson(FirewallPlaceholderValue value)
+        internal static string EncodeForJson(FirewallPlaceholderValue value)
         {
             string encoded = value.IsJson ? value.Value : JsonEncodedText.Encode(value.Value).Value;
             return encoded.Replace(kAtSign, kJsonEscapedAtSign);

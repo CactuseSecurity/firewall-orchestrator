@@ -23,7 +23,7 @@ namespace FWO.Test
     /// <summary>
     /// Guards the endpoint of the isolation of an app: the request is validated as a whole, only an admin or a modeller
     /// responsible for the owner may isolate it (another role such as auditor gives no further right), and the App label
-    /// of the owner is isolated on the managements that allow it.
+    /// of the owner is isolated on the managements that allow it, for a modeller only on those visible to them.
     /// </summary>
     [TestFixture]
     [Parallelizable]
@@ -33,6 +33,7 @@ namespace FWO.Test
         private const int kOtherOwnerId = 8;
         private const int kOwnerWithoutAppId = 9;
         private const string kAppId = "APP-4711";
+        private const string kVisibleManagementsClaim = "x-hasura-visible-managements";
 
         /// <summary>The API with the owners and an Illumio management allowing isolation, and the PCE with a workload of the app.</summary>
         private sealed class Setup
@@ -67,10 +68,14 @@ namespace FWO.Test
             };
         }
 
-        private static ClaimsPrincipal User(List<string> roles, string editableOwners = "{ }")
+        private static ClaimsPrincipal User(List<string> roles, string editableOwners = "{ }", string? visibleManagements = "{}")
         {
             List<Claim> claims = [.. roles.Select(role => new Claim(ClaimTypes.Role, role))];
             claims.Add(new Claim(ApplicationAddressQueryBuilder.kEditableOwnersClaim, editableOwners));
+            if (visibleManagements != null)
+            {
+                claims.Add(new Claim(kVisibleManagementsClaim, visibleManagements));
+            }
             claims.Add(new Claim(JwtClaimTypes.kName, "tester"));
             claims.Add(new Claim(JwtClaimTypes.kUserDn, "uid=tester,dc=fworch"));
             // the claims as the middleware has them: unmapped (unique_name) beside the default name claim type
@@ -87,7 +92,7 @@ namespace FWO.Test
         {
             Setup setup = new();
 
-            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Modeller], "{ 7 }")).SetAppIsolation(Request(kOwnerId, true));
+            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Modeller], "{ 7 }", "{1}")).SetAppIsolation(Request(kOwnerId, true));
 
             AppIsolationResult isolation = ((List<AppIsolationResult>)((OkObjectResult)result.Result!).Value!).Single();
             using (Assert.EnterMultipleScope())
@@ -97,14 +102,44 @@ namespace FWO.Test
             }
         }
 
-        [Test]
-        public async Task Admin_MayIsolateAnyOwner()
+        /// <summary>A management hidden from the tenant of the modeller is neither contacted nor named, also without the claim.</summary>
+        [TestCase("{2}", true)]
+        [TestCase("{2}", false)]
+        [TestCase("{}", true)]
+        [TestCase("{}", false)]
+        [TestCase(null, true)]
+        [TestCase(null, false)]
+        public async Task ModellerWhoMayNotSeeTheManagement_NeitherChangesNorLearnsOfIt(string? visibleManagements, bool isolate)
+        {
+            Setup setup = new();
+            await setup.Controller(User([Roles.Admin])).SetAppIsolation(Request(kOwnerId, !isolate));
+            string? mode = setup.Pce.EnforcementModeOf(setup.Workload);
+            int requests = setup.Pce.Simulation.Requests.Count;
+
+            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Modeller, Roles.Auditor], "{ 7 }", visibleManagements))
+                .SetAppIsolation(Request(kOwnerId, isolate));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(((OkObjectResult)result.Result!).Value, Is.Empty);
+                Assert.That(setup.Pce.Simulation.Requests, Has.Count.EqualTo(requests), "the PCE is not contacted");
+                Assert.That(setup.Pce.EnforcementModeOf(setup.Workload), Is.EqualTo(mode));
+            }
+        }
+
+        [TestCase(Roles.Admin)]
+        [TestCase(Roles.Admin, Roles.Modeller)]
+        public async Task Admin_MayIsolateAnyOwnerOnAnyManagement(params string[] roles)
         {
             Setup setup = new();
 
-            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Admin])).SetAppIsolation(Request(kOwnerId, true));
+            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([.. roles])).SetAppIsolation(Request(kOwnerId, true));
 
-            Assert.That(result.Result, Is.InstanceOf<OkObjectResult>());
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Result, Is.InstanceOf<OkObjectResult>());
+                Assert.That(setup.Pce.EnforcementModeOf(setup.Workload), Is.EqualTo(IllumioWriteClient.kIsolatedMode));
+            }
         }
 
         [TestCase(true, "isolated")]

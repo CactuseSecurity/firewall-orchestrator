@@ -61,6 +61,12 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>Gives each management its own PCE.</summary>
+        private sealed class PerManagementClientFactory(Dictionary<int, IFirewallWriteClientFactory> factories) : IFirewallWriteClientFactory
+        {
+            public FirewallWriteClient Create(FirewallWriteContext context) => factories[context.Management.Id].Create(context);
+        }
+
         private static Management Management(int id, string name, int deviceTypeId) => new()
         {
             Id = id,
@@ -81,7 +87,7 @@ namespace FWO.Test
             string foreign = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], other);
             string unlabelled = setup.Pce.AddWorkload("srv-3", ["10.0.0.3"]);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -99,10 +105,10 @@ namespace FWO.Test
         {
             Setup setup = new();
             string isolated = setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
-            await setup.Isolation().SetIsolation(AppLabel, true);
+            await setup.Isolation().SetIsolation(AppLabel, true, null);
             string added = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], setup.AppLabelHref);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -119,10 +125,10 @@ namespace FWO.Test
             Setup setup = new();
             string isolated = setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
             string enforcedInThePce = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], setup.AppLabelHref);
-            await setup.Isolation().SetIsolation(AppLabel, true);
+            await setup.Isolation().SetIsolation(AppLabel, true, null);
             setup.Pce.Workloads[enforcedInThePce]["enforcement_mode"] = mode;
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -138,7 +144,7 @@ namespace FWO.Test
             Setup setup = new();
             setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, false, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -155,7 +161,7 @@ namespace FWO.Test
             string accepting = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], setup.AppLabelHref);
             setup.Pce.RefusingWorkloads.Add(refusing);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -171,7 +177,7 @@ namespace FWO.Test
             Setup setup = new();
             setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(new DynamicIpLabel("app", "APP-NONE"), true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(new DynamicIpLabel("app", "APP-NONE"), true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -188,7 +194,7 @@ namespace FWO.Test
             List<string> workloads = [.. Enumerable.Range(0, IllumioWriteClient.kMaxBulkUpdateWorkloads + 1)
                 .Select(index => setup.Pce.AddWorkload($"srv-{index}", [$"10.1.{index / 256}.{index % 256}"], setup.AppLabelHref))];
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -208,7 +214,7 @@ namespace FWO.Test
                 ? FirewallWriteTestSupport.Response(HttpStatusCode.InternalServerError, """{"error":"down"}""")
                 : answer(request);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -229,7 +235,7 @@ namespace FWO.Test
                 ? FirewallWriteTestSupport.Response(HttpStatusCode.InternalServerError, """{"error":"down"}""")
                 : answer(request);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -250,7 +256,7 @@ namespace FWO.Test
                 ? throw new HttpRequestException("connection reset")
                 : answer(request);
 
-            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true)).Single();
+            AppIsolationResult result = (await setup.Isolation().SetIsolation(AppLabel, true, null)).Single();
 
             using (Assert.EnterMultipleScope())
             {
@@ -265,12 +271,47 @@ namespace FWO.Test
             Setup setup = new(ownerIsolation: false);
             setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], setup.AppLabelHref);
 
-            List<AppIsolationResult> results = await setup.Isolation().SetIsolation(AppLabel, true);
+            List<AppIsolationResult> results = await setup.Isolation().SetIsolation(AppLabel, true, null);
 
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(results, Is.Empty);
                 Assert.That(setup.Pce.Simulation.Requests, Is.Empty, "the PCE is not contacted");
+            }
+        }
+
+        /// <summary>With two managements allowing isolation, only the PCE of the visible one is contacted and changed.</summary>
+        [Test]
+        public async Task HiddenManagement_IsNeitherContactedNorNamed()
+        {
+            const int kHiddenId = 3;
+            Setup visible = new();
+            Setup hidden = new();
+            string visibleWorkload = visible.Pce.AddWorkload("srv-1", ["10.0.0.1"], visible.AppLabelHref);
+            string hiddenWorkload = hidden.Pce.AddWorkload("srv-2", ["10.0.0.2"], hidden.AppLabelHref);
+            visible.Api.Managements.Add(Management(kHiddenId, "Hidden", FirewallVendors.kIllumioManagement));
+            AppIsolation isolation = new(visible.Api, new PerManagementClientFactory(new()
+            {
+                [kIllumioId] = new SimulatedFirewallWriteClientFactory(visible.Pce.Simulation),
+                [kHiddenId] = new SimulatedFirewallWriteClientFactory(hidden.Pce.Simulation)
+            }));
+
+            List<AppIsolationResult> restricted = await isolation.SetIsolation(AppLabel, true, new HashSet<int> { kIllumioId });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(restricted.Select(result => (result.ManagementId, result.Changed)), Is.EqualTo((List<(int, int)>)[(kIllumioId, 1)]));
+                Assert.That(visible.Pce.EnforcementModeOf(visibleWorkload), Is.EqualTo(kFull));
+                Assert.That(hidden.Pce.EnforcementModeOf(hiddenWorkload), Is.EqualTo(kVisibilityOnly));
+                Assert.That(hidden.Pce.Simulation.Requests, Is.Empty, "the PCE of the hidden management is not contacted");
+            }
+
+            List<AppIsolationResult> unrestricted = await isolation.SetIsolation(AppLabel, true, null);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(unrestricted.Select(result => result.ManagementId), Is.EqualTo((List<int>)[kHiddenId, kIllumioId]), "ordered by name");
+                Assert.That(hidden.Pce.EnforcementModeOf(hiddenWorkload), Is.EqualTo(kFull));
             }
         }
 

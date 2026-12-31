@@ -332,7 +332,7 @@ namespace FWO.Middleware.Client
         /// </summary>
         /// <param name="ownerId">Id of the owner (app).</param>
         /// <param name="isolate">True to isolate, false to revert to visibility only.</param>
-        /// <returns>The REST response with one result per management; empty if no management allows isolation.</returns>
+        /// <returns>The REST response with one result per management; empty if no management visible to the user allows isolation.</returns>
         public virtual async Task<RestResponse<List<AppIsolationResult>>> SetAppIsolation(int ownerId, bool isolate)
         {
             RestRequest request = new("AppIsolation", Method.Post);

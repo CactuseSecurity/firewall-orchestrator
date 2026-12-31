@@ -14,7 +14,7 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// workloads (<see cref="FirewallVendorProfile.IsolatesWorkloads"/>) and whose device specific setting
     /// <see cref="DeviceSpecificSettingKeys.OwnerIsolation"/> allows it, and that is not left out of the workflows, the
     /// workloads carrying the App label of the app are set to enforce the whole policy, or back to visibility only. The
-    /// caller checks that the user may act for the app.
+    /// caller checks that the user may act for the app and names the managements the user may see.
     /// </summary>
     /// <param name="apiConnection">Connection to the API. Reading the managements that allow isolation works with the
     /// permissions of a modeller; writing needs the credentials of the managements (middleware).</param>
@@ -31,10 +31,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// The managements an app may be isolated on, ordered by name and id: those of a vendor that isolates workloads, with
         /// the setting <see cref="DeviceSpecificSettingKeys.OwnerIsolation"/> on and not left out of the workflows.
         /// </summary>
-        public async Task<List<Management>> IsolatingManagements()
+        /// <param name="visibleManagementIds">The managements the user may see, others are left out; null for all the
+        /// connection returns.</param>
+        public async Task<List<Management>> IsolatingManagements(IReadOnlySet<int>? visibleManagementIds = null)
         {
             List<Management> candidates = [.. (await apiConnection.SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames) ?? [])
-                .Where(management => management.DeviceType != null && FirewallVendors.IsolatesWorkloads(management.DeviceType.Id))];
+                .Where(management => management.DeviceType != null && FirewallVendors.IsolatesWorkloads(management.DeviceType.Id))
+                .Where(management => visibleManagementIds == null || visibleManagementIds.Contains(management.Id))];
             if (candidates.Count == 0)
             {
                 return [];
@@ -46,17 +49,19 @@ namespace FWO.ExternalSystems.FirewallWrite
         }
 
         /// <summary>
-        /// Isolates the workloads carrying the App label on every management that allows it, or reverts them to visibility
-        /// only. A failure on one management does not stop the others.
+        /// Isolates the workloads carrying the App label on every management that allows it and that the user may see, or
+        /// reverts them to visibility only. A failure on one management does not stop the others.
         /// </summary>
         /// <param name="appLabel">The App label of the app.</param>
         /// <param name="isolate">True to isolate, false to revert to visibility only.</param>
-        /// <returns>One result per management, ordered by management name; empty if no management allows isolation.</returns>
+        /// <param name="visibleManagementIds">The managements the user may see, others are neither contacted nor named; null
+        /// for a user who sees all (admin). Has to be named, as the connection reads with the rights of the middleware.</param>
+        /// <returns>One result per management, ordered by management name; empty if no such management allows isolation.</returns>
         /// <exception cref="FirewallWriteException">Thrown if more than <see cref="kMaxManagements"/> managements allow isolation.</exception>
-        public async Task<List<AppIsolationResult>> SetIsolation(DynamicIpLabel appLabel, bool isolate)
+        public async Task<List<AppIsolationResult>> SetIsolation(DynamicIpLabel appLabel, bool isolate, IReadOnlySet<int>? visibleManagementIds)
         {
             ArgumentNullException.ThrowIfNull(appLabel);
-            List<Management> managements = await IsolatingManagements();
+            List<Management> managements = await IsolatingManagements(visibleManagementIds);
             if (managements.Count > kMaxManagements)
             {
                 throw new FirewallWriteException(FirewallWriteErrorKind.Configuration,

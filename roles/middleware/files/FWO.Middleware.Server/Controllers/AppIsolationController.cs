@@ -28,6 +28,7 @@ namespace FWO.Middleware.Server.Controllers;
 public class AppIsolationController(ApiConnection apiConnection, GlobalConfig globalConfig) : ControllerBase
 {
     private const string kAuditTitle = "App Isolation";
+    private const string kVisibleManagementsClaim = "x-hasura-visible-managements";
 
     private AuditActor Caller => AuditActor.FromClaims(User);
 
@@ -43,10 +44,12 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
     /// external app id, gives <c>400</c>. On every management that allows owner-controlled isolation (device specific
     /// setting <c>ownerIsolation</c>, managements whose policy is enforced on the workloads, e.g. Illumio, and that are not
     /// left out of the workflows) the workloads carrying the App label of the app (key and value format of the modelling
-    /// settings) get the enforcement mode <c>full</c>, or <c>visibility_only</c> to revert. The change applies at once and
-    /// is written to the audit log. The answer holds one result per management, ordered by management name and id, at
-    /// most <see cref="AppIsolation.kMaxManagements"/>; more managements allowing isolation are refused as
-    /// misconfiguration (<c>500</c>). An empty answer means that no management allows isolation.
+    /// settings) get the enforcement mode <c>full</c>, or <c>visibility_only</c> to revert. For a caller without the admin
+    /// role this covers only the managements visible to them (<c>x-hasura-visible-managements</c> JWT claim); others are
+    /// neither changed nor named. The change applies at once and is written to the audit log. The answer holds one result
+    /// per management, ordered by management name and id, at most <see cref="AppIsolation.kMaxManagements"/>; more
+    /// managements allowing isolation are refused as misconfiguration (<c>500</c>). An empty answer means that no
+    /// management, or none visible to the caller, allows isolation.
     /// </remarks>
     /// <param name="request">Owner and direction of the isolation.</param>
     /// <returns>The result of the isolation per management.</returns>
@@ -84,8 +87,8 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
                 return BadRequest(SetAppIsolationRequestValidator.BuildUnknownOwnerError(ownerId));
             }
             DynamicIpLabel appLabel = new(globalConfig.AppLabelKey.Trim(), new LabelValueFormat(globalConfig.AppLabelValueFormat).Value(owner.Name, extAppId));
-            List<AppIsolationResult> results = await new AppIsolation(apiConnection, ClientFactory).SetIsolation(appLabel, isolate);
-            string outcome = results.Count == 0 ? "no management allows isolation." : string.Join(" ", results.Select(Describe));
+            List<AppIsolationResult> results = await new AppIsolation(apiConnection, ClientFactory).SetIsolation(appLabel, isolate, VisibleManagementIds(User));
+            string outcome = results.Count == 0 ? "no management visible to the caller allows isolation." : string.Join(" ", results.Select(Describe));
             Log.WriteAudit(kAuditTitle, $"App '{owner.Name}' ({extAppId}) {(isolate ? "isolated" : "reverted to visibility only")}: {outcome}",
                 Caller.Name, Caller.Dn);
             return Ok(results);
@@ -104,6 +107,13 @@ public class AppIsolationController(ApiConnection apiConnection, GlobalConfig gl
     internal static bool MayActFor(ClaimsPrincipal user, int ownerId) =>
         user.IsInRole(Roles.Admin)
         || (user.IsInRole(Roles.Modeller) && JwtClaimParser.ExtractIntClaimValues(user.Claims, ApplicationAddressQueryBuilder.kEditableOwnersClaim).Contains(ownerId));
+
+    /// <summary>
+    /// The managements the user may isolate an app on: null (all) for an admin, else those of the
+    /// <c>x-hasura-visible-managements</c> claim, none without the claim.
+    /// </summary>
+    private static HashSet<int>? VisibleManagementIds(ClaimsPrincipal user) =>
+        user.IsInRole(Roles.Admin) ? null : [.. JwtClaimParser.ExtractIntClaimValues(user.Claims, kVisibleManagementsClaim)];
 
     private static string Describe(AppIsolationResult result) =>
         $"[{result.ManagementName}: {(result.Success ? "ok" : "failed")}, {result.Changed} changed, {result.Unchanged} unchanged, {result.Failed} failed]";

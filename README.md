@@ -34,7 +34,7 @@
 | Fortinet | FortiManager with its ADOMs | JSON-RPC API | objects and groups |
 | Fortinet | FortiGate without FortiManager | FortiOS REST API | objects and groups |
 | Microsoft | Azure Firewall with firewall policies | Azure Resource Manager API | IP groups |
-| Palo Alto Networks | PAN-OS firewall and Panorama, version 9.1 and higher | REST API | - |
+| Palo Alto Networks | PAN-OS firewall and Panorama, version 9.1 and higher | XML API for login and version, REST API for configuration | - |
 | VMware | NSX distributed firewall (NSX-T 3 and NSX 4) | policy API | - |
 | any other | generic firewall | normalized configuration as JSON file or URL | - |
 

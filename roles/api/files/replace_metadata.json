@@ -11862,6 +11862,7 @@
                           "ignoreInWorkflows",
                           "modellingCreateAppZones",
                           "modellingImplementNetworkAreaObjects",
+                          "ownerIsolation",
                           "positioningAlgorithm",
                           "provisioningExcludedObjectTypes",
                           "resolveServiceGroups",

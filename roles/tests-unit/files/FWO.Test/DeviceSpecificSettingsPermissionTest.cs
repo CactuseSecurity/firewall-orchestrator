@@ -1,4 +1,7 @@
 using FWO.Basics;
+using FWO.Data;
+using FWO.Data.DeviceSpecificSettings;
+using FWO.ExternalSystems.FirewallWrite;
 using System.Text.Json;
 using NUnit.Framework;
 
@@ -25,6 +28,8 @@ namespace FWO.Test
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"importerHostName\",\"managementTimeZone\",\"sshLegacyKeyExchange\"]}}";
         private const string kModellingSettingsFilter =
             "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
+        private const string kModellerSettingsFilter =
+            "{\"config_key\":{\"_in\":[\"commonServiceRulesetNameFormat\",\"fwWriteDeleteObjects\",\"ignoreInWorkflows\",\"modellingCreateAppZones\",\"modellingImplementNetworkAreaObjects\",\"ownerIsolation\",\"positioningAlgorithm\",\"provisioningExcludedObjectTypes\",\"resolveServiceGroups\",\"rulesetNameFormat\"]}}";
         private const string kWorkflowSettingsFilter = "{\"config_key\":{\"_in\":[\"ignoreInWorkflows\"]},\"node\":" + kVisibleNodesFilter + "}";
         private const string kModellerRole = "modeller";
         private const string kRecertifierRole = "recertifier";
@@ -138,9 +143,8 @@ namespace FWO.Test
         /// The roles that run the variance analysis read only the settings it needs: the modelling settings, the object types
         /// excluded from provisioning, whether objects may be deleted (obsolete labels) and whether a management is ignored in
         /// workflows, not the credentials and templates
-        /// of the other settings.
+        /// of the other settings. The modeller has its own list, see <see cref="Modeller_OnlyReadsTheModellingAndIsolationSettings"/>.
         /// </summary>
-        [TestCase(kModellerRole)]
         [TestCase(kRecertifierRole)]
         [TestCase(kReporterRole)]
         [TestCase(kReporterViewAllRole)]
@@ -151,6 +155,45 @@ namespace FWO.Test
                 .ToList();
             Assert.That(permissions, Has.Count.EqualTo(1));
             Assert.That(ReadFilter(permissions[0]), Is.EqualTo(kModellingSettingsFilter));
+        }
+
+        /// <summary>
+        /// Besides the settings of the variance analysis, the modeller reads only whether a management lets the modellers of an
+        /// app isolate it, which decides whether the modelling page shows the isolation buttons.
+        /// </summary>
+        [Test]
+        public void Modeller_OnlyReadsTheModellingAndIsolationSettings()
+        {
+            List<JsonElement> permissions = ReadPermissions(kValueTable, "select_permissions")
+                .Where(permission => RoleOf(permission) == kModellerRole)
+                .ToList();
+            Assert.That(permissions, Has.Count.EqualTo(1));
+            Assert.That(ReadFilter(permissions[0]), Is.EqualTo(kModellerSettingsFilter));
+        }
+
+        /// <summary>
+        /// The modelling page looks up the isolating managements with the role modeller. Hasura leaves out settings the role may
+        /// not read without an error, so a missing key would hide the isolation buttons from every modeller.
+        /// </summary>
+        [Test]
+        public async Task Modeller_FindsTheManagementsThatAllowIsolation()
+        {
+            const int kManagementId = 1;
+            const long kGlobalNodeId = 1;
+            InMemoryDeviceSpecificSettingsApiConnection api = new();
+            api.Managements.Add(new Management
+            {
+                Id = kManagementId,
+                Name = "PCE",
+                DeviceType = new DeviceType { Id = FirewallVendors.kIllumioManagement, Name = "Illumio" }
+            });
+            api.AddNode(kGlobalNodeId, DeviceSpecificScopeType.Global, "global");
+            api.SetValue(kGlobalNodeId, DeviceSpecificSettingKeys.OwnerIsolation, true);
+            RemoveUnreadableValues(api, kModellerRole);
+
+            List<Management> managements = await new AppIsolation(api).IsolatingManagements();
+
+            Assert.That(managements.Select(management => management.Id), Is.EqualTo((List<int>)[kManagementId]));
         }
 
         /// <summary>
@@ -203,6 +246,15 @@ namespace FWO.Test
             {
                 Assert.Ignore(kMetadataOutOfReach);
             }
+        }
+
+        /// <summary>Removes the stored settings the role may not read, as the filter of its select permission in Hasura does.</summary>
+        private static void RemoveUnreadableValues(InMemoryDeviceSpecificSettingsApiConnection api, string role)
+        {
+            JsonElement permission = ReadPermissions(kValueTable, "select_permissions").Single(entry => RoleOf(entry) == role);
+            JsonElement readableKeys = permission.GetProperty("permission").GetProperty("filter").GetProperty("config_key").GetProperty("_in");
+            HashSet<string> keys = [.. readableKeys.EnumerateArray().Select(key => key.GetString() ?? "")];
+            api.Nodes.ForEach(node => node.Values.RemoveAll(value => !keys.Contains(value.ConfigKey)));
         }
 
         private static string RoleOf(JsonElement permission) => permission.GetProperty("role").GetString() ?? "";

@@ -312,7 +312,8 @@ internal class RequestElementRangesTest
     /// <summary>
     /// A Flow group id selected for an element is authoritative: a group task recording another group id, also one
     /// declared in the ticket, does not stand for it under the same name, so the catalog resolves it; a task recording the
-    /// same id does, whatever its name; a task recording no id is matched by name, as legacy tasks are.
+    /// same id does, whatever its name, and then alone: a legacy task recording no id is matched by name only if no task
+    /// records the id.
     /// </summary>
     [Test]
     public void TicketGroupTasks_AnElementsFlowGroupIdDecidesOverItsName()
@@ -340,6 +341,9 @@ internal class RequestElementRangesTest
                 Is.EqualTo(new List<string> { "192.0.2.43-192.0.2.43" }), "a matching id without name");
             Assert.That(Describe(RequestElementRanges.ElementRanges(selected, [legacy], catalog)),
                 Is.EqualTo(new List<string> { "192.0.2.8-192.0.2.8" }), "a legacy task without id");
+            Assert.That(RequestElementRanges.TicketGroupTasks(selected, [legacy, sameGroupRenamed]), Is.EqualTo(new List<WfReqTask> { sameGroupRenamed }));
+            Assert.That(Describe(RequestElementRanges.ElementRanges(selected, [legacy, otherGroup, sameGroupRenamed], catalog)),
+                Is.EqualTo(new List<string> { "192.0.2.43-192.0.2.43" }), "a legacy task beside a task with the matching id");
             Assert.That(RequestElementRanges.TicketGroupTasks(idOnly, [legacy]), Is.Empty, "no name to fall back on");
         });
     }

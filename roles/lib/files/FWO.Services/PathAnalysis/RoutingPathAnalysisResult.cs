@@ -19,7 +19,12 @@ namespace FWO.Services.PathAnalysis
         /// The analysis of some paths failed (see <see cref="RoutingPathAnalysisResult.FailedPathCount"/>), e.g. because
         /// their query failed: the devices are those of the other paths only.
         /// </summary>
-        PathsFailed
+        PathsFailed,
+        /// <summary>
+        /// The members of a Flow catalog group behind a source or destination could not be read (see
+        /// <see cref="PathAnalysisRanges.Complete"/>): no path was analyzed, and the devices are empty.
+        /// </summary>
+        GroupsUnresolved
     }
 
     /// <summary>
@@ -29,8 +34,8 @@ namespace FWO.Services.PathAnalysis
     public sealed class RoutingPathAnalysisResult
     {
         /// <summary>
-        /// Each device found once, in the order it was first found: with too many paths none, if paths failed those of
-        /// the other paths.
+        /// Each device found once, in the order it was first found: with too many paths or unresolved groups none, if
+        /// paths failed those of the other paths.
         /// </summary>
         public List<Device> Devices { get; }
 
@@ -67,6 +72,7 @@ namespace FWO.Services.PathAnalysis
         {
             RoutingPathAnalysisOutcome.TooManyPaths => string.Format(userConfig.GetText("path_analysis_too_many_paths"), PathCount, MaxPathCount),
             RoutingPathAnalysisOutcome.PathsFailed => string.Format(userConfig.GetText("path_analysis_paths_failed"), FailedPathCount, PathCount),
+            RoutingPathAnalysisOutcome.GroupsUnresolved => userConfig.GetText("path_analysis_groups_unresolved"),
             _ => ""
         };
 
@@ -93,5 +99,13 @@ namespace FWO.Services.PathAnalysis
         /// <param name="maxPathCount">The most paths analyzed.</param>
         public static RoutingPathAnalysisResult PathsFailed(List<Device> devices, long pathCount, long failedPathCount, int maxPathCount) =>
             new(devices, RoutingPathAnalysisOutcome.PathsFailed, pathCount, failedPathCount, maxPathCount);
+
+        /// <summary>
+        /// The result when the members of a catalog group behind a source or destination could not be read: no path is
+        /// analyzed and there are no devices, as the paths of the missing members are not known.
+        /// </summary>
+        /// <param name="maxPathCount">The most paths analyzed.</param>
+        public static RoutingPathAnalysisResult GroupsUnresolved(int maxPathCount) =>
+            new([], RoutingPathAnalysisOutcome.GroupsUnresolved, 0, 0, maxPathCount);
     }
 }

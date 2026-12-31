@@ -18,7 +18,8 @@ namespace FWO.Services.PathAnalysis
     /// request task with more such pairs than configured (setting reqPathAnalysisMaxPaths), e.g. between two large
     /// groups, is not analyzed: its result says so instead of listing the devices of only some paths. A path whose query
     /// fails is logged and makes the result incomplete (<see cref="RoutingPathAnalysisOutcome.PathsFailed"/>) instead of
-    /// throwing an exception. The algorithm has no database id and is not created by
+    /// throwing an exception. If the members of a Flow catalog group behind a source or destination cannot be read, no
+    /// path is analyzed (<see cref="RoutingPathAnalysisOutcome.GroupsUnresolved"/>). The algorithm has no database id and is not created by
     /// <see cref="PathAnalyzerFactory"/>.
     /// </remarks>
     public static class RoutingBasedPathAnalyzer
@@ -83,8 +84,9 @@ namespace FWO.Services.PathAnalysis
         /// <param name="resolveCatalogGroups">Resolves one request of Flow catalog groups; null if no catalog is available.</param>
         /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
         /// setting reqPathAnalysisMaxPaths; at least 1.</param>
-        /// <returns>Each device once, in the order it was first found; incomplete when there are too many paths or the
-        /// analysis of a path failed, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        /// <returns>Each device once, in the order it was first found; incomplete when the members of a catalog group
+        /// could not be read, there are too many paths or the analysis of a path failed, see
+        /// <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
         public static async Task<RoutingPathAnalysisResult> GetAllDevices(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks, ApiConnection apiConnection,
             Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups, int maxPathCount)
         {
@@ -95,15 +97,22 @@ namespace FWO.Services.PathAnalysis
         /// <summary>
         /// Analyzes the path from every source to every destination range and returns the devices found on any of these paths.
         /// </summary>
-        /// <param name="ranges">The source and destination ranges; only the first address of each range is analyzed.</param>
+        /// <param name="ranges">The source and destination ranges; only the first address of each range is analyzed. If
+        /// they are not <see cref="PathAnalysisRanges.Complete"/>, no path is analyzed.</param>
         /// <param name="apiConnection">Connection used to run the path analysis queries.</param>
         /// <param name="maxPathCount">The most distinct pairs of a source and a destination address analyzed, see the
         /// setting reqPathAnalysisMaxPaths; at least 1.</param>
-        /// <returns>Each device once, in the order it was first found; incomplete when there are too many paths or the
-        /// analysis of a path failed, see <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
+        /// <returns>Each device once, in the order it was first found; incomplete when the members of a catalog group
+        /// could not be read, there are too many paths or the analysis of a path failed, see
+        /// <see cref="RoutingPathAnalysisResult.Outcome"/>.</returns>
         public static async Task<RoutingPathAnalysisResult> GetAllDevices(PathAnalysisRanges ranges, ApiConnection apiConnection,
             int maxPathCount)
         {
+            if (!ranges.Complete)
+            {
+                Log.WriteWarning("Path Analysis", "No path is analyzed: the members of a catalog group could not be read.");
+                return RoutingPathAnalysisResult.GroupsUnresolved(Math.Max(1, maxPathCount));
+            }
             return await GetAllDevices([.. ranges.Sources.Select(range => range.Begin.ToString())],
                 [.. ranges.Destinations.Select(range => range.Begin.ToString())], apiConnection, maxPathCount);
         }

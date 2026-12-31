@@ -178,6 +178,25 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Returns the address ranges behind one element like <see cref="ElementRanges(WfReqElement, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// and whether they are complete: a catalog group behind the element, also nested in a group of the ticket, whose
+        /// members are not in <paramref name="catalogGroupRanges"/> (e.g. because its request failed or the catalog does
+        /// not know it) makes them incomplete. A catalog group known to have no members does not.
+        /// </summary>
+        /// <param name="element">A source or destination element.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups, see <see cref="ResolveCatalogGroupsAsync"/>.</param>
+        /// <param name="complete">Whether the members of every catalog group behind the element are known.</param>
+        public static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, out bool complete)
+        {
+            bool allCatalogGroupsKnown = true;
+            List<IPAddressRange> ranges = ElementRanges(element, ticketTasks, catalogGroupRanges, () => allCatalogGroupsKnown = false);
+            complete = allCatalogGroupsKnown;
+            return ranges;
+        }
+
+        /// <summary>
+        /// Returns the address ranges behind one element like <see cref="ElementRanges(WfReqElement, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
         /// reporting each catalog group whose members are not known.
         /// </summary>
         /// <param name="element">A source or destination element.</param>
@@ -237,8 +256,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Returns the network group tasks of the ticket an element stands for: the referenced one, those ordering the
-        /// Flow group of the element's id, or (for a task that records no group id, or an element without one) those
-        /// ordering a group of the element's group name, see <see cref="RequestElementGroupWalker.StandsForGroupTask"/>.
+        /// Flow group of the element's id, or (only if there is none, among the tasks that record no group id) those
+        /// ordering a group of the element's group name, see <see cref="RequestElementGroupWalker.SelectGroupTasks"/>.
         /// An element without group name, address or object id stands for a group ordered under its name.
         /// </summary>
         /// <param name="element">A source or destination element, or a member of a group task.</param>
@@ -259,9 +278,9 @@ namespace FWO.Services.Workflow
             {
                 return [];
             }
-            return [.. ticketTasks.Where(task => IsNetworkGroupTask(task)
-                && RequestElementGroupWalker.StandsForGroupTask(task, element.FlowNetworkGroupId, groupName, kMemberField)
-                && !RequestElementGroupWalker.IsNestedCatalogGroupOf(element, element.FlowNetworkGroupId, task))];
+            return RequestElementGroupWalker.SelectGroupTasks(ticketTasks.Where(task => IsNetworkGroupTask(task)
+                && !RequestElementGroupWalker.IsNestedCatalogGroupOf(element, element.FlowNetworkGroupId, task)),
+                element.FlowNetworkGroupId, groupName, kMemberField);
         }
 
         private static string TicketGroupName(WfReqElement element)

@@ -219,7 +219,7 @@ internal class RequestElementServicesTest
     /// <summary>
     /// A Flow service group id selected for an element is authoritative: a group task recording another group id does
     /// not stand for it under the same name, so the catalog resolves it; a task recording the same id does, whatever its
-    /// name; a task recording no id is matched by name, as legacy tasks are.
+    /// name, and then alone: a legacy task recording no id is matched by name only if no task records the id.
     /// </summary>
     [Test]
     public void TicketGroupTasks_AnElementsFlowServiceGroupIdDecidesOverItsName()
@@ -242,6 +242,8 @@ internal class RequestElementServicesTest
                 Is.EqualTo(new List<string> { "https 443/6" }), "a matching id");
             Assert.That(Describe(RequestElementServices.ElementMembers(selected, [legacy], catalog)),
                 Is.EqualTo(new List<string> { "dns 53/17" }), "a legacy task without id");
+            Assert.That(Describe(RequestElementServices.ElementMembers(selected, [legacy, otherGroup, sameGroupRenamed], catalog)),
+                Is.EqualTo(new List<string> { "https 443/6" }), "a legacy task beside a task with the matching id");
         });
     }
 

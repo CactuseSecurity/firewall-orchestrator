@@ -299,27 +299,63 @@ internal class RoutingBasedPathAnalyzerTest
     }
 
     /// <summary>
-    /// Verifies a catalog group that cannot be resolved, without resolver or with a failing one, adds no path while
-    /// the other paths are still analyzed.
+    /// Verifies a catalog group whose members cannot be read (no resolver, a failing one, or one that does not return
+    /// the group) stops the analysis: no path is analyzed, also not those of the other sources, and the result is
+    /// incomplete instead of a gateway list that lacks the paths of the group members.
     /// </summary>
     [Test]
-    public async Task GetAllDevices_UnresolvableCatalogGroup_AnalyzesTheOtherPaths()
+    public async Task GetAllDevices_UnresolvableCatalogGroup_AnalyzesNoPathAndIsIncomplete()
     {
-        PathApiConn withoutResolver = new();
-        PathApiConn withFailingResolver = new();
         WfReqTask accessTask = AccessTask(
             Element(ElemFieldType.source, "10.1.0.1"),
             new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "unknown-role", Cidr = null },
             Element(ElemFieldType.destination, "10.2.0.1"));
+        List<Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>?> resolvers =
+        [
+            null,
+            _ => throw new InvalidOperationException("simulated resolver failure"),
+            _ => Task.FromResult<FlowGroupResolutionResult?>(null),
+            _ => Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult())
+        ];
 
-        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withoutResolver, null, kDefaultLimit);
-        await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], withFailingResolver,
-            _ => throw new InvalidOperationException("simulated resolver failure"), kDefaultLimit);
+        foreach (Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolver in resolvers)
+        {
+            PathApiConn apiConnection = new();
+            RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], apiConnection, resolver, kDefaultLimit);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.Queries, Is.Empty);
+                Assert.That(result.Outcome, Is.EqualTo(RoutingPathAnalysisOutcome.GroupsUnresolved));
+                Assert.That(result.Devices, Is.Empty);
+                Assert.That(result.IncompleteMessage(new SimulatedUserConfig()), Is.EqualTo("Groups unresolved"));
+            });
+        }
+    }
+
+    /// <summary>
+    /// Verifies a catalog group read without members gives no path but leaves the result complete, with the paths of
+    /// the other sources analyzed.
+    /// </summary>
+    [Test]
+    public async Task GetAllDevices_CatalogGroupWithoutMembers_AnalyzesTheOtherPathsAndIsComplete()
+    {
+        PathApiConn apiConnection = new();
+        WfReqTask accessTask = AccessTask(
+            Element(ElemFieldType.source, "10.1.0.1"),
+            new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "empty-role", Cidr = null },
+            Element(ElemFieldType.destination, "10.2.0.1"));
+
+        RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(accessTask, [], apiConnection,
+            _ => Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult
+            {
+                NetworkGroups = [new FlowNetworkGroupResolution { Id = 5, Name = "empty-role", Members = [] }]
+            }), kDefaultLimit);
 
         Assert.Multiple(() =>
         {
-            Assert.That(withoutResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
-            Assert.That(withFailingResolver.AnalyzedPairs, Is.EqualTo(kSinglePair));
+            Assert.That(apiConnection.AnalyzedPairs, Is.EqualTo(kSinglePair));
+            Assert.That(result.IsComplete, Is.True);
         });
     }
 

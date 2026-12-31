@@ -29,39 +29,55 @@ namespace FWO.Services.PathAnalysis
         public List<IPAddressRange> Destinations { get; init; } = [];
 
         /// <summary>
+        /// Whether the members of every Flow catalog group behind a source or destination element are known. False if
+        /// their lookup failed, no catalog is available, or the catalog does not know a group: the ranges then lack the
+        /// members of that group, so a path analysis on them is not complete. A group known to have no members does not
+        /// make the ranges incomplete.
+        /// </summary>
+        public bool Complete { get; init; } = true;
+
+        /// <summary>
         /// Resolves the source and destination ranges of a request task.
         /// </summary>
         /// <param name="reqTask">The access task.</param>
         /// <param name="ticketTasks">The tasks of the ticket of the request task, which may order the objects and groups
         /// the request task refers to. The request task itself replaces its stored copy among them.</param>
         /// <param name="resolveCatalogGroups">Resolves one request of Flow catalog groups; null if no catalog is
-        /// available, then catalog groups give no range. A failing resolution is logged and gives no range either.</param>
+        /// available, then catalog groups give no range. A failing resolution is logged and gives no range either. In
+        /// both cases the ranges are not <see cref="Complete"/>.</param>
         public static async Task<PathAnalysisRanges> Resolve(WfReqTask reqTask, IEnumerable<WfReqTask> ticketTasks,
             Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? resolveCatalogGroups)
         {
             List<WfReqTask> tasks = WithRequestTask(reqTask, ticketTasks);
             Dictionary<string, List<IPAddressRange>> catalogGroupRanges = await ResolveCatalogGroups(reqTask, tasks, resolveCatalogGroups);
-            List<PathAnalysisElement> sourceElements = SideElements(reqTask, ElemFieldType.source, tasks, catalogGroupRanges);
-            List<PathAnalysisElement> destinationElements = SideElements(reqTask, ElemFieldType.destination, tasks, catalogGroupRanges);
+            bool complete = true;
+            List<PathAnalysisElement> sourceElements = SideElements(reqTask, ElemFieldType.source, tasks, catalogGroupRanges, ref complete);
+            List<PathAnalysisElement> destinationElements = SideElements(reqTask, ElemFieldType.destination, tasks, catalogGroupRanges, ref complete);
             return new PathAnalysisRanges
             {
                 SourceElements = sourceElements,
                 DestinationElements = destinationElements,
                 Sources = [.. sourceElements.SelectMany(element => element.Ranges)],
-                Destinations = [.. destinationElements.SelectMany(element => element.Ranges)]
+                Destinations = [.. destinationElements.SelectMany(element => element.Ranges)],
+                Complete = complete
             };
         }
 
+        /// <summary>
+        /// Returns the elements of one side with their ranges; clears <paramref name="complete"/> if the members of a
+        /// catalog group behind one of them are not known.
+        /// </summary>
         private static List<PathAnalysisElement> SideElements(WfReqTask reqTask, ElemFieldType field, List<WfReqTask> tasks,
-            Dictionary<string, List<IPAddressRange>> catalogGroupRanges)
+            Dictionary<string, List<IPAddressRange>> catalogGroupRanges, ref bool complete)
         {
-            return [.. reqTask.Elements
-                .Where(element => element.Field == field.ToString())
-                .Select(element => new PathAnalysisElement
-                {
-                    Name = ElementName(element, tasks),
-                    Ranges = RequestElementRanges.ElementRanges(element, tasks, catalogGroupRanges)
-                })];
+            List<PathAnalysisElement> elements = [];
+            foreach (WfReqElement element in reqTask.Elements.Where(element => element.Field == field.ToString()))
+            {
+                List<IPAddressRange> ranges = RequestElementRanges.ElementRanges(element, tasks, catalogGroupRanges, out bool elementComplete);
+                complete &= elementComplete;
+                elements.Add(new PathAnalysisElement { Name = ElementName(element, tasks), Ranges = ranges });
+            }
+            return elements;
         }
 
         /// <summary>

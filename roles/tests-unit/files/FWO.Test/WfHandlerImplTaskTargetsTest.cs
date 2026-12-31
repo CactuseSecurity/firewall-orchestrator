@@ -789,6 +789,48 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// If the members of the only source, a Flow catalog group, cannot be read because the group resolver fails, the
+        /// path analysis action "write to device list" keeps the device list instead of writing the empty result of no
+        /// path, sends no path query, and tells the user.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithAFailingGroupLookup_KeepsTheDeviceListAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Web", GroupName = "AR-Web" });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
+            reqTask.SetDeviceList([new Device { Id = 77 }]);
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask,
+                PathAnalysisFlowGroupResolver = new FailingFlowGroupResolver()
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(new List<int> { 77 }));
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis));
+                Assert.That(messages, Is.EqualTo(new List<string> { "Groups unresolved" }));
+            });
+        }
+
+        private sealed class FailingFlowGroupResolver : IFlowGroupResolver
+        {
+            public Task<FlowGroupResolutionResult> ResolveFlowGroupMembersAsync(FlowGroupResolutionParameters parameters,
+                CancellationToken cancellationToken = default)
+            {
+                throw new InvalidOperationException("simulated group lookup failure");
+            }
+        }
+
         /// <summary>The source whose path analysis query fails in the tests with a failing path.</summary>
         private const string kFailingSource = "10.0.0.2";
 

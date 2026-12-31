@@ -1,10 +1,5 @@
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using FWO.Services.RuleTreeBuilder;
 using FWO.Data;
-using FWO.Data.Report;
 using FWO.Report.Data.ViewData;
 using FWO.Report;
 using FWO.Ui.Display;
@@ -313,7 +308,7 @@ namespace FWO.Test
                 RuleTimes =
                 [
                     new RuleTime { TimeObj = new TimeObject { EndTime = null } },
-                    new RuleTime { TimeObj = new TimeObject { EndTime = new DateTime(2026, 01, 02, 03, 04, 05) } },
+                    new RuleTime { TimeObj = new TimeObject { EndTime = new DateTime(2026, 01, 02, 03, 04, 05, DateTimeKind.Utc) } },
                     new RuleTime { TimeObj = new TimeObject { EndTime = new DateTime(2030, 06, 07, 08, 09, 10) } }
                 ]
             };
@@ -321,7 +316,7 @@ namespace FWO.Test
             UserConfig userConfig = new UserConfig();
             RuleDisplayHtml ruleDisplay = new RuleDisplayHtml(userConfig);
 
-            Assert.That(ruleDisplay.DisplayRuleTime(rule), Is.EqualTo("2026-01-02 03:04:05"));
+            Assert.That(ruleDisplay.DisplayRuleTime(rule), Is.EqualTo("2026-01-02 03:04:05 +00:00"));
         }
 
         [Test]
@@ -363,7 +358,7 @@ namespace FWO.Test
             {
                 RuleTimes =
                 [
-                    new RuleTime { TimeObj = new TimeObject { EndTime = new DateTime(2026, 12, 24, 11, 22, 33) } }
+                    new RuleTime { TimeObj = new TimeObject { EndTime = new DateTime(2026, 12, 24, 11, 22, 33, DateTimeKind.Utc) } }
                 ]
             };
 
@@ -371,7 +366,7 @@ namespace FWO.Test
             NatRuleDisplayHtml ruleDisplay = new NatRuleDisplayHtml(userConfig);
             RuleViewData viewData = new RuleViewData(rule, ruleDisplay, OutputLocation.report, true);
 
-            Assert.That(viewData.RuleTime, Is.EqualTo("2026-12-24 11:22:33"));
+            Assert.That(viewData.RuleTime, Is.EqualTo("2026-12-24 11:22:33 +00:00"));
         }
     }
 }

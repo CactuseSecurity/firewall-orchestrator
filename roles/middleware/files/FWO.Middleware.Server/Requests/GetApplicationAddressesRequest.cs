@@ -9,7 +9,7 @@ namespace FWO.Middleware.Server.Requests;
 public sealed class GetApplicationAddressesRequest
 {
     /// <summary>
-    /// Gets or sets the optional response options. When omitted, this defaults to an empty object.
+    /// Optional response options. When omitted, this defaults to an empty object.
     /// </summary>
     [JsonPropertyName("options")]
     public GetApplicationAddressesOptions? Options { get; set; } = new();
@@ -22,31 +22,30 @@ public sealed class GetApplicationAddressesRequest
 public sealed class GetApplicationAddressesOptions
 {
     /// <summary>
-    /// Gets or sets the optional response filter. Null or omitted filter fields do not restrict the result.
+    /// Optional response filter. Null or omitted filter fields do not restrict the result.
     /// </summary>
     [JsonPropertyName("filter")]
     public ApplicationAddressFilter? Filter { get; set; }
 
     /// <summary>
-    /// Gets or sets whether applications with an inactive lifecycle state are excluded. This defaults to
-    /// <c>true</c>; set it to <c>false</c> to also return them. Applications without any lifecycle state are
-    /// always returned.
+    /// Whether applications with an inactive lifecycle state are excluded. This defaults to <c>true</c>; set it to
+    /// <c>false</c> to also return them. Applications without any lifecycle state are always returned.
     /// </summary>
     [JsonPropertyName("showOnlyActiveState")]
     public bool? ShowOnlyActiveState { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of applications to read, between 1 and the configured
-    /// <c>maxRestResponseObjectLimit</c> (default 10000). When omitted or null, a page of that size is returned.
-    /// Applications are ordered by name, so this pages the result deterministically together with <see cref="Offset"/>;
-    /// the <c>X-Has-More</c> response header tells whether further applications follow.
+    /// Maximum number of applications to read, between 1 and the configured <c>maxRestResponseObjectLimit</c> (default
+    /// 10000). When omitted or null, a page of that size is returned. Applications are ordered by name, so this pages
+    /// the result deterministically together with <see cref="Offset"/>; the <c>X-Has-More</c> response header tells
+    /// whether further applications follow.
     /// </summary>
     [JsonPropertyName("limit")]
     public int? Limit { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional number of applications to skip before the first returned application. When omitted
-    /// or null, no application is skipped.
+    /// Optional number of applications to skip before the first returned application. When omitted or null, no
+    /// application is skipped.
     /// </summary>
     [JsonPropertyName("offset")]
     public int? Offset { get; set; }
@@ -63,19 +62,19 @@ public sealed class GetApplicationAddressesOptions
 public sealed class ApplicationAddressFilter
 {
     /// <summary>
-    /// Gets or sets the optional application id filters.
+    /// Optional application id filters.
     /// </summary>
     [JsonPropertyName("applicationId")]
     public List<int>? ApplicationId { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional case-insensitive application name filters with <c>*</c> and <c>?</c> wildcards.
+    /// Optional case-insensitive application name filters with <c>*</c> and <c>?</c> wildcards.
     /// </summary>
     [JsonPropertyName("applicationName")]
     public List<string>? ApplicationName { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional case-insensitive external application-id filters with <c>*</c> and <c>?</c> wildcards.
+    /// Optional case-insensitive external application-id filters with <c>*</c> and <c>?</c> wildcards.
     /// </summary>
     [JsonPropertyName("appIdExternal")]
     public List<string>? AppIdExternal { get; set; }

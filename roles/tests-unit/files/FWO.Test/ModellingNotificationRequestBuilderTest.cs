@@ -49,6 +49,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public void BuildRequestTasks_LeavesOutConnectionsLimitedByATimeObject()
+        {
+            ModellingNotificationRequestBuilder builder = new(new SimulatedUserConfig());
+            ModellingConnection timeLimited = CreateConnection(12);
+            timeLimited.TimeObjectId = 4;
+            timeLimited.TimeObject = new() { Id = 4, Name = "20301231", EndDate = new DateOnly(2030, 12, 31) };
+
+            List<WfReqTask> tasks = builder.BuildRequestTasks([CreateConnection(10), timeLimited], new() { Id = 7, Name = "App" }, stateId: 23);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tasks.Single(task => task.TaskType == WfTaskType.access.ToString()).Title, Does.Contain("Conn10"));
+                Assert.That(tasks.Any(task => task.Title.Contains("Conn12")), Is.False, "its rule would be valid at all times");
+            });
+        }
+
+        [Test]
         public void BuildRequestTasks_FiltersConnectionsAndGroupsByIncludedMarkerState()
         {
             SimulatedUserConfig userConfig = new()

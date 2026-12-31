@@ -110,8 +110,16 @@ namespace FWO.Data.Workflow
             return shortened;
         }
 
-        public static string DisplayAllComments(List<WfCommentDataHelper> Comments, bool asMarkup = false)
+        /// <summary>
+        /// Lists the comments one per line, each with its creation day, its creator and its text.
+        /// </summary>
+        /// <param name="Comments">The comments to list.</param>
+        /// <param name="formatDay">Formats the creation instant of a comment as day in the zone and format of the reader.</param>
+        /// <param name="asMarkup">Whether to build HTML with encoded values instead of plain text.</param>
+        /// <returns>The listed comments.</returns>
+        public static string DisplayAllComments(List<WfCommentDataHelper> Comments, Func<DateTime, string> formatDay, bool asMarkup = false)
         {
+            ArgumentNullException.ThrowIfNull(formatDay);
             string allComments = "";
             foreach (var comment in Comments)
             {
@@ -120,7 +128,8 @@ namespace FWO.Data.Workflow
                     : comment.Comment.Creator.Name;
                 string creatorName = asMarkup ? WebUtility.HtmlEncode(creatorDisplayName) : creatorDisplayName;
                 string commentText = asMarkup ? WebUtility.HtmlEncode(comment.Comment.CommentText) : comment.Comment.CommentText;
-                allComments += comment.Comment.CreationDate.ToShortDateString() + " "
+                string creationDay = formatDay(comment.Comment.CreationDate);
+                allComments += (asMarkup ? WebUtility.HtmlEncode(creationDay) : creationDay) + " "
                             + creatorName + ": "
                             + commentText + (asMarkup ? "<br>" : "\r\n");
             }

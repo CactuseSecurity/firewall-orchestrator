@@ -2,15 +2,11 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Labelling;
 using FWO.Data.Modelling;
-using FWO.Middleware.Client;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Authorization;
 using System.Data;
-using System.Text.Json;
 
 
 namespace FWO.Services.Modelling
@@ -18,6 +14,11 @@ namespace FWO.Services.Modelling
     public partial class ModellingConnectionHandler : ModellingHandlerBase
     {
         public List<FwoOwner> AllApps { get; set; } = [];
+
+        /// <summary>
+        /// Apps a new interface can be requested from: active apps with at least one non-deleted IP address, network or range.
+        /// </summary>
+        public List<FwoOwner> RequestableApps { get; set; } = [];
         public List<ModellingConnection> Connections { get; set; }
         public ModellingConnection ActConn { get; set; }
 
@@ -173,6 +174,22 @@ namespace FWO.Services.Modelling
             await InitAvailableNWObjects();
             await InitAvailableSvcObjects();
             RefreshSelectableNwObjects();
+        }
+
+        /// <summary>
+        /// Loads the active apps with IP data that can be asked for a new interface.
+        /// Only called when the request interface popup is opened, so read-only handlers skip the query.
+        /// </summary>
+        public async Task LoadRequestableApps()
+        {
+            try
+            {
+                RequestableApps = await apiConnection.SendQueryAsync<List<FwoOwner>>(OwnerQueries.getActiveOwnersWithIps);
+            }
+            catch (Exception exception)
+            {
+                DisplayMessageInUi(exception, userConfig.GetText("fetch_data"), "", true);
+            }
         }
 
         public async Task RefreshActConn()
@@ -462,7 +479,8 @@ namespace FWO.Services.Modelling
                     commonSvc = ActConn.IsCommonService,
                     connProp = ActConn.Properties,
                     extraParams = ActConn.ExtraParams,
-                    interfacePermission = ActConn.InterfacePermission
+                    interfacePermission = ActConn.InterfacePermission,
+                    timeObjectId = ActConn.TimeObjectId
                 };
                 ReturnId[]? returnIds = (await apiConnection.SendQueryAsync<ReturnIdWrapper>(ModellingQueries.newConnection, Variables)).ReturnIds;
                 if (returnIds != null)
@@ -494,7 +512,7 @@ namespace FWO.Services.Modelling
                     await SaveLabels(ActConn.Id);
                     await ApplyPermittedOwnersOnInsert();
                     ActConn.Creator = userConfig.User.Name;
-                    ActConn.CreationDate = DateTime.Now;
+                    ActConn.CreationDate = DateTime.UtcNow;
                     Connections.Add(ActConn);
                     Connections.Sort((ModellingConnection a, ModellingConnection b) => a?.CompareTo(b) ?? -1);
                 }
@@ -523,7 +541,8 @@ namespace FWO.Services.Modelling
                     commonSvc = ActConn.IsCommonService,
                     connProp = ActConn.Properties,
                     extraParams = ActConn.ExtraParams,
-                    interfacePermission = ActConn.InterfacePermission
+                    interfacePermission = ActConn.InterfacePermission,
+                    timeObjectId = ActConn.TimeObjectId
                 };
                 await apiConnection.SendQueryAsync<ReturnId>(ModellingQueries.updateConnection, Variables);
                 await LogChange(ModellingTypes.ChangeType.Update, ModellingTypes.ModObjectType.Connection, ActConn.Id,

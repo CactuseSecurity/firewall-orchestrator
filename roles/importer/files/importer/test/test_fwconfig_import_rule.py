@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -151,6 +152,7 @@ class TestFwConfigImportRule:
         rule_changes = query_variables["rule_changes"]
 
         assert len(rule_changes) == 1
+        assert datetime.fromisoformat(rule_changes[0]["change_time"]).utcoffset() == timedelta(0)
         assert rule_changes[0]["change_action"] == "C"
         assert rule_changes[0]["new_rule_id"] == new_rule_id
         assert rule_changes[0]["old_rule_id"] == old_rule_id
@@ -237,6 +239,7 @@ class TestFwConfigImportRule:
         rule_changes = query_variables["rule_changes"]
 
         assert len(rule_changes) == 1
+        assert datetime.fromisoformat(rule_changes[0]["change_time"]).utcoffset() == timedelta(0)
         assert rule_changes[0]["change_action"] == "C"
         assert rule_changes[0]["new_rule_id"] == new_rule_id
         assert rule_changes[0]["old_rule_id"] == old_rule_id

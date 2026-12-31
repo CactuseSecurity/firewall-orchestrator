@@ -1,4 +1,3 @@
-using FWO.Data;
 using Newtonsoft.Json;
 using System.Text.Json.Serialization;
 
@@ -213,6 +212,15 @@ namespace FWO.Data.Flow
         public long? FlowId { get; set; }
         public bool FlowActive { get; set; }
 
+        /// <summary>
+        /// Flow group a mapped group was mapped to before its members changed, null for an unmapped object.
+        /// </summary>
+        public long? PreviousFlowId { get; set; }
+
+        /// <summary>
+        /// Name of the object, for log messages.
+        /// </summary>
+        public string? Name { get; set; }
     }
 
     public class FlowRuleMappingUpdate

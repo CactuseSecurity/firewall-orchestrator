@@ -1,3 +1,4 @@
+using FWO.Data;
 using FWO.Services.PathAnalysis;
 using FWO.Data.Workflow;
 using FWO.Logging;
@@ -231,6 +232,8 @@ namespace FWO.Services.Workflow
                 return;
             }
             SetReqTaskEnv(await LoadReqTaskDetails(reqTask, true));
+            // taken before the start, see HiddenFollowersOf
+            HiddenFollowers hiddenFollowers = await LoadHiddenFollowers(ActReqTask);
             ActReqTask.CurrentHandler = userConfig.User;
             List<int> actPossibleStates = ActStateMatrix.getAllowedTransitions(ActReqTask.StateId);
             if (actPossibleStates.Count == 1 && actPossibleStates[0] >= ActStateMatrix.LowestStartedState && actPossibleStates[0] < ActStateMatrix.LowestEndState)
@@ -254,10 +257,12 @@ namespace FWO.Services.Workflow
             }
             if (ActReqTask.Start == null && ActReqTask.StateId >= ActStateMatrix.LowestStartedState)
             {
-                ActReqTask.Start = DateTime.Now;
+                ActReqTask.Start = DateTime.UtcNow;
             }
             await UpdateActReqTaskState();
-            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler);
+            // the visible request tasks of the bundle start with it; those the user cannot see follow in their state only
+            await PromoteLaggingBundledRequestTasks(ActReqTask.StateId, ActReqTask.CurrentHandler, hiddenFollowers);
+            await FollowHiddenBundleTasks(hiddenFollowers, ActReqTask, ActReqTask.StateId);
             await UpdateActTicketStateFromReqTasks();
             await RecordPlanner(ActReqTask);
             SetReqTaskMode(action);
@@ -480,10 +485,21 @@ namespace FWO.Services.Workflow
 
         public async Task ConfAddCommentToReqTask(string commentText)
         {
+            await AddCommentToReqTask(ActReqTask, commentText);
+            DisplayReqTaskCommentMode = false;
+        }
+
+        /// <summary>
+        /// Adds a comment of the current user to a request task and stores it.
+        /// </summary>
+        /// <param name="reqTask">Request task to comment.</param>
+        /// <param name="commentText">Text of the comment.</param>
+        private async Task AddCommentToReqTask(WfReqTask reqTask, string commentText)
+        {
             WfComment comment = new()
             {
                 Scope = WfObjectScopes.RequestTask.ToString(),
-                CreationDate = DateTime.Now,
+                CreationDate = DateTime.UtcNow,
                 Creator = userConfig.User,
                 CommentText = commentText
             };
@@ -492,11 +508,10 @@ namespace FWO.Services.Workflow
                 long commentId = await dbAcc.AddCommentToDb(comment);
                 if (commentId != 0)
                 {
-                    await dbAcc.AssignCommentToReqTaskInDb(ActReqTask.Id, commentId);
+                    await dbAcc.AssignCommentToReqTaskInDb(reqTask.Id, commentId);
                 }
             }
-            ActReqTask.Comments.Add(new WfCommentDataHelper(comment) { });
-            DisplayReqTaskCommentMode = false;
+            reqTask.Comments.Add(new WfCommentDataHelper(comment) { });
         }
 
         public string GetRequestingOwner()
@@ -571,6 +586,12 @@ namespace FWO.Services.Workflow
             }
         }
 
+        /// <summary>
+        /// Runs the path analysis action on the active request task: writes the gateways found on the path to its device
+        /// list, or displays them. Gateways of other managements than that of the request task and its hierarchy, and
+        /// gateways ignored in workflows, are not written, see <see cref="WfRequestManagementScope"/>.
+        /// </summary>
+        /// <param name="extParams">The action parameters as json; empty for the defaults.</param>
         public async Task HandlePathAnalysisAction(string extParams = "")
         {
             try
@@ -586,7 +607,10 @@ namespace FWO.Services.Workflow
                     case PathAnalysisOptions.WriteToDeviceList:
                         if (apiConnection != null)
                         {
-                            ActReqTask.SetDeviceList(await RoutingBasedPathAnalyzer.GetAllDevices(ActReqTask.Elements, apiConnection));
+                            List<Device> foundGateways = await RoutingBasedPathAnalyzer.GetAllDevices(ActReqTask.Elements, apiConnection);
+                            List<Device> scopedGateways = await KeepDerivedGatewaysWithinRequestManagement(ActReqTask, foundGateways,
+                                "found by the path analysis action");
+                            ActReqTask.SetDeviceList(await DropIgnoredGateways(ActReqTask, scopedGateways));
                         }
                         break;
                     case PathAnalysisOptions.DisplayFoundDevices:

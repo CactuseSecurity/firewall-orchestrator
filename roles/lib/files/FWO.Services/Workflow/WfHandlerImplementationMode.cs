@@ -10,6 +10,7 @@ namespace FWO.Services.Workflow
     /// implementationModeForNewRules (access tasks) to the creation of implementation tasks: only targets with
     /// implementation mode Automatic get one.
     /// Manual gets none. External ticket system gets none either, the request task is handed to that system instead.
+    /// Where new rules are provisioned disabled, both get a hint on the request task, see <see cref="AddNewRulesDisabledHint"/>.
     /// </summary>
     public partial class WfHandler
     {
@@ -39,6 +40,7 @@ namespace FWO.Services.Workflow
             else
             {
                 Log.WriteInfo(kImplementationModeLogTitle, $"No implementation task created for request task {reqTask.Id}: it is handed to an external ticket system.");
+                await AddNewRulesDisabledHintForExternalTicketSystem(reqTask, settings, managementId);
             }
             return true;
         }
@@ -64,13 +66,15 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// The settings of the management of a rule or object request task whose implementation mode for its kind of
-        /// task is external ticket system; null for any other request task.
+        /// task is external ticket system; null for any other request task and for a management ignored in workflows,
+        /// which is not rerouted.
         /// </summary>
         private async Task<(GlobalDeviceSpecificSettings Settings, int ManagementId)?> ResolveExternalTicketSystemSettings(WfReqTask reqTask)
         {
             bool isRuleTask = IsRuleTaskType(reqTask.TaskType);
             if ((!isRuleTask && !WfObjectTaskHelper.IsManagementObjectTask(reqTask.TaskType))
-                || reqTask.ManagementId is not int managementId || managementId <= 0)
+                || reqTask.ManagementId is not int managementId || managementId <= 0
+                || IgnoredInWorkflows.IsManagementIgnored(managementId))
             {
                 return null;
             }

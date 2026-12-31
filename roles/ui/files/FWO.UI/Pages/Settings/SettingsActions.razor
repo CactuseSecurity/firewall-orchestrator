@@ -32,7 +32,23 @@
                 <div class="col-sm-2">
                     <ExecutionModeAuthorizeView Roles="@Roles.Admin">
                         <Authorized>
-                            <button type="button" class="btn btn-sm btn-primary" @onclick="SaveWhileSetActionSleepTime" @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="SaveActionSettings" @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                        </Authorized>
+                        <NotAuthorized>
+                            <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
+                        </NotAuthorized>
+                    </ExecutionModeAuthorizeView>
+                </div>
+            </div>
+            <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5540d"))">
+                <label class="col-form-label col-sm-4" for="rulePositioningTimeout">@(userConfig.GetText("rulePositioningTimeout")):</label>
+                <div class="col-sm-2">
+                    <input id="rulePositioningTimeout" type="number" min="1" max="@ConfigData.kMaximumRulePositioningTimeout" class="form-control form-control-sm" @bind="configData!.RulePositioningTimeout" />
+                </div>
+                <div class="col-sm-2">
+                    <ExecutionModeAuthorizeView Roles="@Roles.Admin">
+                        <Authorized>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="SaveActionSettings" @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
                         </Authorized>
                         <NotAuthorized>
                             <button type="button" class="btn btn-sm btn-primary" disabled>@(DisplayService.DisplayButton(userConfig, "save", Icons.Save))</button>
@@ -109,6 +125,8 @@ else
 
 @code
 {
+    private const string kAuditTitle = "Workflow Action Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -154,9 +172,10 @@ else
     }
 
     /// <summary>
-    /// Saves the interval of the state actions with event "While set"; the middleware reschedules its job on the change.
+    /// Saves the interval of the state actions with event "While set", on whose change the middleware reschedules its
+    /// job, and the time limit of the rule positioning.
     /// </summary>
-    private async Task SaveWhileSetActionSleepTime()
+    private async Task SaveActionSettings()
     {
         try
         {
@@ -164,7 +183,7 @@ else
             {
                 throw new ArgumentException("Data saved before loaded. This should be impossible.");
             }
-            await globalConfig.WriteToDatabase(configData, apiConnection);
+            await globalConfig.WriteToDatabase(configData, apiConnection, actingUser: userConfig.User);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
         }
         catch (Exception exception)
@@ -211,6 +230,7 @@ else
         {
             List<int> notificationIds = ActionNotificationIds(deleteActionTarget);
             await apiConnection.SendQueryAsync<object>(RequestQueries.deleteAction, new { id = deleteActionTarget.Id });
+            Log.WriteAudit(kAuditTitle, $"Deleted action: {deleteActionTarget.Name} (id={deleteActionTarget.Id})", userConfig.User.Name, userConfig.User.Dn);
             actions.Remove(deleteActionTarget);
             await DeleteActionNotifications(notificationIds);
         }

@@ -114,12 +114,12 @@ public class PositioningRecipeExecutorTest
     }
 
     [Test]
-    public void Cancellation_IsPropagated()
+    public async Task Cancellation_IsPropagated()
     {
         using CancellationTokenSource source = new();
         source.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await Execute(Leaf("leaf", 1), 0, source.Token));
     }
 
@@ -139,6 +139,22 @@ public class PositioningRecipeExecutorTest
             Assert.That(failure.Category, Is.EqualTo(PositioningBlockFailureCategory.UnexpectedExecutionFailure));
             Assert.That(failure.OriginatingBlockKind, Is.EqualTo("throwing"));
             Assert.That(failure.Diagnostic, Does.Not.Contain(secret));
+        });
+    }
+
+    [TestCase(null, null)]
+    [TestCase("   ", null)]
+    [TestCase("Searched for section \"A\".", "Searched for section \"A\".")]
+    public void FailureDetail_IsKeptSeparateFromTheFixedDiagnostic(string? detail, string? expectedDetail)
+    {
+        PositioningBlockFailure<int> withDetail = new(PositioningBlockFailureCategory.ScopeNotFound, "kind", detail);
+        PositioningBlockFailure<int> withoutDetail = new(PositioningBlockFailureCategory.ScopeNotFound, "kind");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(withDetail.Detail, Is.EqualTo(expectedDetail));
+            Assert.That(withDetail.Diagnostic, Is.EqualTo(withoutDetail.Diagnostic));
+            Assert.That(withoutDetail.Detail, Is.Null);
         });
     }
 

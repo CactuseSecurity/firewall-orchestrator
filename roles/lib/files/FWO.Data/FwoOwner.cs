@@ -58,13 +58,29 @@ namespace FWO.Data
         public string? LastRecertifierDn { get; set; }
 
         [JsonProperty("next_recert_date"), JsonPropertyName("next_recert_date")]
-        public DateTime? NextRecertDate { get; set; }
+        public DateOnly? NextRecertDay { get; set; }
+
+        /// <summary>Calendar value for existing date editors and workflow helpers.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? NextRecertDate
+        {
+            get => NextRecertDay?.ToDateTime(TimeOnly.MinValue);
+            set => NextRecertDay = FWO.Basics.FwoTime.CalendarDate(value);
+        }
 
         [JsonProperty("changelog_owners"), JsonPropertyName("changelog_owners")]
         public List<OwnerChange> ChangelogOwners { get; set; } = [];
 
         [JsonProperty("decomm_date"), JsonPropertyName("decomm_date")]
-        public DateTime? DecommDate { get; set; }
+        public DateOnly? DecommissionDay { get; set; }
+
+        /// <summary>Calendar value for existing date editors and workflow helpers.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? DecommDate
+        {
+            get => DecommissionDay?.ToDateTime(TimeOnly.MinValue);
+            set => DecommissionDay = FWO.Basics.FwoTime.CalendarDate(value);
+        }
 
         [JsonProperty("recert_active"), JsonPropertyName("recert_active")]
         public bool RecertActive { get; set; } = false;
@@ -155,7 +171,7 @@ namespace FWO.Data
             return LastRecertified ?? GetOwnerCreationDateHint();
         }
 
-        public DateTime? GetEffectiveNextRecertDate(int defaultRecertInterval)
+        public DateTime? GetEffectiveNextRecertDate(int defaultRecertInterval, TimeZoneInfo? installationZone = null)
         {
             if (NextRecertDate != null)
             {
@@ -168,7 +184,8 @@ namespace FWO.Data
                 return null;
             }
             int recertInterval = RecertInterval ?? defaultRecertInterval;
-            return recertInterval > 0 ? ownerCreationDate.Value.AddDays(recertInterval) : null;
+            DateTime creationDay = FWO.Basics.FwoTime.Local(ownerCreationDate.Value, installationZone ?? TimeZoneInfo.Utc).Date;
+            return recertInterval > 0 ? creationDay.AddDays(recertInterval) : null;
         }
 
         private DateTime? GetOwnerCreationDateHint()

@@ -86,7 +86,7 @@ internal class HarnessSettingsRefreshSetupTest
         Task<AiSettingsApplyResult> request = trigger.RequestRefreshAsync();
         await service.StopAsync(CancellationToken.None);
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await request.WaitAsync(kWaitTimeout));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await request.WaitAsync(kWaitTimeout));
         Assert.That(service.ExecuteTask?.IsCompletedSuccessfully, Is.True);
     }
 
@@ -150,7 +150,7 @@ internal class HarnessSettingsRefreshSetupTest
     /// the registered login.
     /// </summary>
     [Test]
-    public void AddFwoAiSettingsRefresh_ReaderUsesTechnicalUserLogin()
+    public async Task AddFwoAiSettingsRefresh_ReaderUsesTechnicalUserLogin()
     {
         ServiceCollection services = new();
         services.AddFwoAiSettingsRefresh(new HarnessSettings());
@@ -162,7 +162,7 @@ internal class HarnessSettingsRefreshSetupTest
 
         Assert.That(reader, Is.TypeOf<FwoAiConfigReader>());
         Assert.That(source, Is.TypeOf<FwoAiSettingsSource>());
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadSettingsAsync(CancellationToken.None));
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadSettingsAsync(CancellationToken.None));
         Assert.That(exception!.Message, Is.EqualTo(RefusingTechnicalUserLogin.kRefusal));
     }
 

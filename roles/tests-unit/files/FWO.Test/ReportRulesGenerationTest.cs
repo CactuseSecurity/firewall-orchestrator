@@ -178,14 +178,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ACancelledGenerationStopsBeforePaging()
+        public async Task ACancelledGenerationStopsBeforePaging()
         {
             RulesPagingApiConnection apiConnection = new(kElementsPerFetch, kElementsPerFetch);
             ReportRules report = CreateLegacyReport();
             using CancellationTokenSource tokenSource = new();
             tokenSource.Cancel();
 
-            Assert.ThrowsAsync<OperationCanceledException>(() => report.Generate(kElementsPerFetch, apiConnection, _ => Task.CompletedTask, tokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => report.Generate(kElementsPerFetch, apiConnection, _ => Task.CompletedTask, tokenSource.Token));
             Assert.That(apiConnection.FetchedOffsets, Is.EqualTo((List<int>)[0]));
         }
 
@@ -287,11 +287,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ObjectsCanOnlyBeFetchedWithManagementLimitAndOffset()
+        public async Task ObjectsCanOnlyBeFetchedWithManagementLimitAndOffset()
         {
             ReportRules report = CreateLegacyReport();
 
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(new Dictionary<string, object> { [QueryVar.MgmIds] = kManagementId },
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(new Dictionary<string, object> { [QueryVar.MgmIds] = kManagementId },
                 ObjCategory.all, 1, new ObjectQueryApiConnection(), _ => Task.CompletedTask));
         }
 

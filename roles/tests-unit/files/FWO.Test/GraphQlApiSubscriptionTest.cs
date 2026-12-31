@@ -162,7 +162,7 @@ namespace FWO.Test
             TestApiConnection apiConnection = new();
             using StreamBackedGraphQlApiSubscription<int> subscription = CreateStreamBackedSubscription<int>(apiConnection, _ => { });
 
-            Assert.Throws<FormatException>(() => stream.Emit(new GraphQLResponse<object> { Data = new JObject { ["test"] = "not-an-int" } }));
+            Assert.Throws<Newtonsoft.Json.JsonReaderException>(() => stream.Emit(new GraphQLResponse<object> { Data = new JObject { ["test"] = "not-an-int" } }));
         }
 
         private static TestGraphQlApiSubscription<T> CreateSubscription<T>(ApiConnection apiConnection)

@@ -59,11 +59,23 @@ namespace FWO.ExternalSystems.FirewallWrite
                 nameof(WfTaskType.group_create) => [LabelWriteStep(implTask, context, true)],
                 nameof(WfTaskType.group_modify) => [LabelWriteStep(implTask, context, false)],
                 nameof(WfTaskType.group_delete) => [LabelDeleteStep(implTask, context)],
-                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) =>
-                    LabelRuleStepPlanner.Plan(implTask, context, FirewallVendorProfile.For(context.Vendor)),
+                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) => PlanRule(implTask, context),
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"Task type '{implTask.TaskType}' cannot be written to a firewall that segments by labels.")
             };
+        }
+
+        /// <summary>
+        /// Plans a rule task. Rules of these vendors have no time objects, so a rule that is to be restricted in time is
+        /// refused instead of being written without its restriction; a rule to delete may name any time.
+        /// </summary>
+        private static List<FirewallWriteStep> PlanRule(WfImplTask implTask, FirewallWriteContext context)
+        {
+            if (implTask.TaskType != nameof(WfTaskType.rule_delete))
+            {
+                FirewallTimeValues.EnsureNoRuleTime(implTask, "a firewall that segments by labels");
+            }
+            return LabelRuleStepPlanner.Plan(implTask, context, FirewallVendorProfile.For(context.Vendor));
         }
 
         /// <summary>

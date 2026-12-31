@@ -22,6 +22,12 @@ public sealed record RulebaseGraphReadValue
     /// <summary>Gets the import identifier used to build the snapshot.</summary>
     public long ImportId { get; }
 
+    /// <summary>
+    /// Gets a key that is equal for all gateways whose policy is the same rulebase graph at the same import, e.g. the
+    /// gateways a Check Point policy package is installed on. It leaves the gateway out on purpose.
+    /// </summary>
+    public string StructureKey { get; }
+
     /// <summary>Creates a graph value containing one immutable snapshot.</summary>
     public RulebaseGraphReadValue(RulebaseGraphSnapshot snapshot, long importId)
     {
@@ -29,6 +35,19 @@ public sealed record RulebaseGraphReadValue
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(importId);
         Snapshot = snapshot;
         ImportId = importId;
+        StructureKey = BuildStructureKey(snapshot, importId);
+    }
+
+    /// <summary>Lists management, import, rulebases and links in a fixed order.</summary>
+    private static string BuildStructureKey(RulebaseGraphSnapshot snapshot, long importId)
+    {
+        IEnumerable<string> rulebaseIds = snapshot.Rulebases.Select(rulebase => rulebase.Id).Order()
+            .Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        IEnumerable<string> links = snapshot.Links
+            .Select(link => $"{link.SourceRulebaseId}>{link.SourceRuleId}>{link.TargetRulebaseId}>{link.LinkType}" +
+                $">{link.IsInitial}>{link.IsGlobal}>{link.IsSection}")
+            .Order(StringComparer.Ordinal);
+        return $"{snapshot.ManagementId}|{importId}|{string.Join(',', rulebaseIds)}|{string.Join(',', links)}";
     }
 }
 

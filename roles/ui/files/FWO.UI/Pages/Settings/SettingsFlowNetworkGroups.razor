@@ -4,7 +4,7 @@
 @using FWO.Config.Api
 @using FWO.Data
 @using FWO.Data.Flow
-@using Microsoft.AspNetCore.Components.Authorization
+@using FWO.Services.Flow
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
@@ -14,14 +14,14 @@
 <InProgress Display="workInProgress" />
 
 <div class="input-group">
-    <h3>@(userConfig.GetText("network_groups"))</h3>
+    <h3>@(userConfig.GetText("flow_network_groups"))</h3>
     <HelpLink Page="settings/flows/networkgroups" />
 </div>
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("duplicate_objects"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("duplicate_network_groups"))</h4>
 </div>
-<div class="text-muted small mb-2">@DuplicateGroups.Count</div>
+<div class="text-muted small mb-2">@(userConfig.GetText("U5031"))</div>
 
 @if (DuplicateGroups.Count > 0)
 {
@@ -45,7 +45,7 @@
         <Column TableItem="FlowNwGroupDuplicateGroup" Title="@(userConfig.GetText("actions"))" Field="@(group => group.ManagementId)" Sortable="false" Filterable="false" Context="group">
             <Template>
                 <button type="button" class="btn btn-sm btn-warning" @onclick:stopPropagation="true" @onclick="() => OpenDuplicateResolver(group)">
-                    @(DisplayService.DisplayButton(userConfig, "select", Icons.Select))
+                    @(DisplayService.DisplayButton(userConfig, "choose_leading", Icons.Select))
                 </button>
             </Template>
         </Column>
@@ -58,7 +58,7 @@ else
 }
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 mb-2">
-    <h4 class="mb-0">@(userConfig.GetText("flow_network_groups"))</h4>
+    <h4 class="mb-0">@(userConfig.GetText("all_flow_network_groups"))</h4>
     <div class="btn-group">
         <button type="button" class="btn btn-sm btn-success" disabled="@(workInProgress || !WriteAllowed)" @onclick="() => SetShowInRequestModuleForGroups(GetFilteredFlowNwGroups(), true)">
             @if (workInProgress)
@@ -77,20 +77,27 @@ else
     </div>
 </div>
 
+<div class="text-muted small mb-2">@(userConfig.GetText("U5032"))</div>
+
 <FlowObjectTable TItem="FlowNwGroup"
                  FilteredItems="GetFilteredFlowNwGroups()"
-                 FilteredCount="GetFilteredFlowNwGroups().Count"
                  TotalCount="flowNwGroups.Count"
                  PageSize="25"
                  SearchLabel="@(userConfig.GetText("search_name"))"
                  ClearSearchLabel="@(userConfig.GetText("clear_input"))"
+                 ShowWithoutSearch="true" Coverage="coverage" GapFilterLabel="@(userConfig.GetText("only_coverage_gaps"))"
                  @bind-SearchText="groupSearchText">
     <ChildContent>
         <Column TableItem="FlowNwGroup" Title="@(userConfig.GetText("actions"))" Field="@(nwGroup => nwGroup.Id)" Sortable="false" Filterable="false" Context="nwGroup">
             <Template>
-                <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditNwGroup(nwGroup)">
-                    @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
-                </button>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-sm btn-warning" @onclick="() => EditNwGroup(nwGroup)">
+                        @(DisplayService.DisplayButton(userConfig, "edit", Icons.Edit))
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenCatalogMappings(nwGroup.Id)">
+                        @(DisplayService.DisplayButton(userConfig, "mappings", Icons.Display))
+                    </button>
+                </div>
             </Template>
         </Column>
         <Column TableItem="FlowNwGroup" Title="@(userConfig.GetText("id"))" Field="@(nwGroup => nwGroup.Id)" Sortable="true" Filterable="true" />
@@ -106,6 +113,7 @@ else
                 @BuildFlowNwGroupMemberDetails(nwGroup.Id)
             </Template>
         </Column>
+        <FlowManagementCoverageColumn TItem="FlowNwGroup" Coverage="coverage" />
         <Pager ShowPageNumber="true" ShowTotalCount="true" />
     </ChildContent>
 </FlowObjectTable>
@@ -146,9 +154,12 @@ else
     </Footer>
 </PopUp>
 
+<FlowObjectMappingsDialog Row="catalogMappingsRow" WriteAllowed="WriteAllowed" DetailsTextKey="members" ExplanationTextKey="U5036"
+                          OnMakeLeading="MakeLeading" OnClose="CloseCatalogMappings" />
+
 <FlowDuplicateResolver TItem="NetworkObject"
                        CanResolve="WriteAllowed"
-                       Title="@(userConfig.GetText("duplicate_objects"))"
+                       Title="@(userConfig.GetText("duplicate_network_groups"))"
                        Show="@ResolveDuplicateMode"
                        Size=PopupSize.Auto
                        OnClose="CloseDuplicateResolver"
@@ -159,15 +170,15 @@ else
         @if (SelectedDuplicateGroup != null)
         {
             <div><span class="fw-bold">@(userConfig.GetText("flow_object")):</span> @SelectedDuplicateGroup.FlowNwGroupName (#@SelectedDuplicateGroup.FlowNwGroupId)</div>
-            <div class="text-muted small">@BuildFlowNwGroupMemberDetails(SelectedDuplicateGroup.FlowNwGroupId)</div>
+            <div class="text-muted small">@($"{userConfig.GetText("members")}: {BuildFlowNwGroupMemberDetails(SelectedDuplicateGroup.FlowNwGroupId)}")</div>
             <div><span class="fw-bold">@(userConfig.GetText("management")):</span> @SelectedDuplicateGroup.ManagementName</div>
         }
     </SummaryContent>
     <ChildContent Context="resolver">
         <Column TableItem="NetworkObject" Title="@(userConfig.GetText("uid"))" Field="@(nwObject => nwObject.Uid)" Sortable="true" Filterable="true" />
-        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name"))" Field="@(nwObject => nwObject.Name)" Sortable="false" Filterable="false" Context="nwObject">
+        <Column TableItem="NetworkObject" Title="@(userConfig.GetText("name_ip"))" Field="@(nwObject => nwObject.Name)" Sortable="false" Filterable="false" Context="nwObject">
             <Template>
-                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsSelected(nwObject) ? "bg-warning-subtle fw-bold" : "")">
+                <span class="d-inline-block rounded px-2 py-1 @(resolver.IsResolving(nwObject) ? "bg-warning-subtle fw-bold" : "")">
                     @FlowAdminHelper.FormatNetworkObjectTechnicalDetails(nwObject, false)
                 </span>
             </Template>
@@ -176,8 +187,12 @@ else
     </ChildContent>
 </FlowDuplicateResolver>
 
+<FlowLeadingRename @ref="leadingRename" Kind="FlowNamingKind.NetworkGroup" OnRenamed="ApplyFlowObjectRename" />
+
 @code
 {
+    private const string kAuditTitle = "Flow Network Group Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -186,7 +201,10 @@ else
     private List<Management> customObjectManagements = [];
     private List<FlowNwGroupDuplicateGroup> duplicateGroups = [];
     private FlowNwGroupDuplicateGroup? SelectedDuplicateGroup;
+    private FlowCustomObjectRow? catalogMappingsRow;
+    private FlowManagementCoverage coverage = FlowManagementCoverage.Empty;
     private bool workInProgress = false;
+    private FlowLeadingRename? leadingRename;
 
     /// <summary>
     /// Only admins may change flow settings, auditors can only view them.
@@ -220,6 +238,8 @@ else
                     management_id = managementIds
                 }) ?? [];
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwGroups, customObjectManagements);
+            coverage = FlowManagementCoverage.Build(customObjectManagements, management => (management.Objects ?? []).Select(member => member.FlowNetworkGroupId));
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
 
             workInProgress = false;
         }
@@ -258,6 +278,57 @@ else
         EditMode = true;
     }
 
+    /// <summary>
+    /// The row of the given flow group with the groups of all managements mapped to it.
+    /// </summary>
+    private FlowCustomObjectRow? BuildObjectRow(long? flowGroupId)
+    {
+        FlowNwGroup? flowGroup = flowNwGroups.FirstOrDefault(group => group.Id == flowGroupId);
+        if (flowGroup == null)
+        {
+            return null;
+        }
+        FlowCustomObjectRow row = new()
+        {
+            FlowObjectId = flowGroup.Id,
+            Name = flowGroup.Name,
+            Details = flowGroup.NwGroupMembers.Count.ToString(),
+            ShowInRequestModule = flowGroup.ShowInRequestModule
+        };
+        IEnumerable<FlowObjectMappingRow> mappings = customObjectManagements.SelectMany(management => (management.Objects ?? [])
+            .Where(nwObject => nwObject.FlowNetworkGroupId == flowGroup.Id)
+            .Select(nwObject => FlowObjectMappingRow.Create(management, flowGroup.Id, nwObject.Id, nwObject.Name, nwObject.Uid, nwObject.FlowActive)));
+        return FlowCustomObjectRows.Build([row], mappings).FirstOrDefault();
+    }
+
+    private void OpenCatalogMappings(long flowGroupId)
+    {
+        catalogMappingsRow = BuildObjectRow(flowGroupId);
+    }
+
+    private void CloseCatalogMappings()
+    {
+        catalogMappingsRow = null;
+    }
+
+    private async Task MakeLeading(FlowObjectMappingRow mapping)
+    {
+        try
+        {
+            FlowCustomObjectRow row = BuildObjectRow(mapping.FlowObjectId) ?? throw new KeyNotFoundException($"Flow group {mapping.FlowObjectId} not found.");
+            await FlowCustomObjectMappings.MakeLeadingAsync(apiConnection, FlowObjectMappingKind.NetworkGroup, row, mapping, userConfig.User);
+            if (leadingRename != null)
+            {
+                await leadingRename.AfterLeadingChangeAsync(mapping.FlowObjectId, mapping.ManagementId);
+            }
+            await Refresh();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("make_leading"), "", true);
+        }
+    }
+
     private void CloseEditor()
     {
         EditMode = false;
@@ -287,17 +358,26 @@ else
             workInProgress = true;
             StateHasChanged();
 
-            foreach (NetworkObject candidate in SelectedDuplicateGroup.Objects)
+            List<long> updatedIds = [];
+            try
             {
-                NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwGroupMapping, new
+                foreach (NetworkObject candidate in SelectedDuplicateGroup.Objects)
                 {
-                    objId = candidate.Id,
-                    flowNwgrpId = SelectedDuplicateGroup.FlowNwGroupId,
-                    activeOnMgm = candidate.Id == selectedObject.Id
-                });
-                UpdateCustomObjectInCatalog(updatedObject);
+                    NetworkObject updatedObject = await apiConnection.SendQueryAsync<NetworkObject>(FlowMutations.upsertFlowNwGroupMapping, new
+                    {
+                        objId = candidate.Id,
+                        flowNwgrpId = SelectedDuplicateGroup.FlowNwGroupId,
+                        activeOnMgm = candidate.Id == selectedObject.Id
+                    });
+                    updatedIds.Add(candidate.Id);
+                    UpdateCustomObjectInCatalog(updatedObject);
+                }
             }
-            await BackfillMissingFlowNwGroupName(selectedObject.Name);
+            finally
+            {
+                Log.WriteAudit(kAuditTitle, $"Resolved duplicates of flow network group id={SelectedDuplicateGroup.FlowNwGroupId}: leading group id={selectedObject.Id}, updated ids=[{string.Join(", ", updatedIds)}]", userConfig.User.Name, userConfig.User.Dn);
+            }
+            await UpdateNameAfterDuplicateResolved();
 
             CloseDuplicateResolver();
             duplicateGroups = FlowAdminHelper.BuildDuplicateGroups(flowNwGroups, customObjectManagements);
@@ -331,6 +411,7 @@ else
                 name = EditFlowNwGroup.Name.Trim(),
                 showInRequestModule = EditFlowNwGroup.ShowInRequestModule
             });
+            Log.WriteAudit(kAuditTitle, $"Updated flow network group: {EditFlowNwGroup.Name.Trim()} (id={EditFlowNwGroup.Id}, show in request module={EditFlowNwGroup.ShowInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
 
             EditMode = false;
             await Refresh();
@@ -366,6 +447,7 @@ else
                     name = nwGroup.Name,
                     showInRequestModule
                 });
+                Log.WriteAudit(kAuditTitle, $"Changed visibility of flow network group: {nwGroup.Name} (id={nwGroup.Id}, show in request module={showInRequestModule})", userConfig.User.Name, userConfig.User.Dn);
                 ReplaceFlowNwGroupInCatalog(updatedGroup);
             }
 
@@ -407,27 +489,30 @@ else
         return string.IsNullOrWhiteSpace(details) ? "-" : details;
     }
 
-    private async Task BackfillMissingFlowNwGroupName(string? selectedName)
+    /// <summary>
+    /// Updates the name of the flow object of the resolved duplicate: a missing name is filled in, and a name taken from
+    /// the previous leading object follows the new one if this management gives the name (<see cref="FlowLeadingRename"/>).
+    /// </summary>
+    private async Task UpdateNameAfterDuplicateResolved()
     {
-        if (SelectedDuplicateGroup == null)
+        if (SelectedDuplicateGroup != null && leadingRename != null)
         {
-            return;
+            await leadingRename.AfterLeadingChangeAsync(SelectedDuplicateGroup.FlowNwGroupId, SelectedDuplicateGroup.ManagementId);
         }
+    }
 
-        FlowNwGroup? flowNwGroup = flowNwGroups.FirstOrDefault(item => item.Id == SelectedDuplicateGroup.FlowNwGroupId);
-        string? resolvedName = FlowNamingHelper.ResolveMissingNameFromDuplicateSelection(flowNwGroup?.Name, selectedName);
-        if (string.IsNullOrWhiteSpace(resolvedName) || flowNwGroup == null)
+    /// <summary>
+    /// Shows the new name of a renamed flow object without reloading the page, also in an open "Mappings" dialog.
+    /// </summary>
+    private void ApplyFlowObjectRename(FlowRenameChange change)
+    {
+        FlowNwGroup? flowNwGroup = flowNwGroups.FirstOrDefault(item => item.Id == change.Id);
+        if (flowNwGroup != null)
         {
-            return;
+            flowNwGroup.Name = change.NewName;
+            catalogMappingsRow = BuildObjectRow(catalogMappingsRow?.FlowObjectId);
+            StateHasChanged();
         }
-
-        FlowNwGroup updatedGroup = await apiConnection.SendQueryAsync<FlowNwGroup>(FlowMutations.updateFlowNwGroup, new
-        {
-            nwgroupId = flowNwGroup.Id,
-            name = resolvedName,
-            showInRequestModule = flowNwGroup.ShowInRequestModule
-        });
-        ReplaceFlowNwGroupInCatalog(updatedGroup);
     }
 
     private void ReplaceFlowNwGroupInCatalog(FlowNwGroup updatedGroup)

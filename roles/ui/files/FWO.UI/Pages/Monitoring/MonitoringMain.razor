@@ -71,7 +71,10 @@
                         </Template>
                     </Column>
                     <Column TableItem="Alert" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
-                    <Column TableItem="Alert" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.Timestamp)" Sortable="true" Filterable="true" />
+                    <Column TableItem="Alert" Title="@(userConfig.GetText("timestamp"))" Field="@(x => x.Timestamp)" Sortable="true" Filterable="true">
+                        <CustomIFilters><DisplayDateFilter TableItem="Alert" /></CustomIFilters>
+                        <Template>@userConfig.FormatTime(context.Timestamp)</Template>
+                    </Column>
                     <Column TableItem="Alert" Title="@(userConfig.GetText("source"))" Field="@(x => x.Source)" Sortable="true" Filterable="true" />
                     <Column TableItem="Alert" Title="@(userConfig.GetText("title"))" Field="@(x => x.Title)" Sortable="true" Filterable="true" />
                     <Column TableItem="Alert" Title="@(userConfig.GetText("code"))" Field="@(x => x.AlertCode)" Sortable="true" Filterable="true" />
@@ -278,6 +281,8 @@
         }
     }
 
+    private const string kAuditTitle = "Sample Data";
+
     private async Task DeleteManagements()
     {
         // Todo: refresh necessary?
@@ -304,6 +309,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.deleteManagement, Variables) ).DeletedId;
             if (delId == management.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample management {management.Name} (id={management.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }
@@ -343,6 +349,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(DeviceQueries.deleteCredential, Variables) ).DeletedId;
             if (delId == credential.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample credential {credential.Name} (id={credential.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }
@@ -487,6 +494,7 @@
             int delId = ( await apiConnection.SendQueryAsync<ReturnId>(OwnerQueries.deleteOwner, Variables) ).DeletedId;
             if (delId == owner.Id)
             {
+                Log.WriteAudit(kAuditTitle, $"Deleted sample owner {owner.Name} (id={owner.Id})", userConfig.User.Name, userConfig.User.Dn);
                 return true;
             }
         }

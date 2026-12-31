@@ -25,14 +25,13 @@ public static class ModellingObjectRequestLimits
 public sealed class GetAvailableInterfacesRequest
 {
     /// <summary>
-    /// Gets or sets the required external id of the application using the interfaces. Matching ignores case; at
-    /// most 256 characters.
+    /// Required external id of the application using the interfaces. Matching ignores case; at most 256 characters.
     /// </summary>
     [JsonPropertyName("appIdExternal")]
     public string? AppIdExternal { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional response options. When omitted, this defaults to an empty object.
+    /// Optional response options. When omitted, this defaults to an empty object.
     /// </summary>
     [JsonPropertyName("options")]
     public ModellingListOptions<AvailableInterfacesFilter>? Options { get; set; } = new();
@@ -45,14 +44,13 @@ public sealed class GetAvailableInterfacesRequest
 public sealed class GetAppRolesPerAppRequest
 {
     /// <summary>
-    /// Gets or sets the required external id of the application owning the app roles. Matching ignores case; at
-    /// most 256 characters.
+    /// Required external id of the application owning the app roles. Matching ignores case; at most 256 characters.
     /// </summary>
     [JsonPropertyName("appIdExternal")]
     public string? AppIdExternal { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional response options. When omitted, this defaults to an empty object.
+    /// Optional response options. When omitted, this defaults to an empty object.
     /// </summary>
     [JsonPropertyName("options")]
     public ModellingListOptions<ModellingGroupFilter>? Options { get; set; } = new();
@@ -65,7 +63,7 @@ public sealed class GetAppRolesPerAppRequest
 public sealed class GetNetworkAreasRequest
 {
     /// <summary>
-    /// Gets or sets the optional response options. When omitted, this defaults to an empty object.
+    /// Optional response options. When omitted, this defaults to an empty object.
     /// </summary>
     [JsonPropertyName("options")]
     public ModellingListOptions<ModellingGroupFilter>? Options { get; set; } = new();
@@ -79,22 +77,21 @@ public sealed class GetNetworkAreasRequest
 public sealed class ModellingListOptions<TFilter> where TFilter : class
 {
     /// <summary>
-    /// Gets or sets the optional response filter. Null or omitted filter fields do not restrict the result.
+    /// Optional response filter. Null or omitted filter fields do not restrict the result.
     /// </summary>
     [JsonPropertyName("filter")]
     public TFilter? Filter { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of items returned, between 1 and the configured
-    /// <c>maxRestResponseObjectLimit</c> (default 10000). When omitted or null, a page of that size is returned.
-    /// Items are ordered by name and id; the <c>X-Has-More</c> response header tells whether further items follow.
+    /// Maximum number of items returned, between 1 and the configured <c>maxRestResponseObjectLimit</c> (default
+    /// 10000). When omitted or null, a page of that size is returned. Items are ordered by name and id; the
+    /// <c>X-Has-More</c> response header tells whether further items follow.
     /// </summary>
     [JsonPropertyName("limit")]
     public int? Limit { get; set; }
 
     /// <summary>
-    /// Gets or sets the number of items skipped before the first returned item, at least 0. When omitted or null,
-    /// no item is skipped.
+    /// Number of items skipped before the first returned item, at least 0. When omitted or null, no item is skipped.
     /// </summary>
     [JsonPropertyName("offset")]
     public int? Offset { get; set; }
@@ -110,38 +107,37 @@ public sealed class ModellingListOptions<TFilter> where TFilter : class
 public sealed class AvailableInterfacesFilter
 {
     /// <summary>
-    /// Gets or sets the optional interface connection id filters.
+    /// Optional interface connection id filters.
     /// </summary>
     [JsonPropertyName("connectionId")]
     public List<int>? ConnectionId { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional interface name filters; plain text without wildcards is a contains search.
+    /// Optional interface name filters; plain text without wildcards is a contains search.
     /// </summary>
     [JsonPropertyName("interfaceName")]
     public List<string>? InterfaceName { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional interface description filters; plain text without wildcards is a contains search.
+    /// Optional interface description filters; plain text without wildcards is a contains search.
     /// </summary>
     [JsonPropertyName("interfaceDescription")]
     public List<string>? InterfaceDescription { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional permission filters: <c>public</c>, <c>restricted</c> or <c>private</c>.
+    /// Optional permission filters: <c>public</c>, <c>restricted</c> or <c>private</c>.
     /// </summary>
     [JsonPropertyName("permission")]
     public List<string>? Permission { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional providing application name filters; plain text without wildcards is a contains search.
+    /// Optional providing application name filters; plain text without wildcards is a contains search.
     /// </summary>
     [JsonPropertyName("providingAppName")]
     public List<string>? ProvidingAppName { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional providing external application id filters; plain text without wildcards must
-    /// match exactly.
+    /// Optional providing external application id filters; plain text without wildcards must match exactly.
     /// </summary>
     [JsonPropertyName("providingAppIdExternal")]
     public List<string>? ProvidingAppIdExternal { get; set; }
@@ -157,19 +153,19 @@ public sealed class AvailableInterfacesFilter
 public sealed class ModellingGroupFilter
 {
     /// <summary>
-    /// Gets or sets the optional id filters.
+    /// Optional id filters.
     /// </summary>
     [JsonPropertyName("id")]
     public List<long>? Id { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional id string filters; plain text without wildcards must match exactly.
+    /// Optional id string filters; plain text without wildcards must match exactly.
     /// </summary>
     [JsonPropertyName("idString")]
     public List<string>? IdString { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional name filters; plain text without wildcards is a contains search.
+    /// Optional name filters; plain text without wildcards is a contains search.
     /// </summary>
     [JsonPropertyName("name")]
     public List<string>? Name { get; set; }

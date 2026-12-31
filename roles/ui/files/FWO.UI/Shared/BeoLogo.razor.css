@@ -1,0 +1,49 @@
+/* Logo of BeO (BeoLogo.razor). The bird keeps its natural colours in every preset (--fwo-beo-* in fwo-theme.css).
+   A ring in the text colour of its surroundings keeps the black bird visible on dark surfaces and on the navigation;
+   on light surfaces the ring is dark and merges with the plumage. The ring keeps its width at every size. */
+.beo-logo {
+    flex-shrink: 0;
+    width: 1.25em;
+    height: 1.25em;
+    overflow: visible;
+    vertical-align: -0.25em;
+}
+
+.beo-logo-avatar {
+    width: 1.5rem;
+    height: 1.5rem;
+}
+
+.beo-outline {
+    fill: none;
+    stroke: var(--fwo-text);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.beo-logo-on-nav .beo-outline {
+    stroke: var(--fwo-nav-fg);
+}
+
+.beo-plumage,
+.beo-pupil {
+    fill: var(--fwo-beo-plumage);
+}
+
+.beo-gloss {
+    fill: var(--fwo-beo-gloss);
+}
+
+.beo-bill {
+    fill: var(--fwo-beo-bill);
+}
+
+.beo-wattle,
+.beo-bill-tip {
+    fill: var(--fwo-beo-wattle);
+}
+
+.beo-eye {
+    fill: var(--fwo-beo-eye);
+}

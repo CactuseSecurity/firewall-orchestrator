@@ -1,12 +1,10 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Logging;
 using FWO.Report.Filter;
-using Newtonsoft.Json;
 
 namespace FWO.Report
 {
@@ -45,7 +43,7 @@ namespace FWO.Report
             }
             Dictionary<string, object> ImpIdQueryVariables = new()
             {
-                [QueryVar.Time] = time.ToString(DynGraphqlQuery.fullTimeFormat),
+                [QueryVar.Time] = FWO.Basics.FwoTime.Iso(time),
                 [QueryVar.MgmIds] = managementId
             };
             return await apiConnection.SendQueryAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, ImpIdQueryVariables);

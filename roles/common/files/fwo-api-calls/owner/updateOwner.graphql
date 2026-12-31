@@ -10,7 +10,7 @@ mutation updateOwner(
   $criticality: String
   $commSvcPossible: Boolean
   $recertActive: Boolean
-  $decommDate: timestamp
+  $decommDate: date
   ) {
   update_owner_by_pk(
     pk_columns: { id: $id }

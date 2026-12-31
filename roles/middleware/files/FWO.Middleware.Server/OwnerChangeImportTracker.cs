@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Data;
-using FWO.Logging;
 
 namespace FWO.Middleware.Server
 {
@@ -76,7 +75,6 @@ namespace FWO.Middleware.Server
                 new
                 {
                     controlId = _importControlId,
-                    stopTime = DateTime.UtcNow,
                     successful,
                     rule_owner_mapping_done = false
                 });

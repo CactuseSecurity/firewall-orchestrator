@@ -2,11 +2,9 @@ using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Data;
 using FWO.Ui.Pages.Settings;
 using NUnit.Framework;
 using System.Collections;
-using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 

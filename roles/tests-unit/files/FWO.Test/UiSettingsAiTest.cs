@@ -2,7 +2,6 @@ using System.Reflection;
 using Bunit;
 using FWO.Ai.Client;
 using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Config.Api.Data;

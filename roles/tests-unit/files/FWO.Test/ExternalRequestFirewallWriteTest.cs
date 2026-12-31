@@ -9,6 +9,7 @@ using FWO.Data.Workflow;
 using FWO.ExternalSystems.FirewallWrite;
 using FWO.Middleware.Server;
 using FWO.Services.Workflow;
+using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Text.Json;
 
@@ -31,6 +32,9 @@ namespace FWO.Test
         private const long kNextImplTaskId = 11;
         private const long kSecondReqTaskImplTaskId = 20;
         private const int kManagementId = 1;
+        private const int kOtherManagementId = 2;
+        private const int kSubManagementId = 3;
+        private const int kManagementOfUnknownHierarchyId = 4;
         private const int kOpenStateId = 210;
         private const int kDoneStateId = 631;
         private const int kInProgressStateId = 220;
@@ -75,8 +79,14 @@ namespace FWO.Test
             /// <summary>Requests of the implementation task writing a shared rule, returned newest first.</summary>
             public List<ExternalRequest> WriterRequests { get; } = [];
 
+            /// <summary>Managements with their super-management, returned for the query of the management hierarchy.</summary>
+            public List<Management> Managements { get; } = [new() { Id = kManagementId }];
+
             /// <summary>Internal state the external state done maps to; below the implementation end state it leaves a written task unfinished.</summary>
             public int DoneStateId { get; init; } = kDoneStateId;
+
+            /// <summary>Id the update of the additional info of an implementation task answers; null answers the id of the task.</summary>
+            public long? UpdatedAdditionalInfoId { get; init; }
 
             public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
             {
@@ -107,7 +117,7 @@ namespace FWO.Test
                 }
                 if (query == DeviceQueries.getManagementHierarchy)
                 {
-                    return (QueryResponseType)(object)new List<Management> { new() { Id = kManagementId } };
+                    return (QueryResponseType)(object)Managements;
                 }
                 if (query == MonitorQueries.getOpenAlerts)
                 {
@@ -136,6 +146,10 @@ namespace FWO.Test
                 if (query == RequestQueries.updateImplementationTaskState || query == RequestQueries.updateRequestTaskState)
                 {
                     return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = ApplyState(query, variables) };
+                }
+                if (query == RequestQueries.updateImplementationTaskAdditionalInfo)
+                {
+                    return (QueryResponseType)(object)new ReturnId { UpdatedIdLong = UpdatedAdditionalInfoId ?? Convert.ToInt64(Variable(variables, "id") ?? 0L) };
                 }
                 return await base.SendQueryAsync<QueryResponseType>(query, variables, operationName, chunkingOptions);
             }
@@ -273,10 +287,13 @@ namespace FWO.Test
 
             public List<IReadOnlyList<int>?> InstallOnGatewayIds { get; } = [];
 
+            public bool RestrictToGateways { get; private set; }
+
             public List<WfImplTask> WrittenImplTasks { get; } = [];
 
-            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds)
+            public Task<ModifyFirewallResult> Write(WfImplTask implTask, IReadOnlyList<int>? installOnGatewayIds, bool restrictToGateways)
             {
+                RestrictToGateways = restrictToGateways;
                 WrittenImplTaskIds.Add(implTask.Id);
                 WrittenImplTasks.Add(implTask);
                 InstallOnGatewayIds.Add(installOnGatewayIds);
@@ -304,6 +321,12 @@ namespace FWO.Test
             return ModifyFirewallResult.Succeeded("written", steps);
         }
 
+        private static ModifyFirewallResult RuleWriteSuccess(params string[] ruleUids)
+        {
+            List<FirewallStepResult> steps = [new(FirewallWriteOperation.RuleCreate, "rule", true, 200, "ok", null, ruleUids)];
+            return ModifyFirewallResult.Succeeded("written", steps);
+        }
+
         private static ModifyFirewallResult Failure(FirewallWriteErrorKind kind)
         {
             return ModifyFirewallResult.Failed("write failed", new FirewallWriteError(kind, "native message"));
@@ -322,6 +345,16 @@ namespace FWO.Test
         private static object? Variable(object? variables, string name)
         {
             return variables?.GetType().GetProperty(name)?.GetValue(variables);
+        }
+
+        /// <summary>
+        /// The additional info writes of the written task; the provisioning following the write marks the other open
+        /// tasks it writes automatically as well.
+        /// </summary>
+        private static List<object> AdditionalInfoUpdatesOfWrittenTask(FirewallWriteApiConn apiConnection)
+        {
+            return [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo)
+                .Where(variables => Equals(Variable(variables, "id"), kImplTaskId))];
         }
 
         private static List<string?> States(FirewallWriteApiConn apiConnection, string query)
@@ -354,6 +387,125 @@ namespace FWO.Test
                 Assert.That(Variable(createdRequests[0], "implTaskId"), Is.EqualTo(kNextImplTaskId));
                 Assert.That(Variable(createdRequests[0], "waitCycles"), Is.EqualTo(0));
                 Assert.That(Variable(createdRequests[0], "ownerId"), Is.Null, "a ticket without owner creates its requests without owner");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulRuleWrite_StoresTheRuleUidsInTheImplementationTask()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), RuleWriteSuccess("uid-1", "uid-2"));
+
+            List<object> updates = AdditionalInfoUpdatesOfWrittenTask(apiConnection);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(updates, Has.Count.EqualTo(1));
+                Assert.That(Variable(updates[0], "id"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(updates[0], "additionalInfo")?.ToString(), Does.Contain("uid-1,uid-2"));
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1", "uid-2" }));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kDoneStateId), "the task is finished as before");
+            }
+        }
+
+        [Test]
+        public async Task Run_ProvisioningAfterTheWrite_MarksTheOpenTasksWrittenAutomatically()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object?> markedIds = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo)
+                .Where(variables => Variable(variables, "additionalInfo")?.ToString()?.Contains(AdditionalInfoKeys.ImplementedAutomatically) == true)
+                .Select(variables => Variable(variables, "id"))];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(markedIds, Is.EquivalentTo(new List<object?> { kNextImplTaskId, kSecondReqTaskImplTaskId }));
+                Assert.That(ImplTask(ticket, kImplTaskId).IsImplementedAutomatically(), Is.False, "the finished task is left as it is");
+            }
+        }
+
+        [Test]
+        public async Task Run_SuccessfulWriteWithoutRuleUids_ClearsTheUidsOfAnEarlierWrite()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).SetImplementedRuleUids(["old-uid"]);
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object> updates = AdditionalInfoUpdatesOfWrittenTask(apiConnection);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(updates, Has.Count.EqualTo(1));
+                Assert.That(Variable(updates[0], "id"), Is.EqualTo(kImplTaskId));
+                Assert.That(Variable(updates[0], "additionalInfo"), Is.Null, "the stored field is cleared");
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.Empty, "the review shows no outdated uid");
+                Assert.That(PlanningImplTaskDisplayLogic.ImplementedRuleUids(ImplTask(ticket, kImplTaskId)), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_WithoutLoadedTask_StoresNothing()
+        {
+            FirewallWriteApiConn apiConnection = new(Ticket());
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+
+            await handler.StoreImplementedRuleUids(new WfImplTask { Id = kImplTaskId }, ["uid-1"]);
+            await handler.StoreImplementedRuleUids(new WfImplTask { Id = kImplTaskId }, []);
+
+            Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_WithUnreadableAdditionalInfo_LogsInsteadOfThrowing()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).AdditionalInfo = "no json";
+            FirewallWriteApiConn apiConnection = new(ticket);
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
+
+            await Assert.DoesNotThrowAsync(() => handler.StoreImplementedRuleUids(implTask!, ["uid-1"]));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Is.Empty);
+                Assert.That(ImplTask(ticket, kImplTaskId).AdditionalInfo, Is.EqualTo("no json"));
+            }
+        }
+
+        [Test]
+        public async Task StoreImplementedRuleUids_RefusedUpdate_KeepsTheLoadedTaskUnchanged()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket) { UpdatedAdditionalInfoId = 999 };
+            using ExternalRequestHandler handler = CreateHandler(apiConnection);
+            (WfImplTask? implTask, _) = await handler.LoadImplTaskOfRequest(Request());
+
+            await handler.StoreImplementedRuleUids(implTask!, ["uid-1"]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskAdditionalInfo), Has.Count.EqualTo(1));
+                Assert.That(ImplTask(ticket, kImplTaskId).GetImplementedRuleUids(), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_WriteWithoutRuleUidsOrFailedWrite_StoresNoRuleUids()
+        {
+            FirewallWriteApiConn withoutRules = new(Ticket());
+            FirewallWriteApiConn failed = new(Ticket());
+
+            await RunSender(withoutRules, Request(), Success());
+            await RunSender(failed, Request(), Failure(FirewallWriteErrorKind.Rejected));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(AdditionalInfoUpdatesOfWrittenTask(withoutRules), Is.Empty);
+                Assert.That(AdditionalInfoUpdatesOfWrittenTask(failed), Is.Empty);
             }
         }
 
@@ -505,6 +657,27 @@ namespace FWO.Test
             RecordingWriter writer = await RunSender(apiConnection, Request(extQueryVariables: writerVariables), Success());
 
             Assert.That(writer.InstallOnGatewayIds.Single(), Is.EqualTo(kSharedRuleGateways));
+            Assert.That(writer.RestrictToGateways, Is.False);
+        }
+
+        /// <summary>A split rule keeps its restriction through the queued request, including a single gateway.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Run_SplitRulePreservesGatewayRestriction(bool shared)
+        {
+            WfTicket ticket = Ticket();
+            WfImplTask task = ImplTask(ticket, kImplTaskId);
+            List<int> gateways = shared ? kSharedRuleGateways : [200];
+            SharedRule rule = new(task.TaskNumber, gateways, shared ? [2] : [], true);
+            Dictionary<string, List<int>> variables = new() { [ExternalVarKeys.ManagementId] = [1] };
+            ExternalRequestHandler.AddSharedRule(variables, task, rule);
+            ExternalRequest request = Request(extQueryVariables: JsonSerializer.Serialize(variables));
+
+            RecordingWriter writer = await RunSender(new FirewallWriteApiConn(ticket), request, Success());
+
+            Assert.That(writer.InstallOnGatewayIds.Single(), Is.EqualTo(gateways));
+            Assert.That(writer.RestrictToGateways, Is.True);
+            Assert.That(variables.ContainsKey(ExternalVarKeys.CoveredTasks), Is.EqualTo(shared));
         }
 
         [Test]
@@ -542,6 +715,73 @@ namespace FWO.Test
                 Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqAckRejected.ToString()));
                 Assert.That(apiConnection.History, Has.Some.Contains("Rejected Implementation 10 on"));
                 Assert.That(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_Write_RecordsTheStartBeforeWritingAndTheStopWhenDone()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(), Success());
+
+            List<object> implTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kImplTaskId))];
+            object? recordedStart = Variable(implTaskUpdates[0], "start");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(recordedStart, Is.Not.Null, "the start is stored before the task is written");
+                Assert.That(Variable(implTaskUpdates[0], "stop"), Is.Null);
+                Assert.That(Variable(implTaskUpdates[0], "state"), Is.EqualTo(kOpenStateId), "recording the start leaves the state");
+                Assert.That(Variable(implTaskUpdates[^1], "start"), Is.EqualTo(recordedStart));
+                Assert.That(Variable(implTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start, Is.EqualTo(recordedStart));
+                Assert.That(ImplTask(ticket, kNextImplTaskId).Start, Is.Null, "the next task is only queued, not written yet");
+            }
+        }
+
+        [Test]
+        public async Task Run_RetriedWrite_KeepsTheStartOfTheFirstAttempt()
+        {
+            DateTime firstAttemptStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).Start = firstAttemptStart;
+            ticket.Tasks.Single(task => task.Id == kFirstReqTaskId).Start = firstAttemptStart;
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.EqualTo(firstAttemptStart));
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState), Is.Empty, "a recorded start is not stored again");
+                Assert.That(apiConnection.VariablesOf(RequestQueries.updateRequestTaskState), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task Run_RejectedWrite_LeavesTheFollowingTasksWithoutStart()
+        {
+            WfTicket ticket = Ticket();
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            await RunSender(apiConnection, Request(attempts: kMaxAttempts - 1), Failure(FirewallWriteErrorKind.Unreachable));
+
+            List<object> followingReqTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateRequestTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskId))];
+            List<object> followingImplTaskUpdates = [.. apiConnection.VariablesOf(RequestQueries.updateImplementationTaskState)
+                .Where(variables => Equals(Variable(variables, "id"), kSecondReqTaskImplTaskId))];
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(followingReqTaskUpdates, Is.Not.Empty);
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null,
+                    "nobody worked on the following request task");
+                Assert.That(followingReqTaskUpdates.Select(variables => Variable(variables, "handler")), Has.All.Null);
+                Assert.That(followingImplTaskUpdates, Is.Not.Empty);
+                Assert.That(followingImplTaskUpdates.Select(variables => Variable(variables, "start")), Has.All.Null);
+                Assert.That(Variable(followingImplTaskUpdates[^1], "stop"), Is.Not.Null);
+                Assert.That(ImplTask(ticket, kImplTaskId).Start, Is.Not.Null, "the rejected task itself was written");
             }
         }
 
@@ -879,6 +1119,59 @@ namespace FWO.Test
                 Assert.That(Variable(apiConnection.VariablesOf(ExtRequestQueries.addExtRequest).Single(), "extQueryVariables")?.ToString(),
                     Does.Contain("\"WaitForPerson\":[1]"));
             }
+        }
+
+        /// <summary>
+        /// A request queued or retried for a task whose target lies outside the management of its request task, e.g. from
+        /// before the upgrade or changed since, is not written: it is discarded, the task stays open and an alert names why.
+        /// </summary>
+        [TestCase(null, 0)]
+        [TestCase("ExtReqFailed", 1)]
+        public async Task Run_TaskOutsideTheRequestManagement_IsNotWritten(string? state, int attempts)
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kOtherManagementId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+            apiConnection.Managements.Add(new Management { Id = kOtherManagementId });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(state: state, attempts: attempts), Success());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.Empty);
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
+                Assert.That(ImplTask(ticket, kImplTaskId).StateId, Is.EqualTo(kOpenStateId));
+                Assert.That(Alerts(apiConnection), Has.Some.Contain($"management {kOtherManagementId} lies outside management {kManagementId}"));
+            }
+        }
+
+        [Test]
+        public async Task Run_TaskOfUnknownHierarchy_IsNotWritten()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kManagementOfUnknownHierarchyId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(writer.WrittenImplTaskIds, Is.Empty);
+                Assert.That(States(apiConnection, ExtRequestQueries.updateExtRequestFinal), Does.Contain(ExtStates.ExtReqDiscarded.ToString()));
+            }
+        }
+
+        [Test]
+        public async Task Run_TaskOnSubManagementOfTheRequestManagement_IsWritten()
+        {
+            WfTicket ticket = Ticket();
+            ImplTask(ticket, kImplTaskId).ManagementId = kSubManagementId;
+            FirewallWriteApiConn apiConnection = new(ticket);
+            apiConnection.Managements.Add(new Management { Id = kSubManagementId, SuperManagerId = kManagementId });
+
+            RecordingWriter writer = await RunSender(apiConnection, Request(), Success());
+
+            Assert.That(writer.WrittenImplTaskIds, Is.EqualTo(kFirstImplTaskOnly));
         }
     }
 }

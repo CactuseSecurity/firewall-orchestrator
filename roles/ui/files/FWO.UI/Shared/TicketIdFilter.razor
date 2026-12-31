@@ -1,0 +1,81 @@
+@using System.Linq.Expressions
+@typeparam TableItem
+@implements IFilter<TableItem>
+@inject UserConfig userConfig
+
+<Dropdown ElementType="NumberCondition" Elements="kConditions" @bind-SelectedElement="condition" ElementToString="Label">
+    <ElementTemplate Context="choice">@Label(choice)</ElementTemplate>
+</Dropdown>
+@if (condition is not (NumberCondition.IsNull or NumberCondition.IsNotNull))
+{
+    <input type="text" class="form-control form-control-sm ticket-id-filter" @bind="text" />
+}
+
+@code {
+    [CascadingParameter(Name = "Column")]
+    public IColumn<TableItem> Column { get; set; } = default!;
+
+    private static readonly NumberCondition[] kConditions = Enum.GetValues<NumberCondition>();
+    private NumberCondition condition;
+    private string text = "";
+
+    /// <summary>Replace the numeric filter, so that the ticket id is entered as shown, and restore the last selection when reopened.</summary>
+    protected override void OnInitialized()
+    {
+        Column.FilterControl = this;
+        if (Column.Filter?.Body is MethodCallExpression { Object: ConstantExpression { Value: Selection previous } })
+        {
+            text = previous.Text;
+            condition = previous.Condition;
+        }
+    }
+
+    /// <summary>Keep the numeric column field for sorting and compare the entered ticket id with it.</summary>
+    public Expression<Func<TableItem, bool>> GetFilter() =>
+        new Selection(text, condition, userConfig.ReqTicketPrefix, Column.Field.Compile()).Predicate();
+
+    /// <summary>Use the same operator names as the other table filters.</summary>
+    private string Label(NumberCondition choice) => userConfig.GetText(FilterConditionText.Key(choice));
+
+    /// <summary>
+    /// A ticket id entered with or without the ticket prefix (e.g. FWOT123 or 123), compared with the numeric id; a
+    /// missing id or one that is not positive counts as empty, and other text matches no ticket.
+    /// </summary>
+    internal sealed class Selection(string text, NumberCondition condition, string? prefix, Func<TableItem, object?> field)
+    {
+        internal string Text { get; } = text;
+        internal NumberCondition Condition { get; } = condition;
+        private readonly long? ticketId = TicketIdFormat.TryParse(text, prefix, out long parsed) ? parsed : null;
+
+        /// <summary>Evaluate the applied selection without retaining the editor component.</summary>
+        internal Expression<Func<TableItem, bool>> Predicate() => item => Matches(TicketIdOf(field(item)));
+
+        private static long? TicketIdOf(object? value)
+        {
+            long? id = value == null ? null : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
+            return id > 0 ? id : null;
+        }
+
+        private bool Matches(long? value)
+        {
+            if (Condition is NumberCondition.IsNull or NumberCondition.IsNotNull)
+            {
+                return value.HasValue == (Condition == NumberCondition.IsNotNull);
+            }
+            if (value is not long id || ticketId is not long entered)
+            {
+                return false;
+            }
+            return Condition switch
+            {
+                NumberCondition.IsEqualTo => id == entered,
+                NumberCondition.IsNotEqualTo => id != entered,
+                NumberCondition.IsGreaterThanOrEqualTo => id >= entered,
+                NumberCondition.IsGreaterThan => id > entered,
+                NumberCondition.IsLessThanOrEqualTo => id <= entered,
+                NumberCondition.IsLessThan => id < entered,
+                _ => false
+            };
+        }
+    }
+}

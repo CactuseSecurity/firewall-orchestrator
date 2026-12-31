@@ -63,13 +63,13 @@ namespace FWO.Data
             }
         }
 
-        /// <summary>
-        /// Log time in the timezone of the server the UI runs on, as the log table displays, sorts
-        /// and filters it, and as every other timestamp of the application is displayed. The
-        /// browser timezone is not available here: the table renders on the server.
-        /// A DateTimeOffset cannot be filtered by the table component.
-        /// </summary>
-        public DateTime LogTimeLocal => LogTime.ToLocalTime().DateTime;
+        /// <summary>The log table filters and sorts on the same personal clock it displays.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public TimeZoneInfo DisplayZone { get; set; } = TimeZoneInfo.Utc;
+
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public DateTime LogTimeLocal => TimeZoneInfo.ConvertTime(LogTime, DisplayZone).DateTime;
+
 
         private static string RemoveHostMask(string address)
         {

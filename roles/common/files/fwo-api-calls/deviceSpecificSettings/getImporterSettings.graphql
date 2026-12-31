@@ -1,6 +1,9 @@
 # The device specific settings the importer needs for one management, on every level they can be set on.
 # The importer role may only read these keys (Hasura row filter on device_specific_config_value).
 query getImporterSettings($deviceTypeKey: String!, $managementKey: String!) {
+  config(where: {config_key: {_eq: "installationTimeZone"}, config_user: {_eq: 0}}) {
+    config_value
+  }
   device_specific_config_node(
     where: {
       _or: [
@@ -11,7 +14,7 @@ query getImporterSettings($deviceTypeKey: String!, $managementKey: String!) {
     }
   ) {
     node_type
-    values(where: {config_key: {_in: ["commonServiceRulesetNameFormat", "importerHostName", "sshLegacyKeyExchange"]}}) {
+    values(where: {config_key: {_in: ["commonServiceRulesetNameFormat", "importerHostName", "managementTimeZone", "sshLegacyKeyExchange"]}}) {
       config_key
       config_value
     }

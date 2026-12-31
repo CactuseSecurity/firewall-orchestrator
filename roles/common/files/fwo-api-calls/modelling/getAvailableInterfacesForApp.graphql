@@ -76,6 +76,7 @@ query getAvailableInterfacesForApp($appId: Int!, $where: modelling_connection_bo
       service_group {
         id
         name
+        id_string
         services: service_service_groups {
           service {
             ...restService

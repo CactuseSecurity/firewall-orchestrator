@@ -250,13 +250,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ResolveHeader_ThrowsForUnknownCredential()
+        public async Task ResolveHeader_ThrowsForUnknownCredential()
         {
             using TestMainKeyScope mainKeyScope = new(kMainKey);
             ExtTicketHandlerTestApiConn apiConnection = new();
             ExternalTicketSystem system = new() { Name = "probe", CredentialId = kCredentialId };
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => ExternalTicketAuthorization.ResolveHeader(system, apiConnection));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ExternalTicketAuthorization.ResolveHeader(system, apiConnection));
 
             Assert.That(exception?.Message, Does.Contain($"Credential {kCredentialId}").And.Contain("probe"));
         }

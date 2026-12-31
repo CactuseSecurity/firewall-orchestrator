@@ -2,7 +2,6 @@ using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Collections.Concurrent;
 using System.Reflection;
-using System.Threading;
 
 namespace FWO.Test
 {
@@ -168,7 +167,7 @@ namespace FWO.Test
 
             await runner.DisposeAsync();
 
-            Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
+            await Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
         }
 
         [Test]
@@ -178,7 +177,7 @@ namespace FWO.Test
             runner.Start();
             runner.Dispose();
 
-            Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
+            await Assert.DoesNotThrowAsync(async () => await runner.DisposeAsync());
             await Task.CompletedTask;
         }
 

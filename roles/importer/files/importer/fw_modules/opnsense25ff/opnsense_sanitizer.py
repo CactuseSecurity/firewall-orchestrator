@@ -39,6 +39,7 @@ SENSITIVE_KEY_NAMES: frozenset[str] = frozenset(
         "sharedkey",
         "token",
         "tsigkey",
+        "user_apitoken",  # revision entry: API key of the last change made through the API
     }
 )
 

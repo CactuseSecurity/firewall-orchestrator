@@ -370,7 +370,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
         using IChatClient client = CreateClient(factory, kInvalidToken);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
         Assert.That(exception?.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
@@ -391,7 +391,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Anonymous));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Forbidden));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -412,7 +412,7 @@ internal class ClientHarnessTest
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
         await client.GetResponseAsync(kQuestion);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kNextQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kNextQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.RateLimited));
         Assert.That(exception?.RetryAfter, Is.EqualTo(TimeSpan.FromSeconds(HarnessRateLimiting.kRetryAfterSeconds)));
@@ -458,7 +458,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri, kShortIdleTimeout);
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
         blockingAnswer.Release(kAnswer);
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
@@ -510,7 +510,7 @@ internal class ClientHarnessTest
         string reporterToken = McpTestServer.CreateMiddlewareToken(Roles.Reporter);
 
         AiSettingsApplyResult result = await factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(adminToken)).WaitAsync(kStopWaitTimeout);
-        AgentClientException? refusal = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? refusal = await Assert.ThrowsAsync<AgentClientException>(() =>
             factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(reporterToken)));
 
         Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
@@ -534,7 +534,7 @@ internal class ClientHarnessTest
     {
         using CancellationTokenSource cancellation = new();
         List<ChatMessage>? conversation = null;
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
         {
             ChatOptions options = new() { ConversationId = kThreadId };
             await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options, cancellation.Token))

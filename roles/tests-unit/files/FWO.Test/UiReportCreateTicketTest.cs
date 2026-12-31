@@ -242,6 +242,51 @@ namespace FWO.Test
                 Is.EqualTo(new List<int?> { kGatewayId, kSecondGatewayId }));
         }
 
+        /// <summary>
+        /// The ticket harness with gateway 5 and the second gateway of one management, the second ignored in workflows.
+        /// </summary>
+        private static TicketCreatorTest.TicketCreatorTestApiConn ApiIgnoringSecondGateway()
+        {
+            InMemoryDeviceSpecificSettingsApiConnection settings = new();
+            Management management = IgnoreInWorkflowsTestData.AddManagement(settings, 1, "mgm", new DeviceType { Id = 9, Name = "Check Point", Version = "R8x" });
+            Device gateway = IgnoreInWorkflowsTestData.AddGateway(settings, management, kGatewayId, kGatewayName);
+            Device ignoredGateway = IgnoreInWorkflowsTestData.AddGateway(settings, management, kSecondGatewayId, "FW2");
+            IgnoreInWorkflowsTestData.SetIgnored(settings, ignoredGateway, true);
+            return new TicketCreatorTest.TicketCreatorTestApiConn { Gateways = [gateway, ignoredGateway], SettingsNodes = settings.Nodes };
+        }
+
+        [Test]
+        public async Task RulesOnGatewaysIgnoredInWorkflowsOnlyGetNoDeleteTicketAndAreNamed()
+        {
+            TicketCreatorTest.TicketCreatorTestApiConn apiConnection = ApiIgnoringSecondGateway();
+            await using BunitContext context = CreateContext(apiConnection, Roles.Requester);
+            IRenderedComponent<ReportCreateTicket> component = Render(context, display: true, [BuildRule(1, "uid-1")], Managements(kSecondGatewayId));
+            SimulatedUserConfig userConfig = new();
+
+            Assert.That(component.Find("div.alert-warning").TextContent, Is.EqualTo(userConfig.GetText("E4006") + "uid-1"));
+
+            CreateButton(component).Click();
+
+            component.WaitForState(() => displayChanges.Count > 0);
+            Assert.That(CreatedTickets(apiConnection), Is.Empty);
+        }
+
+        [Test]
+        public async Task ARuleAlsoActiveOnAnotherGatewayIsDeletedThereOnly()
+        {
+            TicketCreatorTest.TicketCreatorTestApiConn apiConnection = ApiIgnoringSecondGateway();
+            await using BunitContext context = CreateContext(apiConnection, Roles.Requester);
+            IRenderedComponent<ReportCreateTicket> component = Render(context, display: true, [BuildRule(1, "uid-1")], Managements(kGatewayId, kSecondGatewayId));
+
+            Assert.That(component.FindAll("div.alert-warning"), Is.Empty);
+
+            CreateButton(component).Click();
+
+            component.WaitForState(() => displayChanges.Count > 0);
+            Assert.That(CreatedTickets(apiConnection).Select(ticket => ElementDeviceIds(ticket.Tasks).Single()),
+                Is.EqualTo(new List<int?> { kGatewayId }));
+        }
+
         [Test]
         public async Task RulesActiveOnNoGatewayGetNoDeleteTicket()
         {

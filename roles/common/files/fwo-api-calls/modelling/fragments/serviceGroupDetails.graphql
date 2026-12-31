@@ -6,6 +6,7 @@ fragment serviceGroupDetails on modelling_service_group {
   comment
   creator
   creation_date
+  id_string
   services: service_service_groups{
     service{
       ...serviceDetails

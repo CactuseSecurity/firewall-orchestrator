@@ -163,7 +163,7 @@ internal class FwoAgentChatClientFactoryTest
     /// afterwards.
     /// </summary>
     [Test]
-    public void Dispose_WithOwnHttpClient_DisposesHttpClient()
+    public async Task Dispose_WithOwnHttpClient_DisposesHttpClient()
     {
         FwoAgentChatClientFactory factory = new(kMiddlewareServerUri);
         HttpClient ownHttpClient = factory.HttpClient;
@@ -171,7 +171,7 @@ internal class FwoAgentChatClientFactoryTest
         factory.Dispose();
         factory.Dispose();
 
-        Assert.ThrowsAsync<ObjectDisposedException>(() => ownHttpClient.GetAsync(kMiddlewareServerUri));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => ownHttpClient.GetAsync(kMiddlewareServerUri));
         Assert.Throws<ObjectDisposedException>(() => factory.CreateChatClient(ProvideToken));
     }
 
@@ -322,13 +322,13 @@ internal class FwoAgentChatClientFactoryTest
     /// the token.
     /// </summary>
     [TestCaseSource(nameof(kUnusableTokens))]
-    public void Runs_WithUnusableToken_ThrowUnauthorizedWithoutSending(string? accessToken)
+    public async Task Runs_WithUnusableToken_ThrowUnauthorizedWithoutSending(string? accessToken)
     {
         AgUiFakeHandler handler = AgUiFakeHandler.WithEventStream(kFinishedRun);
         using FwoAgentChatClientFactory factory = new(new HttpClient(handler), kMiddlewareServerUri);
         IChatClient chatClient = factory.CreateChatClient(_ => Task.FromResult(accessToken));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => CollectAsync(chatClient, kQuestionOnly));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => CollectAsync(chatClient, kQuestionOnly));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
         Assert.That(exception?.StatusCode, Is.Null);
@@ -355,9 +355,9 @@ internal class FwoAgentChatClientFactoryTest
     [TestCase(HttpStatusCode.Conflict, AgentClientFailure.ServerError)]
     [TestCase(HttpStatusCode.BadRequest, AgentClientFailure.ServerError)]
     [TestCase(HttpStatusCode.Redirect, AgentClientFailure.ServerError)]
-    public void Runs_WithRefusedRun_ThrowFailureOfStatus(HttpStatusCode statusCode, AgentClientFailure expectedFailure)
+    public async Task Runs_WithRefusedRun_ThrowFailureOfStatus(HttpStatusCode statusCode, AgentClientFailure expectedFailure)
     {
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithStatus(statusCode), kQuestionOnly));
 
         Assert.That(exception?.Failure, Is.EqualTo(expectedFailure));
@@ -380,10 +380,10 @@ internal class FwoAgentChatClientFactoryTest
     [TestCase(HttpStatusCode.ServiceUnavailable, true)]
     [TestCase(HttpStatusCode.BadGateway, false)]
     [TestCase(HttpStatusCode.GatewayTimeout, false)]
-    public void Runs_WithRefusedRun_AreNotProcessedUnlessTheGatewayReportsAFailedHarnessResponse(HttpStatusCode statusCode,
+    public async Task Runs_WithRefusedRun_AreNotProcessedUnlessTheGatewayReportsAFailedHarnessResponse(HttpStatusCode statusCode,
         bool expectedNotProcessed)
     {
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithStatus(statusCode), kQuestionOnly));
 
         Assert.That(exception?.NotProcessed, Is.EqualTo(expectedNotProcessed));
@@ -397,10 +397,10 @@ internal class FwoAgentChatClientFactoryTest
     [TestCase(HttpStatusCode.ServiceUnavailable, true)]
     [TestCase(HttpStatusCode.BadGateway, false)]
     [TestCase(HttpStatusCode.GatewayTimeout, false)]
-    public void Runs_RefusedByTheGateway_LetApprovalsBeAnsweredAgainOnlyIfTheHarnessWasNotReached(HttpStatusCode statusCode,
+    public async Task Runs_RefusedByTheGateway_LetApprovalsBeAnsweredAgainOnlyIfTheHarnessWasNotReached(HttpStatusCode statusCode,
         bool expectedAnswerAgain)
     {
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithStatus(statusCode), kQuestionOnly));
 
         Assert.That(exception, Is.Not.Null);
@@ -412,12 +412,12 @@ internal class FwoAgentChatClientFactoryTest
     /// Verifies that the time to wait is read from a Retry-After header given as delay.
     /// </summary>
     [Test]
-    public void Runs_WithRetryAfterDelay_ThrowRateLimitedWithDelay()
+    public async Task Runs_WithRetryAfterDelay_ThrowRateLimitedWithDelay()
     {
         AgUiFakeHandler handler = AgUiFakeHandler.WithStatus(HttpStatusCode.TooManyRequests,
             response => response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(kRetryAfterSeconds)));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => RunAsync(handler, kQuestionOnly));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => RunAsync(handler, kQuestionOnly));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.RateLimited));
         Assert.That(exception?.RetryAfter, Is.EqualTo(TimeSpan.FromSeconds(kRetryAfterSeconds)));
@@ -427,13 +427,13 @@ internal class FwoAgentChatClientFactoryTest
     /// Verifies that the time to wait is computed from a Retry-After header given as date.
     /// </summary>
     [Test]
-    public void Runs_WithRetryAfterDate_ThrowRateLimitedWithTimeUntilDate()
+    public async Task Runs_WithRetryAfterDate_ThrowRateLimitedWithTimeUntilDate()
     {
         DateTimeOffset retryDate = DateTimeOffset.UtcNow.AddMinutes(kRetryAfterDateMinutes);
         AgUiFakeHandler handler = AgUiFakeHandler.WithStatus(HttpStatusCode.TooManyRequests,
             response => response.Headers.RetryAfter = new RetryConditionHeaderValue(retryDate));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => RunAsync(handler, kQuestionOnly));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => RunAsync(handler, kQuestionOnly));
 
         Assert.That(exception?.RetryAfter, Is.GreaterThan(TimeSpan.FromMinutes(kRetryAfterDateMinutes - 1)));
         Assert.That(exception?.RetryAfter, Is.LessThanOrEqualTo(TimeSpan.FromMinutes(kRetryAfterDateMinutes)));
@@ -457,11 +457,11 @@ internal class FwoAgentChatClientFactoryTest
     /// Verifies that a harness that cannot be reached is reported as unavailable, with the cause.
     /// </summary>
     [Test]
-    public void Runs_WithConnectionFailure_ThrowUnavailable()
+    public async Task Runs_WithConnectionFailure_ThrowUnavailable()
     {
         HttpRequestException connectionFailure = new("connection refused");
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.Throwing(connectionFailure), kQuestionOnly));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
@@ -480,11 +480,11 @@ internal class FwoAgentChatClientFactoryTest
     [TestCase(HttpRequestError.ResponseEnded, false)]
     [TestCase(HttpRequestError.InvalidResponse, false)]
     [TestCase(HttpRequestError.Unknown, false)]
-    public void Runs_WithConnectionFailure_AreNotProcessedOnlyIfTheConnectionWasNotMade(HttpRequestError error, bool expectedNotProcessed)
+    public async Task Runs_WithConnectionFailure_AreNotProcessedOnlyIfTheConnectionWasNotMade(HttpRequestError error, bool expectedNotProcessed)
     {
         HttpRequestException connectionFailure = new(error, "connection failed");
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.Throwing(connectionFailure), kQuestionOnly));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
@@ -502,9 +502,9 @@ internal class FwoAgentChatClientFactoryTest
         Pipe silentAfterStart = new();
         await WriteAsync(silentAfterStart, kRunStartedEvent);
 
-        AgentClientException? waitingException = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? waitingException = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.Hanging(), kQuestionOnly, idleTimeout: idleTimeout));
-        AgentClientException? readingException = Assert.ThrowsAsync<AgentClientException>(
+        AgentClientException? readingException = await Assert.ThrowsAsync<AgentClientException>(
             () => RunAsync(AgUiFakeHandler.WithEventStream(silentAfterStart.Reader.AsStream()), kQuestionOnly, idleTimeout: idleTimeout));
 
         Assert.That(waitingException?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
@@ -539,13 +539,13 @@ internal class FwoAgentChatClientFactoryTest
     /// Verifies that a run cancelled by the caller ends with the cancellation, not with a failure of the client.
     /// </summary>
     [Test]
-    public void Runs_CancelledByCaller_ThrowOperationCanceled()
+    public async Task Runs_CancelledByCaller_ThrowOperationCanceled()
     {
         using FwoAgentChatClientFactory factory = new(new HttpClient(AgUiFakeHandler.Hanging()), kMiddlewareServerUri);
         IChatClient chatClient = factory.CreateChatClient(ProvideToken);
         using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(kShortTimeoutMilliseconds));
 
-        Assert.CatchAsync<OperationCanceledException>(() => chatClient.GetResponseAsync(kQuestionOnly, null, cancellation.Token));
+        await Assert.CatchAsync<OperationCanceledException>(() => chatClient.GetResponseAsync(kQuestionOnly, null, cancellation.Token));
     }
 
     /// <summary>

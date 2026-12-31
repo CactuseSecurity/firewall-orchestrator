@@ -14,6 +14,8 @@ public sealed class FwoAiSettingsSource : IAiSettingsSource
     private readonly IAiConfigReader configReader;
     private readonly Func<string> mainKeyProvider;
 
+    internal ExternalMcpSettingsRefresh? ExternalMcpSettings { get; init; }
+
     /// <summary>
     /// Creates the source.
     /// </summary>
@@ -33,6 +35,10 @@ public sealed class FwoAiSettingsSource : IAiSettingsSource
     /// <exception cref="Exception">The settings or the credential could not be read, or the main key is missing.</exception>
     public async Task<AiRuntimeSettings> LoadAsync(CancellationToken cancellationToken)
     {
+        if (ExternalMcpSettings != null)
+        {
+            await ExternalMcpSettings.RefreshAsync(cancellationToken);
+        }
         IReadOnlyDictionary<string, string?> configValues = await configReader.ReadSettingsAsync(cancellationToken);
         AiSettings settings = AiSettings.FromConfigValues(configValues);
         if (!settings.IsConfigured)

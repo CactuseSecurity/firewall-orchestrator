@@ -11,6 +11,7 @@ namespace FWO.Api.Client.Queries
         public static readonly string serviceGroupDetailsFragment;
         public static readonly string connectionDetailsFragment;
         public static readonly string connectionResolvedDetailsFragment;
+        public static readonly string timeObjectDetailsFragment;
 
         public static readonly string getAreas;
         public static readonly string newArea;
@@ -115,6 +116,22 @@ namespace FWO.Api.Client.Queries
         public static readonly string addServiceToServiceGroup;
         public static readonly string removeServiceFromServiceGroup;
         public static readonly string getServiceGroupIdsForService;
+        public static readonly string getServiceGroupsByIdString;
+
+        public static readonly string getTimeObjectsForApp;
+        public static readonly string getTimeObjectsByEndDate;
+        public static readonly string getTimeObjectsByName;
+        public static readonly string getTimeObjectUsage;
+        public static readonly string getFirewallTimeObjectNames;
+        public static readonly string newTimeObject;
+        public static readonly string updateTimeObject;
+        public static readonly string updateTimeObjectRemoved;
+        public static readonly string updateConnectionTimeObject;
+        public static readonly string addSelectedTimeObject;
+        public static readonly string getSelectedTimeObject;
+        public static readonly string removeSelectedTimeObject;
+        public static readonly string getManagementTimeObjects;
+        public static readonly string getManagementServicesByName;
 
         public static readonly string getHistory;
         public static readonly string getHistoryForApp;
@@ -141,9 +158,10 @@ namespace FWO.Api.Client.Queries
                 areaDetailsFragment = GetQueryText("modelling/fragments/areaDetails.graphql");
                 serviceDetailsFragment = GetQueryText("modelling/fragments/serviceDetails.graphql");
                 serviceGroupDetailsFragment = GetQueryText("modelling/fragments/serviceGroupDetails.graphql");
-                connectionDetailsFragment = appServerDetailsFragment + appRoleDetailsFragment + serviceDetailsFragment + serviceGroupDetailsFragment +
+                timeObjectDetailsFragment = GetQueryText("modelling/fragments/timeObjectDetails.graphql");
+                connectionDetailsFragment = appServerDetailsFragment + appRoleDetailsFragment + serviceDetailsFragment + serviceGroupDetailsFragment + timeObjectDetailsFragment +
                     GetQueryText("modelling/fragments/connectionDetails.graphql");
-                connectionResolvedDetailsFragment = appServerDetailsFragment + appRoleDetailsFragment + areaDetailsFragment + serviceDetailsFragment + serviceGroupDetailsFragment +
+                connectionResolvedDetailsFragment = appServerDetailsFragment + appRoleDetailsFragment + areaDetailsFragment + serviceDetailsFragment + serviceGroupDetailsFragment + timeObjectDetailsFragment +
                     GetQueryText("modelling/fragments/connectionResolvedDetails.graphql");
 
                 getAreas = areaDetailsFragment + GetQueryText("modelling/getAreas.graphql");
@@ -249,6 +267,22 @@ namespace FWO.Api.Client.Queries
                 addServiceToServiceGroup = GetQueryText("modelling/addServiceToServiceGroup.graphql");
                 removeServiceFromServiceGroup = GetQueryText("modelling/removeServiceFromServiceGroup.graphql");
                 getServiceGroupIdsForService = GetQueryText("modelling/getServiceGroupIdsForService.graphql");
+                getServiceGroupsByIdString = GetQueryText("modelling/getServiceGroupsByIdString.graphql");
+
+                getTimeObjectsForApp = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsForApp.graphql");
+                getTimeObjectsByEndDate = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsByEndDate.graphql");
+                getTimeObjectsByName = timeObjectDetailsFragment + GetQueryText("modelling/getTimeObjectsByName.graphql");
+                getTimeObjectUsage = GetQueryText("modelling/getTimeObjectUsage.graphql");
+                getFirewallTimeObjectNames = GetQueryText("modelling/getFirewallTimeObjectNames.graphql");
+                newTimeObject = GetQueryText("modelling/newTimeObject.graphql");
+                updateTimeObject = GetQueryText("modelling/updateTimeObject.graphql");
+                updateTimeObjectRemoved = GetQueryText("modelling/updateTimeObjectRemoved.graphql");
+                updateConnectionTimeObject = GetQueryText("modelling/updateConnectionTimeObject.graphql");
+                addSelectedTimeObject = GetQueryText("modelling/addSelectedTimeObject.graphql");
+                getSelectedTimeObject = GetQueryText("modelling/getSelectedTimeObject.graphql");
+                removeSelectedTimeObject = GetQueryText("modelling/removeSelectedTimeObject.graphql");
+                getManagementTimeObjects = GetQueryText("modelling/getManagementTimeObjects.graphql");
+                getManagementServicesByName = GetQueryText("modelling/getManagementServicesByName.graphql");
 
                 getHistory = GetQueryText("modelling/getHistory.graphql");
                 getHistoryForApp = GetQueryText("modelling/getHistoryForApp.graphql");

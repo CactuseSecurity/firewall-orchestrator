@@ -98,7 +98,7 @@ namespace FWO.Test
 
             string title = LogDataTitle.Build(new LogDataImportPeriod { LogTimeRangeInSeconds = kOneWeek, ImportTime = kImportTime }, userConfig);
 
-            string expectedDate = kImportTime.ToLocalTime().DateTime.ToString(showTime ? "g" : "d", userConfig.GetUserCulture());
+            string expectedDate = showTime ? "2026-10-05 08:30:00 +00:00" : "2026-10-05";
             Assert.That(title, Is.EqualTo($"Logs (aggregated over 1 {userConfig.GetText("Weeks")} until {expectedDate})"));
         }
 
@@ -121,17 +121,19 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Both display modes retain the localized date and server-local timezone.
+        /// User preferences control both display modes independently of the language.
         /// </summary>
-        [TestCase("German", "de-DE", false)]
-        [TestCase("German", "de-DE", true)]
-        [TestCase("English", "en-US", false)]
-        [TestCase("English", "en-US", true)]
-        public void FormatImportTime_UsesTheCultureOfTheUserLanguage(string language, string cultureName, bool includeTime)
+        [TestCase("German", false)]
+        [TestCase("German", true)]
+        [TestCase("English", false)]
+        [TestCase("English", true)]
+        public void FormatImportTime_UsesTheSelectedZoneRegardlessOfLanguage(string language, bool includeTime)
         {
             using UserConfig userConfig = CreateUserConfig(language);
 
-            string expected = kImportTime.ToLocalTime().DateTime.ToString(includeTime ? "g" : "d", CultureInfo.GetCultureInfo(cultureName));
+            userConfig.UserTimeZone = "Europe/Berlin";
+            userConfig.DateTimeFormat = "dmy";
+            string expected = includeTime ? "05.10.2026 10:30:00 +02:00" : "05.10.2026";
             Assert.That(LogDataTitle.FormatImportTime(kImportTime, userConfig, includeTime), Is.EqualTo(expected));
         }
 
@@ -143,7 +145,7 @@ namespace FWO.Test
         {
             using UserConfig userConfig = CreateUserConfig("English");
 
-            string expected = kImportTime.ToLocalTime().DateTime.ToString("g", userConfig.GetUserCulture());
+            string expected = "2026-10-05 08:30:00 +00:00";
             Assert.That(LogDataTitle.FormatImportTime(kImportTime, userConfig), Is.EqualTo(expected));
         }
 

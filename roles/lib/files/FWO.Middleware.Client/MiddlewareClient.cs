@@ -270,9 +270,15 @@ namespace FWO.Middleware.Client
             return await restClient.ExecuteAsync<bool>(request);
         }
 
-        public async Task<RestResponse<WorkflowActionResult>> ExecuteWorkflowActions(WorkflowActionParameters parameters)
+        /// <summary>
+        /// Executes workflow actions in the middleware.
+        /// </summary>
+        /// <param name="parameters">The actions to execute.</param>
+        /// <param name="timeout">How long to wait for the answer; null for the default of the client. Actions that
+        /// create implementation tasks calculate their rule positions in the request, so the caller adds that time limit.</param>
+        public async Task<RestResponse<WorkflowActionResult>> ExecuteWorkflowActions(WorkflowActionParameters parameters, TimeSpan? timeout = null)
         {
-            RestRequest request = new("Workflow/Actions", Method.Post);
+            RestRequest request = new("Workflow/Actions", Method.Post) { Timeout = timeout };
             request.AddJsonBody(parameters);
             return await restClient.ExecuteAsync<WorkflowActionResult>(request);
         }

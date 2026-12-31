@@ -40,7 +40,9 @@ namespace FWO.Data
         }
 
         /// <summary>
-        /// Returns recipient options that resolve against workflow ticket context.
+        /// Returns recipient options that resolve against workflow ticket context. The owner options resolve
+        /// against the owner of the request task the action belongs to; on ticket level one email is sent per
+        /// owner of the ticket's request tasks.
         /// </summary>
         /// <returns>Available workflow recipient options.</returns>
         public static List<EmailRecipientOption> GetWorkflowOptions()
@@ -53,8 +55,26 @@ namespace FWO.Data
                 EmailRecipientOption.Requester,
                 EmailRecipientOption.Approver,
                 EmailRecipientOption.LastCommenter,
+                EmailRecipientOption.OwnerMainResponsible,
+                EmailRecipientOption.AllOwnerResponsibles,
+                EmailRecipientOption.OwnerGroupOnly,
+                EmailRecipientOption.FallbackToMainResponsibleIfOwnerGroupEmpty,
                 EmailRecipientOption.OtherAddresses
             ];
+        }
+
+        /// <summary>
+        /// Returns whether the recipient option resolves against the responsibles of an owner.
+        /// </summary>
+        /// <param name="recipientOption">Recipient option to classify.</param>
+        /// <returns>True for the owner responsible options.</returns>
+        public static bool IsOwnerOption(this EmailRecipientOption recipientOption)
+        {
+            return recipientOption is EmailRecipientOption.OwnerMainResponsible
+                or EmailRecipientOption.AllOwnerResponsibles
+                or EmailRecipientOption.OwnerGroupOnly
+                or EmailRecipientOption.FallbackToMainResponsibleIfOwnerGroupEmpty
+                or EmailRecipientOption.ConfiguredResponsibles;
         }
 
         /// <summary>

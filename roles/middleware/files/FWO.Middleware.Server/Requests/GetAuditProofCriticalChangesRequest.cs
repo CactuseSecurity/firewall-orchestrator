@@ -17,8 +17,7 @@ public sealed class GetAuditProofCriticalChangesRequest : IRequestWithRootAdditi
     private GetAuditProofCriticalChangesOptions options = new();
 
     /// <summary>
-    /// Gets or sets the database id of the workflow ticket whose audit proof critical changes are returned.
-    /// Required and greater than 0.
+    /// Database id of the workflow ticket whose audit proof critical changes are returned. Required and greater than 0.
     /// </summary>
     /// <remarks>
     /// Nullable rather than marked with <see cref="JsonRequiredAttribute"/> or <c>required</c>: both of
@@ -37,8 +36,8 @@ public sealed class GetAuditProofCriticalChangesRequest : IRequestWithRootAdditi
     public long? TicketId { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional output options. Defaults to an empty object, which applies no
-    /// restriction beyond the ticket. An explicit <c>null</c> is treated like the default.
+    /// Optional output options. Defaults to an empty object, which applies no restriction beyond the ticket. An
+    /// explicit <c>null</c> is treated like the default.
     /// </summary>
     [JsonPropertyName("options")]
     public GetAuditProofCriticalChangesOptions Options
@@ -48,8 +47,7 @@ public sealed class GetAuditProofCriticalChangesRequest : IRequestWithRootAdditi
     }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is
-    /// reported back to the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -61,31 +59,29 @@ public sealed class GetAuditProofCriticalChangesRequest : IRequestWithRootAdditi
 public sealed class GetAuditProofCriticalChangesOptions : IRequestWithAdditionalData
 {
     /// <summary>
-    /// Gets or sets the optional response filter. When omitted or <c>null</c> no response field
-    /// restricts the result.
+    /// Optional response filter. When omitted or <c>null</c> no response field restricts the result.
     /// </summary>
     [JsonPropertyName("filter")]
     public AuditProofCriticalChangeFilter? Filter { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of changes returned, between 1 and the configured
-    /// <c>maxRestResponseObjectLimit</c> (default 10000). When omitted or <c>null</c>, a page of that size is
-    /// returned. Changes are ordered newest first, so <c>limit</c> and <c>offset</c> page the result
-    /// deterministically; the <c>X-Has-More</c> response header tells whether further changes follow.
+    /// Maximum number of changes returned, between 1 and the configured <c>maxRestResponseObjectLimit</c> (default
+    /// 10000). When omitted or <c>null</c>, a page of that size is returned. Changes are ordered newest first, so
+    /// <c>limit</c> and <c>offset</c> page the result deterministically; the <c>X-Has-More</c> response header tells
+    /// whether further changes follow.
     /// </summary>
     [JsonPropertyName("limit")]
     public int? Limit { get; set; }
 
     /// <summary>
-    /// Gets or sets the number of changes skipped before the first returned change, at least 0. When omitted or
-    /// <c>null</c>, no change is skipped.
+    /// Number of changes skipped before the first returned change, at least 0. When omitted or <c>null</c>, no change
+    /// is skipped.
     /// </summary>
     [JsonPropertyName("offset")]
     public int? Offset { get; set; }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is
-    /// reported back to the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
@@ -99,32 +95,28 @@ public sealed class GetAuditProofCriticalChangesOptions : IRequestWithAdditional
 public sealed class AuditProofCriticalChangeFilter : IRequestWithAdditionalData
 {
     /// <summary>
-    /// Gets or sets the optional exact change timestamp filter.
+    /// Optional exact change timestamp filter.
     /// </summary>
     /// <remarks>
-    /// Matched against the timezone-naive stored timestamp on the wall clock of the installation.
-    /// A value carrying an offset, including a trailing Z, is converted to that clock first, so the
-    /// same instant selects the same change whichever way it is spelled. A value without an offset
-    /// is taken as that clock directly.
+    /// Matched by instant. An omitted offset is interpreted as UTC.
     /// </remarks>
     [JsonPropertyName("changeTime")]
     public DateTime? ChangeTime { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional exact change user name filter. Compared case-insensitively.
+    /// Optional exact change user name filter. Compared case-insensitively.
     /// </summary>
     [JsonPropertyName("changeUserName")]
     public string? ChangeUserName { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional exact change content filter. Compared case-insensitively.
+    /// Optional exact change content filter. Compared case-insensitively.
     /// </summary>
     [JsonPropertyName("changeContent")]
     public string? ChangeContent { get; set; }
 
     /// <summary>
-    /// Gets or sets the additional request data. Any key captured here is unsupported and is
-    /// reported back to the caller.
+    /// Additional request data. Any key captured here is unsupported and is reported back to the caller.
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }

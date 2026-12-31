@@ -140,20 +140,46 @@
     state: reloaded
   become: true
 
+# also catches a service left on the old runtime by an earlier run that upgraded the runtime and then failed.
+# roles/lib leaves dotnet_runtime_reachable_minimum: the minimum, or with dotnet_runtime_allow_below_minimum
+# the highest patch installed below it, because a restart cannot load a runtime the host does not have.
+# Skipped when a required framework has no runtime of the channel at all.
+- name: find dotnet service processes running on an outdated dotnet runtime
+  include_tasks: find_service_on_outdated_dotnet_runtime.yml
+  loop: >-
+    {{ ([product_name ~ '-middleware'] if 'middlewareserver' in group_names else [])
+       + ([product_name ~ '-ui'] if 'frontends' in group_names else [])
+       + ([ai_mcp_service_name, ai_harness_service_name] if ai_server_on_host | bool else []) }}
+  loop_control:
+    loop_var: dotnet_service_name
+  vars:
+    dotnet_service_runtime_minimum: "{{ dotnet_runtime_reachable_minimum | default(dotnet_min_runtime_version) }}"
+  when: dotnet_service_runtime_minimum | length > 0
+
 - name: finally restart MW
   ansible.builtin.systemd:
     name: "{{ product_name }}-middleware"
     state: restarted
     daemon_reload: true
   become: true
-  when: "'middlewareserver' in group_names and (mw_deploy_changed | default(false) or internalca_client_identity_changed | default(false))"
+  when: "'middlewareserver' in group_names and (mw_deploy_changed | default(false) or internalca_client_identity_changed | default(false) or dotnet_runtime_upgraded | default(false) | bool or (product_name ~ '-middleware') in dotnet_services_on_outdated_runtime | default([]))"
 
 - name: finally restart UI
   ansible.builtin.systemd:
     name: "{{ product_name }}-ui"
     state: restarted
   become: true
-  when: "'frontends' in group_names and (ui_deploy_changed | default(false) or internalca_client_identity_changed | default(false))"
+  when: "'frontends' in group_names and (ui_deploy_changed | default(false) or internalca_client_identity_changed | default(false) or dotnet_runtime_upgraded | default(false) | bool or (product_name ~ '-ui') in dotnet_services_on_outdated_runtime | default([]))"
+
+# the ai role restarts its services after a dotnet runtime upgrade of this run; this catches those an
+# earlier run left on the old runtime
+- name: finally restart AI services still running on an outdated dotnet runtime
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+  become: true
+  loop: "{{ [ai_mcp_service_name, ai_harness_service_name] | select('in', dotnet_services_on_outdated_runtime | default([])) | list }}"
+  when: ai_server_on_host | bool
 
 # the importer is deliberately not started here: it has to come up after every task which restarts
 # one of its dependencies, and the plays which follow this role still restart the middleware and

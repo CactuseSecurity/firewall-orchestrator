@@ -1,7 +1,6 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Middleware;
@@ -302,7 +301,7 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Answers the queries of the compliance check in the middleware context: config, caller, states and ticket.
+        /// Answers the queries of the compliance check in the middleware context, including its empty workflow inventory.
         /// Every other query (e.g. the policies of a real check) fails.
         /// </summary>
         private sealed class ComplianceCheckApiConn : SimulatedApiConnection
@@ -321,6 +320,14 @@ namespace FWO.Test
                 if (query == RequestQueries.getStates && !FailStates)
                 {
                     return Task.FromResult((T)(object)States);
+                }
+                if (query == DeviceQueries.getDeviceDetails)
+                {
+                    return Task.FromResult((T)(object)new List<Device>());
+                }
+                if (query == DeviceQueries.getManagementHierarchy)
+                {
+                    return Task.FromResult((T)(object)new List<Management>());
                 }
                 if (query == RequestQueries.getTicketById)
                 {

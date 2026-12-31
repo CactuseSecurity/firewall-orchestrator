@@ -4,7 +4,6 @@ using FWO.Config.Api;
 using FWO.Data.Report;
 using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 

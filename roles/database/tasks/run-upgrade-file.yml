@@ -4,6 +4,11 @@
     community.postgresql.postgresql_script:
       db: "{{ fworch_db_name }}"
       path: "{{ db_upgrade_remote_dir }}/{{ upgrade_file }}.sql"
+    environment:
+      PGOPTIONS: >-
+        -c fwo.installation_zone={{ fwo_installation_zone | default('UTC') }}
+        -c fwo.database_zone={{ historical_database_time_zone | default(fwo_installation_zone | default('UTC'), true) }}
+        -c fwo.importer_zone={{ historical_importer_time_zone | default(fwo_installation_zone | default('UTC'), true) }}
 
   # recorded right after the script succeeded, so that a failed run leaves an exact record of what was applied
   - name: record upgrade {{ upgrade_file }}.sql as applied

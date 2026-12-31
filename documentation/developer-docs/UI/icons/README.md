@@ -1,6 +1,6 @@
 ### Icons 
 
-The icons used in this project are from [Bootstrap Icons](https://icons.getbootstrap.com) under the [MIT License](https://github.com/twbs/icons/blob/main/LICENSE). We are using version 1.13.1 (as of 29.09.2025).
+The icons used in this project are from [Bootstrap Icons](https://icons.getbootstrap.com) under the [MIT License](https://github.com/twbs/icons/blob/main/LICENSE). We are using version 1.13.2 (as of 10.12.2026).
 
 ##### Updating
 

@@ -20,7 +20,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using System.Net;
-using System.Net.Http;
 using System.Text;
 
 namespace FWO.Test
@@ -449,7 +448,7 @@ namespace FWO.Test
             {
                 Assert.That(popup.Markup, Does.Contain("updated access"));
                 Assert.That(popup.Markup, Does.Not.Contain("unknown task"));
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
                 Assert.That(test.Messages, Does.Contain(new UiMessage(test.UserConfig.GetText("task"), test.UserConfig.GetText("update_subscription_error"), true)));
             });
         }
@@ -527,7 +526,7 @@ namespace FWO.Test
                 Assert.That(test.RefreshedTickets, Has.Count.EqualTo(1));
                 Assert.That(test.ApiConn.FwRequestedConnectionIds, Is.EqualTo(new List<int> { 61 }));
                 Assert.That(test.Middleware.ExternalRequestBodies, Is.Empty, "only the state action \"Create external requests\" starts the provisioning");
-                Assert.That(test.Messages, Has.None.Matches<UiMessage>(message => message.Error));
+                Assert.That(test.Messages, Has.None.Matches<UiMessage>(message => message is not null && message.Error));
             });
         }
 
@@ -583,7 +582,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
                 Assert.That(test.RefreshedTickets, Is.Empty);
                 Assert.That(popup.FindComponent<FWO.Ui.Shared.InProgress>().Instance.Display, Is.False);
             });
@@ -601,7 +600,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
                 Assert.That(test.RefreshedTickets, Has.Count.EqualTo(1), "the request goes on without the saved ticket id");
             });
         }
@@ -615,7 +614,7 @@ namespace FWO.Test
             IRenderedComponent<RequestFwChangePopup> popup = RenderPopup(test);
 
             popup.WaitForAssertion(() =>
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("fetch_data") && message.Error)));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("fetch_data") && message.Error)));
         }
 
         [Test]
@@ -628,7 +627,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("request_fw_change") && message.Error));
                 Assert.That(popup.FindComponent<FWO.Ui.Shared.InProgress>().Instance.Display, Is.False);
             });
         }

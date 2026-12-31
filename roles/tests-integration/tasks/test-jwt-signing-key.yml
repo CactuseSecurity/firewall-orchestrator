@@ -1,0 +1,25 @@
+# The JWT signing key of the middleware (#5896): an RSA key of at least jwt_rsa_key_size bits,
+# replaced on upgrade when it was smaller, and a public key - the one Hasura, the UI and the AI
+# servers verify every JWT with - that belongs to it, also right after such a replacement.
+- name: Read the JWT private key
+  community.crypto.openssl_privatekey_info:
+    path: "{{ jwt_private_key_file }}"
+  register: test_jwt_private_key_info
+  become: true
+
+- name: Read the JWT public key
+  community.crypto.openssl_publickey_info:
+    path: "{{ jwt_public_key_file }}"
+  register: test_jwt_public_key_info
+  become: true
+
+- name: Assert the JWT signing key is large enough and matches its public key
+  assert:
+    that:
+      - test_jwt_private_key_info.type == 'RSA'
+      - (test_jwt_private_key_info.public_data.size | int) >= (jwt_rsa_key_size | int)
+      - test_jwt_public_key_info.fingerprints.sha256 == test_jwt_private_key_info.public_key_fingerprints.sha256
+    fail_msg: >-
+      The JWT signing key {{ jwt_private_key_file }} is {{ test_jwt_private_key_info.type }} with
+      {{ test_jwt_private_key_info.public_data.size | default('?') }} bits (expected RSA with at least
+      {{ jwt_rsa_key_size }}), or {{ jwt_public_key_file }} does not belong to it.

@@ -4,8 +4,6 @@ using FWO.Api.Client.Queries;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services;
-using FWO.Services.Workflow;
-using AngleSharp.Common;
 
 namespace FWO.Test
 {
@@ -26,11 +24,20 @@ namespace FWO.Test
         /// <summary>Internal state ExtReqRejected maps to; no mapping if null.</summary>
         public int? ExtReqRejectedStateId { get; set; }
 
+        /// <summary>Internal state ExtReqDone maps to.</summary>
+        public int ExtReqDoneStateId { get; set; } = 631;
+
         /// <summary>Internal state ExtReqInProgress maps to; no mapping if null.</summary>
         public int? ExtReqInProgressStateId { get; set; }
 
         /// <summary>Variables of the requests finished (acknowledged) by the handler.</summary>
         public List<string> FinishedRequests { get; } = [];
+
+        /// <summary>Start and stop of the request tasks as sent with their state updates.</summary>
+        public List<(long Id, DateTime? Start, DateTime? Stop)> ReqTaskTimeUpdates { get; } = [];
+
+        /// <summary>Handlers (user ids) of the request tasks as sent with their state updates.</summary>
+        public List<(long Id, int? Handler)> ReqTaskHandlerUpdates { get; } = [];
         public bool ApprovalPhaseActive { get; set; }
         public bool ApprovalPhaseActiveForMasterOnly { get; set; }
         public bool ApprovalPhaseActiveForTaskTypesOnly { get; set; }
@@ -197,6 +204,12 @@ namespace FWO.Test
         {
             // the handler replaces tasks of the shared ticket by updated copies
             ticket123.Tasks = [reqTask1, reqTask2, reqTask3, reqTask4, reqTask5, reqTask6, reqTask7, reqTask8, reqTask9];
+            foreach (WfReqTask reqTask in ticket123.Tasks)
+            {
+                reqTask.Start = null;
+                reqTask.Stop = null;
+                reqTask.CurrentHandler = null;
+            }
             reqTask1.StateId = 0;
             reqTask1.AdditionalInfo = "{\"ConnId\":\"1\"}";
             reqTask2.StateId = 0;
@@ -290,6 +303,10 @@ namespace FWO.Test
 
         public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
         {
+            if (query == FWO.Api.Client.Queries.RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes)
+            {
+                return await StateMatrixConfigurationTestHelper.AnswerForAllTaskTypes<QueryResponseType>(this);
+            }
             await DefaultInit.DoNothing(); // qad avoid compiler warning
             Type responseType = typeof(QueryResponseType);
             if (responseType == typeof(List<WfExtState>))
@@ -304,7 +321,7 @@ namespace FWO.Test
                     extStates.Add(new() { Id = 2, Name = "ExtReqRequested", StateId = 3 });
                 }
 
-                extStates.Add(new() { Id = 3, Name = "ExtReqDone", StateId = 631 });
+                extStates.Add(new() { Id = 3, Name = "ExtReqDone", StateId = ExtReqDoneStateId });
                 if (ExtReqRejectedStateId != null)
                 {
                     extStates.Add(new() { Id = 4, Name = "ExtReqRejected", StateId = ExtReqRejectedStateId });
@@ -334,6 +351,17 @@ namespace FWO.Test
                     new(){ Id = 2, Name = "TestGw2", Package = "Standard", Management = new() { Id = 1 } }
                 ];
                 GraphQLResponse<dynamic> response = new() { Data = devices };
+                return response.Data;
+            }
+            else if (responseType == typeof(List<Management>))
+            {
+                // the management hierarchy: management 1 of the test gateways and management 2, both without hierarchy
+                List<Management>? managements =
+                [
+                    new(){ Id = 1, Name = "TestMgmt1" },
+                    new(){ Id = 2, Name = "TestMgmt2" }
+                ];
+                GraphQLResponse<dynamic> response = new() { Data = managements };
                 return response.Data;
             }
             else if (responseType == typeof(List<FwoOwner>))
@@ -452,6 +480,10 @@ namespace FWO.Test
 
                     int stateId = Convert.ToInt32(
                         variables.GetType().GetProperty("state")?.GetValue(variables) ?? 0);
+                    ReqTaskTimeUpdates.Add((reqTaskId,
+                        (DateTime?)variables.GetType().GetProperty("start")?.GetValue(variables),
+                        (DateTime?)variables.GetType().GetProperty("stop")?.GetValue(variables)));
+                    ReqTaskHandlerUpdates.Add((reqTaskId, (int?)variables.GetType().GetProperty("handler")?.GetValue(variables)));
 
                     WfReqTask? task = FindReqTaskById(reqTaskId);
                     if (task != null)

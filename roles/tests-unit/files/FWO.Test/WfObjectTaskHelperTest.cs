@@ -485,17 +485,32 @@ namespace FWO.Test
         [Test]
         public void FormatTimeRange_ShowsBothOrOpenBounds()
         {
-            DateTime utcStart = new(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc);
-            string expectedUtcStart = utcStart.ToLocalTime().ToString(WfObjectTaskHelper.kTimeFormat, System.Globalization.CultureInfo.InvariantCulture);
+            static string Format(DateTime value) => value.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
             Assert.Multiple(() =>
             {
-                Assert.That(WfObjectTaskHelper.FormatTimeRange(kTimeStart, kTimeEnd), Is.EqualTo("2026-11-01 08:00 - 2026-11-30 18:00"));
-                Assert.That(WfObjectTaskHelper.FormatTimeRange(kTimeStart, null), Is.EqualTo(">= 2026-11-01 08:00"));
-                Assert.That(WfObjectTaskHelper.FormatTimeRange(null, kTimeEnd), Is.EqualTo("<= 2026-11-30 18:00"));
-                Assert.That(WfObjectTaskHelper.FormatTimeRange(null, null), Is.Empty);
-                Assert.That(WfObjectTaskHelper.FormatTimeRange(utcStart, null), Is.EqualTo(">= " + expectedUtcStart));
+                Assert.That(WfObjectTaskHelper.FormatTimeRange(kTimeStart, kTimeEnd, Format), Is.EqualTo("2026-11-01 08:00 - 2026-11-30 18:00"));
+                Assert.That(WfObjectTaskHelper.FormatTimeRange(kTimeStart, null, Format), Is.EqualTo(">= 2026-11-01 08:00"));
+                Assert.That(WfObjectTaskHelper.FormatTimeRange(null, kTimeEnd, Format), Is.EqualTo("<= 2026-11-30 18:00"));
+                Assert.That(WfObjectTaskHelper.FormatTimeRange(null, null, Format), Is.Empty);
             });
+        }
+
+        [Test]
+        public void FormatTimeRange_ShowsTheBoundsInTheZoneOfTheFormatter()
+        {
+            SimulatedUserConfig userConfig = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York", DateTimeFormat = "iso" };
+            DateTime utcStart = new(2026, 11, 1, 13, 0, 0, DateTimeKind.Utc);
+
+            string range = WfObjectTaskHelper.FormatTimeRange(utcStart, null, instant => userConfig.FormatTime(instant));
+
+            Assert.That(range, Is.EqualTo(">= 2026-11-01 08:00:00 -05:00"));
+        }
+
+        [Test]
+        public void FormatTimeRange_RequiresAFormatter()
+        {
+            Assert.Throws<ArgumentNullException>(() => WfObjectTaskHelper.FormatTimeRange(kTimeStart, kTimeEnd, null!));
         }
 
         [Test]
@@ -528,22 +543,6 @@ namespace FWO.Test
             {
                 Assert.That(valid, Is.EqualTo(expectedValid));
                 Assert.That(pointInTime, Is.Null);
-            });
-        }
-
-        [Test]
-        public void FormatDateAndTimeInput_SplitAPointInTimeInLocalTime()
-        {
-            DateTime utcStart = new(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc);
-            DateTime localStart = utcStart.ToLocalTime();
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(WfObjectTaskHelper.FormatDateInput(kTimeStart), Is.EqualTo("2026-11-01"));
-                Assert.That(WfObjectTaskHelper.FormatTimeInput(kTimeStart), Is.EqualTo("08:00"));
-                Assert.That(WfObjectTaskHelper.FormatDateInput(null), Is.Empty);
-                Assert.That(WfObjectTaskHelper.FormatTimeInput(null), Is.Empty);
-                Assert.That(WfObjectTaskHelper.FormatTimeInput(utcStart), Is.EqualTo(localStart.ToString(WfObjectTaskHelper.kTimeInputFormat, System.Globalization.CultureInfo.InvariantCulture)));
             });
         }
 

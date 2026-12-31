@@ -13,8 +13,104 @@
 
 .ai-chat-text,
 .ai-chat-arguments {
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+/* The question of the user and the arguments of an action are plain text, their line breaks are kept. */
+.ai-chat-user,
+.ai-chat-arguments {
+    white-space: pre-wrap;
+}
+
+/* An answer is html rendered from Markdown (AiAnswerMarkdown), which carries no scope attribute, hence ::deep.
+   Line breaks are already <br> elements there, so pre-wrap would turn the line breaks between the elements into gaps.
+   Bootstrap sizes and spaces these elements for a page; the panel is narrow (420px by default), so blocks are spaced
+   by half a line and headings keep the size of the text. */
+.ai-chat-text ::deep > :first-child {
+    margin-top: 0;
+}
+
+.ai-chat-text ::deep > :last-child,
+.ai-chat-text ::deep :is(li, blockquote) > :last-child {
+    margin-bottom: 0;
+}
+
+/* An answer Markdig cannot render is plain text (AiAnswerMarkdown.kPlainTextClass), its line breaks are kept. */
+.ai-chat-text ::deep .ai-chat-plain-text {
+    white-space: pre-wrap;
+}
+
+/* Headings differ from the text by weight only. The level 1 heading takes the page heading colour of the theme,
+   the others the colour of the answer (site.css colours h2 to h5 as page headings). Page headings are large text, for
+   which 3:1 is enough; at the size of the text the heading colour is mixed with a quarter of the text colour, which
+   keeps its hue and reaches 4.5:1 on the answer in every preset (fwo 5.2:1, petrol 4.8:1, violett 5.6:1). */
+.ai-chat-text ::deep :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 1em;
+    font-weight: bold;
+    line-height: inherit;
+    color: inherit;
+}
+
+.ai-chat-text ::deep h1 {
+    color: color-mix(in srgb, var(--fwo-heading) 75%, var(--fwo-text));
+}
+
+.ai-chat-text ::deep :is(p, ul, ol, blockquote, pre, table) {
+    margin-bottom: 0.5rem;
+}
+
+.ai-chat-text ::deep :is(ul, ol) {
+    padding-left: 1.25rem;
+}
+
+.ai-chat-text ::deep li > :is(ul, ol) {
+    margin-bottom: 0;
+}
+
+/* A task list shows its checkbox in place of the bullet. Markdig gives the checkbox no class of its own. */
+.ai-chat-text ::deep .task-list-item {
+    list-style-type: none;
+}
+
+.ai-chat-text ::deep .task-list-item input[type="checkbox"] {
+    margin: 0 0.4em 0 -1.25rem;
+    vertical-align: middle;
+}
+
+.ai-chat-text ::deep blockquote {
+    padding-left: 0.5rem;
+    border-left: 0.25rem solid var(--fwo-border);
+    color: var(--fwo-text-muted);
+}
+
+.ai-chat-text ::deep hr {
+    margin: 0.5rem 0;
+}
+
+.ai-chat-text ::deep pre {
+    overflow-x: auto;
+    padding: 0.25rem;
+    background-color: var(--fwo-surface);
+}
+
+/* Inline code: Bootstrap's fixed pink is hard to read in the dark presets, so it takes the colour of the answer on
+   the background of the code blocks. */
+.ai-chat-text ::deep :not(pre) > code {
+    padding: 0.05em 0.25em;
+    border-radius: var(--fwo-radius-control);
+    color: inherit;
+    background-color: var(--fwo-surface);
+}
+
+.ai-chat-text ::deep table {
+    font-size: 0.875em;
+}
+
+.ai-chat-text ::deep th,
+.ai-chat-text ::deep td {
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--fwo-table-line);
 }
 
 .ai-chat-user {
@@ -24,7 +120,11 @@
     background-color: var(--bs-primary-bg-subtle);
 }
 
+/* An answer is a bubble next to the logo of BeO (BeoLogo). It takes the rest of the row; min-width: 0 lets it shrink
+   below the width of its content, so long words wrap and wide code blocks and tables scroll inside it. */
 .ai-chat-answer {
+    flex: 1 1 auto;
+    min-width: 0;
     margin-right: 10%;
     padding: 0.4rem 0.6rem;
     border-radius: 0.5rem;

@@ -35,9 +35,9 @@ namespace FWO.Test
             return await client.RequestClientCredentialsTokenAsync(credentials ?? Credentials(), CancellationToken.None);
         }
 
-        private static OAuthTokenException? RequestFails(OAuthTestEndpoint endpoint)
+        private static async Task<OAuthTokenException?> RequestFails(OAuthTestEndpoint endpoint)
         {
-            return Assert.ThrowsAsync<OAuthTokenException>(() => Request(endpoint));
+            return await Assert.ThrowsAsync<OAuthTokenException>(() => Request(endpoint));
         }
 
         [Test]
@@ -111,12 +111,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_RefusedCredentials_AreRejectedWithTheErrorOfTheTokenEndpoint()
+        public async Task Request_RefusedCredentials_AreRejectedWithTheErrorOfTheTokenEndpoint()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answer(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_client\",\"error_description\":\"Invalid client or Invalid client credentials\"}");
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -130,12 +130,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_ErrorWithoutJson_IsRejectedWithoutErrorCode()
+        public async Task Request_ErrorWithoutJson_IsRejectedWithoutErrorCode()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answer(HttpStatusCode.BadGateway, "<html>bad gateway</html>");
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -147,13 +147,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_LongErrorTexts_AreShortened()
+        public async Task Request_LongErrorTexts_AreShortened()
         {
             OAuthTestEndpoint endpoint = new();
             string longText = new('x', OAuthTokenClient.kMaxServerTextLength * 2);
             endpoint.Answer(HttpStatusCode.BadRequest, $"{{\"error\":\"{longText}\",\"error_description\":\"{longText}\"}}");
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -168,12 +168,12 @@ namespace FWO.Test
         [TestCase("[\"access_token\"]")]
         [TestCase("no json")]
         [TestCase("")]
-        public void Request_SuccessWithoutToken_IsAnInvalidResponse(string content)
+        public async Task Request_SuccessWithoutToken_IsAnInvalidResponse(string content)
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answer(HttpStatusCode.OK, content);
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -183,12 +183,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_TokenOfAnotherType_IsAnInvalidResponseWithoutTheToken()
+        public async Task Request_TokenOfAnotherType_IsAnInvalidResponseWithoutTheToken()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answer(HttpStatusCode.OK, $"{{\"access_token\":\"{kAccessToken}\",\"token_type\":\"DPoP\"}}");
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -199,35 +199,35 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_AnswerAboveTheLimit_IsAnInvalidResponse()
+        public async Task Request_AnswerAboveTheLimit_IsAnInvalidResponse()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answer(HttpStatusCode.OK, new string(' ', OAuthTokenClient.kMaxResponseBytes + 1));
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.InvalidResponse));
         }
 
         [Test]
-        public void Request_AnswerAboveTheLimitWithoutLength_IsAnInvalidResponse()
+        public async Task Request_AnswerAboveTheLimitWithoutLength_IsAnInvalidResponse()
         {
             OAuthTestEndpoint endpoint = new();
             byte[] content = Encoding.UTF8.GetBytes(new string(' ', OAuthTokenClient.kMaxResponseBytes + 1));
             endpoint.Answers.Enqueue(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new UnknownLengthStream(content)) });
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.InvalidResponse));
         }
 
         [Test]
-        public void Request_ConnectionFailure_IsUnreachable()
+        public async Task Request_ConnectionFailure_IsUnreachable()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Fail(new HttpRequestException("No such host is known."));
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             using (Assert.EnterMultipleScope())
             {
@@ -238,23 +238,23 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Request_RefusedCertificate_IsReported()
+        public async Task Request_RefusedCertificate_IsReported()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Fail(new HttpRequestException("The SSL connection could not be established.", new AuthenticationException("remote certificate is invalid")));
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.CertificateRejected));
         }
 
         [Test]
-        public void Request_Timeout_IsUnreachable()
+        public async Task Request_Timeout_IsUnreachable()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Fail(new TaskCanceledException("timed out"));
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.Unreachable));
         }
@@ -263,32 +263,32 @@ namespace FWO.Test
         /// Verifies that the configured timeout ends a token request that is still waiting for an answer.
         /// </summary>
         [Test]
-        public void Request_ConfiguredTimeout_CancelsPendingResponse()
+        public async Task Request_ConfiguredTimeout_CancelsPendingResponse()
         {
             TaskCompletionSource responseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
             OAuthTestEndpoint endpoint = new() { Gate = responseGate.Task };
             TimeSpan requestTimeout = TimeSpan.FromMilliseconds(50);
             using OAuthTokenClient client = new(endpoint, requestTimeout: requestTimeout);
 
-            OAuthTokenException? exception = Assert.ThrowsAsync<OAuthTokenException>(async () =>
+            OAuthTokenException? exception = await Assert.ThrowsAsync<OAuthTokenException>(async () =>
                 await client.RequestClientCredentialsTokenAsync(Credentials(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.Unreachable));
         }
 
         [Test]
-        public void Request_FailureWhileReading_IsUnreachable()
+        public async Task Request_FailureWhileReading_IsUnreachable()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.Answers.Enqueue(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new FailingReadContent() });
 
-            OAuthTokenException? exception = RequestFails(endpoint);
+            OAuthTokenException? exception = await RequestFails(endpoint);
 
             Assert.That(exception!.Failure, Is.EqualTo(OAuthTokenFailure.Unreachable));
         }
 
         [Test]
-        public void Request_CancelledByTheCaller_IsNotAFailureOfTheTokenEndpoint()
+        public async Task Request_CancelledByTheCaller_IsNotAFailureOfTheTokenEndpoint()
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.AnswerToken(kAccessToken);
@@ -296,17 +296,17 @@ namespace FWO.Test
             cancellation.Cancel();
             using OAuthTokenClient client = new(endpoint);
 
-            Assert.CatchAsync<OperationCanceledException>(() => client.RequestClientCredentialsTokenAsync(Credentials(), cancellation.Token));
+            await Assert.CatchAsync<OperationCanceledException>(() => client.RequestClientCredentialsTokenAsync(Credentials(), cancellation.Token));
         }
 
         [TestCase("http://sso.example.test/token")]
         [TestCase("ftp://sso.example.test/token")]
-        public void Request_InsecureTokenUrl_IsRefusedWithoutSendingTheSecret(string tokenUrl)
+        public async Task Request_InsecureTokenUrl_IsRefusedWithoutSendingTheSecret(string tokenUrl)
         {
             OAuthTestEndpoint endpoint = new();
             endpoint.AnswerToken(kAccessToken);
 
-            ArgumentException? exception = Assert.ThrowsAsync<ArgumentException>(() => Request(endpoint, Credentials(tokenUrl)));
+            ArgumentException? exception = await Assert.ThrowsAsync<ArgumentException>(() => Request(endpoint, Credentials(tokenUrl)));
 
             using (Assert.EnterMultipleScope())
             {

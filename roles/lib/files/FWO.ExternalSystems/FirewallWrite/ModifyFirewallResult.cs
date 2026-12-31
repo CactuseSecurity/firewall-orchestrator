@@ -2,9 +2,12 @@ using FWO.Data.DeviceSpecificSettings;
 
 namespace FWO.ExternalSystems.FirewallWrite
 {
-    /// <summary>Outcome of one firewall write call: the firewall's answer and, if the call failed, its classified error.</summary>
+    /// <summary>
+    /// Outcome of one firewall write call: the firewall's answer, if the call failed its classified error, and for a
+    /// successful rule call the uids of the rules it created, changed or deleted (null if unknown or no rule call).
+    /// </summary>
     public sealed record FirewallStepResult(FirewallWriteOperation Operation, string Target, bool Success, int StatusCode, string Message,
-        FirewallWriteError? Error = null);
+        FirewallWriteError? Error = null, IReadOnlyList<string>? RuleUids = null);
 
     /// <summary>
     /// Outcome of <see cref="FirewallWriter.ModifyFirewall"/>: overall success, a message for the user and the result of
@@ -28,6 +31,23 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>Whether the failed write may succeed if the task is tried again later; false on success.</summary>
         public bool IsRetryable => Error?.IsRetryable ?? false;
+
+        /// <summary>
+        /// The distinct uids of the rules the successful calls created or changed, in the order of the calls. If they
+        /// created or changed none, the uids of the rules they deleted: rules a task deletes besides the ones it writes,
+        /// e.g. outdated rules of the same connection, are no implementation of the task.
+        /// </summary>
+        public List<string> GetRuleUids()
+        {
+            List<string> written = RuleUidsOf(step => step.Operation is FirewallWriteOperation.RuleCreate or FirewallWriteOperation.RuleModify);
+            return written.Count > 0 ? written : RuleUidsOf(step => step.Operation == FirewallWriteOperation.RuleDelete);
+        }
+
+        private List<string> RuleUidsOf(Func<FirewallStepResult, bool> isSelected) =>
+            [.. Steps.Where(step => step.Success && isSelected(step))
+                .SelectMany(step => step.RuleUids ?? [])
+                .Where(uid => !string.IsNullOrWhiteSpace(uid))
+                .Distinct()];
 
         /// <summary>Creates a successful result.</summary>
         public static ModifyFirewallResult Succeeded(string message, List<FirewallStepResult> steps, List<string>? skippedDeletions = null) =>

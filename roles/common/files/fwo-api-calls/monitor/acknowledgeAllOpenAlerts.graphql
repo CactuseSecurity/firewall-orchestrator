@@ -1,6 +1,6 @@
 mutation acknowledgeAllOpenAlerts(
   $ackUser: Int!
-  $ackTime: timestamp!
+  $ackTime: timestamptz!
 ) {
   update_alert(
     where: { ack_by: {_is_null: true} }

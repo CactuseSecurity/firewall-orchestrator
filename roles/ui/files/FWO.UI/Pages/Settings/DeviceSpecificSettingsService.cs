@@ -1,6 +1,7 @@
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
+using FWO.Logging;
 
 namespace FWO.Ui.Pages.Settings
 {
@@ -117,6 +118,8 @@ namespace FWO.Ui.Pages.Settings
     /// </summary>
     public sealed class DeviceSpecificSettingsService(DeviceSpecificSettingsManager manager)
     {
+        private const string kAuditTitle = "Device Specific Settings";
+
         /// <summary>Resolved values of one level, formatted for the editors.</summary>
         private sealed record ResolvedLevel(
             Dictionary<DeviceSpecificSettingKey, string> Values,
@@ -158,7 +161,9 @@ namespace FWO.Ui.Pages.Settings
         /// persisted level on the way down is placed below its current parent in the tree - a management whose device
         /// type changed or a gateway assigned to another management is moved there. Updates the tree node's scope afterwards.
         /// </summary>
-        public async Task SaveAsync(DeviceSpecificLevelForm form)
+        /// <param name="form">The edited level.</param>
+        /// <param name="actingUser">User who saves the level, named in the audit log.</param>
+        public async Task SaveAsync(DeviceSpecificLevelForm form, UiUser? actingUser = null)
         {
             if (!form.HasChanges)
             {
@@ -178,10 +183,26 @@ namespace FWO.Ui.Pages.Settings
 
             UpdateRequestScope(requestScope, node);
             DeviceSpecificSettingsScope persisted = await manager.ApplyChangesAsync(changes);
+            WriteAudit(changes, persisted, actingUser);
             if (persisted.NodeId > 0)
             {
                 node.Scope = persisted;
             }
+        }
+
+        /// <summary>
+        /// Writes the changed keys of a saved level to the audit log. The values are left out, as they are free-form.
+        /// </summary>
+        /// <param name="changes">The saved patch.</param>
+        /// <param name="persisted">The persisted scope of the level.</param>
+        /// <param name="actingUser">User who saved the level, named with login name and DN if known.</param>
+        private static void WriteAudit(DeviceSpecificSettingsChangeSet changes, DeviceSpecificSettingsScope persisted, UiUser? actingUser)
+        {
+            string setKeys = string.Join(", ", changes.Upserts.Select(upsert => upsert.Key.DatabaseKey));
+            string removedKeys = string.Join(", ", changes.Removals.Select(key => key.DatabaseKey));
+            string text = $"Saved device specific settings of {changes.Scope.ScopeType} {changes.Scope.DisplayName} " +
+                $"(object key={changes.Scope.ObjectKey}, node id={persisted.NodeId}): set [{setKeys}], removed [{removedKeys}]";
+            Log.WriteAudit(kAuditTitle, text, actingUser?.Name ?? "", actingUser?.Dn ?? "");
         }
 
         /// <summary>True if the node is persisted below another node than its parent in the tree.</summary>

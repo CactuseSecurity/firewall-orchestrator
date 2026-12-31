@@ -819,9 +819,9 @@ internal class UiRequestTaskElementEditorTest
             Assert.That(InvokePrivate<string>(component, "GroupMemberAction", RequestAction.delete.ToString()), Does.Not.Empty);
             Assert.That(InvokePrivate<string>(component, "GroupMemberAction", RequestAction.unchanged.ToString()), Does.Not.Empty);
             Assert.That(InvokePrivate<string>(component, "GroupMemberAction", RequestAction.create.ToString()), Does.Not.Empty);
-            Assert.That(InvokePrivateStatic<string>("GroupMemberBadgeClass", RequestAction.delete.ToString()), Is.EqualTo("text-bg-danger"));
+            Assert.That(InvokePrivateStatic<string>("GroupMemberBadgeClass", RequestAction.delete.ToString()), Is.EqualTo("bg-danger"));
             Assert.That(InvokePrivateStatic<string>("GroupMemberBadgeClass", RequestAction.unchanged.ToString()), Is.EqualTo("text-bg-secondary"));
-            Assert.That(InvokePrivateStatic<string>("GroupMemberBadgeClass", RequestAction.create.ToString()), Is.EqualTo("text-bg-success"));
+            Assert.That(InvokePrivateStatic<string>("GroupMemberBadgeClass", RequestAction.create.ToString()), Is.EqualTo("bg-success"));
         });
     }
 

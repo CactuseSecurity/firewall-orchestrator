@@ -1,3 +1,4 @@
+@using FWO.Basics
 @using FWO.Data.Report
 @using FWO.Data.Workflow
 @using FWO.Middleware.Client
@@ -7,6 +8,7 @@
 @using FWO.Services.Workflow
 @using FWO.Ui.Pages.Reporting
 @using RestSharp
+@using System.Globalization
 
 
 @inject ApiConnection apiConnection
@@ -20,7 +22,7 @@
         <Body>
             <div class="form-group row">
                 <div class="col-sm-2">@(userConfig.GetText("last_recertified")): </div>
-                <div class="col-sm-10">@(AppHandler?.Application.LastRecertified?.ToString("dd.MM.yyyy"))</div>
+                <div class="col-sm-10">@(AppHandler?.Application.LastRecertified is DateTime lastRecertified ? userConfig.FormatDate(userConfig.DisplayDate(lastRecertified)) : "")</div>
             </div>
             <div class="form-group row">
                 <div class="col-sm-2">@(userConfig.GetText("last_recertifier")): </div>
@@ -28,7 +30,7 @@
             </div>
             <div class="form-group row">
                 <div class="col-sm-2">@(userConfig.GetText("next_recertification")): </div>
-                <div class="col-sm-10">@(AppHandler?.Application.NextRecertDate?.ToString("dd.MM.yyyy"))</div>
+                <div class="col-sm-10">@(userConfig.FormatDate(FWO.Basics.FwoTime.CalendarDate(AppHandler?.Application.NextRecertDate)))</div>
             </div>
             @if(RecertPossible)
             {
@@ -136,6 +138,8 @@
 
 @code
 {
+    private const string kReportNameTimeFormat = "yyyy-MM-dd-HH-mm-ss";
+
     [CascadingParameter]
     private Task<AuthenticationState>? authenticationStateTask { get; set; }
 
@@ -333,6 +337,17 @@
         return userConfig.CanUseAnyRole(Roles.Recertifier);
     }
 
+    /// <summary>
+    /// The recertification time in the report name, as clock reading of the installation zone like the names of
+    /// scheduled reports, because the report is shared with other users.
+    /// </summary>
+    private string FormatReportNameTime(DateTime? recertified)
+    {
+        return recertified.HasValue
+            ? FwoTime.Local(recertified.Value, userConfig.InstallationZone()).ToString(kReportNameTimeFormat, CultureInfo.InvariantCulture)
+            : "";
+    }
+
     private async Task GenerateAndSaveReport(FwoOwner owner)
     {
         ReportBase? report = await ReportGenerator.GenerateFromTemplate(
@@ -342,7 +357,7 @@
         {
             var variables = new
             {
-                report_name = $"{userConfig.GetText("recertification")}_{owner.Name.Replace(" ", "-")}_{owner.ExtAppId}_{owner.LastRecertified?.ToString("yyyy-MM-dd-HH-mm-ss")}",
+                report_name = $"{userConfig.GetText("recertification")}_{owner.Name.Replace(" ", "-")}_{owner.ExtAppId}_{FormatReportNameTime(owner.LastRecertified)}",
                 report_start_time = owner.LastRecertified,
                 report_end_time = owner.LastRecertified,
                 report_owner_id = userConfig.User.DbId,

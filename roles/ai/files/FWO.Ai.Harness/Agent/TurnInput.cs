@@ -13,7 +13,7 @@ namespace FWO.Ai.Harness.Agent;
 /// <list type="bullet">
 /// <item>the conversation so far, as far as <see cref="ConversationFilter"/> keeps it,</item>
 /// <item>the answers to tool approval requests (<see cref="ToolApprovalResponseContent"/>), which AG-UI sends as resume
-/// entries: an approved tool call runs as the resume entry names it, with the user's JWT,</item>
+/// entries and <see cref="RunToolApprovals"/> checks against the harness's pending requests,</item>
 /// <item>the new user input: the last message if it is a user message, or instead the messages of the MCP prompt the
 /// run names (see <see cref="PromptRequest"/>), or instead the answers to the tool approval requests.</item>
 /// </list>

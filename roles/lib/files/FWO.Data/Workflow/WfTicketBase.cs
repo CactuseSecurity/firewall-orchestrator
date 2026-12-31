@@ -46,7 +46,15 @@ namespace FWO.Data.Workflow
         public string? PreWorkflowTicketReference { get; set; }
 
         [JsonProperty("ticket_deadline"), JsonPropertyName("ticket_deadline")]
-        public DateTime? Deadline { get; set; }
+        public DateOnly? DeadlineDate { get; set; }
+
+        /// <summary>Calendar value for existing date editors and workflow helpers.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? Deadline
+        {
+            get => DeadlineDate?.ToDateTime(TimeOnly.MinValue);
+            set => DeadlineDate = FWO.Basics.FwoTime.CalendarDate(value);
+        }
 
         [JsonProperty("ticket_priority"), JsonPropertyName("ticket_priority")]
         public int? Priority { get; set; }

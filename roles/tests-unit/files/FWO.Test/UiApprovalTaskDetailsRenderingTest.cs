@@ -1,19 +1,11 @@
 using Bunit;
-using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Flow;
 using FWO.Data.Workflow;
 using FWO.Ui.Pages.Request;
-using FWO.Ui.Pages.Settings;
-using FWO.Ui.Services;
-using FWO.Ui.Shared;
 using FWO.Services.Workflow;
-using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using System.Reflection;
 
 namespace FWO.Test;
 
@@ -197,7 +189,7 @@ internal class UiApprovalTaskDetailsRenderingTest : UiSharedEditorTestBase
 
         UserConfig userConfig = context.Services.GetRequiredService<UserConfig>();
         Assert.That(cut.Markup, Does.Contain(
-            $"Ticket: Remote administration (Id: 353, State: Approval, {userConfig.GetText("requester")}: alice)"));
+            $"Ticket: Remote administration (Id: FWOT353, State: Approval, {userConfig.GetText("requester")}: alice)"));
     }
 
     [Test]
@@ -464,6 +456,7 @@ internal class UiApprovalTaskDetailsRenderingTest : UiSharedEditorTestBase
     public async Task DisplayObjectTaskElement_ReadOnlyShowsTimeNameAndValidityTogether()
     {
         await using BunitContext context = CreateContext();
+        ((SimulatedUserConfig)context.Services.GetRequiredService<UserConfig>()).DateTimeFormat = "dmy";
         WfReqTask task = new()
         {
             Id = 33,

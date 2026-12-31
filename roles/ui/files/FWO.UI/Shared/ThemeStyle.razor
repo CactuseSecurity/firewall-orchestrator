@@ -1,0 +1,39 @@
+@using FWO.Ui.Services.Theme
+
+@implements IDisposable
+
+@inject GlobalConfig globalConfig
+
+@* UiThemeCss only writes preset values and checked #rrggbb colours, so the block carries no configuration text *@
+<style>@((MarkupString)UiThemeCss.Build(Selection ?? UiThemeSelection.FromConfig(globalConfig)))</style>
+
+@code
+{
+    /// <summary>
+    /// Theme to render instead of the saved one, e.g. the unsaved preview on the settings page. Rendered later in
+    /// the page than the saved theme, it wins while it is shown.
+    /// </summary>
+    [Parameter]
+    public UiThemeSelection? Selection { get; set; }
+
+    /// <summary>
+    /// Follows saved theme changes, so every open session switches without a reload.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        globalConfig.OnChange += OnConfigChanged;
+    }
+
+    private void OnConfigChanged(Config _, ConfigItem[] __)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// Stops following theme changes.
+    /// </summary>
+    public void Dispose()
+    {
+        globalConfig.OnChange -= OnConfigChanged;
+    }
+}

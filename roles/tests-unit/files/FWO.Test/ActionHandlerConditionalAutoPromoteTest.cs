@@ -120,14 +120,15 @@ namespace FWO.Test
             return checkedTicket;
         }
 
+        /// <summary>Comments show instants in the display zone of the configuration (UTC here) with their offset.</summary>
         private static string Format(DateTime time)
         {
-            return time.ToString(kDateFormat, CultureInfo.InvariantCulture);
+            return FWO.Basics.FwoTime.Utc(time).ToString(kDateFormat, CultureInfo.InvariantCulture) + " +00:00";
         }
 
         private static string TimeoutComment()
         {
-            string enteredAt = Format(kNow.UtcDateTime.AddMinutes(-(kTimeoutMinutes + 1)).ToLocalTime());
+            string enteredAt = Format(kNow.UtcDateTime.AddMinutes(-(kTimeoutMinutes + 1)));
             return $"timeout {kTimeoutMinutes} since {enteredAt}";
         }
 

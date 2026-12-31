@@ -15,6 +15,7 @@ namespace FWO.Test
 
         private readonly HttpListener listener = new();
         private readonly Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses;
+        private readonly Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody;
         private readonly Task serveTask;
 
         /// <summary>
@@ -31,13 +32,27 @@ namespace FWO.Test
         /// Starts the server on a free port.
         /// </summary>
         /// <param name="responses">Response status and body per path (relative to the base url, without query).</param>
-        public AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses)
+        public AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses) : this(responses, null)
+        {
+        }
+
+        private AuthorizationCaptureServer(Dictionary<string, (HttpStatusCode StatusCode, string Content)> responses,
+            Func<string, (HttpStatusCode StatusCode, string Content)>? responseForBody)
         {
             this.responses = responses;
+            this.responseForBody = responseForBody;
             BaseUrl = $"http://127.0.0.1:{GetFreePort()}/";
             listener.Prefixes.Add(BaseUrl);
             listener.Start();
             serveTask = Task.Run(Serve);
+        }
+
+        /// <summary>
+        /// Starts a server whose response depends on the request body.
+        /// </summary>
+        public static AuthorizationCaptureServer ForBody(Func<string, (HttpStatusCode StatusCode, string Content)> responseForBody)
+        {
+            return new AuthorizationCaptureServer([], responseForBody);
         }
 
         private static int GetFreePort()
@@ -64,7 +79,10 @@ namespace FWO.Test
                 }
                 string path = context.Request.Url?.AbsolutePath.TrimStart('/') ?? "";
                 Requests.Enqueue((path, context.Request.Headers["Authorization"] ?? kNoHeader));
-                (HttpStatusCode statusCode, string content) = responses.TryGetValue(path, out var response) ? response : (HttpStatusCode.NotFound, "");
+                string requestBody = responseForBody == null ? "" : await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+                (HttpStatusCode statusCode, string content) = responseForBody != null
+                    ? responseForBody(requestBody)
+                    : responses.TryGetValue(path, out var response) ? response : (HttpStatusCode.NotFound, "");
                 byte[] body = Encoding.UTF8.GetBytes(content);
                 context.Response.StatusCode = (int)statusCode;
                 context.Response.ContentType = "application/json";

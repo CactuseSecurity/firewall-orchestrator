@@ -35,12 +35,12 @@ internal class DeviceSpecificSettingsSnapshotServiceTest
     }
 
     [Test]
-    public void AnInvalidSnapshotIsRejectedWithEveryProblem()
+    public async Task AnInvalidSnapshotIsRejectedWithEveryProblem()
     {
         DeviceSpecificSettingsSnapshotService service = new(new InMemoryDeviceSpecificSettingsApiConnection());
         DeviceSpecificSettingsPackage invalidPackage = new() { Version = 2 };
 
-        InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.AddSnapshotAsync(" ", null, invalidPackage));
+        InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.AddSnapshotAsync(" ", null, invalidPackage));
         List<DeviceSpecificSettingsImportIssue> issues = DeviceSpecificSettingsSnapshotService.ValidateSnapshot(
             new string('n', DeviceSpecificSettingsSnapshotSummary.kMaxNameLength + 1),
             new string('d', DeviceSpecificSettingsSnapshotSummary.kMaxDescriptionLength + 1), null);
@@ -53,7 +53,7 @@ internal class DeviceSpecificSettingsSnapshotServiceTest
     }
 
     [Test]
-    public void ASnapshotLargerThanAnExportFileIsRejected()
+    public async Task ASnapshotLargerThanAnExportFileIsRejected()
     {
         DeviceSpecificSettingsPackage tooLarge = PackageWithUrl(new string('u', (int)DeviceSpecificSettingsPackage.kMaxPackageBytes));
         DeviceSpecificSettingsPackage fitting = PackageWithUrl("https://securechange.example");
@@ -62,11 +62,11 @@ internal class DeviceSpecificSettingsSnapshotServiceTest
         List<DeviceSpecificSettingsImportIssue> tooLargeIssues = DeviceSpecificSettingsSnapshotService.ValidateSnapshot("large", null, tooLarge);
         List<DeviceSpecificSettingsImportIssue> fittingIssues = DeviceSpecificSettingsSnapshotService.ValidateSnapshot("small", null, fitting);
 
-        Assert.Multiple(() =>
+        await Assert.MultipleAsync(async () =>
         {
             Assert.That(tooLargeIssues.Select(issue => issue.Path), Is.EqualTo(new List<string> { "package" }));
             Assert.That(fittingIssues, Is.Empty);
-            Assert.ThrowsAsync<InvalidDataException>(() => service.AddSnapshotAsync("large", null, tooLarge));
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.AddSnapshotAsync("large", null, tooLarge));
             Assert.That(DeviceSpecificSettingsPackageJson.FitsSizeLimit(fitting), Is.True);
         });
     }

@@ -1,4 +1,3 @@
-using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services;
 using FWO.Services.Workflow;
@@ -6,7 +5,6 @@ using FWO.Test.Mocks;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
 using NUnit.Framework;
-using SoPro.FancyTable.Components;
 using System.Net;
 using System.Text;
 
@@ -65,10 +63,10 @@ internal sealed class TaskListHelperTest
         Assert.That(columns.Select(column => column.Key), Is.EqualTo(new List<string> { "shown" }));
     }
 
-    [TestCase("delete", "remove_member", "text-bg-danger")]
+    [TestCase("delete", "remove_member", "bg-danger")]
     [TestCase("unchanged", "unchanged", "text-bg-secondary")]
-    [TestCase("create", "add_member", "text-bg-success")]
-    [TestCase(null, "add_member", "text-bg-success")]
+    [TestCase("create", "add_member", "bg-success")]
+    [TestCase(null, "add_member", "bg-success")]
     public void MemberChangeBadge_UsesTextAndColorOfAction(string? action, string expectedText, string expectedClass)
     {
         TaskListBadge badge = TaskListHelper.MemberChangeBadge(action, new SimulatedUserConfig());
@@ -216,7 +214,7 @@ internal sealed class TaskListHelperTest
     }
 
     [Test]
-    public void PerformOnRequestTasks_ReloadsTicketAlsoIfTheActionFails()
+    public async Task PerformOnRequestTasks_ReloadsTicketAlsoIfTheActionFails()
     {
         WfTicket reloadedTicket = new() { Id = 1, Title = "reloaded" };
         TicketReloadApiConn apiConnection = new() { Ticket = reloadedTicket };
@@ -226,7 +224,7 @@ internal sealed class TaskListHelperTest
         // unparsable parameters make the action fail
         WfStateAction failingAction = new() { ActionType = StateActionTypes.AutoPromote.ToString(), ExternalParams = "{" };
 
-        Assert.ThrowsAsync<System.Text.Json.JsonException>(() => WorkflowTaskActions.PerformOnRequestTasks(handler, failingAction, [requestTask]));
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => WorkflowTaskActions.PerformOnRequestTasks(handler, failingAction, [requestTask]));
 
         Assert.That(handler.ActTicket.Title, Is.EqualTo("reloaded"));
     }
@@ -423,7 +421,7 @@ internal sealed class TaskListHelperTest
         Assert.Multiple(() =>
         {
             Assert.That(title, Does.Contain("Firewall change"));
-            Assert.That(title, Does.Contain(": 7"));
+            Assert.That(title, Does.Contain(": FWOT7,"));
             Assert.That(title, Does.Contain("Planning"));
             Assert.That(title, Does.Contain("alice"));
         });

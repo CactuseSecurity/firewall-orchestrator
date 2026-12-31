@@ -49,6 +49,10 @@ namespace FWO.DeviceAutoDiscovery
             };
         }
 
+        /// <summary>Compares discovered managements and gateways with their stored counterparts.</summary>
+        /// <param name="discoveredManagements">Complete discovery results to compare.</param>
+        /// <returns>The changes found between discovered and stored managements.</returns>
+        /// <exception cref="DiscoveryProcessingException">The stored data cannot be read or compared.</exception>
         public async Task<List<Management>> GetDeltas(List<Management> discoveredManagements)
         {
             List<Management> deltaManagements = [];
@@ -73,9 +77,14 @@ namespace FWO.DeviceAutoDiscovery
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception exc)
             {
                 Log.WriteError("Autodiscovery", $"GetDeltas Ran into exception: ", exc);
+                throw new DiscoveryProcessingException("Could not calculate autodiscovery changes.", exc);
             }
             return deltaManagements;
         }

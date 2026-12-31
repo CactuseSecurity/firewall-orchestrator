@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Logging;
 using MailKit.Security;
@@ -23,6 +22,10 @@ namespace FWO.DeviceAutoDiscovery
 
         public AutoDiscoveryFortiManager(Management superManagement, ApiConnection apiConn, bool checkCertificates) : base(superManagement, apiConn, checkCertificates) { }
 
+        /// <summary>Creates the FortiManager client used for autodiscovery.</summary>
+        /// <returns>A client configured for the super-management and certificate policy.</returns>
+        protected virtual FortiManagerClient CreateFortiManagerClient() => new(SuperManagement, CheckCertificates);
+
         public override async Task<List<Management>> Run(CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -32,7 +35,7 @@ namespace FWO.DeviceAutoDiscovery
             {
                 SuperManagement.IsSupermanager = true; // just to be sure
                 Log.WriteDebug(Autodiscovery, $"discovering FortiManager adoms, vdoms, devices");
-                FortiManagerClient restClientFM = new(SuperManagement, CheckCertificates);
+                FortiManagerClient restClientFM = CreateFortiManagerClient();
                 RestResponse<SessionAuthInfo> sessionResponse = await restClientFM.AuthenticateUser(SuperManagement.ImportCredential.ImportUser, SuperManagement.ImportCredential.Secret);
                 if (sessionResponse.StatusCode == HttpStatusCode.OK && sessionResponse.IsSuccessful && !string.IsNullOrEmpty(sessionResponse.Data?.SessionId))
                 {

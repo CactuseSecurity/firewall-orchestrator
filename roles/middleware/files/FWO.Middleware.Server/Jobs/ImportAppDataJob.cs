@@ -32,6 +32,13 @@ namespace FWO.Middleware.Server.Jobs
             this.globalConfig = globalConfig;
         }
 
+        /// <summary>Runs the configured app data import and returns failed sources.</summary>
+        protected virtual async Task<List<string>> RunConfiguredImport(CancellationToken cancellationToken)
+        {
+            using AppDataImport import = new(apiConnection, globalConfig);
+            return await import.Run(cancellationToken);
+        }
+
         /// <inheritdoc />
         public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
@@ -54,8 +61,7 @@ namespace FWO.Middleware.Server.Jobs
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using AppDataImport import = new(apiConnection, globalConfig);
-                List<string> failedImports = await import.Run(cancellationToken);
+                List<string> failedImports = await RunConfiguredImport(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (failedImports.Count > 0)
                 {

@@ -227,13 +227,13 @@ internal class HarnessAiSettingsRefresherTest
     /// Verifies that a cancelled reading is passed on rather than logged as failure.
     /// </summary>
     [Test]
-    public void RefreshAsync_WhenCancelled_Throws()
+    public async Task RefreshAsync_WhenCancelled_Throws()
     {
         source.Settings = CreateSettings(kModel);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(() => CreateRefresher().RefreshAsync(cancellation.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => CreateRefresher().RefreshAsync(cancellation.Token));
         Assert.That(logger.Entries, Is.Empty);
     }
 

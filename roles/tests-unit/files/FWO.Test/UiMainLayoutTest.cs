@@ -396,7 +396,7 @@ namespace FWO.Test
             await using MainLayoutFixture fixture = new();
             fixture.ApiConnection.ThrowOnUiLog = true;
 
-            Assert.DoesNotThrowAsync(async () => await fixture.Layout.Instance.AddUiLogEntry(2, "Cause", "Description"));
+            await Assert.DoesNotThrowAsync(async () => await fixture.Layout.Instance.AddUiLogEntry(2, "Cause", "Description"));
         }
 
         [Test]
@@ -479,7 +479,7 @@ namespace FWO.Test
             MainLayout layout = fixture.Layout.Instance;
             SetPrivateFieldValue<List<FWO.Ui.Data.UIMessage>?>(layout, "UIMessages", null);
 
-            Assert.DoesNotThrowAsync(async () => await InvokeDisplayMessage(layout, null, "Save", "Done", false));
+            await Assert.DoesNotThrowAsync(async () => await InvokeDisplayMessage(layout, null, "Save", "Done", false));
             Assert.That(fixture.ApiConnection.UiLogs, Is.Empty);
         }
 
@@ -548,7 +548,7 @@ namespace FWO.Test
             fixture.ApiConnection.ThrowOnGetActRole = true;
 
             Assert.That(GetPrivateMethod("GetCurrentRole").Invoke(fixture.Layout.Instance, null), Is.EqualTo(""));
-            Assert.DoesNotThrowAsync(async () => await fixture.Layout.Instance.AddUiLogEntry(1, "cause", "description"));
+            await Assert.DoesNotThrowAsync(async () => await fixture.Layout.Instance.AddUiLogEntry(1, "cause", "description"));
         }
 
         [Test]

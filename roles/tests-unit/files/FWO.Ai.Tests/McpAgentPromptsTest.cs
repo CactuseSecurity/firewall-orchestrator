@@ -37,6 +37,21 @@ internal class McpAgentPromptsTest
     }
 
     /// <summary>
+    /// Verifies that the instructions name the agent BeO, as the chat in the UI does, with or without a language.
+    /// </summary>
+    [Test]
+    public void GetAgentInstructions_NamesTheAgentBeo()
+    {
+        const string kBeo = "You are BeO, the AI assistant of Firewall Orchestrator";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(AgentPrompts.GetAgentInstructions(), Does.StartWith(kBeo));
+            Assert.That(AgentPrompts.GetAgentInstructions(kGerman), Does.StartWith(kBeo));
+        });
+    }
+
+    /// <summary>
     /// Verifies that the instructions point the agent to the help tools.
     /// </summary>
     [Test]

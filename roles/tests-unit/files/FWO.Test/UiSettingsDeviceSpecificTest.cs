@@ -6,6 +6,7 @@ using FWO.Config.Api;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Services;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -22,6 +23,8 @@ namespace FWO.Test;
 internal sealed class UiSettingsDeviceSpecificTest
 {
     private const long kGlobalNodeId = 1;
+
+    private const string kFieldSearchSelector = "#dssFieldSearch";
 
     private static readonly string kLoggingSwitchSelector = $"#dss-override-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey}";
     private static readonly string kLoggingSelectSelector = $"#dss-field-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey} select";
@@ -111,6 +114,32 @@ internal sealed class UiSettingsDeviceSpecificTest
             Assert.That(exception, Is.Null);
             Assert.That(message, Is.EqualTo("E5302"));
             Assert.That(isError, Is.True);
+        }
+    }
+
+    [TestCase("Mars/Base", null, "E5308")]
+    [TestCase(" Europe/Berlin ", "Europe/Berlin", null)]
+    public async Task Admin_SavesOnlyAnIanaManagementTimeZone(string enteredZone, string? expectedStored, string? expectedMessage)
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        List<(Exception? Exception, string Message, bool IsError)> displayedMessages = [];
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context,
+            (exception, _, message, isError) => displayedMessages.Add((exception, message, isError)));
+        string key = DeviceSpecificSettingKeys.ManagementTimeZone.DatabaseKey;
+
+        await page.Find($"#dss-override-{key}").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await page.Find($"#dss-field-{key} input[type=text]").ChangeAsync(
+            new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = enteredZone });
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.ManagementTimeZone),
+                expectedStored == null ? Is.Null : Is.EqualTo(new Newtonsoft.Json.Linq.JValue(expectedStored)));
+            Assert.That(displayedMessages.Select(message => message.Message),
+                expectedMessage == null ? Is.Empty : Is.EqualTo(new[] { expectedMessage }));
         }
     }
 
@@ -475,6 +504,164 @@ internal sealed class UiSettingsDeviceSpecificTest
         Assert.That(api.ReadValue(kGlobalNodeId, ticketKey)?.ToObject<string>(), Is.EqualTo("{\"ticket\":@@TASKS@@}"));
     }
 
+    /// <summary>Typing a field label shows only the matching field, with its section opened; the tree stays unfiltered.</summary>
+    [Test]
+    public async Task FieldSearch_ShowsTheMatchingFieldAndOpensItsSection()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        List<string> treeButtons = TreeButtonTexts(page);
+        string scUrlField = $"dss-field-{DeviceSpecificSettingKeys.ScUrl.DatabaseKey}";
+        Assert.That(page.Find($"#{scUrlField}").Closest("details")?.HasAttribute("open"), Is.False, "the section starts closed");
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "DSS_SC_URL" });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(FieldIds(page), Is.EqualTo(new[] { scUrlField }));
+            Assert.That(page.Find($"#{scUrlField}").Closest("details")?.HasAttribute("open"), Is.True);
+            Assert.That(FieldSearchStatus(page), Is.Empty);
+            Assert.That(TreeButtonTexts(page), Is.EqualTo(treeButtons), "the search does not filter the tree");
+        }
+    }
+
+    /// <summary>A matching section title keeps all fields of the section.</summary>
+    [Test]
+    public async Task FieldSearch_MatchingSectionTitleKeepsAllItsFields()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        List<string> sectionFields = [.. page.FindAll("details")
+            .Single(details => details.QuerySelector("summary")?.TextContent.Trim() == "dss_sc_template_section")
+            .QuerySelectorAll(".device-specific-field").Select(field => field.Id ?? "")];
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "dss_sc_template_section" });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(sectionFields, Is.Not.Empty);
+            Assert.That(FieldIds(page), Is.EqualTo(sectionFields));
+        }
+    }
+
+    /// <summary>A term without match shows the no-results hint instead of fields; clearing the term restores the page.</summary>
+    [Test]
+    public async Task FieldSearch_WithoutMatch_ShowsHintAndClearingRestoresTheFields()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        List<string> unfiltered = FieldIds(page);
+        int openSections = page.FindAll("details[open]").Count;
+        string noResults = context.Services.GetRequiredService<UserConfig>().GetText("no_search_results");
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "no-such-setting" });
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(FieldIds(page), Is.Empty);
+            Assert.That(page.FindAll("details"), Is.Empty);
+            Assert.That(FieldSearchStatus(page), Is.EqualTo(noResults));
+        }
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = " " });
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(FieldIds(page), Is.EqualTo(unfiltered));
+            Assert.That(page.FindAll("details[open]"), Has.Count.EqualTo(openSections));
+            Assert.That(FieldSearchStatus(page), Is.Empty);
+        }
+    }
+
+    /// <summary>Filtering only changes what is shown: unsaved edits of hidden fields stay and can be saved.</summary>
+    [Test]
+    public async Task FieldSearch_KeepsUnsavedChangesOfHiddenFields()
+    {
+        InMemoryDeviceSpecificSettingsApiConnection api = CreateApi();
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        await page.Find(kLoggingSelectSelector).ChangeAsync(new ChangeEventArgs
+        {
+            Value = nameof(ProvisioningLoggingMode.None)
+        });
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "dss_sc_url" });
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page.FindAll(kLoggingSelectSelector), Is.Empty);
+            Assert.That(Button(page, "Save").HasAttribute("disabled"), Is.False);
+        }
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "" });
+        Assert.That(page.Find(kLoggingSelectSelector).GetAttribute("value"), Is.EqualTo(nameof(ProvisioningLoggingMode.None)));
+
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "dss_sc_url" });
+        await Button(page, "Save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.That(api.ReadValue(kGlobalNodeId, DeviceSpecificSettingKeys.RuleLoggingOverride)?.ToObject<string>(), Is.EqualTo("none"));
+    }
+
+    /// <summary>The search term stays when another level is selected and filters that level's fields.</summary>
+    [Test]
+    public async Task FieldSearch_KeepsTheTermWhenAnotherLevelIsSelected()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        await page.Find(kFieldSearchSelector).InputAsync(new ChangeEventArgs { Value = "dss_logging" });
+
+        await TreeButton(page, "Check Point R8x").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        page.WaitForAssertion(() => Assert.That(page.FindAll(".col-sm-3 button.btn-primary").Single().TextContent.Trim(),
+            Is.EqualTo("Check Point R8x")));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page.Find(kFieldSearchSelector).GetAttribute("value"), Is.EqualTo("dss_logging"));
+            Assert.That(FieldIds(page), Does.Contain($"dss-field-{DeviceSpecificSettingKeys.RuleLoggingOverride.DatabaseKey}"));
+            Assert.That(FieldIds(page).All(id => id.StartsWith("dss-field-", StringComparison.Ordinal)), Is.True);
+            Assert.That(FieldIds(page), Has.Count.LessThan(DeviceSpecificSettingsData.Fields.Count));
+        }
+    }
+
+    /// <summary>The sticky field search is placed below the navigation bar, whose height is reported at runtime.</summary>
+    [Test]
+    public async Task FieldSearch_StaysBelowTheNavigationBar()
+    {
+        await using BunitContext context = CreateContext(Roles.Auditor);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+        const int kNavbarHeight = 72;
+
+        await page.InvokeAsync(() => context.Services.GetRequiredService<DomEventService>().InvokeNavbarHeightChanged(kNavbarHeight));
+
+        page.WaitForAssertion(() => Assert.That(page.Find(".dss-field-search").GetAttribute("style"), Does.Contain($"top: {kNavbarHeight}px")));
+    }
+
+    /// <summary>Save and cancel sit in the sticky bar next to the search field, so they stay reachable while scrolling.</summary>
+    [Test]
+    public async Task SaveAndCancel_AreInTheStickySearchBar()
+    {
+        await using BunitContext context = CreateContext(Roles.Admin);
+        IRenderedComponent<CascadingAuthenticationState> page = RenderPage(context);
+
+        await page.Find(kLoggingSelectSelector).ChangeAsync(new ChangeEventArgs { Value = nameof(ProvisioningLoggingMode.None) });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Button(page, "Save").Closest(".dss-field-search"), Is.Not.Null);
+            Assert.That(Button(page, "Cancel").Closest(".dss-field-search"), Is.Not.Null);
+            Assert.That(page.FindAll(".dss-field-search button.btn-primary"), Has.Count.EqualTo(1), "only one save button");
+            Assert.That(Button(page, "Save").HasAttribute("disabled"), Is.False);
+        }
+
+        await Button(page, "Cancel").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.That(Button(page, "Save").HasAttribute("disabled"), Is.True);
+    }
+
+    private static List<string> FieldIds(IRenderedComponent<CascadingAuthenticationState> page) =>
+        [.. page.FindAll(".device-specific-field").Select(field => field.Id ?? "")];
+
+    private static string FieldSearchStatus(IRenderedComponent<CascadingAuthenticationState> page) =>
+        page.Find(".dss-field-search [role=status]").TextContent.Trim();
+
+    private static List<string> TreeButtonTexts(IRenderedComponent<CascadingAuthenticationState> page) =>
+        [.. page.FindAll(".col-sm-3 button").Select(button => button.TextContent.Trim())];
+
     private static IRenderedComponent<CascadingAuthenticationState> RenderPage(
         BunitContext context,
         Action<Exception?, string, string, bool>? displayMessageInUi = null)
@@ -518,6 +705,7 @@ internal sealed class UiSettingsDeviceSpecificTest
         context.Services.AddSingleton<FWO.Api.Client.ApiConnection>(api);
         context.Services.AddSingleton<UserConfig>(userConfig);
         context.Services.AddSingleton<GlobalConfig>(new SimulatedGlobalConfig());
+        context.Services.AddScoped(_ => new DomEventService());
         return context;
     }
 

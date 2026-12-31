@@ -45,7 +45,7 @@ public static class CreateRequestTaskSorter
         if (sortConfig.AllowTaskSplit && addElements.Count > 0 && removeElements.Count > 0)
         {
             yield return new TaskEntry(CloneTask(task, task.Elements.Where(element => !IsRemoveMemberElement(element))), originalIndex, 0, sortConfig.GroupModifyAddPriority);
-            yield return new TaskEntry(CloneTask(task, task.Elements.Where(element => !IsAddMemberElement(element))), originalIndex, 1, sortConfig.GroupModifyRemovePriority);
+            yield return new TaskEntry(BuildRemoveTask(task), originalIndex, 1, sortConfig.GroupModifyRemovePriority);
             yield break;
         }
 
@@ -92,6 +92,21 @@ public static class CreateRequestTaskSorter
     private static bool IsRemoveMemberElement(WfReqElement element)
     {
         return string.Equals(element.RequestAction, RequestAction.delete.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Builds the remove half of a split group_modify task. The members the add half adds are kept as
+    /// <c>unchanged</c>, because they are members once the add half is implemented: every half then lists the
+    /// complete member list, which the Flow DB stores the group from.
+    /// </summary>
+    private static WfReqTask BuildRemoveTask(WfReqTask task)
+    {
+        WfReqTask removeTask = CloneTask(task, task.Elements);
+        foreach (WfReqElement element in removeTask.Elements.Where(IsAddMemberElement))
+        {
+            element.RequestAction = RequestAction.unchanged.ToString();
+        }
+        return removeTask;
     }
 
     private static WfReqTask CloneTask(WfReqTask task, IEnumerable<WfReqElement> elements)

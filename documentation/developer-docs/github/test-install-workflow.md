@@ -288,8 +288,17 @@ run after a merge takes three install runners and five short Python jobs.
 - On pull requests a newer push cancels the running checks.
 - On develop and main every commit gets its own run (see [Checks after a merge](#checks-after-a-merge)).
 
-Dependabot pull requests are grouped (see `.github/dependabot.yml`): minor and patch updates of
-one directory arrive as one pull request, major updates keep a pull request of their own.
+Dependabot pull requests are grouped (see `.github/dependabot.yml`). The pip requirements of the
+installer (`/`), the importer and `scripts/` share one entry:
+
+- Packages pinned in more than one of these files (`cryptography`, `graphql-core`, `netaddr`,
+  `requests`, `urllib3`) arrive as one pull request per package that bumps every file, majors
+  included.
+- All other minor and patch updates arrive as one pull request per entry; majors keep a pull
+  request of their own. For GitHub Actions, `github/codeql-action` has its own group.
+- To limit CI load, version updates of `ruff`, `graphql-core`, `netaddr`, `requests` and `urllib3`
+  wait 30 days after a release; all other packages wait Dependabot's default of 3 days.
+- Security updates have no cooldown and may arrive as one pull request per directory.
 
 GitHub runs the jobs on AWS and on Azure (`Runner Image Provisioner` in the `Set up job` log).
 AWS-hosted runners use the Ubuntu mirror `us-east-2.ec2.archive.ubuntu.com`, which is often so slow

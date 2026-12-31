@@ -42,11 +42,11 @@ DECLARE
 	r_rule   RECORD;
 	i_recert_entry_id BIGINT;
 	b_super_owner BOOLEAN := FALSE;
-	t_rule_created TIMESTAMP;
-	t_current_next_recert_date TIMESTAMP;
-	t_next_recert_date_by_interval TIMESTAMP;
-	t_rule_last_recertified TIMESTAMP;
-	t_next_recert_date TIMESTAMP;
+	installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
+	t_rule_created date;
+	t_current_next_recert_date date;
+	t_rule_last_recertified date;
+	t_next_recert_date date;
 	i_recert_inverval INTEGER;
 	b_never_recertified BOOLEAN := FALSE;
 	b_no_current_next_recert_date BOOLEAN := FALSE;
@@ -90,27 +90,28 @@ BEGIN
 					b_no_current_next_recert_date := TRUE;
 				END IF;
 
-				SELECT INTO t_rule_last_recertified MAX(recert_date)
+				SELECT INTO t_rule_last_recertified (MAX(recert_date) AT TIME ZONE installation_zone)::date
 					FROM recertification
 					WHERE rule_id=r_rule.rule_id AND NOT recert_date IS NULL;
 
 				IF NOT FOUND OR t_rule_last_recertified IS NULL THEN	-- no prior recertification, use initial rule import date 
 					b_never_recertified := TRUE;
-					SELECT INTO t_rule_created rule_metadata.rule_created
+					SELECT INTO t_rule_created (ic.start_time AT TIME ZONE installation_zone)::date
 						FROM rule
 						LEFT JOIN rule_metadata ON (rule.rule_uid=rule_metadata.rule_uid AND rule.mgm_id = rule_metadata.mgm_id)
+						LEFT JOIN import_control ic ON ic.control_id = rule_metadata.rule_created
 						WHERE rule_id=r_rule.rule_id;
 				END IF;
 
 				IF t_requested_next_recert_date IS NULL THEN
 					-- if the currenct next recert date is before the intended fixed input date, ignore it
 					IF b_never_recertified THEN
-						t_next_recert_date := t_rule_created + make_interval (days => i_recert_inverval);
+						t_next_recert_date := t_rule_created + i_recert_inverval;
 					ELSE
-						t_next_recert_date := t_rule_last_recertified + make_interval (days => i_recert_inverval);
+						t_next_recert_date := t_rule_last_recertified + i_recert_inverval;
 					END IF;
 				ELSE
-					t_next_recert_date := t_requested_next_recert_date;
+					t_next_recert_date := t_requested_next_recert_date::date;
 				END IF;
 
 				-- do not set next recert date later than actually calculated date
@@ -180,6 +181,7 @@ DECLARE
     b_super_owner BOOLEAN := FALSE;
     i_recert_entry_id INTEGER;
     i_recert_interval INTEGER;
+    installation_zone text := COALESCE(NULLIF((SELECT config_value FROM public.config WHERE config_key='installationTimeZone' AND config_user=0), ''), current_setting('TimeZone'));
 BEGIN
     SELECT INTO i_recert_entry_id id FROM owner WHERE id=i_owner_id AND is_default;
     IF FOUND THEN 
@@ -202,14 +204,14 @@ BEGIN
         END AS owner_id,
         NULL::VARCHAR AS user_dn,
         FALSE::BOOLEAN AS recertified,
-        NULL::TIMESTAMP AS recert_date,
+        NULL::timestamptz AS recert_date,
         NULL::VARCHAR AS comment,
         MAX((
-            SELECT MAX(value)::TIMESTAMP AS next_recert_date
+            SELECT MAX(value)::date AS next_recert_date
             FROM (
-                SELECT I.start_time::timestamp + make_interval (days => i_recert_interval) AS value
+                SELECT (I.start_time AT TIME ZONE installation_zone)::date + i_recert_interval AS value
                 UNION
-                SELECT C.recert_date + make_interval (days => i_recert_interval) AS value
+                SELECT (C.recert_date AT TIME ZONE installation_zone)::date + i_recert_interval AS value
             ) AS temp_table
         )),
         NULL::bigint AS owner_recert_id

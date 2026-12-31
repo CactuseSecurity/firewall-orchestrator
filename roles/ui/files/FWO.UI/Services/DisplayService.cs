@@ -83,5 +83,17 @@ namespace FWO.Ui.Services
                 ? DisplayState(userConfig, state)
                 : $"{state.Name} ({state.Id})";
         }
+
+        /// <summary>
+        /// The period of a time object as plain text: "until end" for one valid immediately, else "start - end". The
+        /// caller formats start and end, as date or as instant, and encodes the result where it builds HTML.
+        /// </summary>
+        /// <param name="userConfig">Config of the user, for the text "until".</param>
+        /// <param name="start">Formatted first day or instant of validity; null for a time object valid immediately.</param>
+        /// <param name="end">Formatted last day or instant of validity.</param>
+        public static string DisplayTimePeriod(UserConfig userConfig, string? start, string end)
+        {
+            return start == null ? $"{userConfig.GetText("until")} {end}" : $"{start} - {end}";
+        }
     }
 }

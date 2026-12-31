@@ -38,7 +38,6 @@ namespace FWO.Services
             await apiConnection.SendQueryAsync<ImportControl>(ImportQueries.updateImportControlForRuleOwnerFull, new
             {
                 controlId,
-                stopTime = DateTime.UtcNow,
                 successful = true,
                 rule_owner_mapping_done = false
             });

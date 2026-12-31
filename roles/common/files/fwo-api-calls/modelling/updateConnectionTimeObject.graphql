@@ -1,0 +1,5 @@
+mutation updateConnectionTimeObject($id: Int!, $timeObjectId: Int) {
+  update_modelling_connection_by_pk(pk_columns: { id: $id }, _set: { time_object_id: $timeObjectId }) {
+    updatedId: id
+  }
+}

@@ -96,13 +96,13 @@ internal class HarnessAiSettingsRefreshTriggerTest
     /// Verifies that the waiting of a stopping service is cancelled.
     /// </summary>
     [Test]
-    public void WaitForRequest_WhenCancelled_Throws()
+    public async Task WaitForRequest_WhenCancelled_Throws()
     {
         AiSettingsRefreshTrigger trigger = new();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(() => trigger.WaitForRequestAsync(kLongWait, TimeProvider.System, cancellation.Token));
+        await Assert.CatchAsync<OperationCanceledException>(() => trigger.WaitForRequestAsync(kLongWait, TimeProvider.System, cancellation.Token));
     }
 
     /// <summary>
@@ -122,8 +122,8 @@ internal class HarnessAiSettingsRefreshTriggerTest
         trigger.CancelRequests(takenRequests);
 
         Assert.That((await answered).Status, Is.EqualTo(AiSettingsApplyStatus.Applied));
-        Assert.CatchAsync<OperationCanceledException>(async () => await taken.WaitAsync(kWaitTimeout));
-        Assert.CatchAsync<OperationCanceledException>(async () => await pending.WaitAsync(kWaitTimeout));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await taken.WaitAsync(kWaitTimeout));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await pending.WaitAsync(kWaitTimeout));
         Assert.That(trigger.TakeRequests(), Is.Empty);
     }
 }

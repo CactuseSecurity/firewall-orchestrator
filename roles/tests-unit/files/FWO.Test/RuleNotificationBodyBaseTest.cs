@@ -51,6 +51,37 @@ namespace FWO.Test
             Assert.That(body, Does.Contain("Extra"));
         }
 
+        [Test]
+        public void LastHitIsTheDayInTheInstallationZone()
+        {
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.InstallationTimeZone = "Europe/Berlin";
+            RuleNotificationBodyHarness harness = new(globalConfig);
+            Rule rule = new() { Uid = "rule-1", Name = "late hit" };
+            // 23:30 UTC is already the next day in Berlin
+            rule.Metadata.LastHit = new DateTime(2026, 7, 14, 23, 30, 0, DateTimeKind.Utc);
+
+            string body = harness.BuildTextBody(new FwoOwner { Name = "Owner A" }, Placeholder.RULE_TABLE, "", [rule], null);
+
+            Assert.That(body, Does.Contain("2026-07-15"));
+            Assert.That(body, Does.Not.Contain("2026-07-14"));
+        }
+
+        [Test]
+        public void FormatMailDayUsesTheInstallationZoneAndDateFormat()
+        {
+            SimulatedGlobalConfig globalConfig = CreateGlobalConfig();
+            globalConfig.InstallationTimeZone = "America/New_York";
+            globalConfig.DateTimeFormat = "dmy";
+            RuleNotificationBodyHarness harness = new(globalConfig);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(harness.FormatDay(new DateTime(2026, 7, 15, 2, 0, 0, DateTimeKind.Utc)), Is.EqualTo("14.07.2026"));
+                Assert.That(harness.FormatDay(null), Is.Empty);
+            });
+        }
+
         private static SimulatedGlobalConfig CreateGlobalConfig()
         {
             return new SimulatedGlobalConfig();
@@ -66,6 +97,11 @@ namespace FWO.Test
             public string BuildHtmlBody(FwoOwner owner, string bodyTemplate, string timeIntervalText, IEnumerable<Rule> rules, IEnumerable<string>? extraHeaders, string? frameTitle)
             {
                 return BuildRuleHtmlBody(owner, bodyTemplate, timeIntervalText, rules, extraHeaders, frameTitle: frameTitle);
+            }
+
+            public string FormatDay(DateTime? instant)
+            {
+                return FormatMailDay(instant);
             }
         }
     }

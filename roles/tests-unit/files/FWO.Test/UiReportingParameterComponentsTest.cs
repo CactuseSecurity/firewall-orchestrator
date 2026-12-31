@@ -1,18 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Bunit;
-using Bunit.TestDoubles;
 using FWO.Config.Api;
 using FWO.Data.Report;
 using FWO.Basics;
-using FWO.Report.Filter;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using Microsoft.JSInterop;
 
 namespace FWO.Test
 {
@@ -71,7 +65,7 @@ namespace FWO.Test
 
             Assert.That(component.Markup, Does.Contain("form-group row"));
             Assert.That(component.Markup, Does.Contain("form-check-label"));
-            Assert.That(component.Markup, Does.Not.Contain("text-white"));
+            Assert.That(component.Markup, Does.Not.Contain("text-on-nav"));
 
             component.Find("#appRuleDstMatch").Change(true);
             Assert.That(modellingFilter.ShowSourceMatch, Is.False);
@@ -95,7 +89,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void ReportAppRuleParamSelection_NonFormLayout_UsesPaddedWrapperAndWhiteLabels()
+        public void ReportAppRuleParamSelection_NonFormLayout_UsesPaddedWrapperAndNavTextLabels()
         {
             using BunitContext context = CreateContext();
             IRenderedComponent<ReportAppRuleParamSelection> component = context.Render<ReportAppRuleParamSelection>(parameters => parameters
@@ -103,7 +97,7 @@ namespace FWO.Test
                 .Add(p => p.UseLightText, true));
 
             Assert.That(component.Markup, Does.Contain("p-3"));
-            Assert.That(component.Markup, Does.Contain("text-white"));
+            Assert.That(component.Markup, Does.Contain("text-on-nav"));
         }
 
         [Test]

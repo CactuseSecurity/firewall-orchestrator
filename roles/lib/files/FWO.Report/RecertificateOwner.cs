@@ -15,7 +15,7 @@ namespace FWO.Report
             int chapterNumber = 0;
             AppendOwnerData(ref report, ReportData.OwnerData, chapterNumber);
 
-            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report);
+            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report);
         }
 
         public void AppendOwnerData(ref StringBuilder report, List<OwnerConnectionReport> ownerReports, int chapterNumber, int levelshift = 0)
@@ -32,7 +32,7 @@ namespace FWO.Report
 
         public static string GetRecertText(OwnerConnectionReport ownerReport, UserConfig userConfig)
         {
-            return $"{userConfig.GetText("recertification")} {ownerReport.Owner.LastRecertified?.ToString("dd.MM.yyyy HH:mm") ?? "-"} " +
+            return $"{userConfig.GetText("recertification")} {(ownerReport.Owner.LastRecertified.HasValue ? userConfig.FormatTime(ownerReport.Owner.LastRecertified) : "-")} " +
                 (ownerReport.Owner.LastRecertifierDn != null ? $"{userConfig.GetText("by")} {new DistName(ownerReport.Owner.LastRecertifierDn).UserName}" : "");
         }
     }

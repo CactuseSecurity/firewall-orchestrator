@@ -91,7 +91,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RejectsMissingQueryVariablesAndUnknownManagement()
+        public async Task RejectsMissingQueryVariablesAndUnknownManagement()
         {
             ReportChanges report = BuildReport();
             RecordingApiConnection api = new();
@@ -99,8 +99,8 @@ namespace FWO.Test
             Dictionary<string, object> unknownManagement = BuildQueryVariables(limit: 10);
             unknownManagement[QueryVar.MgmIds] = kManagementId + 1;
 
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(withoutLimit, ObjCategory.all, 5, api, _ => Task.CompletedTask));
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(unknownManagement, ObjCategory.all, 5, api, _ => Task.CompletedTask));
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(withoutLimit, ObjCategory.all, 5, api, _ => Task.CompletedTask));
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(unknownManagement, ObjCategory.all, 5, api, _ => Task.CompletedTask));
         }
 
         [Test]
@@ -146,7 +146,7 @@ namespace FWO.Test
             const long kUserId = 301;
             ReportChanges report = BuildReport();
             NetworkLocation globalSource = new(new NetworkUser { Id = kUserId }, new NetworkObject { Id = kGlobalObjectId });
-            report.ReportData.ManagementData[0].RuleChanges![0].NewRule.Froms = [globalSource];
+            report.ReportData.ManagementData[0].RuleChanges![0].NewRule!.Froms = [globalSource];
             RecordingApiConnection api = new();
 
             bool complete = await report.GetObjectsForManagementInReport(BuildQueryVariables(limit: 10), ObjCategory.all, 5, api, _ => Task.CompletedTask);

@@ -5,11 +5,8 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Config.File;
 using FWO.Data;
-using FWO.Data.Middleware;
-using FWO.Middleware.Client;
-using FWO.Middleware.Server;
+using FWO.DeviceAutoDiscovery;
 using FWO.Test.Mocks;
 using FWO.Ui.Pages.Settings;
 using FWO.Ui.Services;
@@ -20,13 +17,8 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
-using Microsoft.IdentityModel.Tokens;
 using NUnit.Framework;
-using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
 using System.Reflection;
-using System.Security.Claims;
-using System.Security.Cryptography;
 
 namespace FWO.Test
 {
@@ -34,6 +26,21 @@ namespace FWO.Test
     [NonParallelizable]
     internal class UiSettingsManagementsTest
     {
+        private sealed class TestSettingsManagements : SettingsManagements
+        {
+            protected override AutoDiscoveryBase CreateAutoDiscovery(Management management) => new EmptyAutoDiscovery(management);
+        }
+
+        private sealed class EmptyAutoDiscovery : AutoDiscoveryBase
+        {
+            public EmptyAutoDiscovery(Management management) : base(management, new SimulatedApiConnection(), true) { }
+
+            public override Task<List<Management>> Run(CancellationToken cancellationToken = default)
+            {
+                return Task.FromResult<List<Management>>([]);
+            }
+        }
+
         [Test]
         public async Task OnInitializedAsync_LoadsManagementsDeviceTypesAndCredentialsAndShowsCleanupButton()
         {
@@ -703,7 +710,11 @@ namespace FWO.Test
             RecordingManagementsApiConnection apiConnection = CreatePageApiConnection();
             List<(Exception? Exception, string Title, string Message, bool IsError)> messages = [];
             await using BunitContext context = CreatePageContext(apiConnection, Roles.Admin, out SimulatedUserConfig userConfig);
-            IRenderedComponent<SettingsManagements> page = RenderPage(context, messages);
+            IRenderedComponent<SettingsManagements> page = context.Render<TestSettingsManagements>(parameters =>
+            {
+                parameters.AddCascadingValue((Action<Exception?, string, string, bool>)((exception, title, message, isError) => messages.Add((exception, title, message, isError))));
+                parameters.AddCascadingValue(context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync());
+            });
 
             await ClickRowButton(page, "mds", userConfig.GetText("autodiscover"));
             Stub<AutoDiscovery> discovery = page.FindComponent<Stub<AutoDiscovery>>().Instance;
@@ -810,13 +821,17 @@ namespace FWO.Test
             return context;
         }
 
-        private static IRenderedComponent<SettingsManagements> RenderPage(BunitContext context, List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
+        private static IRenderedComponent<SettingsManagements> RenderPage(
+            BunitContext context,
+            List<(Exception? Exception, string Title, string Message, bool IsError)> messages)
         {
             Action<Exception?, string, string, bool> displayMessage = (exception, title, message, isError) => messages.Add((exception, title, message, isError));
             Task<AuthenticationState> authState = context.Services.GetRequiredService<AuthenticationStateProvider>().GetAuthenticationStateAsync();
-            return context.Render<SettingsManagements>(parameters => parameters
-                .AddCascadingValue(displayMessage)
-                .AddCascadingValue(authState));
+            return context.Render<SettingsManagements>(parameters =>
+            {
+                parameters.AddCascadingValue(displayMessage);
+                parameters.AddCascadingValue(authState);
+            });
         }
 
         private static List<IElement> FindButtons(IRenderedComponent<SettingsManagements> page, string text)

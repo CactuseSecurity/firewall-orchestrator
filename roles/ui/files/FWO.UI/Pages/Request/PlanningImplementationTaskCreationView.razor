@@ -1,6 +1,4 @@
-@using FWO.Data
 @using FWO.Data.Workflow
-@using FWO.Ui.Display
 @using FWO.Ui.Services
 
 @inject UserConfig userConfig
@@ -36,6 +34,9 @@
     [Parameter] public WorkflowPhases Phase { get; set; } = WorkflowPhases.planning;
     [Parameter] public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
 
+    [CascadingParameter]
+    Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
+
     private readonly List<WfImplTask> implementationTasks = [];
     private WfImplTask? initializedTask;
     private bool WorkInProgress;
@@ -65,9 +66,25 @@
         await InvokeAsync(StateHasChanged);
         try
         {
-            await WfHandler.AddImplTask();
+            // one new task per selected gateway; the saved ones leave the dialog, so that saving again does not repeat them
+            List<WfImplTask> newTasks = implementationTasks.Count > 0 ? [.. implementationTasks] : [WfHandler.ActImplTask];
+            List<WfImplTask> savedTasks = await WfHandler.AddImplTasks(newTasks);
+            implementationTasks.RemoveAll(savedTasks.Contains);
+            if (implementationTasks.Count > 0)
+            {
+                if (savedTasks.Count > 0)
+                {
+                    await ResetParent();
+                }
+                return;
+            }
             Close();
             await ResetParent();
+        }
+        catch (Exception exception)
+        {
+            // e.g. a target ignored in workflows (E8020): the dialog stays open, so another target can be chosen
+            DisplayMessageInUi(exception, userConfig.GetText("save_task"), "", true);
         }
         finally
         {

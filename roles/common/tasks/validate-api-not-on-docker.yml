@@ -17,6 +17,8 @@
 #   api_docker_engine_units        - the units of the Docker engine, one of which has to be
 #                                    installed before the client is asked
 #   fworch_service_facts           - the services of this host (gathered here)
+#   api_docker_gather_services     - whether to gather them (default true); false only for
+#                                    roles/tests-integration, which passes a fixture instead
 #   minimum_upgrade_source_release - the release that still moves the API to Podman
 # Output: nothing, or a failure naming what still uses Docker, or that an installed Docker
 #         engine could not be asked, and the way out.
@@ -24,6 +26,7 @@
 - name: look up the services installed on this host for the Docker API check
   service_facts:
   become: true
+  when: api_docker_gather_services | default(true) | bool
 
 # A completed move leaves a stopped and disabled copy of the Docker unit behind (v9.8.4
 # removed it from the vendor unit directory only), so the unit file alone proves nothing.

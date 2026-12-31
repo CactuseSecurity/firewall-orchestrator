@@ -2,6 +2,7 @@
 
 
 ## 10.3.4 - Unreleased
+- CI: the required Ubuntu 24.04 test install runs as three parallel jobs (integration tests, CA rotation, certificate reset), and each install downloads the .NET SDK packages from the first apt mirror that is fast enough (#5959), see documentation/developer-docs/github/test-install-workflow.md
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities

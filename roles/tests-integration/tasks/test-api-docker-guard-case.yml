@@ -17,6 +17,8 @@
       include_tasks: "{{ role_path }}/../common/tasks/validate-api-not-on-docker.yml"
       vars:
         fworch_service_facts: "{{ test_api_docker_case.services }}"
+        # the fixture replaces them, and gathering them takes about two seconds per case
+        api_docker_gather_services: false
         api_docker_binary: "{{ test_api_docker_case.docker }}"
     - set_fact:
         test_api_docker_message: ""

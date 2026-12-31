@@ -19,7 +19,9 @@
           port: "{{ test_middleware_port }}"
           host: "{{ test_middleware_host }}"
           connect_timeout: 1
-          delay: 10
+          # wait_for polls the port every second, so no fixed wait before the first look; the
+          # API docs check below retries until the middleware answers
+          delay: 0
           timeout: 120
 
     - name: wait for middleware web server to become available

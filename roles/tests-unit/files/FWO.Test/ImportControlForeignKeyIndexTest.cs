@@ -68,12 +68,14 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// Every index of the upgrade belongs to a foreign key to import_control, so that it adds no unrelated index.
+        /// Every plain index of the upgrade belongs to a foreign key to import_control, so that it adds no unrelated
+        /// index. Unique indices of other upgrade steps in the same file enforce constraints and are left out.
         /// </summary>
         [Test]
         public void Upgrade_IndexesTheKeysThatHadNoIndex()
         {
-            HashSet<string> upgradeColumns = LeadingIndexColumns(upgrade);
+            string upgradeIndexStatements = string.Join('\n', IndexStatements(upgrade));
+            HashSet<string> upgradeColumns = LeadingIndexColumns(upgradeIndexStatements);
             List<string> importControlKeys = ImportControlForeignKeys(foreignKeys);
 
             Assert.That(upgradeColumns, Is.SubsetOf(importControlKeys), "The upgrade indexes columns without a foreign key to import_control.");

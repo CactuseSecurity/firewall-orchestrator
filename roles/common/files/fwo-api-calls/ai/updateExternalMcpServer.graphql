@@ -1,0 +1,8 @@
+mutation updateExternalMcpServer($id: uuid!, $expectedRevision: uuid!, $changes: ai_external_mcp_server_set_input!) {
+  update_ai_external_mcp_server(
+    where: { id: { _eq: $id }, revision: { _eq: $expectedRevision } }
+    _set: $changes
+  ) {
+    affected_rows
+  }
+}

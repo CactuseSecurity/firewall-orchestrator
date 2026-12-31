@@ -60,16 +60,18 @@ namespace FWO.Report.Filter.Ast
                     break;
 
                 case DateTime dateTimeValue:
-                    queryVarType = "timestamp";
-                    queryVarValue = dateTimeValue.ToString(DynGraphqlQuery.fullTimeFormat);
+                    queryVarType = "timestamptz";
+                    queryVarValue = FWO.Basics.FwoTime.Iso(dateTimeValue);
                     break;
 
                 case DateTimeRange dateTimeValue:
-                    queryVarType = "timestamp";
+                    queryVarType = "timestamptz";
                     if (dateTimeValue.Start == null && dateTimeValue.End == null)
                         throw new NotSupportedException($"LastHit filter with missing date");
                     DateTime date = dateTimeValue.Start ?? dateTimeValue.End!.Value;
-                    queryVarValue = date.ToString(DynGraphqlQuery.fullTimeFormat);
+                    queryVarValue = date.Kind == DateTimeKind.Unspecified
+                        ? FWO.Basics.FwoTime.Iso(FWO.Basics.FwoTime.ToInstant(date, query.UserZone).UtcDateTime)
+                        : FWO.Basics.FwoTime.Iso(date);
                     break;
 
                 default:
@@ -77,7 +79,7 @@ namespace FWO.Report.Filter.Ast
             }
 
             query.QueryParameters.Add($"${queryVarName}: {queryVarType}! ");
-            query.QueryVariables[queryVarName] = op == TokenKind.EQ ? $"%{queryVarValue}%" : queryVarValue;
+            query.QueryVariables[queryVarName] = op == TokenKind.EQ && queryVarType != "timestamptz" ? $"%{queryVarValue}%" : queryVarValue;
 
             return queryVarName;
         }

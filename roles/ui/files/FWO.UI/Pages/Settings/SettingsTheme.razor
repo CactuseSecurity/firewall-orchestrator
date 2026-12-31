@@ -1,0 +1,203 @@
+@using FWO.Config.Api.Data
+@using FWO.Ui.Services.Theme
+@using System.Collections.Frozen
+@using System.Collections.Immutable
+@using System.Globalization
+
+@inject UserConfig userConfig
+
+<h4>@userConfig.GetText("ui_theme_section")</h4>
+<SettingsRow LabelKey="ui_theme" TooltipKey="H5411a">
+    <div class="settings-input-md">
+        <Dropdown ElementType="UiThemePreset" ElementToString="@(preset => userConfig.GetText(preset.NameTextKey))"
+                  SelectedElement="UiThemePreset.Get(draft.PresetKey)" SelectedElementChanged="SelectPreset" Elements="UiThemePreset.All">
+            <ElementTemplate Context="preset">
+                @(userConfig.GetText(preset.NameTextKey))
+            </ElementTemplate>
+        </Dropdown>
+    </div>
+    @if (draft.DiffersFromPreset())
+    {
+        <div class="text-muted small">@userConfig.GetText("ui_theme_customized")</div>
+    }
+</SettingsRow>
+@foreach (UiThemeColorSlot slot in Enum.GetValues<UiThemeColorSlot>())
+{
+    string inputId = $"ui_theme_{slot}";
+    string feedbackId = $"{inputId}_feedback";
+    bool invalid = invalidInput.ContainsKey(slot);
+    <SettingsRow LabelKey="@kSlotTextKeys[slot]" LabelFor="@inputId" TooltipKey="H5411a" AlignTop="true">
+        <input id="@inputId" type="color" class="form-control form-control-sm form-control-color" value="@draft.Get(slot)"
+               aria-describedby="@feedbackId" @oninput="@(args => SetColor(slot, args.Value?.ToString()))" />
+        <input id="@($"{inputId}_hex")" type="text" class="form-control form-control-sm settings-input-sm @(invalid ? "is-invalid" : "")"
+               value="@(invalid ? invalidInput[slot] : draft.Get(slot))" aria-label="@userConfig.GetText(kSlotTextKeys[slot])"
+               aria-describedby="@feedbackId" @onchange="@(args => SetHex(slot, args.Value?.ToString()))" />
+        <div id="@feedbackId" class="w-100" aria-live="polite">
+            @if (invalid)
+            {
+                <span class="text-danger"><span class="@Icons.Warning pe-1"></span>@userConfig.GetText("ui_theme_invalid_hex")</span>
+            }
+            else
+            {
+                @foreach (UiThemeContrastFinding finding in findings.Where(finding => finding.Slot == slot))
+                {
+                    <div class="@(finding.IsSevere ? "text-danger" : "text-warning-emphasis")">
+                        <span class="@(finding.IsSevere ? Icons.CrossLarge : Icons.Warning) pe-1"></span>@ContrastMessage(finding)
+                    </div>
+                }
+            }
+        </div>
+    </SettingsRow>
+}
+<div class="settings-row">
+    <span></span>
+    <span>
+        <button id="ui_theme_reset" type="button" class="btn btn-sm btn-secondary" disabled="@(!draft.DiffersFromPreset() && invalidInput.Count == 0)"
+                @onclick="ResetToPreset">
+            @(DisplayService.DisplayButton(userConfig, "ui_theme_reset", Icons.Undo))
+        </button>
+    </span>
+</div>
+<SettingsRow LabelKey="ui_theme_soft_colors" TooltipKey="H5411b" LabelFor="cbx_ui_theme_soft_colors">
+    <div class="form-check form-switch">
+        <input id="cbx_ui_theme_soft_colors" type="checkbox" role="switch" class="form-check-input" checked="@draft.SoftColors"
+               @onchange="@(args => SetSoftColors(args.Value is true))" />
+    </div>
+</SettingsRow>
+<SettingsRow LabelKey="preview" TooltipKey="H5411a" AlignTop="true">
+    <div class="d-flex flex-column gap-2">
+        <div class="text-muted small">@userConfig.GetText("ui_theme_preview_hint")</div>
+        <table class="table table-sm table-bordered th-bg-secondary mb-0 w-auto">
+            <thead>
+                <tr>
+                    <th>@userConfig.GetText("source")</th>
+                    <th>@userConfig.GetText("destination")</th>
+                    <th>@userConfig.GetText("services")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ((ImmutableArray<string> row, int index) in kSampleRows.Select((row, index) => (row, index)))
+                {
+                    <tr class="@(index == kMarkedSampleRow ? "table-warning" : "")">
+                        @foreach (string cell in row)
+                        {
+                            <td>@cell</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <div class="settings-actions align-items-center" aria-hidden="true">
+            <button type="button" class="btn btn-sm btn-success" tabindex="-1">@userConfig.GetText("add")</button>
+            <button type="button" class="btn btn-sm btn-warning" tabindex="-1">@userConfig.GetText("edit")</button>
+            <button type="button" class="btn btn-sm btn-danger" tabindex="-1">@userConfig.GetText("delete")</button>
+            <button type="button" class="btn btn-sm btn-secondary" tabindex="-1">@userConfig.GetText("cancel")</button>
+            <a href="/help/settings/defaults" target="_blank" rel="noopener noreferrer" tabindex="-1">@userConfig.GetText("ui_theme_preview_link")</a>
+        </div>
+        <div class="settings-actions align-items-center" aria-hidden="true">
+            <span class="badge bg-success">@userConfig.GetText("add_member")</span>
+            <span class="badge bg-warning">@userConfig.GetText("unsaved_changes")</span>
+            <span class="badge bg-danger">@userConfig.GetText("remove_member")</span>
+        </div>
+    </div>
+</SettingsRow>
+<ThemeStyle Selection="draft" />
+
+@code
+{
+    private static readonly FrozenDictionary<UiThemeColorSlot, string> kSlotTextKeys = new Dictionary<UiThemeColorSlot, string>
+    {
+        [UiThemeColorSlot.Brand] = "ui_theme_brand",
+        [UiThemeColorSlot.Nav] = "ui_theme_nav",
+        [UiThemeColorSlot.Heading] = "ui_theme_heading",
+        [UiThemeColorSlot.PageBg] = "ui_theme_page_bg",
+        [UiThemeColorSlot.TableHead] = "ui_theme_table_head"
+    }.ToFrozenDictionary();
+
+    // the sample row shown as a marked (table-warning) row
+    private const int kMarkedSampleRow = 1;
+
+    // addresses and ports read the same in every language, so the sample rows carry no text keys
+    private static readonly ImmutableArray<ImmutableArray<string>> kSampleRows =
+    [
+        ["10.1.0.0/16", "192.168.10.5", "tcp/443"],
+        ["10.2.4.0/24", "172.16.0.0/12", "udp/53"],
+        ["192.168.20.7", "10.1.2.3", "tcp/22"]
+    ];
+
+    /// <summary>
+    /// The edited copy of the global configuration; it is saved by the settings page.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public ConfigData ConfigData { get; set; } = default!;
+
+    /// <summary>
+    /// True while a hex field holds text that is not #rrggbb; the page does not save then.
+    /// </summary>
+    public bool HasInvalidInput => invalidInput.Count > 0;
+
+    private UiThemeSelection draft = UiThemeSelection.FromPreset(UiThemePreset.kDefaultKey);
+    private List<UiThemeContrastFinding> findings = [];
+    private readonly Dictionary<UiThemeColorSlot, string> invalidInput = [];
+
+    /// <summary>
+    /// Starts from the theme stored in the edited configuration.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        Apply(UiThemeSelection.FromConfig(ConfigData));
+    }
+
+    private void SelectPreset(UiThemePreset preset)
+    {
+        invalidInput.Clear();
+        Apply(UiThemeSelection.FromPreset(preset.Key) with { SoftColors = draft.SoftColors });
+    }
+
+    private void SetSoftColors(bool softColors)
+    {
+        Apply(draft with { SoftColors = softColors });
+    }
+
+    private void ResetToPreset()
+    {
+        SelectPreset(UiThemePreset.Get(draft.PresetKey));
+    }
+
+    private void SetColor(UiThemeColorSlot slot, string? value)
+    {
+        if (UiThemeColor.IsValidHex(value))
+        {
+            invalidInput.Remove(slot);
+            Apply(draft.With(slot, value!.ToLowerInvariant()));
+        }
+    }
+
+    private void SetHex(UiThemeColorSlot slot, string? value)
+    {
+        string text = value?.Trim() ?? "";
+        if (UiThemeColor.IsValidHex(text))
+        {
+            SetColor(slot, text);
+        }
+        else
+        {
+            invalidInput[slot] = text;
+        }
+    }
+
+    private void Apply(UiThemeSelection selection)
+    {
+        draft = selection;
+        draft.WriteTo(ConfigData);
+        findings = UiThemeContrastCheck.Check(draft);
+    }
+
+    private string ContrastMessage(UiThemeContrastFinding finding)
+    {
+        CultureInfo culture = userConfig.GetUserCulture();
+        string message = string.Format(culture, userConfig.GetText(finding.IsSevere ? "ui_theme_contrast_severe" : "ui_theme_contrast_warning"),
+            userConfig.GetText(finding.PairTextKey), finding.Ratio.ToString("0.0", culture), finding.Minimum.ToString("0.0", culture));
+        return $"{message} {userConfig.GetText(finding.NeedsDarker ? "ui_theme_fix_darker" : "ui_theme_fix_lighter")}";
+    }
+}

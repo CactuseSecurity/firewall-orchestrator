@@ -110,7 +110,7 @@ namespace FWO.Report
             _currentComplianceBySuppressedRuleIdentity = [];
 
             // Fix both boundaries once. Every parallel page therefore observes exactly the same report interval.
-            DateTime reportEnd = DateTime.Now;
+            DateTime reportEnd = DateTime.UtcNow;
             DateTime reportStart = reportEnd.AddDays(-DiffReferenceInDays);
 
             List<ComplianceViolation> intervalViolations = await FetchIntervalViolations(

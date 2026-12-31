@@ -15,6 +15,9 @@ namespace FWO.Middleware.Server.Controllers
     [Route("api/[controller]")]
     public class SchedulerController : ControllerBase
     {
+        /// <summary>The calling user, named in the audit log.</summary>
+        private AuditActor Caller => AuditActor.FromClaims(User);
+
         private readonly ISchedulerFactory schedulerFactory;
         private readonly JobExecutionTracker executionTracker;
 
@@ -114,7 +117,7 @@ namespace FWO.Middleware.Server.Controllers
 
             await scheduler.TriggerJob(jobKey);
 
-            Log.WriteAudit("Scheduler", $"Manual trigger for {jobKey.Name}.");
+            Log.WriteAudit("Scheduler", $"Manual trigger for {jobKey.Name}.", Caller.Name, Caller.Dn);
             return true;
         }
 

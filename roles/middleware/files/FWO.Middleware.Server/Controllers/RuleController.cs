@@ -164,8 +164,8 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
             List<Dictionary<string, object>> ruleTypeFilters = [ruleTypeExpression];
             RulePage page = new(ListPaging.GetPageSize(options.Limit, maxLimit), options.Offset, ruleTypeFilters);
 
-            GlobalConfig requestConfig = await GlobalConfig.ConstructAsync(apiConnection);
-            UserConfig userConfig = UserConfig.ForGlobalSettings(requestConfig, apiConnection);
+            using GlobalConfig requestConfig = await GlobalConfig.ConstructAsync(apiConnection, exitOnFailure: false);
+            using UserConfig userConfig = UserConfig.ForGlobalSettings(requestConfig, apiConnection);
 
             ListPage<RuleDetail> rules;
             if (request.Query.OwnerId is not null)
@@ -594,8 +594,8 @@ public class RuleController(ApiConnection apiConnection, GlobalConfig globalConf
                 ServiceShort = DisplayServicesPlain(ruleServices, item.ServiceNegated, userConfig),
                 Translation = ConvertTranslation(item, userConfig),
                 Name = item.Name ?? notFound,
-                CreationDate = item.CreatedImport?.StartTime?.ToString() ?? notFound,
-                LastHitDate = item.Metadata.LastHit?.ToString() ?? notFound,
+                CreationDate = item.CreatedImport?.StartTime is DateTime created ? FWO.Basics.FwoTime.Iso(created) : notFound,
+                LastHitDate = item.Metadata.LastHit is DateTime hit ? FWO.Basics.FwoTime.Iso(hit) : notFound,
                 Action = item.Action,
                 OwnerInformation = RuleFieldSourceResolver.ResolveOwnerInformation(item, ownerCustomFieldKeys),
                 AdditionalInformation = RuleFieldSourceResolver.ResolveAdditionalInformation(item, changeIdCustomFieldKeys),

@@ -1,16 +1,11 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
-using FWO.Data;
 using FWO.Data.Report;
 using FWO.Report;
 using FWO.Report.Filter;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {
@@ -24,7 +19,7 @@ namespace FWO.Test
 
             string text = RecertificateOwner.GetRecertText(ownerReport, new SimulatedUserConfig());
 
-            Assert.That(text, Is.EqualTo("Recertification 03.06.2026 11:45 by certifier.user"));
+            Assert.That(text, Is.EqualTo("Recertification 2026-06-03 11:45:00 +00:00 by certifier.user"));
         }
 
         [Test]
@@ -38,7 +33,7 @@ namespace FWO.Test
             string html = report.ExportToHtml();
 
             Assert.That(html, Does.Contain("Recertification Event"));
-            Assert.That(html, Does.Contain("Recertification 03.06.2026 11:45 by certifier.user"));
+            Assert.That(html, Does.Contain("Recertification 2026-06-03 11:45:00 +00:00 by certifier.user"));
             Assert.That(html, Does.Contain("Application One (APP-1)"));
         }
 
@@ -57,7 +52,7 @@ namespace FWO.Test
             string html = report.ExportToHtml();
 
             Assert.That(html, Does.Contain("Recertification Event Report"));
-            Assert.That(html.IndexOf("Recertification 03.06.2026 11:45 by certifier.user", StringComparison.Ordinal),
+            Assert.That(html.IndexOf("Recertification 2026-06-03 11:45:00 +00:00 by certifier.user", StringComparison.Ordinal),
                 Is.LessThan(html.IndexOf("Recertified rules", StringComparison.Ordinal)));
         }
 

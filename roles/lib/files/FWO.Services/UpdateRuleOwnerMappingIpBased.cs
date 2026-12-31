@@ -3,7 +3,6 @@ using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Logging;
 using FWO.Services.EventMediator.Events;
 using NetTools;
 using System.Net.Sockets;

@@ -3,6 +3,7 @@
     where: {
       config_user: { _eq: 0 }
       _or: [
+    {config_key: {_eq: "installationTimeZone"}},
         { config_key: { _eq: "complianceCheckInternetZoneObject" } }
         { config_key: { _eq: "complianceCheckMailBody" } }
         { config_key: { _eq: "complianceCheckMailRecipients" } }

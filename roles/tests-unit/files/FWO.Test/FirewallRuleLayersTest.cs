@@ -80,6 +80,31 @@ namespace FWO.Test
         }
 
         [Test]
+        public void GlobalRuleAfterThePlaceholderGetsTheGlobalLayer()
+        {
+            // Check Point: the placeholder rule of a global layer is a rulebase linked as concatenated, no section, and
+            // the sections after it hang below the placeholder
+            const int kLinkTypeConcatenated = 4;
+            Rulebase placeholder = new() { Id = 5, Uid = "placeholder-rule-uid", Name = "Placeholder for domain rules" };
+            RulebaseLink placeholderLink = new()
+            {
+                FromRulebaseId = (int)kLayer.Id,
+                FromRulebase = kLayer,
+                ToRulebase = placeholder,
+                LinkType = kLinkTypeConcatenated,
+                IsSection = false
+            };
+            List<Rule> rules = [RuleIn("after-placeholder", kSection), RuleIn("placeholder", placeholder)];
+            List<RulebaseLink> links = [placeholderLink, SectionLink(placeholder, kSection)];
+            Dictionary<string, string> layers = FirewallRuleLayers.Resolve(Result(rules, links));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(layers["after-placeholder"], Is.EqualTo("layer-uid"));
+                Assert.That(layers["placeholder"], Is.EqualTo("layer-uid"));
+            }
+        }
+
+        [Test]
         public void TooManyRulesFail()
         {
             List<Rule> rules = [.. Enumerable.Range(0, FirewallRuleLayers.kMaxRules + 1).Select(index => RuleIn($"r{index}", kLayer))];

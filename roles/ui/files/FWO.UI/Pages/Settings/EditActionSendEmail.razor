@@ -41,6 +41,8 @@
 </div>
 
 @code {
+    private const string kAuditTitle = "Workflow Action Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -209,6 +211,7 @@
         }
 
         PersistedAction.ExternalParams = externalParams;
+        Log.WriteAudit(kAuditTitle, $"Updated email notifications of action: {PersistedAction.Name} (id={PersistedAction.Id}, notification ids={string.Join(", ", actActionNotificationIds)})", userConfig.User.Name, userConfig.User.Dn);
         temporaryNotificationIds.RemoveAll(id => actActionNotificationIds.Contains(id));
     }
 

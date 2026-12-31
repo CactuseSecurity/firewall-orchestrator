@@ -33,9 +33,9 @@
                 <div class="row">
                     <div class="col-sm-1" />
                     <div class="col-sm-1">@(userConfig.GetText("start")):</div>
-                    <div class="col-sm-3">@(ImportStatus.FirstImport != null && ImportStatus.FirstImport.Length > 0 ? ImportStatus.FirstImport[0].StartTime : "")</div>
+                    <div class="col-sm-3">@(ImportStatus.FirstImport != null && ImportStatus.FirstImport.Length > 0 ? userConfig.FormatTime(ImportStatus.FirstImport[0].StartTime) : "")</div>
                     <div class="col-sm-1">@(userConfig.GetText("stop")):</div>
-                    <div class="col-sm-3">@(ImportStatus.FirstImport != null && ImportStatus.FirstImport.Length > 0 ? ImportStatus.FirstImport[0].StopTime : "")</div>
+                    <div class="col-sm-3">@(ImportStatus.FirstImport != null && ImportStatus.FirstImport.Length > 0 ? userConfig.FormatTime(ImportStatus.FirstImport[0].StopTime) : "")</div>
                     <div class="col-sm-2">@(userConfig.GetText("duration")):</div>
                     <div class="col-sm-1">
                         @(ImportStatus.FirstImport != null && ImportStatus.FirstImport.Length > 0 && ImportStatus.FirstImport[0].StartTime != null
@@ -64,9 +64,9 @@
             <div class="row">
                 <div class="col-sm-1" />
                 <div class="col-sm-1">@(userConfig.GetText("start")):</div>
-                <div class="col-sm-3">@(ImportStatus.LastSuccessfulImport != null && ImportStatus.LastSuccessfulImport.Length > 0 ? ImportStatus.LastSuccessfulImport[0].StartTime : "")</div>
+                <div class="col-sm-3">@(ImportStatus.LastSuccessfulImport != null && ImportStatus.LastSuccessfulImport.Length > 0 ? userConfig.FormatTime(ImportStatus.LastSuccessfulImport[0].StartTime) : "")</div>
                 <div class="col-sm-1">@(userConfig.GetText("stop")):</div>
-                <div class="col-sm-3">@(ImportStatus.LastSuccessfulImport != null && ImportStatus.LastSuccessfulImport.Length > 0 ? ImportStatus.LastSuccessfulImport[0].StopTime : "")</div>
+                <div class="col-sm-3">@(ImportStatus.LastSuccessfulImport != null && ImportStatus.LastSuccessfulImport.Length > 0 ? userConfig.FormatTime(ImportStatus.LastSuccessfulImport[0].StopTime) : "")</div>
                 <div class="col-sm-2">@(userConfig.GetText("duration")):</div>
                 <div class="col-sm-1">
                     @(ImportStatus.LastSuccessfulImport != null && ImportStatus.LastSuccessfulImport.Length > 0 && ImportStatus.LastSuccessfulImport[0].StartTime != null
@@ -88,9 +88,9 @@
                 <div class="row">
                     <div class="col-sm-1" />
                     <div class="col-sm-1">@(userConfig.GetText("start")):</div>
-                    <div class="col-sm-3">@(ImportStatus.LastImport != null && ImportStatus.LastImport.Length > 0 ? ImportStatus.LastImport[0].StartTime : "")</div>
+                    <div class="col-sm-3">@(ImportStatus.LastImport != null && ImportStatus.LastImport.Length > 0 ? userConfig.FormatTime(ImportStatus.LastImport[0].StartTime) : "")</div>
                     <div class="col-sm-1">@(userConfig.GetText("stop")):</div>
-                    <div class="col-sm-3">@(ImportStatus.LastImport != null && ImportStatus.LastImport.Length > 0 ? ImportStatus.LastImport[0].StopTime : "")</div>
+                    <div class="col-sm-3">@(ImportStatus.LastImport != null && ImportStatus.LastImport.Length > 0 ? userConfig.FormatTime(ImportStatus.LastImport[0].StopTime) : "")</div>
                     <div class="col-sm-2">@(userConfig.GetText("duration")):</div>
                     <div class="col-sm-1">
                         @(ImportStatus.LastImport != null && ImportStatus.LastImport.Length > 0 && ImportStatus.LastImport[0].StartTime != null

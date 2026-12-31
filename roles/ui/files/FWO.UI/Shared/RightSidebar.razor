@@ -1,4 +1,3 @@
-@using FWO.Data.Modelling
 @using FWO.Data.Report
 @using FWO.Report
 @using FWO.Report.Filter
@@ -338,12 +337,12 @@
             {
                 if (rsbTimeShortcut == LSBTime.TimeShortcut)
                     return false;
-                rsbTimeStart = DateTime.Now.ToString(DynGraphqlQuery.fullTimeFormat);
+                rsbTimeStart = DateTime.UtcNow.ToString("O");
                 rsbTimeShortcut = LSBTime.TimeShortcut;
             }
             else
             {
-                rsbTimeStart = LSBTime.ReportTime.ToString(DynGraphqlQuery.fullTimeFormat);
+                rsbTimeStart = DynGraphqlQuery.ForTimeZone(userConfig).FixedInstant(LSBTime.ReportTime);
                 rsbTimeShortcut = "";
             }
 
@@ -351,7 +350,7 @@
         }
         else if (SelectedReportType.IsChangeReport())
         {
-            (rsbTimeStart, rsbTimeEnd) = DynGraphqlQuery.ResolveTimeRange(LSBTime);
+            (rsbTimeStart, rsbTimeEnd) = DynGraphqlQuery.ForTimeZone(userConfig).ResolveUtcRange(LSBTime);
             rsbTimeShortcut = ""; // the time of a rule report has to be set again when switching back to it
         }
 
@@ -362,7 +361,7 @@
     {
         Dictionary<string, object> queryVars = new()
         {
-            [QueryVar.Time] = time != "" ? time : DateTime.Now.ToString(DynGraphqlQuery.fullTimeFormat),
+            [QueryVar.Time] = time != "" ? time : DateTime.UtcNow.ToString("O"),
         };
         var response = await apiConnection.SendQuerySafeAsync<List<ManagementReport>>(ReportQueries.getRelevantImportIdsAtTime, queryVars);
         if (!TryGetResult(response, userConfig.GetText("object_fetch"), out var result))

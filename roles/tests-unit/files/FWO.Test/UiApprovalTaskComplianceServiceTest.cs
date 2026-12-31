@@ -1,4 +1,3 @@
-using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
@@ -98,7 +97,7 @@ namespace FWO.Test
             handler.ActTicket = new WfTicket { Id = 408, Tasks = [task] };
             ApprovalTaskComplianceService service = new();
 
-            Assert.ThrowsAsync<HttpRequestException>(async () => await service.UpdateAsync(handler));
+            await Assert.ThrowsAsync<HttpRequestException>(async () => await service.UpdateAsync(handler));
             Assert.Multiple(() =>
             {
                 Assert.That(service.IsConfigured, Is.True);

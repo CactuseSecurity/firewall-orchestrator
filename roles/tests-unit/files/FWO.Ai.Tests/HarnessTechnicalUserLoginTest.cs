@@ -106,12 +106,12 @@ internal class HarnessTechnicalUserLoginTest
     /// Verifies that a refused login throws with the user and the status, never with the password.
     /// </summary>
     [Test]
-    public void LoginAsync_WithWrongPassword_ThrowsWithoutPassword()
+    public async Task LoginAsync_WithWrongPassword_ThrowsWithoutPassword()
     {
         File.WriteAllText(passwordFile, "wrong-password");
         using MiddlewareTechnicalUserLogin login = CreateLogin();
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => login.LoginAsync(CancellationToken.None));
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => login.LoginAsync(CancellationToken.None));
 
         Assert.That(exception!.Message, Does.Contain(kUser).And.Contain("401"));
         Assert.That(exception.Message, Does.Not.Contain("wrong-password"));
@@ -121,12 +121,12 @@ internal class HarnessTechnicalUserLoginTest
     /// Verifies that a missing password file fails the login before the middleware server is called.
     /// </summary>
     [Test]
-    public void LoginAsync_WithoutPasswordFile_Throws()
+    public async Task LoginAsync_WithoutPasswordFile_Throws()
     {
         File.Delete(passwordFile);
         using MiddlewareTechnicalUserLogin login = CreateLogin();
 
-        Assert.ThrowsAsync<FileNotFoundException>(() => login.LoginAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => login.LoginAsync(CancellationToken.None));
         Assert.That(logins, Is.Empty);
     }
 

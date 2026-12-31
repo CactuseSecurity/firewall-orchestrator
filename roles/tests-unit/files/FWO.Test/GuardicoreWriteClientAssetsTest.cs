@@ -113,6 +113,7 @@ namespace FWO.Test
             {
                 Assert.That(result.Success, Is.True, result.Message);
                 Assert.That(bulk.QueryParameters, Is.Empty, "a missing label is created, not overridden");
+                Assert.That(bulk.BodyAsBytes, Is.True, "sent without a charset parameter");
                 Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["field"]!.GetValue<string>()), Is.All.EqualTo("id"), "no IP criteria");
                 Assert.That(CriteriaOf(bulk).Select(criterion => criterion!["argument"]!.GetValue<string>()), Is.EqualTo(kAppServerAssets),
                     "the switched-off asset a-2 is assigned, the deleted asset a-4 on an app server address is not");

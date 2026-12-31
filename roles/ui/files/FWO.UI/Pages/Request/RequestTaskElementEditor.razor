@@ -2,7 +2,6 @@
 @using FWO.Data
 @using FWO.Data.Workflow
 @using FWO.Services.Workflow
-@using FWO.Ui.Services
 
 @inject UserConfig userConfig
 
@@ -838,9 +837,9 @@ else if (WfObjectTaskHelper.IsObjectTask(TaskType))
     {
         return requestAction switch
         {
-            nameof(RequestAction.delete) => "text-bg-danger",
+            nameof(RequestAction.delete) => "bg-danger",
             nameof(RequestAction.unchanged) => "text-bg-secondary",
-            _ => "text-bg-success"
+            _ => "bg-success"
         };
     }
 

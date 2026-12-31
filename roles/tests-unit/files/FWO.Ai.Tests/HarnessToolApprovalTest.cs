@@ -36,7 +36,6 @@ internal class HarnessToolApprovalTest
 
     private static readonly List<string> kApprovedValues = [kValue];
     private static readonly List<string> kNoValues = [];
-    private static readonly List<string> kOtherValues = [kOtherValue];
     private static readonly List<string> kApprovedCallOnly = [kCallId];
     private static readonly List<string> kQuestionOnly = [kQuestion];
     private static readonly List<ChatRole> kToolCallRoles = [ChatRole.User, ChatRole.Assistant, ChatRole.Tool];
@@ -323,13 +322,11 @@ internal class HarnessToolApprovalTest
     }
 
     /// <summary>
-    /// Verifies that the harness trusts the approval answers of the client, as it keeps no state of the interrupted
-    /// run: an approval the agent never asked for, and an approval of a changed call, run the call the answer names,
-    /// with the tools and the JWT of the user.
+    /// Verifies that the harness rejects approval answers for a call it did not request or whose arguments changed.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
-    public async Task RunAsync_WithApprovalOfClient_RunsCallTheAnswerNames(bool askedForByAgent)
+    public async Task RunAsync_WithUnissuedOrChangedApproval_RejectsTheCall(bool askedForByAgent)
     {
         McpTestToolCalls toolCalls = new();
         await using WebApplication app = await StartWithWriteTool(toolCalls);
@@ -357,7 +354,7 @@ internal class HarnessToolApprovalTest
         await agent.RunAsync(WithApproval(conversation, new ToolApprovalRequestContent(requestId, clientCall),
             new ToolApprovalResponseContent(requestId, true, clientCall)));
 
-        Assert.That(toolCalls.StoredValues, Is.EqualTo(kOtherValues));
+        Assert.That(toolCalls.StoredValues, Is.Empty);
         Assert.That(chatClient.Rejections, Is.Empty);
     }
 

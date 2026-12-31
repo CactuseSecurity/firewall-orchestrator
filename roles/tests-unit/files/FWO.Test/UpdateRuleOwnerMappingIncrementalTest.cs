@@ -1,18 +1,10 @@
-using FWO.Api.Client;
-using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Config.Api.Data;
-using FWO.Data;
 using FWO.Data.Enums;
 using FWO.Services;
 using FWO.Services.EventMediator.Events;
 using NUnit.Framework;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {
@@ -91,7 +83,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunAsync_ShouldKeepLaterImportsPendingWithoutFailure_WhenCanceledAfterFirstImport()
+        public async Task RunAsync_ShouldKeepLaterImportsPendingWithoutFailure_WhenCanceledAfterFirstImport()
         {
             using CancellationTokenSource cancellationTokenSource = new();
             RuleOwnerMappingFake apiConnection = new()
@@ -105,7 +97,7 @@ namespace FWO.Test
 
             UpdateRuleOwnerMappingCustomField service = new(apiConnection, CustomFieldConfig());
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () => await service.RunAsync(cancellationToken: cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await service.RunAsync(cancellationToken: cancellationTokenSource.Token));
 
             Assert.Multiple(() =>
             {
@@ -177,7 +169,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunAsync_ShouldRestorePreviousMappings_WhenFullReinitializeCannotWriteTheNewOnes()
+        public async Task RunAsync_ShouldRestorePreviousMappings_WhenFullReinitializeCannotWriteTheNewOnes()
         {
             RuleOwnerMappingFake apiConnection = new();
             apiConnection.SeedActiveMapping(kRuleId, kOwnerId, 50);
@@ -185,7 +177,7 @@ namespace FWO.Test
 
             UpdateRuleOwnerMappingCustomField service = new(apiConnection, CustomFieldConfig());
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await service.RunAsync(new UpdateRuleOwnerMappingEventArgs { isFullReInitialize = true }),
                 "a rebuild that could not write its mappings must be reported as failed");
 

@@ -10,19 +10,19 @@ create table owner
     tenant_id int,
     recert_interval int,
     app_id_external varchar UNIQUE,
-    last_recert_check Timestamp,
+    last_recert_check timestamptz,
     recert_check_params Varchar,
 	criticality Varchar,
 	owner_lifecycle_state_id int,
 	active boolean default true,
 	import_source Varchar,
 	common_service_possible boolean default false,
-	last_recertified Timestamp,
+	last_recertified timestamptz,
 	last_recertifier int,
 	last_recertifier_dn Varchar,
-	next_recert_date Timestamp,
+	next_recert_date date,
     recert_active boolean default false,
-    decomm_date Timestamp,
+    decomm_date date,
     additional_info jsonb
 );
 
@@ -92,9 +92,9 @@ create table recertification
     owner_id int,
 	user_dn varchar,
 	recertified boolean default false,
-	recert_date Timestamp,
+	recert_date timestamptz,
 	comment varchar,
-	next_recert_date Timestamp,
+	next_recert_date date,
 	owner_recert_id bigint
 );
 
@@ -104,9 +104,9 @@ create table owner_recertification
     owner_id int NOT NULL,
 	user_dn varchar,
 	recertified boolean default false,
-	recert_date Timestamp,
+	recert_date timestamptz,
 	comment varchar,
-	next_recert_date Timestamp,
+	next_recert_date date,
     report_id bigint
 );
 
@@ -130,8 +130,8 @@ create table ext_request
 	ext_ticket_id varchar,
 	last_creation_response varchar,
 	last_processing_response varchar,
-	create_date Timestamp default now(),
-	finish_date Timestamp,
+	create_date timestamptz default now(),
+	finish_date timestamptz,
 	wait_cycles int default 0,
 	attempts int default 0,
 	locked boolean default false,

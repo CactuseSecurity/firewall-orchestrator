@@ -105,7 +105,8 @@ To add a tool:
 ### Prompts
 
 `fwo_agent_instructions` (`AgentPrompts`) returns the instructions (system prompt) of an AI agent that supports FWO
-users with the tools of this server, and points it to the help tools for questions on how to use FWO. Its optional
+users with the tools of this server, names it BeO (the name the UI shows for the chat), and points it to the help tools
+for questions on how to use FWO. Its optional
 argument `language` names the language the user has chosen in FWO, checked like the `language` of the prompts below;
 the instructions then tell the agent to answer in it unless the user writes in another language, and to read the online
 help in it. The AI harness gets the prompt with the user's JWT and the language of the UI for each run and sends it as

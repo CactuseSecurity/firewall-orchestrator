@@ -55,7 +55,7 @@ namespace FWO.Test
         /// the statement and holds the quoted keys.
         /// </summary>
         private static readonly Regex kUserKeyStatement = new(
-            @"(?:(?<insert>INSERT\s+INTO\s+config_user_key\s*\(\s*config_key\s*\)\s*VALUES)|(?<delete>DELETE\s+FROM\s+config_user_key\b))(?<body>[^;]*)",
+            @"(?:(?<insert>INSERT\s+INTO\s+(?:public\.)?config_user_key\s*\(\s*config_key\s*\)\s*VALUES)|(?<delete>DELETE\s+FROM\s+config_user_key\b))(?<body>[^;]*)",
             RegexOptions.IgnoreCase, kRegexTimeout);
         private static readonly Regex kQuotedKey = new(@"'([^']+)'", RegexOptions.None, kRegexTimeout);
         private static readonly Regex kLineComment = new(@"--[^\n]*", RegexOptions.None, kRegexTimeout);

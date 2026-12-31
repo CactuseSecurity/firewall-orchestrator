@@ -5,11 +5,17 @@
 @inject UserConfig userConfig
 
 @* read-only users can open the request dialog, only requesters and admins can save it *@
-@if(Phase == WorkflowPhases.request && CanOpenChangeDialogs())
+@if(Phase == WorkflowPhases.request)
 {
     <button type="button" class="btn btn-success m-2" @onclick="AddTicket">@(DisplayService.DisplayButton(userConfig, "add_new_request", Icons.Add))</button>
 }
 
+@if (TicketsLoading)
+{
+    <div class="m-2"><Loading/></div>
+}
+else
+{
 <div class="m-2 vheight75">
     <Table class="table table-bordered th-bg-secondary th-bg-secondary sticky-header bs-overflow" TableItem="WfTicket" Items="Tickets ?? WfHandler.TicketList" PageSize="0" ColumnReorder="true">
         <Column TableItem="WfTicket" Title="@(userConfig.GetText("actions"))" Field="(x => x.Id)" Sortable="false" Filterable="false">
@@ -27,7 +33,12 @@
                 </div>
             </Template>
         </Column>
-        <Column TableItem="WfTicket" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true" />
+        <Column TableItem="WfTicket" Title="@(userConfig.GetText("id"))" Field="@(x => x.Id)" Sortable="true" Filterable="true">
+            <CustomIFilters><TicketIdFilter TableItem="WfTicket" /></CustomIFilters>
+            <Template>
+                @userConfig.FormatTicketId(context.Id)
+            </Template>
+        </Column>
         @if (PreWorkflowTicketReferenceDisplay.IsActive(userConfig.ReqPreWorkflowTicketReferenceLabel))
         {
             <Column TableItem="WfTicket" Title="@userConfig.ReqPreWorkflowTicketReferenceLabel" Field="@(x => x.PreWorkflowTicketReference)" Sortable="true" Filterable="true">
@@ -72,7 +83,9 @@
         }
         @if (TicketFieldVisibility.ShowDeadline)
         {
-            <Column TableItem="WfTicket" Title="@(userConfig.GetText("deadline"))" Field="@(x => x.Deadline)" Sortable="true" Filterable="true" />
+            <Column TableItem="WfTicket" Title="@(userConfig.GetText("deadline"))" Field="@(x => x.Deadline)" Sortable="true" Filterable="true">
+                <Template>@userConfig.FormatDate(context.DeadlineDate)</Template>
+            </Column>
         }
         @if (TicketFieldVisibility.HandlerDisplayMode != TicketHandlerDisplayMode.None)
         {
@@ -82,13 +95,13 @@
                 </Template>
             </Column>
         }
-        <Column TableItem="WfTicket" Title="@(userConfig.GetText("created"))" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true" />
-        @if (Overview)
-        {
-            <Column TableItem="WfTicket" Title="@(userConfig.GetText("closed"))" Field="@(x => x.CompletionDate)" Sortable="true" Filterable="true" />
-        }
+        <Column TableItem="WfTicket" Title="@(userConfig.GetText("created"))" Field="@(x => x.CreationDate)" Sortable="true" Filterable="true">
+            <CustomIFilters><DisplayDateFilter TableItem="WfTicket" /></CustomIFilters>
+            <Template>@userConfig.FormatTime(context.CreationDate)</Template>
+        </Column>
     </Table>
 </div>
+}
 
 <DisplayTicket Phase="Phase" States="States" WfHandler="WfHandler" ResetParent="Reset" OpenApprovalTaskDetails="openApprovalTaskDetails"
     StartPhase="StartPhase" StartImplPhase="StartImplPhase"/>
@@ -117,15 +130,15 @@
     [Parameter]
     public Func<WfImplTask, Task> StartImplPhase { get; set; } = DefaultInit.DoNothing;
 
-    /// <summary>
-    /// A ticket overview only displays tickets, also to users who could change them elsewhere.
-    /// </summary>
-    [Parameter]
-    public bool Overview { get; set; } = false;
-
     /// <summary>The tickets to display, e.g. those of a selected owner; the ticket list of the workflow handler if not given.</summary>
     [Parameter]
     public List<WfTicket>? Tickets { get; set; }
+
+    /// <summary>
+    /// True while the page loads the tickets: a spinner is shown instead of the table, adding a ticket is already possible.
+    /// </summary>
+    [Parameter]
+    public bool TicketsLoading { get; set; } = false;
 
 
     /// <summary>
@@ -134,7 +147,7 @@
     /// </summary>
     protected override void OnInitialized()
     {
-        openApprovalTaskDetails = !Overview && UseTaskDetailsView && WfHandler.EditTicketMode;
+        openApprovalTaskDetails = UseTaskDetailsView && WfHandler.EditTicketMode;
     }
 
     private async Task Reset()
@@ -167,68 +180,7 @@
 
     private string DisplayHandlers(WfTicket ticket)
     {
-        IEnumerable<UiUser?> handlers = TicketFieldVisibility.HandlerDisplayMode == TicketHandlerDisplayMode.CurrentPhase
-            ? GetCurrentPhaseHandlers(ticket)
-            : GetAllActiveTaskHandlers(ticket);
-
-        return string.Join(", ", handlers
-            .Where(handler => handler != null)
-            .GroupBy(HandlerKey)
-            .Select(group => group.First()!.Name)
-            .Where(name => !string.IsNullOrWhiteSpace(name)));
-    }
-
-    private IEnumerable<UiUser?> GetCurrentPhaseHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(IsInCurrentPhase))
-        {
-            if (Phase < WorkflowPhases.implementation)
-            {
-                yield return task.CurrentHandler;
-            }
-            else
-            {
-                foreach (WfImplTask implTask in task.ImplementationTasks.Where(IsInCurrentPhase))
-                {
-                    yield return implTask.CurrentHandler;
-                }
-            }
-        }
-    }
-
-    private IEnumerable<UiUser?> GetAllActiveTaskHandlers(WfTicket ticket)
-    {
-        foreach (WfReqTask task in ticket.Tasks.Where(task => task.StateId < WfHandler.MasterStateMatrix.MinTicketCompleted))
-        {
-            yield return task.CurrentHandler;
-            foreach (WfImplTask implTask in task.ImplementationTasks)
-            {
-                yield return implTask.CurrentHandler;
-            }
-        }
-    }
-
-    private bool IsInCurrentPhase(WfStatefulObject statefulObject)
-    {
-        StateMatrix matrix = WfHandler.StateMatrix(
-            statefulObject is WfReqTask task ? task.TaskType : ((WfImplTask)statefulObject).TaskType);
-        return statefulObject.StateId >= matrix.LowestInputState && statefulObject.StateId < matrix.LowestEndState;
-    }
-
-    private static string HandlerKey(UiUser? handler)
-    {
-        return handler?.DbId > 0
-            ? $"id:{handler.DbId}"
-            : $"dn:{handler?.Dn ?? handler?.Name ?? ""}";
-    }
-
-    /// <summary>
-    /// Checks whether the dialogs for changing tickets are offered: on a phase page also to read-only users,
-    /// who only lack the right to save, but never on an overview.
-    /// </summary>
-    private bool CanOpenChangeDialogs()
-    {
-        return !Overview || !WfHandler.ReadOnlyMode;
+        return TicketHandlerDisplay.Names(ticket, Phase, TicketFieldVisibility.HandlerDisplayMode, WfHandler);
     }
 
     /// <summary>
@@ -238,8 +190,7 @@
     /// </summary>
     private bool CanEditTicketInPhase(WfTicket ticket)
     {
-        return CanOpenChangeDialogs()
-            && (Phase != WorkflowPhases.request || ticket.Editable || WfHandler.ReadOnlyMode)
+        return (Phase != WorkflowPhases.request || ticket.Editable || WfHandler.ReadOnlyMode)
             && ticket.StateId >= WfHandler.MasterStateMatrix.LowestInputState
             && ticket.StateId < WfHandler.MasterStateMatrix.LowestEndState;
     }

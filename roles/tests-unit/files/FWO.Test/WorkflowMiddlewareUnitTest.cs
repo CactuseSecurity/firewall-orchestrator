@@ -955,6 +955,134 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task WorkflowController_RulePositionRecalculationCalculatesWithoutClaimingAStateChange()
+        {
+            (WorkflowExecutionApiConn apiConnection, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True);
+                Assert.That(caller.CalculationCount, Is.EqualTo(1));
+                Assert.That(caller.LastImplementationTask!.Id, Is.EqualTo(41));
+                Assert.That(caller.LastRequestTask!.Id, Is.EqualTo(31));
+                Assert.That(apiConnection.LastStateChangeClaimVariables, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_RulePositionRecalculationIsAllowedForAPlanner()
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41, Roles.Planner, WorkflowPhases.planning);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.True);
+                Assert.That(caller.CalculationCount, Is.EqualTo(1));
+            });
+        }
+
+        [TestCase(Roles.Implementer, WorkflowPhases.implementation)]
+        [TestCase(Roles.Reviewer, WorkflowPhases.review)]
+        [TestCase(Roles.Approver, WorkflowPhases.approval)]
+        public async Task WorkflowController_RulePositionRecalculationIsRefusedForCallersWhoCannotChangeTheGateway(string role, WorkflowPhases phase)
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.ImplementationTask, 41, role, phase);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain("not authorized to recalculate the rule position of implementation task 41"));
+                Assert.That(caller.ApplicabilityCount, Is.Zero);
+                Assert.That(caller.CalculationCount, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task WorkflowController_RulePositionRecalculationIsRefusedForOtherScopes()
+        {
+            (_, RecordingRulePositioningWorkflowCaller caller, WorkflowActionResult result) =
+                await ExecuteRulePositionRecalculation(WfObjectScopes.RequestTask, 31);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.ErrorMessage, Does.Contain("only be recalculated for an implementation task"));
+                Assert.That(caller.CalculationCount, Is.Zero);
+            });
+        }
+
+        /// <summary>
+        /// Sends a rule position recalculation request for an object of a ticket with one access task to the controller, as a
+        /// caller with one role, by default an admin.
+        /// </summary>
+        private static async Task<(WorkflowExecutionApiConn, RecordingRulePositioningWorkflowCaller, WorkflowActionResult)> ExecuteRulePositionRecalculation(
+            WfObjectScopes scope, long objectId, string role = Roles.Admin, WorkflowPhases phase = WorkflowPhases.planning)
+        {
+            WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(role));
+            WorkflowExecutionApiConn apiConnection = new() { States = [] };
+            WfReqTask requestTask = new()
+            {
+                Id = 31,
+                TicketId = 42,
+                StateId = 4,
+                ManagementId = 11,
+                TaskType = WfTaskType.access.ToString(),
+                RequestAction = RequestAction.create.ToString()
+            };
+            requestTask.SetDeviceList([22]);
+            requestTask.ImplementationTasks.Add(new WfImplTask
+            {
+                Id = 41,
+                TicketId = 42,
+                ReqTaskId = 31,
+                StateId = 4,
+                DeviceId = 22,
+                TaskType = WfTaskType.access.ToString(),
+                ImplAction = RequestAction.create.ToString()
+            });
+            apiConnection.Ticket = new WfTicket { Id = 42, StateId = 4, Tasks = { requestTask } };
+            WorkflowActionParameters parameters = new()
+            {
+                Scope = scope.ToString(),
+                ObjectId = objectId,
+                TicketId = 42,
+                Phase = phase.ToString(),
+                ExecutionMode = role,
+                OldStateId = 4,
+                NewStateId = 4,
+                RulePositionRecalculationOnly = true
+            };
+            RecordingRulePositioningWorkflowCaller caller = new();
+            IServiceProvider? previousServices = FWO.Services.ServiceProvider.Services;
+            Func<GlobalStateMatrix> previousFactory = GlobalStateMatrix.Factory;
+            FWO.Services.ServiceProvider.Services = new ServiceCollection()
+                .AddSingleton<IRulePositioningWorkflowCaller>(caller)
+                .BuildServiceProvider();
+            GlobalStateMatrix.Factory = () => new TestGlobalStateMatrix();
+            try
+            {
+                WorkflowActionResult result = await InvokePrivateAsync<WorkflowActionResult>(
+                    controller,
+                    "ExecuteActionsInMiddlewareContext",
+                    apiConnection,
+                    parameters,
+                    scope,
+                    phase,
+                    42L,
+                    new WorkflowActionResult());
+                return (apiConnection, caller, result);
+            }
+            finally
+            {
+                FWO.Services.ServiceProvider.Services = previousServices;
+                GlobalStateMatrix.Factory = previousFactory;
+            }
+        }
+
+        [Test]
         public async Task WorkflowController_ClientDisconnectAfterCreationDoesNotCancelRulePositioning()
         {
             WorkflowController controller = CreateWorkflowController(PrincipalWithRoles(Roles.Admin));
@@ -1521,6 +1649,52 @@ namespace FWO.Test
             {
                 Assert.That(valid, Is.True);
                 Assert.That(result.ErrorMessage, Is.Null.Or.Empty);
+            });
+        }
+
+        /// <summary>
+        /// A button on an open implementation task the provisioning is writing is refused in the implementation phase, also
+        /// if the page offered it before the task was marked; a finished task is no longer written, so its button is
+        /// accepted, as is one whose mark a stopped provisioning left behind. Like in the UI, the planner may work on a
+        /// marked task, e.g. of a request task sent back to the planning.
+        /// </summary>
+        [TestCase(210, WorkflowPhases.implementation, true, false)]
+        [TestCase(249, WorkflowPhases.implementation, true, true)]
+        [TestCase(210, WorkflowPhases.planning, true, true)]
+        [TestCase(210, WorkflowPhases.implementation, false, true)]
+        public void WorkflowController_ValidateOfferedAction_TaskWrittenAutomatically_RefusesWhileOpen(int stateId, WorkflowPhases phase,
+            bool provisioningRunning, bool expectedValid)
+        {
+            WfStateAction action = new()
+            {
+                Id = 1,
+                Event = StateActionEvents.OfferButton.ToString(),
+                Scope = WfObjectScopes.ImplementationTask.ToString(),
+                TaskType = WfTaskType.access.ToString()
+            };
+            WfHandler handler = new()
+            {
+                Phase = phase,
+                ActionHandler = new ActionHandler(new SimulatedApiConnection(), new WfHandler())
+            };
+            SetPrivateField(handler.ActionHandler, "states", new List<WfState>
+            {
+                new() { Id = stateId, Actions = [new WfStateActionDataHelper { Action = action }] }
+            });
+            StateMatrixDict matrices = (StateMatrixDict)typeof(WfHandler).GetField("stateMatrixDict", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(handler)!;
+            matrices.Matrices[WfTaskType.access.ToString()] = new StateMatrix { ImplementationLowestEndState = 249 };
+            WfImplTask persistedTask = new() { Id = 7, StateId = stateId, TaskType = WfTaskType.access.ToString(), ProvisioningRunning = provisioningRunning };
+            persistedTask.SetImplementedAutomatically(true);
+            WorkflowActionParameters parameters = new() { ActionId = action.Id, OldStateId = stateId, NewStateId = stateId };
+            WorkflowActionResult result = new();
+
+            bool valid = InvokePrivateStatic<bool>(typeof(WorkflowController), "ValidateOfferedAction",
+                handler, parameters, WfObjectScopes.ImplementationTask, phase, persistedTask, result);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(valid, Is.EqualTo(expectedValid));
+                Assert.That(result.ErrorMessage, expectedValid ? Is.Null.Or.Empty : Does.Contain("written to the firewall by FWO"));
             });
         }
 

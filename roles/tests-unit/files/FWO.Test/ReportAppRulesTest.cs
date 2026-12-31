@@ -5,7 +5,6 @@ using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Report;
-using FWO.Report.Filter;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -335,11 +334,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AskingForObjectsOfAnUnknownManagementIsRejected()
+        public async Task AskingForObjectsOfAnUnknownManagementIsRejected()
         {
             ReportAppRules report = CreateReport(new ModellingFilter());
 
-            Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(ObjectQueryVariables(), ObjCategory.nobj, 2,
+            await Assert.ThrowsAsync<ArgumentException>(() => report.GetObjectsForManagementInReport(ObjectQueryVariables(), ObjCategory.nobj, 2,
                 new AppRulesApiConnection(OwnerServers()), _ => Task.CompletedTask));
         }
     }

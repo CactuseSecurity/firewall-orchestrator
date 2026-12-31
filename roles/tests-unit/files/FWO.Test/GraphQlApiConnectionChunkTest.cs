@@ -1,13 +1,7 @@
-using System;
-using System.Collections.Generic;
 using System.Dynamic;
-using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Reflection;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 using FWO.Api.Client;
 using FWO.Basics;
 using GraphQL.Client.Http;
@@ -327,7 +321,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SendQueryAsync_ThrowsWhenMergeModeNoneAndMultipleChunks()
+        public async Task SendQueryAsync_ThrowsWhenMergeModeNoneAndMultipleChunks()
         {
             StubHttpMessageHandler handler = new([]);
             using GraphQlApiConnection connection = CreateConnectionWithHandler(handler);
@@ -336,7 +330,7 @@ namespace FWO.Test
                 ["objects"] = new List<int> { 1, 2, 3 }
             };
 
-            var exception = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await connection.SendQueryAsync<List<int>>(
                     "query FetchItems($objects: [Int!]) { items }",
                     variables,

@@ -249,6 +249,8 @@
         - /etc/apache2/sites-enabled/{{ product_name }}-api.conf
         - /etc/apache2/sites-enabled/{{ product_name }}-mw.conf
         - /etc/apache2/sites-enabled/{{ product_name }}-maintenance.conf
+        - "{{ apache_tls_key_exchange_conf_file }}"
+        - "{{ apache_tls_key_exchange_conf_link }}"
         - /var/lib/ldap/{{ product_name }}.internal
         - /var/lib/ldap/example.com
         - /var/lib/pgsql/data

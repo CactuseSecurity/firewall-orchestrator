@@ -1,7 +1,5 @@
-@using Newtonsoft.Json;
-@using System.Text.Json;
-@using System.Text.Json.Serialization;
 @using FWO.Ui.Services;
+@using FWO.Compliance;
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
@@ -62,7 +60,13 @@
                                 ElementsToDelete="ForbiddenElementsToDelete" StdLayout="false">
                             <Display>
                                 <div class="row">
-                                    <div class="col-sm-12 border bg-transparent">@context</div>
+                                    <div class="col-sm-12 border bg-transparent">
+                                        @DisplayForbiddenElement(context)
+                                        @if (GetForbiddenElementErrorKey(context) is string errorKey)
+                                        {
+                                            <span class="badge bg-warning ms-1" data-toggle="tooltip" title="@(userConfig.PureLine(errorKey))">@(userConfig.GetText("criterion_entry_invalid"))</span>
+                                        }
+                                    </div>
                                 </div>
                             </Display>
                         </EditList>
@@ -76,10 +80,18 @@
                             else
                             {
                                 <div class="col-sm-4">
-                                    <PortRangeInput @bind-Port="ActForbiddenPortStart" @bind-PortEnd="ActForbiddenPortEnd" />
+                                    @if (SelectedProtocolHasPorts())
+                                    {
+                                        <PortRangeInput @bind-Port="ActForbiddenPortStart" @bind-PortEnd="ActForbiddenPortEnd" />
+                                    }
                                 </div>
                                 <div class="col-sm-4">
-                                    <input type="text" class="form-control form-control-sm" placeholder="@userConfig.GetText("protocol")" @bind="ActForbiddenProtocolText" />
+                                    <Dropdown ElementType="IpProtocol" @bind-SelectedElement="ActForbiddenProtocol" Elements="SelectableProtocols"
+                                              ElementToString="@(protocol => protocol.Name)" Nullable="false">
+                                        <ElementTemplate Context="protocol">
+                                            @(protocol.Name)
+                                        </ElementTemplate>
+                                    </Dropdown>
                                 </div>
                                 <button type="button" class="col-sm-2 btn btn-sm btn-primary" @onclick="AddForbiddenElement"
                                     @onclick:preventDefault>@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
@@ -114,10 +126,16 @@
         <div class="btn-group">
             <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}")">
                 <Authorized>
-                    <button type="button" class="btn btn-sm btn-danger" @onclick="Save">@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@workInProgress" @onclick="Save">
+                        @if (workInProgress)
+                        {
+                            <Loading CssClass="me-1" />
+                        }
+                        @(userConfig.GetText("save"))
+                    </button>
                 </Authorized>
                 <NotAuthorized>
-                    <button type="button" class="btn btn-sm btn-danger" disabled>@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled>@(userConfig.GetText("save"))</button>
                 </NotAuthorized> 
             </ExecutionModeAuthorizeView>
             <button type="button" class="btn btn-sm btn-secondary" @onclick="Cancel">@(userConfig.GetText("cancel"))</button>
@@ -127,6 +145,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Compliance Criteria Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -157,15 +177,50 @@
     private string ActForbiddenElement = "";
     private List<string> ActElements = [];
     private string ActContent = "";
-    private string ActForbiddenProtocolText = "";
+    private IpProtocol? ActForbiddenProtocol;
     private int? ActForbiddenPortStart;
     private int? ActForbiddenPortEnd;
     private ForbiddenServiceInputMode SelectedForbiddenServiceMode = ForbiddenServiceInputMode.Uid;
+    private List<IpProtocol> SelectableProtocols = [];
+    private Dictionary<int, string> ProtocolNamesById = [];
+    private IpProtocolCatalog? ProtocolCatalog;
+    private bool ProtocolsRequested = false;
+    private bool workInProgress = false;
+
+    private const char kProtocolSeparator = '/';
 
     private enum ForbiddenServiceInputMode
     {
         Uid,
         ProtocolPort
+    }
+
+    /// <summary>
+    /// Loads the IP protocols offered for port/protocol entries when the editor is opened for the first time.
+    /// </summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Display && !ProtocolsRequested)
+        {
+            ProtocolsRequested = true;
+            await LoadProtocolsAsync();
+        }
+    }
+
+    private async Task LoadProtocolsAsync()
+    {
+        try
+        {
+            List<IpProtocol> protocols = await apiConnection.SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols) ?? [];
+            ProtocolCatalog = new IpProtocolCatalog(protocols);
+            SelectableProtocols = IpProtocolCatalog.OrderForSelection(protocols);
+            ProtocolNamesById = SelectableProtocols.ToDictionary(protocol => protocol.Id, protocol => protocol.Name);
+            ActForbiddenProtocol ??= SelectableProtocols.FirstOrDefault();
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("object_fetch"), "", true);
+        }
     }
 
 
@@ -183,6 +238,15 @@
 
     private void AddForbiddenElement()
     {
+        TryAddForbiddenElement();
+    }
+
+    /// <summary>
+    /// Adds the entry that was put in to the list, unless it is already there.
+    /// </summary>
+    /// <returns>False with a message if the input is not a valid entry.</returns>
+    private bool TryAddForbiddenElement()
+    {
         string? forbiddenElement = SelectedForbiddenServiceMode switch
         {
             ForbiddenServiceInputMode.Uid => GetUidForbiddenElement(),
@@ -190,15 +254,18 @@
             _ => null
         };
 
-        if (!string.IsNullOrEmpty(forbiddenElement))
+        if (string.IsNullOrEmpty(forbiddenElement))
         {
-            if (!ActElements.Contains(forbiddenElement) && !ForbiddenElementsToAdd.Contains(forbiddenElement))
-            {
-                ForbiddenElementsToAdd.Add(forbiddenElement);
-            }
-
-            ResetForbiddenServiceInput();
+            return false;
         }
+
+        if (!ActElements.Contains(forbiddenElement) && !ForbiddenElementsToAdd.Contains(forbiddenElement))
+        {
+            ForbiddenElementsToAdd.Add(forbiddenElement);
+        }
+
+        ResetForbiddenServiceInput();
+        return true;
     }
 
     private void Cancel()
@@ -206,7 +273,29 @@
         Close();
     }
 
+    /// <summary>
+    /// Saves at most once at a time: a second click while saving, e.g. a double click, does nothing. Otherwise both
+    /// clicks would store the same change twice.
+    /// </summary>
     private async Task Save()
+    {
+        if (workInProgress)
+        {
+            return;
+        }
+
+        workInProgress = true;
+        try
+        {
+            await SaveCriterion();
+        }
+        finally
+        {
+            workInProgress = false;
+        }
+    }
+
+    private async Task SaveCriterion()
     {
         try
         {
@@ -216,8 +305,10 @@
                 return;
             }
 
-            await PersistCriterionAsync(oldCritId);
-            Close();
+            if (await PersistCriterionAsync(oldCritId))
+            {
+                Close();
+            }
         }
         catch (Exception exception)
         {
@@ -229,8 +320,7 @@
     {
         if (SelectedCriterion.CriterionType == nameof(CriterionType.ForbiddenService))
         {
-            PrepareForbiddenServiceContent();
-            return true;
+            return TryPrepareForbiddenServiceContent();
         }
 
         if (RequiresTextContent())
@@ -250,42 +340,99 @@
         return true;
     }
 
-    private void PrepareForbiddenServiceContent()
+    /// <summary>
+    /// Takes over a pending entry and the added and deleted entries. A forbidden service criterion needs at least one
+    /// entry, and invalid entries have to be removed before it can be saved.
+    /// </summary>
+    /// <returns>True if the content was set.</returns>
+    private bool TryPrepareForbiddenServiceContent()
     {
-        if (!string.IsNullOrWhiteSpace(GetPendingForbiddenElement()))
+        if (HasPendingForbiddenInput() && !TryAddForbiddenElement())
         {
-            AddForbiddenElement();
+            return false;
         }
 
-        if (ForbiddenElementsToAdd.Count > 0 || ForbiddenElementsToDelete.Count > 0)
+        List<string> elements = [.. ActElements.Where(element => !ForbiddenElementsToDelete.Contains(element)), .. ForbiddenElementsToAdd];
+        if (elements.Count == 0)
         {
-            foreach (string elem in ForbiddenElementsToDelete)
-            {
-                ActElements.Remove(elem);
-            }
-
-            ActElements.AddRange(ForbiddenElementsToAdd);
+            DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"), userConfig.GetText("criterion_error_non_empty_content"), true);
+            return false;
         }
 
+        List<string> invalidElements = [.. elements.Where(element => GetForbiddenElementError(element) != ForbiddenServiceEntryError.None)];
+        if (invalidElements.Count > 0)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"),
+                $"{userConfig.GetText("criterion_error_forbidden_service_invalid_entries")}: {string.Join(", ", invalidElements)}", true);
+            return false;
+        }
+
+        ActElements = elements;
+        ForbiddenElementsToAdd = [];
+        ForbiddenElementsToDelete = [];
         SelectedCriterion.Content = string.Join(",", ActElements);
+        return true;
     }
 
-    private async Task PersistCriterionAsync(int oldCritId)
+    /// <summary>
+    /// Shows a port/protocol entry with the protocol name instead of its stored number, e.g. "22/TCP" for "22/6" or
+    /// "*/ESP" for "*/50". UIDs and entries with an unknown protocol are shown as stored.
+    /// </summary>
+    /// <param name="element">Stored entry.</param>
+    private string DisplayForbiddenElement(string element)
     {
-        if (!AddMode)
+        int separatorIndex = element.IndexOf(kProtocolSeparator);
+        if (ForbiddenServiceContent.IsPortDefinition(element)
+            && int.TryParse(element[(separatorIndex + 1)..].Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int protocolId)
+            && ProtocolNamesById.TryGetValue(protocolId, out string? protocolName))
         {
-            await RemoveCriterion(SelectedCriterion);
+            return $"{element[..separatorIndex].Trim()}{kProtocolSeparator}{protocolName}";
         }
 
-        await AddCriterion();
+        return element;
+    }
 
+    /// <summary>
+    /// Checks an entry the way the compliance check does. Without the protocol list no entry is reported as invalid.
+    /// </summary>
+    /// <param name="element">Stored entry.</param>
+    private ForbiddenServiceEntryError GetForbiddenElementError(string element)
+    {
+        return ProtocolCatalog == null
+            ? ForbiddenServiceEntryError.None
+            : ForbiddenServiceContent.ValidateEntry(element, ProtocolCatalog);
+    }
+
+    /// <summary>
+    /// Returns the text key that explains why an entry is invalid, or null for a valid entry.
+    /// </summary>
+    /// <param name="element">Stored entry.</param>
+    private string? GetForbiddenElementErrorKey(string element)
+    {
+        return GetForbiddenElementError(element) switch
+        {
+            ForbiddenServiceEntryError.InvalidPort => "criterion_entry_invalid_port",
+            ForbiddenServiceEntryError.UnknownProtocol => "criterion_entry_unknown_protocol",
+            ForbiddenServiceEntryError.PortWithoutPortProtocol => "criterion_entry_port_without_port_protocol",
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Stores a new criterion or a new version of the edited one.
+    /// </summary>
+    /// <param name="oldCritId">Id of the edited version.</param>
+    /// <returns>False if the edited version was no longer active, so that nothing was stored.</returns>
+    private async Task<bool> PersistCriterionAsync(int oldCritId)
+    {
         if (AddMode)
         {
+            await AddCriterion();
             CriteriaList.Add(SelectedCriterion);
-            return;
+            return true;
         }
 
-        await UpdateUsingPolicies(oldCritId);
+        return await ReplaceCriterion(oldCritId);
     }
 
     private async Task AddCriterion()
@@ -295,33 +442,42 @@
         if(returnIds != null && returnIds.Length > 0)
         {
             SelectedCriterion.Id = returnIds[0].InsertedId;
+            Log.WriteAudit(kAuditTitle, $"Added compliance criterion: {SelectedCriterion.Name} (id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType})", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 
-    private async Task UpdateUsingPolicies(int oldCritId)
+    /// <summary>
+    /// Stores the edited criterion as a new version in one transaction (database function compliance.replace_criterion):
+    /// the new version takes over the policy links of the old one, and the old version and its links are marked as
+    /// removed. If the old version was replaced or deleted in the meantime, e.g. in a second browser tab or by another
+    /// admin, nothing is stored and the save is refused with a message.
+    /// </summary>
+    /// <param name="oldCritId">Id of the version that is replaced.</param>
+    /// <returns>False if the old version was no longer active.</returns>
+    private async Task<bool> ReplaceCriterion(int oldCritId)
     {
-        List<LinkedPolicy> linkedPolicies = await apiConnection.SendQueryAsync<List<LinkedPolicy>>(ComplianceQueries.getPolicyIdsForCrit, new{ critId = oldCritId });
-        if(linkedPolicies.Count > 0)
+        // read for the audit only; the database function moves the policy links itself
+        List<LinkedPolicy> linkedPolicies = await apiConnection.SendQueryAsync<List<LinkedPolicy>>(ComplianceQueries.getPolicyIdsForCrit, new { critId = oldCritId }) ?? [];
+        List<int> linkedPolicyIds = [.. linkedPolicies.Select(linkedPolicy => linkedPolicy.PolicyId).Distinct()];
+        var variables = new
         {
-            List<CompliancePolicy> activePolicies = await apiConnection.SendQueryAsync<List<CompliancePolicy>>(ComplianceQueries.getPolicies);
-    
-            foreach(var linkedPolicy in linkedPolicies.Where(p => activePolicies.FirstOrDefault(x => x.Id == p.PolicyId) != null))
-            {
-                await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCritFromPolicy,
-                    new{ policyId = linkedPolicy.PolicyId, criterionId = oldCritId, removed = DateTime.UtcNow});
-                await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.addCritToPolicy,
-                    new{ policyId = linkedPolicy.PolicyId, criterionId = SelectedCriterion.Id });
-            }
-        }
-    }
+            oldId = oldCritId,
+            name = SelectedCriterion.Name,
+            criterionType = SelectedCriterion.CriterionType,
+            content = SelectedCriterion.Content,
+            comment = SelectedCriterion.Comment
+        };
 
-    private async Task RemoveCriterion(ComplianceCriterion criterion)
-    {
-        if(criterion.Removed == null)
+        List<ReturnId> newVersions = await apiConnection.SendQueryAsync<List<ReturnId>>(ComplianceQueries.replaceCriterion, variables) ?? [];
+        if (newVersions.Count == 0)
         {
-            await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCriterion,
-                new { id = criterion.Id, removed = DateTime.UtcNow });
+            DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"), userConfig.GetText("criterion_error_changed_meanwhile"), true);
+            return false;
         }
+
+        SelectedCriterion.Id = newVersions[0].InsertedId;
+        Log.WriteAudit(kAuditTitle, $"Replaced compliance criterion: {SelectedCriterion.Name} (id={oldCritId} by id={SelectedCriterion.Id}, type={SelectedCriterion.CriterionType}) in policy ids: {string.Join(", ", linkedPolicyIds)}", userConfig.User.Name, userConfig.User.Dn);
+        return true;
     }
 
     private static IEnumerable<string> SupportedCriterionTypes()
@@ -420,11 +576,24 @@
     private static ForbiddenServiceInputMode InferForbiddenServiceInputMode(IEnumerable<string> forbiddenElements)
     {
         List<string> elements = [.. forbiddenElements];
-        return elements.Count > 0 && elements.All(IsProtocolPortForbiddenElement)
+        return elements.Count > 0 && elements.All(ForbiddenServiceContent.IsPortDefinition)
             ? ForbiddenServiceInputMode.ProtocolPort
             : ForbiddenServiceInputMode.Uid;
     }
 
+    /// <summary>
+    /// Checks whether the selected protocol needs a port (TCP, UDP, SCTP); for other protocols the port input is hidden.
+    /// </summary>
+    private bool SelectedProtocolHasPorts()
+    {
+        return ActForbiddenProtocol == null || IpProtocolCatalog.HasPorts(ActForbiddenProtocol.Id);
+    }
+
+    /// <summary>
+    /// Takes the UID that was put in. An entry in port/protocol form is refused, as it has to be added in the
+    /// port/protocol mode with a protocol from the list.
+    /// </summary>
+    /// <returns>The UID, or null if there is none or it has port/protocol form.</returns>
     private string? GetUidForbiddenElement()
     {
         string forbiddenElement = ActForbiddenElement.Trim();
@@ -433,13 +602,28 @@
             return null;
         }
 
+        if (ForbiddenServiceContent.IsPortDefinition(forbiddenElement))
+        {
+            DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"), userConfig.GetText("criterion_error_forbidden_service_uid_port_format"), true);
+            return null;
+        }
+
         return forbiddenElement;
     }
 
+    /// <summary>
+    /// Builds a port/protocol entry from the input, with the protocol number, e.g. "22/6" or "20-23/6". A protocol
+    /// without ports is forbidden as a whole, e.g. "*/47".
+    /// </summary>
+    /// <returns>The entry, or null with a message if port or protocol is missing or invalid.</returns>
     private string? GetProtocolPortForbiddenElement()
     {
-        string protocolToken = GetForbiddenProtocolToken();
-        if (string.IsNullOrWhiteSpace(protocolToken) || ActForbiddenPortStart == null)
+        if (ActForbiddenProtocol != null && !SelectedProtocolHasPorts())
+        {
+            return $"{ForbiddenServiceContent.kAllPortsToken}{kProtocolSeparator}{ActForbiddenProtocol.Id}";
+        }
+
+        if (ActForbiddenProtocol == null || ActForbiddenPortStart == null)
         {
             DisplayMessageInUi(null, userConfig.GetText("edit_fix_crit"), userConfig.GetText("criterion_error_forbidden_service_protocol_port"), true);
             return null;
@@ -452,52 +636,34 @@
             return null;
         }
 
+        int protocolId = ActForbiddenProtocol.Id;
         return ActForbiddenPortStart == rangeEnd
-            ? $"{ActForbiddenPortStart}/{protocolToken}"
-            : $"{ActForbiddenPortStart}-{rangeEnd}/{protocolToken}";
+            ? $"{ActForbiddenPortStart}{kProtocolSeparator}{protocolId}"
+            : $"{ActForbiddenPortStart}-{rangeEnd}{kProtocolSeparator}{protocolId}";
     }
 
-    private string? GetPendingForbiddenElement()
+    /// <summary>
+    /// Checks whether an entry was put in but not added yet: a UID, a port, or a protocol without ports, which was
+    /// selected on purpose as the selection starts with TCP.
+    /// </summary>
+    private bool HasPendingForbiddenInput()
     {
         return SelectedForbiddenServiceMode switch
         {
-            ForbiddenServiceInputMode.Uid => string.IsNullOrWhiteSpace(ActForbiddenElement) ? null : ActForbiddenElement.Trim(),
-            ForbiddenServiceInputMode.ProtocolPort => ActForbiddenPortStart == null ? null : GetProtocolPortForbiddenElement(),
-            _ => null
-        };
-    }
-
-    private static bool IsProtocolPortForbiddenElement(string forbiddenElement)
-    {
-        string[] contentParts = forbiddenElement.Split('/', StringSplitOptions.TrimEntries);
-        if (contentParts.Length != 2 || string.IsNullOrWhiteSpace(contentParts[1]))
-        {
-            return false;
-        }
-
-        string[] portParts = contentParts[0].Split('-', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return portParts.Length switch
-        {
-            1 => int.TryParse(portParts[0], out int port) && port is > 0 and <= GlobalConst.kMaxPortNumber,
-            2 => int.TryParse(portParts[0], out int startPort)
-                && int.TryParse(portParts[1], out int endPort)
-                && startPort is > 0 and <= GlobalConst.kMaxPortNumber
-                && endPort is > 0 and <= GlobalConst.kMaxPortNumber
-                && startPort <= endPort,
+            ForbiddenServiceInputMode.Uid => !string.IsNullOrWhiteSpace(ActForbiddenElement),
+            ForbiddenServiceInputMode.ProtocolPort => ActForbiddenPortStart != null || !SelectedProtocolHasPorts(),
             _ => false
         };
     }
 
+    /// <summary>
+    /// Clears the input of a new entry; the protocol starts with the first selectable one (TCP).
+    /// </summary>
     private void ResetForbiddenServiceInput()
     {
         ActForbiddenElement = "";
-        ActForbiddenProtocolText = "";
+        ActForbiddenProtocol = SelectableProtocols.FirstOrDefault();
         ActForbiddenPortStart = null;
         ActForbiddenPortEnd = null;
-    }
-
-    private string GetForbiddenProtocolToken()
-    {
-        return ActForbiddenProtocolText.Trim();
     }
 }

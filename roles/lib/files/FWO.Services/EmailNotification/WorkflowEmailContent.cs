@@ -156,8 +156,8 @@ namespace FWO.Services
                 Type = userConfig.GetText(task.TaskType),
                 Title = task.Title,
                 Action = task.RequestAction,
-                PreviousState = original != null ? BuildObjectStateText(original, protocolNamesById) : "",
-                RequestedState = requested != null ? BuildObjectStateText(requested, protocolNamesById) : ""
+                PreviousState = original != null ? BuildObjectStateText(original, userConfig, protocolNamesById) : "",
+                RequestedState = requested != null ? BuildObjectStateText(requested, userConfig, protocolNamesById) : ""
             };
         }
 
@@ -172,8 +172,8 @@ namespace FWO.Services
                 Type = userConfig.GetText(task.TaskType),
                 Title = task.Title,
                 Action = task.ImplAction,
-                PreviousState = original != null ? BuildObjectStateText(original, protocolNamesById) : "",
-                RequestedState = requested != null ? BuildObjectStateText(requested, protocolNamesById) : ""
+                PreviousState = original != null ? BuildObjectStateText(original, userConfig, protocolNamesById) : "",
+                RequestedState = requested != null ? BuildObjectStateText(requested, userConfig, protocolNamesById) : ""
             };
         }
 
@@ -309,12 +309,12 @@ namespace FWO.Services
         /// Describes the state of a single object of an object task by its name and its value, so that a change of
         /// only the address or only the port is visible as well: "srv_web01 (10.1.1.5/32)", "https_alt (8443/TCP)".
         /// </summary>
-        private static string BuildObjectStateText(WfElementBase element, Dictionary<int, string>? protocolNamesById)
+        private static string BuildObjectStateText(WfElementBase element, UserConfig userConfig, Dictionary<int, string>? protocolNamesById)
         {
             string value = WfObjectTaskHelper.GetKind(element) switch
             {
                 ObjectTaskKind.Service => BuildServiceValueText(element, protocolNamesById),
-                ObjectTaskKind.Time => WfObjectTaskHelper.FormatTimeRange(element.StartTime, element.EndTime),
+                ObjectTaskKind.Time => WfObjectTaskHelper.FormatTimeRange(element.StartTime, element.EndTime, instant => userConfig.FormatTime(instant)),
                 _ => BuildIpRange(element)
             };
             if (string.IsNullOrWhiteSpace(element.Name))

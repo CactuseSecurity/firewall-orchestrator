@@ -170,23 +170,23 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetAzureFirewalls_FailsWithoutSupportedApiVersion()
+        public async Task GetAzureFirewalls_FailsWithoutSupportedApiVersion()
         {
             FakeAzureClient client = new();
             client.UnsupportedApiVersionUrls.Add(kFirewallsUrlStart + kNewestApiVersion);
             client.UnsupportedApiVersionUrls.Add(kFirewallsUrlStart + kFallbackApiVersion);
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
             Assert.That(exception!.Message, Does.Contain("not supported"));
         }
 
         [Test]
-        public void GetAzureFirewalls_RefusesNextLinkToForeignHost()
+        public async Task GetAzureFirewalls_RefusesNextLinkToForeignHost()
         {
             FakeAzureClient client = new();
             client.Pages[kFirewallsUrlStart + kNewestApiVersion] = FirewallPage("https://evil.example/steal", CreateFirewall("fw1", kFirewallId, kPolicyId));
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
             Assert.Multiple(() =>
             {
                 Assert.That(exception!.Message, Does.Contain("unexpected url"));
@@ -195,13 +195,13 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetAzureFirewalls_StopsAtPageLimit()
+        public async Task GetAzureFirewalls_StopsAtPageLimit()
         {
             FakeAzureClient client = new();
             string firstUrl = kFirewallsUrlStart + kNewestApiVersion;
             client.Pages[firstUrl] = FirewallPage(firstUrl);
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "token"));
             Assert.That(exception!.Message, Does.Contain("maximum"));
         }
 
@@ -245,7 +245,7 @@ namespace FWO.Test
         [TestCase("tenant")]
         [TestCase("subscription")]
         [TestCase("resource group")]
-        public void DiscoverGateways_FailsWithoutCloudSettings(string missingSetting)
+        public async Task DiscoverGateways_FailsWithoutCloudSettings(string missingSetting)
         {
             Management management = CreateAzureManagement();
             switch (missingSetting)
@@ -256,7 +256,7 @@ namespace FWO.Test
             }
             AutoDiscoveryAzure discovery = new(management, new AzureDiscoveryTestApiConn(), true, new FakeAzureClient());
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => discovery.DiscoverGateways());
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.DiscoverGateways());
             Assert.That(exception!.Message, Does.Contain(missingSetting));
         }
 
@@ -359,14 +359,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AutoDiscoveryBase_DispatchesAzureManagements()
+        public async Task AutoDiscoveryBase_DispatchesAzureManagements()
         {
             Management management = CreateAzureManagement();
             management.CloudTenantId = "";
             AutoDiscoveryBase discovery = new(management, new AzureDiscoveryTestApiConn(), true);
 
             // fails at the settings check, i.e. before any call to Azure
-            Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => discovery.Run());
         }
 
         [Test]
@@ -392,13 +392,13 @@ namespace FWO.Test
 
         [TestCase(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_client\"}")]
         [TestCase(HttpStatusCode.OK, "{\"token_type\":\"Bearer\"}")]
-        public void GetAccessToken_FailsWithoutTokenAndDoesNotLeakSecret(HttpStatusCode statusCode, string content)
+        public async Task GetAccessToken_FailsWithoutTokenAndDoesNotLeakSecret(HttpStatusCode statusCode, string content)
         {
             StubHttpAzureClient client = new();
             client.Handler.Responses.Enqueue((statusCode, content));
 
             MailKit.Security.AuthenticationException? exception =
-                Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", "client-id", "client-secret"));
+                await Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", "client-id", "client-secret"));
             Assert.Multiple(() =>
             {
                 Assert.That(exception!.Message, Does.Contain("client-id"));
@@ -408,21 +408,21 @@ namespace FWO.Test
 
         [TestCase("", "client-secret")]
         [TestCase("client-id", " ")]
-        public void GetAccessToken_WithoutClientIdOrSecret_FailsWithoutRequest(string clientId, string clientSecret)
+        public async Task GetAccessToken_WithoutClientIdOrSecret_FailsWithoutRequest(string clientId, string clientSecret)
         {
             StubHttpAzureClient client = new();
 
-            Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", clientId, clientSecret));
+            await Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", clientId, clientSecret));
             Assert.That(client.Handler.Requests, Is.Empty);
         }
 
         [Test]
-        public void GetAccessToken_UnreachableTokenEndpoint_FailsAsAuthentication()
+        public async Task GetAccessToken_UnreachableTokenEndpoint_FailsAsAuthentication()
         {
             UnreachableTokenAzureClient client = new();
 
             MailKit.Security.AuthenticationException? exception =
-                Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", "client-id", "client-secret"));
+                await Assert.ThrowsAsync<MailKit.Security.AuthenticationException>(() => client.GetAccessToken("tenant-1", "client-id", "client-secret"));
             Assert.That(exception!.InnerException, Is.TypeOf<FWO.Basics.Exceptions.OAuthTokenException>());
         }
 
@@ -447,12 +447,12 @@ namespace FWO.Test
 
         [TestCase(HttpStatusCode.Forbidden, "{\"error\":{\"code\":\"AuthorizationFailed\"}}")]
         [TestCase(HttpStatusCode.BadRequest, "{\"error\":{\"code\":\"InvalidResourceType\"}}")]
-        public void GetPage_FailsOnOtherErrors(HttpStatusCode statusCode, string content)
+        public async Task GetPage_FailsOnOtherErrors(HttpStatusCode statusCode, string content)
         {
             StubHttpAzureClient client = new();
             client.Handler.Responses.Enqueue((statusCode, content));
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "tok"));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAzureFirewalls(kSubscriptionId, "tok"));
             Assert.Multiple(() =>
             {
                 Assert.That(exception!.Message, Does.Contain(((int)statusCode).ToString()));

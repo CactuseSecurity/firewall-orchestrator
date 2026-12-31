@@ -15,6 +15,21 @@
         </ElementTemplate>
     </Dropdown>
 </div>
+@if (TaskSelectionApplies)
+{
+    <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5522a"))">
+        <label class="form-label small mb-1">@(userConfig.GetText("task_selection")):</label>
+        <Dropdown ElementType="AutoPromoteTaskSelection"
+                  SelectedElement="selectedTaskSelection"
+                  SelectedElementChanged="OnTaskSelectionChanged"
+                  ElementToString="@(selection => userConfig.GetText(TaskSelectionTextKey(selection)))"
+                  Elements="Enum.GetValues<AutoPromoteTaskSelection>()">
+            <ElementTemplate Context="selection">
+                @(userConfig.GetText(TaskSelectionTextKey(selection)))
+            </ElementTemplate>
+        </Dropdown>
+    </div>
+}
 @if (selectedToState.Id == ConditionalState.Id)
 {
     <div class="col-sm-6 mb-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5528"))">
@@ -128,6 +143,7 @@
     private WfState? selectedErrorState;
     private int? timeoutMinutes;
     private bool confirmUiMessage;
+    private AutoPromoteTaskSelection selectedTaskSelection = AutoPromoteTaskSelection.All;
     private ToBeCalled selectedToBeCalled = ToBeCalled.PolicyCheck;
     private List<WfState> statesPlus = [];
     private List<WfState> conditionalTargetStates = [];
@@ -136,6 +152,17 @@
     /// A confirmation via UI message needs a user who triggers the action, which actions with event "While set" do not have.
     /// </summary>
     private bool ConfirmMessageApplies => ActAction.Event != nameof(StateActionEvents.WhileSet);
+
+    /// <summary>
+    /// The task selection applies to an auto-forward of a ticket or request task into a fixed target state.
+    /// </summary>
+    private bool TaskSelectionApplies => selectedToState.Id > 0
+        && (ActAction.Scope == nameof(WfObjectScopes.Ticket) || ActAction.Scope == nameof(WfObjectScopes.RequestTask));
+
+    private static string TaskSelectionTextKey(AutoPromoteTaskSelection selection)
+    {
+        return selection == AutoPromoteTaskSelection.Manual ? "task_selection_manual" : "task_selection_all";
+    }
 
     private string CheckHelpTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "H5540a" : "H5528";
     private string PassedStateTextKey => selectedToBeCalled == ToBeCalled.RolloutCheck ? "ifImportedState" : "ifCompliantState";
@@ -171,7 +198,12 @@
         {
             confirmUiMessage = false;
         }
-        if (dropConfirmMessage || HasLegacyAutomaticTarget)
+        bool dropTaskSelection = selectedTaskSelection != AutoPromoteTaskSelection.All && !TaskSelectionApplies;
+        if (dropTaskSelection)
+        {
+            selectedTaskSelection = AutoPromoteTaskSelection.All;
+        }
+        if (dropConfirmMessage || dropTaskSelection || HasLegacyAutomaticTarget)
         {
             UpdateExternalParams();
         }
@@ -188,6 +220,7 @@
         selectedPolicies = [];
         selectedToBeCalled = ToBeCalled.PolicyCheck;
         confirmUiMessage = false;
+        selectedTaskSelection = AutoPromoteTaskSelection.All;
     }
 
     private void LoadFromExternalParams()
@@ -214,11 +247,23 @@
 
         selectedToState = statesPlus.FirstOrDefault(x => x.Id == parsedToState) ?? AutomaticState;
         confirmUiMessage = WfStateAction.HasConfirmUiMessage(ActAction.ExternalParams);
+        selectedTaskSelection = WfStateAction.GetAutoPromoteTaskSelection(ActAction.ExternalParams);
     }
 
     private Task OnToStateChanged(WfState state)
     {
         selectedToState = state;
+        if (!TaskSelectionApplies)
+        {
+            selectedTaskSelection = AutoPromoteTaskSelection.All;
+        }
+        UpdateExternalParams();
+        return Task.CompletedTask;
+    }
+
+    private Task OnTaskSelectionChanged(AutoPromoteTaskSelection taskSelection)
+    {
+        selectedTaskSelection = taskSelection;
         UpdateExternalParams();
         return Task.CompletedTask;
     }
@@ -287,8 +332,10 @@
         bool confirm = confirmUiMessage && ConfirmMessageApplies;
         if (selectedToState.Id != ConditionalState.Id)
         {
-            ActAction.ExternalParams = confirm
-                ? JsonSerializer.Serialize(new SimpleAutoPromoteParams { ToStateId = selectedToState.Id, ConfirmUiMessage = true })
+            AutoPromoteTaskSelection taskSelection = TaskSelectionApplies ? selectedTaskSelection : AutoPromoteTaskSelection.All;
+            bool needsJson = confirm || taskSelection != AutoPromoteTaskSelection.All;
+            ActAction.ExternalParams = needsJson
+                ? JsonSerializer.Serialize(new SimpleAutoPromoteParams { ToStateId = selectedToState.Id, ConfirmUiMessage = confirm, TaskSelection = taskSelection })
                 : selectedToState.Id.ToString();
             return;
         }

@@ -137,6 +137,7 @@ class ManagementController(Management):
             import_disabled=json_dict["importDisabled"],
             ssh_legacy_key_exchange=json_dict.get("sshLegacyKeyExchange", False) is True,
         )
+        management.management_time_zone = json_dict.get("managementTimeZone") or "UTC"
         management.cloud_tenant_id = json_dict.get("cloudTenantId")
         management.cloud_subscription_id = json_dict.get("cloudSubscriptionId")
         return management
@@ -226,6 +227,7 @@ class ManagementController(Management):
         settings = self.get_importer_settings(api_conn, mgm_id, management["deviceType"]["id"])
         host_name = settings.get(IMPORTER_HOST_NAME_SETTING_KEY)
         management["importerHostname"] = host_name.strip() if isinstance(host_name, str) else ""
+        management["managementTimeZone"] = settings.get("managementTimeZone", "UTC")
         management["sshLegacyKeyExchange"] = settings.get(SSH_LEGACY_KEY_EXCHANGE_SETTING_KEY) is True
         return management
 
@@ -254,6 +256,9 @@ class ManagementController(Management):
         settings: dict[str, Any] = {}
         for level in reversed(IMPORTER_SETTING_LEVELS):
             settings.update(values_by_level.get(level, {}))
+        installation: list[dict[str, str]] = api_call_result["data"].get("config") or []
+        if not settings.get("managementTimeZone") and installation:
+            settings["managementTimeZone"] = installation[0]["config_value"]
         return settings
 
     @staticmethod

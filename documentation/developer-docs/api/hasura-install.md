@@ -30,6 +30,14 @@ The installer runs the Hasura GraphQL engine as a Podman container on every host
 The pins (`api_hasura_version`, `api_hasura_image_digest`, `api_hasura_cli_sha256`) live in
 `inventory/group_vars/apiserver.yml` and have to be updated together.
 
+## Descriptions in the GraphQL schema
+
+Since Hasura 2.51 (and 2.50.4) a PostgreSQL `COMMENT ON` a table, column or function no longer
+shows up as a description in the GraphQL schema. To describe a type or field for introspection
+(API documentation, MCP tools), set the description in `roles/api/files/replace_metadata.json`:
+`configuration.comment` and `configuration.column_config.<column>.comment` of a table, `comment`
+of a computed field or of a tracked function. The FWO metadata does not define descriptions yet.
+
 ## Upgrades
 
 On an upgrade the container is recreated from the configured image. If the Hasura CLI or the

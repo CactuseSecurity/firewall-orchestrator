@@ -3,6 +3,7 @@ using FWO.Data;
 using FWO.Data.Report;
 using FWO.Report;
 using FWO.Report.Filter;
+using Newtonsoft.Json;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -21,6 +22,29 @@ namespace FWO.Test
         private const string NewServiceName = "ServiceWithFilledFields";
         private const string NewServiceComment = "ServiceCommentAfterChange";
         private const string NewServiceUid = "ServiceUidAfterChange";
+        private const string kAddedRuleName = "AddedRule";
+        private const string kDeletedRuleName = "DeletedRule";
+        private const string kIncompleteRuleName = "IncompleteRule";
+        private const string kAddedUserName = "AddedUser";
+        private const string kDeletedUserName = "DeletedUser";
+
+        // rule changes as the changes report query delivers them: an added rule has no old and a deleted rule no new version
+        private const string kRuleChangesFromApi = $$"""
+            [
+                {
+                    "import": { "time": "2023-04-05T12:00:00" },
+                    "change_action": "I",
+                    "old": null,
+                    "new": { "rule_id": 1, "rule_uid": "uid-added", "rule_name": "{{kAddedRuleName}}", "rule_action": "accept" }
+                },
+                {
+                    "import": { "time": "2023-04-05T12:00:00" },
+                    "change_action": "D",
+                    "old": { "rule_id": 2, "rule_uid": "uid-deleted", "rule_name": "{{kDeletedRuleName}}", "rule_action": "drop" },
+                    "new": null
+                }
+            ]
+            """;
 
         private readonly SimulatedUserConfig userConfig = new();
         private readonly DynGraphqlQuery query = new("TestFilter")
@@ -94,6 +118,70 @@ namespace FWO.Test
         }
 
         [Test]
+        public void RuleChangesFromApi_LackTheMissingRuleVersion()
+        {
+            RuleChange[] ruleChanges = DeserializeRuleChangesFromApi();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ruleChanges[0].OldRule, Is.Null);
+                Assert.That(ruleChanges[1].NewRule, Is.Null);
+            });
+        }
+
+        [Test]
+        public void Exports_RenderAddedAndDeletedRules_WhenTheMissingRuleVersionIsNull()
+        {
+            ReportChanges changes = new(query, userConfig, ReportType.Changes, timeFilter, true)
+            {
+                ReportData = ConstructRuleChangeReportFromApi()
+            };
+            ReportChanges resolvedChanges = new(query, userConfig, ReportType.ResolvedChanges, timeFilter, true)
+            {
+                ReportData = ConstructRuleChangeReportFromApi()
+            };
+
+            // the html body is what the import change notifications with layout "html in email" contain
+            List<string> reports = [changes.ExportToHtml(), changes.ExportToHtmlBody(), resolvedChanges.ExportToCsv(), resolvedChanges.ExportToJson()];
+
+            Assert.Multiple(() =>
+            {
+                foreach (string report in reports)
+                {
+                    Assert.That(report, Does.Contain(kAddedRuleName));
+                    Assert.That(report, Does.Contain(kDeletedRuleName));
+                }
+            });
+        }
+
+        [Test]
+        public void Exports_RenderObjectServiceAndUserChanges_WhenTheMissingVersionIsNull()
+        {
+            ReportChanges changes = new(query, userConfig, ReportType.Changes, timeFilter, true)
+            {
+                ReportData = ConstructChangeReportWithMissingVersions()
+            };
+            ReportChanges resolvedChanges = new(query, userConfig, ReportType.ResolvedChanges, timeFilter, true)
+            {
+                ReportData = ConstructChangeReportWithMissingVersions()
+            };
+
+            List<string> reports = [changes.ExportToHtml(), resolvedChanges.ExportToCsv(), resolvedChanges.ExportToJson()];
+
+            Assert.Multiple(() =>
+            {
+                foreach (string report in reports)
+                {
+                    Assert.That(report, Does.Contain(NewObjectName));
+                    Assert.That(report, Does.Contain(NewServiceName));
+                    Assert.That(report, Does.Contain(kAddedUserName));
+                    Assert.That(report, Does.Contain(kDeletedUserName));
+                    Assert.That(report, Does.Contain(kIncompleteRuleName));
+                }
+            });
+        }
+
+        [Test]
         public void ExportToHtml_RendersChangedObject_WhenAllValuesStayNull()
         {
             ReportChanges reportChanges = new(query, userConfig, ReportType.Changes, timeFilter, true)
@@ -129,6 +217,59 @@ namespace FWO.Test
                 Assert.That(report, Does.Not.Contain($"{userConfig.GetText("deleted")}:"));
                 Assert.That(report, Does.Not.Contain($"{userConfig.GetText("added")}:"));
             });
+        }
+
+        private static RuleChange[] DeserializeRuleChangesFromApi()
+        {
+            return JsonConvert.DeserializeObject<RuleChange[]>(kRuleChangesFromApi) ?? [];
+        }
+
+        private static ReportData ConstructRuleChangeReportFromApi()
+        {
+            return new ReportData()
+            {
+                ManagementData =
+                [
+                    new ()
+                    {
+                        Name = "TestMgt",
+                        Devices = [ new () { Name = "TestDev" } ],
+                        RuleChanges = DeserializeRuleChangesFromApi(),
+                        ObjectChanges = [],
+                        ServiceChanges = []
+                    }
+                ]
+            };
+        }
+
+        /// <summary>
+        /// Builds a change report with an added object, a deleted service, an added and a deleted user, whose missing
+        /// version is null, and a modified rule whose new version is missing (inconsistent data).
+        /// </summary>
+        /// <returns>The report data.</returns>
+        private static ReportData ConstructChangeReportWithMissingVersions()
+        {
+            ChangeImport changeImport = new() { Time = new DateTime(2023, 04, 05, 12, 0, 0) };
+            Rule incompleteRule = new() { Id = 3, Uid = "uid-incomplete", Name = kIncompleteRuleName, Action = "accept" };
+            return new ReportData()
+            {
+                ManagementData =
+                [
+                    new ()
+                    {
+                        Name = "TestMgt",
+                        Devices = [ new () { Name = "TestDev" } ],
+                        RuleChanges = [new() { ChangeImport = changeImport, ChangeAction = 'C', OldRule = incompleteRule, NewRule = null }],
+                        ObjectChanges = [new() { ChangeImport = changeImport, ChangeAction = 'I', OldObject = null, NewObject = BuildFilledObject(1) }],
+                        ServiceChanges = [new() { ChangeImport = changeImport, ChangeAction = 'D', OldService = BuildFilledService(1), NewService = null }],
+                        UserChanges =
+                        [
+                            new() { ChangeImport = changeImport, ChangeAction = 'I', OldUser = null, NewUser = new() { Id = 1, Name = kAddedUserName } },
+                            new() { ChangeImport = changeImport, ChangeAction = 'D', OldUser = new() { Id = 2, Name = kDeletedUserName }, NewUser = null }
+                        ]
+                    }
+                ]
+            };
         }
 
         private static ReportData ConstructChangeReportWithNullFields()

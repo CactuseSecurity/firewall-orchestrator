@@ -1,5 +1,3 @@
-@using System.Text.Json
-
 @attribute [Authorize(Roles = $"{Roles.Modeller}, {Roles.Admin}, {Roles.Auditor}")]
 
 @inject UserConfig userConfig
@@ -28,10 +26,10 @@
             <div class="btn-group">
                 <ExecutionModeAuthorizeView Roles="@Roles.Modeller">
                     <Authorized>
-                        <button type="button" class="btn btn-sm btn-danger" @onclick="Save">@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
+                        <button type="button" class="btn btn-sm btn-success" @onclick="Save">@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
                     </Authorized>
                     <NotAuthorized>
-                        <button type="button" class="btn btn-sm btn-danger" disabled>@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
+                        <button type="button" class="btn btn-sm btn-success" disabled>@(DisplayService.DisplayButton(userConfig, "add", Icons.Add))</button>
                     </NotAuthorized> 
                 </ExecutionModeAuthorizeView>
                 <button type="button" class="btn btn-sm btn-secondary" @onclick="Cancel">@(DisplayService.DisplayButton(userConfig, "cancel", Icons.Cancel))</button>

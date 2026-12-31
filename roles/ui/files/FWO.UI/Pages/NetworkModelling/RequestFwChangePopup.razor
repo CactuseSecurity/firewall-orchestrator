@@ -28,7 +28,7 @@
             {
                 <div class="form-group row">
                     <div class="col-sm-2">@(userConfig.GetText("ticket_id")): </div>
-                    <div class="col-sm-10">@(ActTicketId)</div>
+                    <div class="col-sm-10">@(userConfig.FormatTicketId(ActTicketId))</div>
                 </div>
             }
             @if (TaskList.Count == 0)
@@ -267,6 +267,7 @@
             return userConfig.GetText("source") + ": " + DisplayNwObjects(task, ElemFieldType.source.ToString()) +
                 "<br>" + userConfig.GetText("service") + ": " + DisplayServices(task) +
                 "<br>" + userConfig.GetText("destination") + ": " + DisplayNwObjects(task, ElemFieldType.destination.ToString()) +
+                DisplayTimeObjects(task) +
                 DisplayComment(task);
         }
         else if (task.TaskType == WfTaskType.rule_modify.ToString() || task.TaskType == WfTaskType.rule_delete.ToString())
@@ -280,11 +281,16 @@
                 "<br>" + userConfig.GetText("destination") + ": " + DisplayNwObjects(task, ElemFieldType.destination.ToString()) +
                 (task.TaskType == WfTaskType.rule_delete.ToString() && task.Elements.Where(e => e.Field == ElemFieldType.modelled_destination.ToString()).ToList().Count > 0 ?
                     "<br>" + userConfig.GetText("modelled_destination") + ": " + DisplayNwObjects(task, ElemFieldType.modelled_destination.ToString()) : "") +
+                DisplayTimeObjects(task) +
                 DisplayComment(task);
         }
         else if (task.TaskType == WfTaskType.group_create.ToString() || task.TaskType == WfTaskType.group_modify.ToString())
         {
             return DisplayMembers(task);
+        }
+        else if (task.TaskType == WfTaskType.object_create.ToString() || task.TaskType == WfTaskType.object_modify.ToString())
+        {
+            return DisplayObjectElements(task);
         }
         else
         {
@@ -321,6 +327,39 @@
             }
         }
         return string.Join(", ", nwObjects);
+    }
+
+    /// <summary>The time objects of a rule task, a removed one marked as such; empty if the task has none.</summary>
+    private string DisplayTimeObjects(WfReqTask task)
+    {
+        List<string> timeObjects = [.. task.Elements.Where(element => element.Field == ElemFieldType.time.ToString())
+            .Select(element => HtmlEncode(element.Name) + (element.RequestAction == RequestAction.delete.ToString() ? $" ({HtmlEncode(userConfig.GetText("removed"))})" : ""))];
+        return timeObjects.Count > 0 ? "<br>" + userConfig.GetText("time_object") + ": " + string.Join(", ", timeObjects) : "";
+    }
+
+    /// <summary>The objects an object task creates or changes: services with name and values, time objects with name and period.</summary>
+    private string DisplayObjectElements(WfReqTask task)
+    {
+        List<string> lines = [];
+        foreach (WfReqElement element in task.Elements)
+        {
+            if (element.Field == ElemFieldType.service.ToString())
+            {
+                lines.Add(userConfig.GetText("service") + ": " + HtmlEncode($"{element.Name} ({DisplayServiceElement(element, false)})"));
+            }
+            else if (element.Field == ElemFieldType.time.ToString())
+            {
+                lines.Add(userConfig.GetText("time_object") + ": " + HtmlEncode($"{element.Name} ({DisplayPeriod(element)})"));
+            }
+        }
+        return string.Join("<br>", lines);
+    }
+
+    /// <summary>The period of a time element, start and end as instants in the zone of the user, see <see cref="DisplayService.DisplayTimePeriod"/>.</summary>
+    private string DisplayPeriod(WfReqElement element)
+    {
+        string? start = element.StartTime == null ? null : userConfig.FormatTime(element.StartTime.Value);
+        return DisplayService.DisplayTimePeriod(userConfig, start, userConfig.FormatTime(element.EndTime));
     }
 
     private string DisplayServices(WfReqTask task)
@@ -371,15 +410,23 @@
     }
 
     /// <summary>
-    /// Builds the display text for one group member.
+    /// Builds the display text for one group member: services by protocol and ports, or by their name if they have no
+    /// values (e.g. a member that is removed from a group on the firewall).
     /// </summary>
     private string DisplayMember(WfReqElement elem)
     {
         string memberText = elem.Field == ElemFieldType.service.ToString()
-            ? DisplayServiceElement(elem, false)
+            ? DisplayServiceMember(elem)
             : DisplayBase.DisplayIpWithName(WfElementBase.ToNetworkObject(elem));
 
         return $"<span class=\"{CssClass(elem)}\" >{WebUtility.HtmlEncode(memberText)}</span>";
+    }
+
+    /// <summary>A service member by protocol and ports, by its name if it has neither.</summary>
+    private string DisplayServiceMember(WfReqElement elem)
+    {
+        string values = DisplayServiceElement(elem, false);
+        return string.IsNullOrWhiteSpace(values) ? elem.Name ?? "" : values;
     }
 
     /// <summary>
@@ -463,7 +510,7 @@
                     ChangeType = ModellingTypes.ChangeType.InitRequests,
                     ObjectType = ModellingTypes.ModObjectType.CommunicationProfile,
                     ObjectId = 0,
-                    Text = $"Initialized Rollout Requests (Ticket {intTicket.Id})",
+                    Text = $"Initialized Rollout Requests (Ticket {userConfig.FormatTicketId(intTicket.Id)})",
                     ApiConnection = apiConnection,
                     UserConfig = userConfig,
                     ApplicationId = intTicket.Tasks.FirstOrDefault()?.Owners.FirstOrDefault()?.Owner.Id,

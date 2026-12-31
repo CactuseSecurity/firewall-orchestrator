@@ -47,6 +47,9 @@
         mode: "0644"
       tags: ["test"]
 
+    - name: enforce the minimum dotnet runtime version
+      include_tasks: ensure_min_dotnet_runtime.yml
+
     # this is still buggy:
     # - name: remove dotnet packages older than target version
     #   include_tasks: remove-old-dotnet-versions.yml

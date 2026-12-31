@@ -684,8 +684,42 @@ namespace FWO.Test
 
             string row = archive.Find("tbody tr").TextContent;
             Assert.That(row, Does.Contain(SimulatedUserConfig.DummyTranslate[nameof(ReportType.Rules)]));
-            Assert.That(row, Does.Contain("2026-11-27 13:14:15Z"));
+            Assert.That(row, Does.Contain("2026-11-27 13:14:15 +00:00"));
             Assert.That(row, Does.Contain("monthly"));
+        }
+
+        /// <summary>
+        /// The generation date filter compares the day the user sees: a report generated at 22:30 UTC on July 14
+        /// is listed as July 15 in Berlin, so it matches "on or after July 15". The UTC value stays the sort key.
+        /// </summary>
+        [Test]
+        public async Task TheGenerationDateFilterMatchesTheDisplayedDayAndKeepsUtcSorting()
+        {
+            ReportFile report = BuildReport(5, "rules", ReportType.Rules, kUserDbId);
+            report.GenerationDateStart = new DateTime(2026, 7, 14, 22, 30, 0, DateTimeKind.Utc);
+            ArchiveApiConnection apiConnection = new() { ArchivedReports = [report] };
+            SimulatedUserConfig userConfig = BuildUserConfig(kUserDbId, Roles.Admin);
+            userConfig.UserTimeZone = "Europe/Berlin";
+            userConfig.InstallationTimeZone = "America/New_York";
+            await using BunitContext context = CreateContext(apiConnection, userConfig);
+            IRenderedComponent<Archive> archive = RenderArchive(context);
+
+            IRenderedComponent<BlazorTable.Column<ReportFile>> column = archive.FindComponents<BlazorTable.Column<ReportFile>>()
+                .Single(candidate => candidate.Instance.Title == userConfig.GetText("generation_date"));
+            await archive.InvokeAsync(() => column.Instance.ToggleFilter());
+            IRenderedComponent<DisplayDateFilter<ReportFile>> editor = archive.FindComponent<DisplayDateFilter<ReportFile>>();
+            Assert.That(archive.FindAll("input[type=date]"), Has.Count.EqualTo(1));
+            editor.Find("input[type=text]").Focus();
+            string onOrAfter = userConfig.GetText("filter_op_greater_than_or_equal");
+            editor.FindAll("button.dropdown-item").Single(option => option.TextContent.Trim() == onOrAfter).Click();
+            editor.Find("input[type=date]").Change("2026-07-15");
+            archive.Find(".popover-body button.btn-primary").Click();
+
+            Func<ReportFile, bool> filter = column.Instance.Filter.Compile();
+            Assert.That(filter(report), Is.True);
+            Assert.That(filter(new ReportFile { GenerationDateStart = report.GenerationDateStart.AddHours(-1) }), Is.False);
+            Assert.That(filter(new ReportFile { GenerationDateStart = report.GenerationDateStart.AddDays(1) }), Is.True);
+            Assert.That(column.Instance.Field.Compile()(report), Is.EqualTo(report.GenerationDateStart));
         }
 
         [Test]

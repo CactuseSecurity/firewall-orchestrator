@@ -40,6 +40,10 @@ namespace FWO.Middleware.Server
             WorkflowRecipientResolver = workflowRecipientResolver;
         }
 
+        /// <summary>Calendar deadlines begin at midnight in the installation zone.</summary>
+        private DateTimeOffset ResolveDeadline(DateTime value) => value.Kind == DateTimeKind.Unspecified
+            ? FWO.Basics.FwoTime.ToInstant(value, GlobalConfig.InstallationZone()) : new DateTimeOffset(value);
+
         /// <summary>
         /// async Constructor
         /// </summary>
@@ -258,7 +262,7 @@ namespace FWO.Middleware.Server
         /// <returns>number of emails sent</returns>
         public async Task<int> SendNotificationIfDue(FwoNotification notification, FwoOwner? owner, DateTime? extDeadline, string? content = null, ReportBase? report = null, string timeIntervalText = "")
         {
-            if (IsNotificationDue(owner, extDeadline, notification))
+            if (NotificationScheduleHelper.IsNotificationDue(owner, extDeadline, notification, GlobalConfig.InstallationZone()))
             {
                 return await SendNotification(notification, owner, content, report, timeIntervalText, extDeadline);
             }
@@ -391,7 +395,7 @@ namespace FWO.Middleware.Server
             int logId = 0;
             if (NotificationLoggingMode.ShouldLog(notification.Logging))
             {
-                DateTimeOffset? deadline = resolvedDeadline.HasValue ? new DateTimeOffset(resolvedDeadline.Value) : null;
+                DateTimeOffset? deadline = resolvedDeadline.HasValue ? ResolveDeadline(resolvedDeadline.Value) : null;
                 logId = await NotificationLogHelper.InsertAsync(ApiConnection, notification, mail.To, mail.Cc, mail.Bcc, mail.Subject, deadline);
             }
 

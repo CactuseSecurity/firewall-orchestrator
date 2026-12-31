@@ -153,6 +153,26 @@ namespace FWO.Test
             Assert.That(apiConnection.QueryCount, Is.Zero);
         }
 
+        [Test]
+        public void BuildPatchStateAuditText_NamesTheRequestAndKeepsTheStateOnOneLine()
+        {
+            ExternalRequestPatchStateParameters parameters = new()
+            {
+                ExtRequestId = 5,
+                TicketId = 99,
+                TaskNumber = 2,
+                ExtRequestState = "ExtReqDone\nforged line"
+            };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ExternalRequestController.BuildPatchStateAuditText(parameters, true),
+                    Is.EqualTo("Set state of external request id=5 (ticket id=99, task 2) to ExtReqDoneforged line"));
+                Assert.That(ExternalRequestController.BuildPatchStateAuditText(parameters, false),
+                    Does.StartWith("Could not set state of external request id=5"));
+            });
+        }
+
         private static WfTicket CreateTicket(params int[] ownerIds)
         {
             return new WfTicket

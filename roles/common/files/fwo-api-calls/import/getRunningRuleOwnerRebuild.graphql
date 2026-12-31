@@ -6,7 +6,7 @@
 #
 # The cutoff ignores a control record whose completion failed: stop_time would stay null forever
 # and the prefilter would be disabled permanently. Import type 3 = admin via reinitialize button.
-query getRunningRuleOwnerRebuild($rebuildCutoff: timestamp!) {
+query getRunningRuleOwnerRebuild($rebuildCutoff: timestamptz!) {
   import_control(where: {
     import_type_id: {_eq: 3}
     stop_time: {_is_null: true}

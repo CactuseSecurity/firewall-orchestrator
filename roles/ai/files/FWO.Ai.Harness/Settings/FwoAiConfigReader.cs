@@ -66,6 +66,13 @@ public sealed class FwoAiConfigReader : IAiConfigReader, IDisposable
         return credentials.Count == 1 ? credentials[0] : null;
     }
 
+    /// <summary>Reads the enabled external MCP servers with their assigned credentials.</summary>
+    internal async Task<List<ExternalMcpServerRow>> ReadExternalMcpServersAsync(CancellationToken cancellationToken)
+    {
+        ApiConnection connection = await GetConnectionAsync(cancellationToken);
+        return await connection.SendQueryAsync<List<ExternalMcpServerRow>>(AiQueries.getActiveExternalMcpServers);
+    }
+
     /// <summary>
     /// Disposes the API connection.
     /// </summary>

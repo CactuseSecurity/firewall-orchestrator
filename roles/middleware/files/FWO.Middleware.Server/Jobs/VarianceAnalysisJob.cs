@@ -35,6 +35,11 @@ namespace FWO.Middleware.Server.Jobs
             this.globalConfig = globalConfig;
         }
 
+        /// <summary>Analyses and stores the status of an owner's connections.</summary>
+        protected virtual Task<bool> AnalyseConnections(ModellingVarianceAnalysis analysis, List<ModellingConnection> connections,
+            long dummyAppRoleId, CancellationToken cancellationToken) =>
+            analysis.AnalyseConnsForStatusAsync(connections, dummyAppRoleId, cancellationToken);
+
         /// <inheritdoc />
         public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
@@ -73,7 +78,7 @@ namespace FWO.Middleware.Server.Jobs
                     {
                         connection.SyncState(owner.DummyAppRoleId, userConfig.ModRolloutRemovedAppServers);
                     }
-                    if (!await varianceAnalysis.AnalyseConnsForStatusAsync(owner.Connections, owner.DummyAppRoleId, cancellationToken))
+                    if (!await AnalyseConnections(varianceAnalysis, owner.Connections, owner.DummyAppRoleId, cancellationToken))
                     {
                         Log.WriteError(LogMessageTitle, $"Variance Analysis failed for owner {owner.Name}.");
                     }

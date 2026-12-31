@@ -119,7 +119,7 @@ namespace FWO.Test
             using CancellationTokenSource tokenSource = new();
             tokenSource.Cancel();
 
-            Assert.ThrowsAsync<OperationCanceledException>(() => report.Generate(kElementsPerFetch, apiConnection, _ => Task.CompletedTask, tokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => report.Generate(kElementsPerFetch, apiConnection, _ => Task.CompletedTask, tokenSource.Token));
             Assert.That(apiConnection.FetchedPages, Is.EqualTo(new List<(long, long, int)> { (kImportBeforePeriod, 6, 0) }));
         }
     }

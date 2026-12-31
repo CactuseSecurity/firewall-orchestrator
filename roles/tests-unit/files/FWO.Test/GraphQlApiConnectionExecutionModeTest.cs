@@ -355,7 +355,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunWithBestRoleRestoresRoleAfterException()
+        public async Task RunWithBestRoleRestoresRoleAfterException()
         {
             using GraphQlApiConnection connection = new("http://localhost");
             ClaimsPrincipal user = new(new ClaimsIdentity(
@@ -364,7 +364,7 @@ namespace FWO.Test
             ], "test", ClaimTypes.Name, ClaimTypes.Role));
             connection.SetRole("modeller");
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithBestRole(user, ["admin"], async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.RunWithBestRole(user, ["admin"], async () =>
             {
                 Assert.That(connection.GetActRole(), Is.EqualTo("admin"));
                 await Task.CompletedTask;

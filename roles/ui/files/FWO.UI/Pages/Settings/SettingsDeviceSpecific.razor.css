@@ -1,0 +1,7 @@
+/* The field search with the save and cancel buttons stays visible below the navigation bar (top offset set at runtime)
+   while the fields scroll under it. */
+.dss-field-search {
+    position: sticky;
+    z-index: 14;
+    background-color: var(--fwo-page-bg);
+}

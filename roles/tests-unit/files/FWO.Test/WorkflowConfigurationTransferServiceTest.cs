@@ -111,14 +111,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Export_RejectsAnEmptyPhaseSelection()
+        public async Task Export_RejectsAnEmptyPhaseSelection()
         {
             RecordingWorkflowApiConnection api = new();
             api.Respond(RequestQueries.getWorkflowConfigurations, new List<WorkflowConfiguration> { new() { Id = 5, Name = "Shared" } });
             api.Respond(RequestQueries.getWorkflowConfigurationPhaseMappings, new List<WorkflowConfigurationPhase> { PhaseMapping(10) });
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Export(5, false, new HashSet<string>()));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Export(5, false, new HashSet<string>()));
 
             Assert.That(exception?.Message, Does.Contain("At least one"));
         }
@@ -216,7 +216,7 @@ namespace FWO.Test
 
         [TestCase("Source name", false)]
         [TestCase("Open", true)]
-        public void Import_RejectsConflictingExistingStateDefinitions(string importedName, bool importedAutomaticOnly)
+        public async Task Import_RejectsConflictingExistingStateDefinitions(string importedName, bool importedAutomaticOnly)
         {
             RecordingWorkflowApiConnection api = EmptyImportApi();
             WorkflowConfigurationTransferPackage package = Package();
@@ -225,7 +225,7 @@ namespace FWO.Test
             importedState.AutomaticOnly = importedAutomaticOnly;
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(package, "Imported"));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(package, "Imported"));
 
             Assert.Multiple(() =>
             {
@@ -238,7 +238,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RollsBackMissingStatesWhenExistingGroupWouldBeOverridden()
+        public async Task Import_RollsBackMissingStatesWhenExistingGroupWouldBeOverridden()
         {
             RecordingWorkflowApiConnection api = new();
             StateMatrixTransitionGroup conflictingGroup = TransitionGroup(30, 20);
@@ -254,7 +254,7 @@ namespace FWO.Test
             package.States.Add(new WorkflowStateTransferData { Id = 999, Name = "Imported end state" });
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(package, "Imported"));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(package, "Imported"));
 
             Assert.Multiple(() =>
             {
@@ -354,7 +354,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RollsBackMergedDerivedStateAndEarlierLinksWhenLaterLinkFails()
+        public async Task Import_RollsBackMergedDerivedStateAndEarlierLinksWhenLaterLinkFails()
         {
             RecordingWorkflowApiConnection api = new();
             WorkflowConfigurationTransferPackage package = Package();
@@ -381,7 +381,7 @@ namespace FWO.Test
             api.FailOnCall(RequestQueries.linkStateMatrixTransitionGroup, 2);
             WorkflowConfigurationTransferService service = new(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(package, "Ignored", 5));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(package, "Ignored", 5));
 
             Assert.Multiple(() =>
             {
@@ -392,7 +392,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RollsBackPreviouslyAddedPhaseWhenLaterPhaseFails()
+        public async Task Import_RollsBackPreviouslyAddedPhaseWhenLaterPhaseFails()
         {
             RecordingWorkflowApiConnection api = new();
             WorkflowConfigurationTransferPackage package = Package();
@@ -419,7 +419,7 @@ namespace FWO.Test
             api.FailOnCall(RequestQueries.addWorkflowConfigurationPhase, 2);
             WorkflowConfigurationTransferService service = new(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(package, "Ignored", 5));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(package, "Ignored", 5));
 
             Assert.Multiple(() =>
             {
@@ -454,18 +454,18 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RejectsUnknownSelectedTarget()
+        public async Task Import_RejectsUnknownSelectedTarget()
         {
             RecordingWorkflowApiConnection api = EmptyImportApi();
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Ignored", 99));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Ignored", 99));
 
             Assert.That(exception?.Message, Does.Contain("does not exist"));
         }
 
         [Test]
-        public void Import_RejectsDifferingExistingGroupWithoutOverwritingIt()
+        public async Task Import_RejectsDifferingExistingGroupWithoutOverwritingIt()
         {
             RecordingWorkflowApiConnection api = new();
             StateMatrixTransitionGroup conflictingGroup = TransitionGroup(30, 20);
@@ -476,7 +476,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getStates, States());
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
 
             Assert.Multiple(() =>
             {
@@ -487,7 +487,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RollsBackNewGroupsWhenConfigurationCreationFails()
+        public async Task Import_RollsBackNewGroupsWhenConfigurationCreationFails()
         {
             RecordingWorkflowApiConnection api = EmptyImportApi();
             api.Respond(RequestQueries.createWorkflowVisibilityGroup, new ReturnId { NewId = 20 });
@@ -498,7 +498,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.deleteWorkflowVisibilityGroup, new ReturnId { DeletedId = 20 });
             WorkflowConfigurationTransferService service = new(api);
 
-            Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(Package(), "Imported"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.Import(Package(), "Imported"));
 
             Assert.Multiple(() =>
             {
@@ -508,7 +508,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Export_ThrowsWhenReferencedTransitionGroupIsNotLoaded()
+        public async Task Export_ThrowsWhenReferencedTransitionGroupIsNotLoaded()
         {
             RecordingWorkflowApiConnection api = new();
             api.Respond(RequestQueries.getWorkflowConfigurations, new List<WorkflowConfiguration> { new() { Id = 5, Name = "Shared" } });
@@ -516,7 +516,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getStateMatrixTransitionGroups, new List<StateMatrixTransitionGroup>());
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(() => service.Export(5, false));
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(() => service.Export(5, false));
 
             Assert.That(exception?.Message, Does.Contain("99"));
         }
@@ -677,7 +677,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RejectsExistingVisibilityGroupWithDifferentMembers()
+        public async Task Import_RejectsExistingVisibilityGroupWithDifferentMembers()
         {
             RecordingWorkflowApiConnection api = new();
             WorkflowVisibilityGroup existing = VisibilityGroup(20);
@@ -688,7 +688,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.getStates, States());
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
 
             Assert.Multiple(() =>
             {
@@ -698,7 +698,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Import_RejectsExistingTransitionGroupWithoutVisibilityGroup()
+        public async Task Import_RejectsExistingTransitionGroupWithoutVisibilityGroup()
         {
             RecordingWorkflowApiConnection api = new();
             StateMatrixTransitionGroup existing = TransitionGroup(30, 20);
@@ -710,13 +710,13 @@ namespace FWO.Test
             api.Respond(RequestQueries.getStates, States());
             WorkflowConfigurationTransferService service = new(api);
 
-            InvalidDataException? exception = Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
+            InvalidDataException? exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.Import(Package(), "Imported"));
 
             Assert.That(exception?.Message, Does.Contain("Reviewers"));
         }
 
         [Test]
-        public void Import_WrapsRollbackFailuresInAggregateException()
+        public async Task Import_WrapsRollbackFailuresInAggregateException()
         {
             RecordingWorkflowApiConnection api = EmptyImportApi();
             api.Respond(RequestQueries.createWorkflowVisibilityGroup, new ReturnId { NewId = 20 });
@@ -725,7 +725,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.replaceStateMatrixTransitionGroupTransitions, new object());
             WorkflowConfigurationTransferService service = new(api);
 
-            AggregateException? exception = Assert.ThrowsAsync<AggregateException>(() => service.Import(Package(), "Imported"));
+            AggregateException? exception = await Assert.ThrowsAsync<AggregateException>(() => service.Import(Package(), "Imported"));
 
             Assert.That(exception?.Message, Does.Contain("rollback failed"));
         }

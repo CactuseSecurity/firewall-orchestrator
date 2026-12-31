@@ -92,57 +92,57 @@ internal class AgUiSettingsRefreshRequestTest
     }
 
     [TestCaseSource(nameof(kInvalidAnswers))]
-    public void RefreshSettingsAsync_InvalidAnswer_ThrowsProtocolError(string answer)
+    public async Task RefreshSettingsAsync_InvalidAnswer_ThrowsProtocolError(string answer)
     {
         using HttpClient httpClient = new(CreateHandler(HttpStatusCode.OK, answer));
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
     }
 
     [Test]
-    public void SendAsync_AnswerLargerThanLimit_ThrowsProtocolError()
+    public async Task SendAsync_AnswerLargerThanLimit_ThrowsProtocolError()
     {
         using HttpClient httpClient = new(CreateHandler(HttpStatusCode.OK, kInvalidResultJson));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() =>
             AgUiSettingsRefreshRequest.SendAsync(httpClient, new Uri(kRefreshEndpoint), ProvideToken, kLongTimeout, kSmallResponseLimit, CancellationToken.None));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.ProtocolError));
     }
 
     [TestCaseSource(nameof(kRefusals))]
-    public void RefreshSettingsAsync_Refused_ThrowsTheFailureOfTheStatus(HttpStatusCode statusCode, AgentClientFailure failure)
+    public async Task RefreshSettingsAsync_Refused_ThrowsTheFailureOfTheStatus(HttpStatusCode statusCode, AgentClientFailure failure)
     {
         using HttpClient httpClient = new(AgUiFakeHandler.WithStatus(statusCode));
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(failure));
         Assert.That(exception?.StatusCode, Is.EqualTo(statusCode));
     }
 
     [Test]
-    public void RefreshSettingsAsync_HarnessNotReachable_ThrowsUnavailable()
+    public async Task RefreshSettingsAsync_HarnessNotReachable_ThrowsUnavailable()
     {
         using HttpClient httpClient = new(AgUiFakeHandler.Throwing(new HttpRequestException("connection refused")));
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
     }
 
     [Test]
-    public void RefreshSettingsAsync_HarnessSilentForTimeout_ThrowsTimeout()
+    public async Task RefreshSettingsAsync_HarnessSilentForTimeout_ThrowsTimeout()
     {
         using HttpClient httpClient = new(AgUiFakeHandler.Hanging());
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri) { SettingsRefreshTimeout = kShortTimeout };
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.RefreshSettingsAsync(ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
     }
@@ -157,17 +157,17 @@ internal class AgUiSettingsRefreshRequestTest
         Task<AiSettingsApplyResult> refresh = factory.RefreshSettingsAsync(ProvideToken, cancellation.Token);
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await refresh);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await refresh);
     }
 
     [Test]
-    public void RefreshSettingsAsync_WithoutToken_ThrowsUnauthorizedWithoutRequest()
+    public async Task RefreshSettingsAsync_WithoutToken_ThrowsUnauthorizedWithoutRequest()
     {
         AgUiFakeHandler handler = CreateHandler(HttpStatusCode.OK, kAppliedResultJson);
         using HttpClient httpClient = new(handler);
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() =>
             factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(null)));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
@@ -175,14 +175,14 @@ internal class AgUiSettingsRefreshRequestTest
     }
 
     [Test]
-    public void RefreshSettingsAsync_WithoutTokenProviderOrAfterDispose_Throws()
+    public async Task RefreshSettingsAsync_WithoutTokenProviderOrAfterDispose_Throws()
     {
         using HttpClient httpClient = new(CreateHandler(HttpStatusCode.OK, kAppliedResultJson));
         FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        Assert.ThrowsAsync<ArgumentNullException>(() => factory.RefreshSettingsAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => factory.RefreshSettingsAsync(null!));
         factory.Dispose();
-        Assert.ThrowsAsync<ObjectDisposedException>(() => factory.RefreshSettingsAsync(ProvideToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => factory.RefreshSettingsAsync(ProvideToken));
     }
 
     /// <summary>

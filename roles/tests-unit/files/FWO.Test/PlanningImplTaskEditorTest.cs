@@ -133,6 +133,30 @@ internal sealed class PlanningImplTaskEditorTest
     }
 
     [Test]
+    public async Task Open_DoesNotOfferWhatIsIgnoredInWorkflowsExceptTheValuesOfTheTask()
+    {
+        handler.Devices.Add(new Device { Id = 10, Name = "Firewall A2", Management = kManagementA });
+        handler.IgnoredInWorkflows = new WorkflowIgnoreList([kManagementB.Id], [9, 10]);
+        PlanningImplTaskEditor editor = CreateEditor();
+        WfImplTask taskOnIgnoredDevice = ImplementationTask();
+        taskOnIgnoredDevice.DeviceId = 10;
+
+        await editor.OpenManagement(ImplementationTask(), new WfReqTask { Id = 11 });
+        List<Management> offeredManagements = editor.Managements;
+        List<int> offeredDeviceIds = [.. editor.AvailableDevices().Select(device => device.Id)];
+        await editor.OpenDevice(taskOnIgnoredDevice, new WfReqTask { Id = 11 });
+        List<int> offeredDeviceIdsOfIgnoredDeviceTask = [.. editor.AvailableDevices().Select(device => device.Id)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offeredManagements, Is.EqualTo(new List<Management> { kManagementA }));
+            Assert.That(editor.SelectedDevice?.Id, Is.EqualTo(10));
+            Assert.That(offeredDeviceIds, Is.EqualTo(new List<int> { 8 }));
+            Assert.That(offeredDeviceIdsOfIgnoredDeviceTask, Is.EqualTo(new List<int> { 8, 10 }), "the device of the task stays selectable");
+        });
+    }
+
+    [Test]
     public async Task SaveDevice_RejectsDeviceOfAnotherManagement()
     {
         PlanningImplTaskEditor editor = CreateEditor();
@@ -157,5 +181,101 @@ internal sealed class PlanningImplTaskEditorTest
         await editor.SaveFreeText("changed");
 
         Assert.That(saveCount, Is.Zero);
+    }
+
+    [Test]
+    public async Task SeveralDevices_PreselectTheDevicesOfTheNewTasksAndHandOverTheCompatibleSelection()
+    {
+        List<Device>? handedOver = null;
+        PlanningImplTaskEditor editor = new(new PlanningImplTaskEditorCallbacks
+        {
+            WfHandler = () => handler,
+            DisplayLogic = () => new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], []),
+            CanEdit = (_, _) => canEdit,
+            NewTaskDeviceIds = () => [8, 99],
+            NewTaskManagementId = () => kManagementA.Id,
+            SaveNewTaskDevices = devices =>
+            {
+                handedOver = devices;
+                return Task.CompletedTask;
+            }
+        });
+        WfImplTask implementationTask = ImplementationTask();
+
+        await editor.OpenDevice(implementationTask, new WfReqTask());
+        List<Device> offered = editor.AvailableDevices();
+        await editor.SaveDevices([.. handler.Devices]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(editor.MultipleDevices, Is.True);
+            Assert.That(offered.All(device => device.Management?.Id == kManagementA.Id), Is.True, "only gateways of the management are offered");
+            Assert.That(editor.SelectedDevices.Select(device => device.Id), Is.EqualTo(new List<int> { 8 }), "unknown devices are left out");
+            Assert.That(handedOver?.Select(device => device.Id), Is.EqualTo(new List<int> { 8 }), "the device of the other management is left out");
+            Assert.That(saveCount, Is.Zero);
+        });
+    }
+
+    [Test]
+    public async Task SeveralDevices_WithoutManagement_OfferAndHandOverGatewaysOfEveryManagement()
+    {
+        List<Device>? handedOver = null;
+        PlanningImplTaskEditor editor = new(new PlanningImplTaskEditorCallbacks
+        {
+            WfHandler = () => handler,
+            DisplayLogic = () => new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], []),
+            CanEdit = (_, _) => canEdit,
+            NewTaskManagementId = () => null,
+            SaveNewTaskDevices = devices =>
+            {
+                handedOver = devices;
+                return Task.CompletedTask;
+            }
+        });
+
+        await editor.OpenDevice(ImplementationTask(), new WfReqTask());
+        List<Device> offered = editor.AvailableDevices();
+        await editor.SaveDevices([.. handler.Devices]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(offered.Select(device => device.Management?.Id).Distinct().Count(), Is.GreaterThan(1));
+            Assert.That(handedOver?.Select(device => device.Id), Is.EqualTo(handler.Devices.Select(device => device.Id)));
+        });
+    }
+
+    [Test]
+    public async Task SeveralDevices_AreOnlySavedForAnOpenedAndChangeableTask()
+    {
+        int handOverCount = 0;
+        PlanningImplTaskEditorCallbacks callbacks = new()
+        {
+            WfHandler = () => handler,
+            DisplayLogic = () => new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], []),
+            CanEdit = (_, _) => canEdit,
+            SaveNewTaskDevices = _ =>
+            {
+                handOverCount++;
+                return Task.CompletedTask;
+            }
+        };
+        PlanningImplTaskEditor notOpened = new(callbacks);
+        PlanningImplTaskEditor single = CreateEditor();
+        PlanningImplTaskEditor opened = new(callbacks);
+
+        await notOpened.SaveDevices([.. handler.Devices]);
+        await single.OpenDevice(ImplementationTask(), new WfReqTask());
+        await single.SaveDevices([.. handler.Devices]);
+        await opened.OpenDevice(ImplementationTask(), new WfReqTask());
+        canEdit = false;
+        await opened.SaveDevices([.. handler.Devices]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(handOverCount, Is.Zero);
+            Assert.That(single.MultipleDevices, Is.False);
+            Assert.That(single.SelectedDevices, Is.Empty);
+            Assert.That(opened.SelectedDevices, Is.Empty, "without new task devices nothing is preselected");
+        });
     }
 }

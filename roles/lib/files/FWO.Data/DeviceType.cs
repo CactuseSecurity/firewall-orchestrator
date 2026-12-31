@@ -43,7 +43,9 @@ namespace FWO.Data
         {  
             // Mgmt -> Supermgmt
             { 11, 12 }, // FortiADOM 5ff -> FortiManager 5ff
-            { DeviceTypeIds.kCheckPointR8x, 13 }  // Check Point R8x -> Check Point MDS R8x
+            { DeviceTypeIds.kCheckPointR8x, 13 },  // Check Point R8x -> Check Point MDS R8x
+            { DeviceTypeIds.kFirepowerDomain, DeviceTypeIds.kFirepowerManagementCenter },
+            { DeviceTypeIds.kPaloAltoManagement, DeviceTypeIds.kPaloAltoPanorama }
         };
         private static readonly Dictionary<int, int> SupermanagerGatewayMap = new()
         {  
@@ -52,7 +54,7 @@ namespace FWO.Data
 
             { 13, DeviceTypeIds.kCheckPointR8x },   // Check Point MDS R8x-> Check Point R8x (?)
             { DeviceTypeIds.kCheckPointR8x, DeviceTypeIds.kCheckPointR8x },   // Check Point R8x Mgr-> Check Point R8x Mgr
-            { 14, 16},   // Cisco Firepower
+            { DeviceTypeIds.kFirepowerManagementCenter, DeviceTypeIds.kFirepowerGateway },
             { kAzureManagementTypeId, kAzureFirewallTypeId }   // Azure 2022ff -> Azure Firewall 2022ff
         };
 
@@ -69,6 +71,15 @@ namespace FWO.Data
         public static readonly IReadOnlyList<int> CheckPointManagerTypeIds =
         [
             13, DeviceTypeIds.kCheckPointR8x   // Check Point MDS R8x and Check Point R8x
+        ];
+
+        /// <summary>
+        /// Super managements whose sub-managements and gateways cannot be discovered automatically (yet).
+        /// </summary>
+        private static readonly IReadOnlyList<int> SupermanagersWithoutAutodiscovery =
+        [
+            DeviceTypeIds.kFirepowerManagementCenter,
+            DeviceTypeIds.kPaloAltoPanorama
         ];
 
         private static readonly List<int> FortiManagers =
@@ -128,9 +139,20 @@ namespace FWO.Data
         /// <returns>True for super managements, stand-alone Check Point managements and Azure managements.</returns>
         public bool CanBeAutodiscovered(Management mgmt)
         {
-            return !IsUri(mgmt.Hostname) && (SupermanagerMap.ContainsValue(Id)
+            return !IsUri(mgmt.Hostname) && !SupermanagersWithoutAutodiscovery.Contains(Id) && (SupermanagerMap.ContainsValue(Id)
                 || (IsCheckPointManagerTypeId(Id) && mgmt.SuperManagerId == null)
                 || Id == kAzureManagementTypeId);
+        }
+
+        /// <summary>
+        /// Whether an autodiscovery (button or scheduled job) can run for the management: a super management
+        /// with an autodiscovery implementation, or a management that can be autodiscovered.
+        /// </summary>
+        /// <param name="mgmt">The management to check.</param>
+        /// <returns>True if the autodiscovery supports the management.</returns>
+        public bool SupportsAutodiscovery(Management mgmt)
+        {
+            return (CanBeSupermanager() && !SupermanagersWithoutAutodiscovery.Contains(Id)) || CanBeAutodiscovered(mgmt);
         }
 
         public static bool IsCheckPointManagerTypeId(int deviceTypeId)

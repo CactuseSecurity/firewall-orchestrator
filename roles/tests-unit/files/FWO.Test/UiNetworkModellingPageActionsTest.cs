@@ -480,7 +480,7 @@ namespace FWO.Test
             {
                 Assert.That(GetPrivateField<string>(page, "ChangeStatus"), Does.StartWith($"{Text("last_successful")}: 2026-07-01 10:00:00"));
                 Assert.That(GetPrivateField<string>(page, "ChangeStatus"), Does.EndWith("requester"));
-                Assert.That(GetPrivateField<string>(page, "LastRequestDate"), Is.EqualTo("01.07.2026"));
+                Assert.That(GetPrivateField<string>(page, "LastRequestDate"), Is.EqualTo("2026-07-01"));
             });
         }
 
@@ -596,7 +596,7 @@ namespace FWO.Test
         {
             await using BunitContext context = CreateContext([Roles.Admin], out _, out _);
             IRenderedComponent<NetworkModelling> page = RenderPage(context, new MessageRecorder(), appId: "APP-A");
-            page.WaitForAssertion(() => Assert.That(GetPrivateField<string>(page, "RecertStatus"), Does.Contain("10.01.2026")));
+            page.WaitForAssertion(() => Assert.That(GetPrivateField<string>(page, "RecertStatus"), Does.Contain("2026-01-10")));
             FindButton(page, Text("recertify")).Click();
             RequestRecertPopup popup = page.FindComponent<RequestRecertPopup>().Instance;
 
@@ -611,7 +611,7 @@ namespace FWO.Test
             {
                 Assert.That(refreshed, Is.True);
                 Assert.That(GetPrivateField<string>(page, "RecertStatus"),
-                    Is.EqualTo($"{Text("last_recertified")}: 20.11.2026, {Text("last_recertifier")}: new.recertifier, {Text("next_recertification")}: 20.05.2027"));
+                    Is.EqualTo($"{Text("last_recertified")}: 2026-11-20, {Text("last_recertifier")}: new.recertifier, {Text("next_recertification")}: 2027-05-20"));
             });
         }
 

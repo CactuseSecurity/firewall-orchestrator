@@ -1,0 +1,16 @@
+query getExternalMcpServers {
+  ai_external_mcp_server(order_by: [{ name: asc }, { id: asc }]) {
+    id
+    revision
+    name
+    endpoint
+    enabled
+    auth_mode
+    credential_id
+    oauth_issuer
+    token_endpoint
+    oauth_scope
+    oauth_resource
+    oauth_use_basic
+  }
+}

@@ -252,7 +252,7 @@ namespace FWO.Test
 
             popup.WaitForAssertion(() =>
             {
-                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message.Title == test.UserConfig.GetText("send_email") && message.Error));
+                Assert.That(test.Messages, Has.Some.Matches<UiMessage>(message => message is not null && message.Title == test.UserConfig.GetText("send_email") && message.Error));
                 Assert.That(apiConn.Queries, Does.Contain(FWO.Api.Client.Queries.RequestQueries.updateRequestTaskAdditionalInfo), "the ticket is completed anyway");
                 Assert.That(test.DisplayChanges, Is.EqualTo(new List<bool> { false }));
             });

@@ -13,4 +13,14 @@ public static class CreateTicketPredicates
 
     /// <summary>Identifies deletion of an existing workflow entity.</summary>
     public const string kDelete = "delete";
+
+    /// <summary>
+    /// Checks whether a predicate requests the modification of an existing entity, ignoring case and surrounding whitespace.
+    /// </summary>
+    /// <param name="predicate">The predicate supplied by the caller.</param>
+    /// <returns><c>true</c> for <c>modify</c>.</returns>
+    public static bool IsModify(string? predicate)
+    {
+        return string.Equals(predicate?.Trim(), kModify, StringComparison.OrdinalIgnoreCase);
+    }
 }

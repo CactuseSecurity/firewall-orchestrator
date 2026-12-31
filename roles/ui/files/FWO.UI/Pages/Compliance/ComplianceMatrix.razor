@@ -241,6 +241,8 @@
                     MatrixId = selectedMatrix.Id,
                     MatrixName = selectedMatrix.Name,
                     UserId = userConfig.User.DbId.ToString(),
+                    UserName = userConfig.User.Name,
+                    UserDn = userConfig.User.Dn,
                     Origin = ChangeLogOrigin.UiSettings
                 });
                 matrices.Remove(selectedMatrix);
@@ -259,6 +261,11 @@
         this.editMode = editMode;
         addCommunication.Clear();
         deleteCommunication.Clear();
+    }
+
+    private static string DescribeCommunication(List<(NetworkZone, NetworkZone)> communication)
+    {
+        return string.Join(", ", communication.Select(zones => $"{NetworkZoneService.DisplayZone(zones.Item1)} -> {NetworkZoneService.DisplayZone(zones.Item2)}"));
     }
 
     private async Task CommitChanges()
@@ -287,6 +294,8 @@
                 removed = DateTime.UtcNow
             };
             await apiConnection.SendQueryAsync<dynamic>(ComplianceQueries.updateNetworkZoneCommunication, variables);
+            Log.WriteAudit("Compliance Matrix Settings", $"Changed communication in matrix {selectedMatrix.Name} (id={selectedMatrix.Id}): " +
+                $"allowed [{DescribeCommunication(addCommunication)}], disallowed [{DescribeCommunication(deleteCommunication)}]", userConfig.User.Name, userConfig.User.Dn);
             await LoadMatrix();
  
             ToggleEditMode(false);

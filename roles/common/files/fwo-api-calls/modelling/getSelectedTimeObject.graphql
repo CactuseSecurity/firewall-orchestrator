@@ -1,0 +1,6 @@
+query getSelectedTimeObject($appId: Int!, $timeObjectId: Int!) {
+  modelling_selected_time_objects(where: { app_id: { _eq: $appId }, time_object_id: { _eq: $timeObjectId } }) {
+    app_id
+    time_object_id
+  }
+}

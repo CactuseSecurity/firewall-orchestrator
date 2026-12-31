@@ -3,7 +3,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Compliance;
 using FWO.Data;
-using FWO.Logging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,8 +27,8 @@ public class ComplianceCheckExecutionController(ApiConnection apiConnection) : C
     {
         try
         {
-            GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true);
-            UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
+            using GlobalConfig globalConfig = await GlobalConfig.ConstructAsync(apiConnection, true, exitOnFailure: false);
+            using UserConfig userConfig = UserConfig.ForGlobalSettings(globalConfig, apiConnection);
             ComplianceCheck complianceCheck = new(userConfig, apiConnection);
             await complianceCheck.RunComplianceCheck(ComplianceCheckType.Variable);
             await complianceCheck.PersistDataAsync();

@@ -1,0 +1,5 @@
+query getTimeObjectsByName($pattern: String!) {
+  modelling_time_object(where: { name: { _ilike: $pattern } }, order_by: { name: asc }) {
+    ...timeObjectDetails
+  }
+}

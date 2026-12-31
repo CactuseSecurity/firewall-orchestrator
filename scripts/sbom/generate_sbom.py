@@ -282,10 +282,16 @@ def components_from_ansible_requirements(requirements_file: Path, repo_root: Pat
             current_name = line.split(":", 1)[1].strip().strip("\"'")
             current_version = None
         elif line.startswith("version:") and current_name:
-            current_version = line.split(":", 1)[1].strip().strip("\"'")
+            current_version = ansible_collection_release(line.split(":", 1)[1])
     if current_name:
         components.append(ansible_component(current_name, current_version, source))
     return components
+
+
+def ansible_collection_release(version: str) -> str:
+    """Return the release of a collection, which follows a pinned commit as a comment ('<commit>  # 11.4.2')."""
+    pinned_version, _, release = version.partition("#")
+    return (release or pinned_version).strip().strip("\"'")
 
 
 def ansible_component(name: str, version: str | None, source: str) -> Component:

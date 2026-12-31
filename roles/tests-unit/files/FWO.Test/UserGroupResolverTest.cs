@@ -194,7 +194,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetGroups_StopsBeforeConnecting_WhenCancelled()
+        public async Task GetGroups_StopsBeforeConnecting_WhenCancelled()
         {
             TestableLdap hosting = CreateLdap(new RecordingLdapClient(), kExternalUserPath, kExternalGroupPath, kExternalLdapId);
             TestableLdap internalLdap = CreateLdap(new RecordingLdapClient(), kInternalUserPath, kInternalGroupPath);
@@ -203,7 +203,7 @@ namespace FWO.Test
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
 
-            Assert.CatchAsync<OperationCanceledException>(async () => await resolver.GetGroups(userEntry, hosting, cancellation.Token));
+            await Assert.CatchAsync<OperationCanceledException>(async () => await resolver.GetGroups(userEntry, hosting, cancellation.Token));
             Assert.Multiple(() =>
             {
                 Assert.That(hosting.ConnectCount, Is.Zero);

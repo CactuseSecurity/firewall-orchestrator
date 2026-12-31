@@ -1,0 +1,7 @@
+query getActiveExternalMcpServers {
+  v_ai_external_mcp_server(order_by: { id: asc }) {
+    configuration
+    client_id
+    client_secret
+  }
+}

@@ -52,13 +52,13 @@ internal sealed class WfHandlerRequestSnapshotRefreshTest
     }
 
     [Test]
-    public void PerformAction_RefreshRequestSnapshots_InvalidProofLeavesMemoryUnchanged()
+    public async Task PerformAction_RefreshRequestSnapshots_InvalidProofLeavesMemoryUnchanged()
     {
         WfTicket ticket = CreateTicket();
         ImplTaskCreationApiConnection apiConnection = new(ticket) { ReturnInvalidSnapshotProof = true };
         WfHandler handler = CreateHandler(ticket, apiConnection);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await handler.ActionHandler!.PerformAction(RefreshAction(), ticket, WfObjectScopes.Ticket));
 
         Assert.Multiple(() =>

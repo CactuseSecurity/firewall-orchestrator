@@ -1,0 +1,36 @@
+query getFlowNwObjectMappingDependents($objId: bigint!) {
+  management(
+    where: {
+      _or: [
+        {
+          rules: {
+            removed: { _is_null: true }
+            flow_access_id: { _is_null: false }
+            rule_nwobj_resolveds: { obj_id: { _eq: $objId }, removed: { _is_null: true } }
+          }
+        }
+        {
+          objects: {
+            removed: { _is_null: true }
+            flow_nwgrp_id: { _is_null: false }
+            objgrp_flats: { objgrp_flat_member_id: { _eq: $objId }, removed: { _is_null: true } }
+          }
+        }
+      ]
+    }
+  ) {
+    id: mgm_id
+    networkObjects: objects(
+      where: {
+        removed: { _is_null: true }
+        flow_active: { _eq: true }
+        flow_nwgrp_id: { _is_null: false }
+        objgrp_flats: { objgrp_flat_member_id: { _eq: $objId }, removed: { _is_null: true } }
+      }
+    ) {
+      obj_id
+      flow_nwgrp_id
+      flow_active
+    }
+  }
+}

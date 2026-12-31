@@ -1,5 +1,3 @@
-@using System.Text.Json
-
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
 @inject UserConfig userConfig
@@ -57,10 +55,16 @@
         <div class="btn-group">
             <ExecutionModeAuthorizeView Roles="@($"{Roles.Admin}")">
                 <Authorized>
-                    <button type="button" class="btn btn-sm btn-danger" @onclick="Save">@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@workInProgress" @onclick="Save">
+                        @if (workInProgress)
+                        {
+                            <Loading CssClass="me-1" />
+                        }
+                        @(userConfig.GetText("save"))
+                    </button>
                 </Authorized>
                 <NotAuthorized>
-                    <button type="button" class="btn btn-sm btn-danger" disabled>@(userConfig.GetText("save"))</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled>@(userConfig.GetText("save"))</button>
                 </NotAuthorized>
             </ExecutionModeAuthorizeView>
             <button type="button" class="btn btn-sm btn-secondary" @onclick="Cancel">@(userConfig.GetText("cancel"))</button>
@@ -94,10 +98,15 @@
     [Parameter]
     public bool AddMode { get; set; } = false;
 
+    private const string kAuditTitle = "Compliance Policy Settings";
     private List<ComplianceCriterion> AllCriteria = [];
     private List<ComplianceCriterion> CriteriaToAdd = [];
     private List<ComplianceCriterion> CriteriaToDelete = [];
+    // criteria changes already stored by the current save, also if a later one fails
+    private readonly List<ComplianceCriterion> addedCriteria = [];
+    private readonly List<ComplianceCriterion> removedCriteria = [];
     ComplianceCriterion SelectedCrit = new();
+    private bool workInProgress = false;
 
 
     protected async override Task OnInitializedAsync()
@@ -122,14 +131,24 @@
         }
     }
 
+    /// <summary>
+    /// Returns the criteria that can still be added: those neither in the policy nor already added. Criteria are
+    /// compared by id, as the policy and the criteria list are loaded separately.
+    /// </summary>
     private List<ComplianceCriterion> SelectableCriteria()
     {
-        return [.. AllCriteria.Where(c => !CriteriaToAdd.Contains(c) && !Policy.Criteria.Select(c => c.Content).Contains(c))];
+        return [.. AllCriteria.Where(criterion => !IsInPolicyOrAdded(criterion.Id))];
+    }
+
+    private bool IsInPolicyOrAdded(int criterionId)
+    {
+        return Policy.Criteria.Exists(policyCriterion => policyCriterion.Content.Id == criterionId)
+            || CriteriaToAdd.Exists(criterion => criterion.Id == criterionId);
     }
 
     private void AddCrit()
     {
-        if (SelectedCrit.Id > 0)
+        if (SelectedCrit.Id > 0 && !IsInPolicyOrAdded(SelectedCrit.Id))
         {
             CriteriaToAdd.Add(SelectedCrit);
             SelectedCrit = new();
@@ -141,8 +160,32 @@
         Close();
     }
 
+    /// <summary>
+    /// Saves at most once at a time: a second click while saving, e.g. a double click, does nothing. Otherwise both
+    /// clicks would store the same change twice.
+    /// </summary>
     private async Task Save()
     {
+        if (workInProgress)
+        {
+            return;
+        }
+
+        workInProgress = true;
+        try
+        {
+            await SavePolicy();
+        }
+        finally
+        {
+            workInProgress = false;
+        }
+    }
+
+    private async Task SavePolicy()
+    {
+        addedCriteria.Clear();
+        removedCriteria.Clear();
         try
         {
             if (AddMode)
@@ -156,14 +199,29 @@
                 if (returnIds != null)
                 {
                     Policy.Id = returnIds[0].InsertedId;
-                    await AddCriteriaToPolicy(Policy.Id);
+                    try
+                    {
+                        await AddCriteriaToPolicy(Policy.Id);
+                    }
+                    finally
+                    {
+                        Log.WriteAudit(kAuditTitle, $"Added policy {Policy.Name} (id={Policy.Id}) with criteria [{CriteriaNames(addedCriteria)}]",
+                            userConfig.User.Name, userConfig.User.Dn);
+                    }
                 }
                 Policies.Add(Policy);
             }
             else
             {
-                await AddCriteriaToPolicy(Policy.Id);
-                await RemoveCriteriaFromPolicy(Policy.Id);
+                try
+                {
+                    await AddCriteriaToPolicy(Policy.Id);
+                    await RemoveCriteriaFromPolicy(Policy.Id);
+                }
+                finally
+                {
+                    WriteCriteriaChangeAudit();
+                }
             }
             Close();
         }
@@ -173,11 +231,30 @@
         }
     }
 
+    /// <summary>
+    /// Writes an audit entry for the criteria that were stored as added to or removed from an existing policy, if there are any.
+    /// </summary>
+    private void WriteCriteriaChangeAudit()
+    {
+        if (addedCriteria.Count == 0 && removedCriteria.Count == 0)
+        {
+            return;
+        }
+        Log.WriteAudit(kAuditTitle, $"Changed criteria of policy {Policy.Name} (id={Policy.Id}): added [{CriteriaNames(addedCriteria)}], " +
+            $"removed [{CriteriaNames(removedCriteria)}]", userConfig.User.Name, userConfig.User.Dn);
+    }
+
+    private static string CriteriaNames(List<ComplianceCriterion> criteria)
+    {
+        return string.Join(", ", criteria.Select(crit => $"{crit.Name} (id={crit.Id})"));
+    }
+
     private async Task AddCriteriaToPolicy(int policyId)
     {
         foreach (var crit in CriteriaToAdd)
         {
             await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.addCritToPolicy, new { policyId = policyId, criterionId = crit.Id });
+            addedCriteria.Add(crit);
             Policy.Criteria.Add(new() { Content = crit });
         }
     }
@@ -188,6 +265,7 @@
         {
             await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCritFromPolicy,
                 new { policyId = policyId, criterionId = crit.Id, removed = DateTime.UtcNow });
+            removedCriteria.Add(crit);
             Policy.Criteria.Remove(Policy.Criteria[Policy.Criteria.FindIndex(c => c.Content.Id == crit.Id)]);
         }
     }

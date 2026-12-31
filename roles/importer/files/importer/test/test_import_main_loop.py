@@ -1,3 +1,8 @@
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
 import fwo_globals
 import pytest
 from fwo_api_call import FwoApiCall
@@ -9,7 +14,7 @@ from test.utils.test_utils import mock_get_graphql_code, mock_login
 from importer.import_main_loop import (
     get_fwo_jwt,
     import_single_management,
-    is_excluded_from_main_loop,
+    main_loop,
     wait_with_shutdown_check,
 )
 
@@ -235,46 +240,38 @@ class TestImportSingleManagement:
         assert "shutdown requested" in str(excinfo.value)
 
 
-class TestMainLoopExclusions:
-    @pytest.mark.parametrize(
-        ("type_name", "type_version", "expected"),
-        [
-            ("Check Point", "MDS R8x", True),
-            ("Check Point", "R8x", False),
-            ("Guardicore Management", "REST", False),
-        ],
-    )
-    def test_is_excluded_from_main_loop(
-        self, type_name: str, type_version: str, expected: bool, import_state_controller: ImportStateController
-    ) -> None:
-        mgm_details = import_state_controller.state.mgm_details
-        mgm_details.device_type_name = type_name
-        mgm_details.device_type_version = type_version
-
-        assert is_excluded_from_main_loop(import_state_controller) is expected
-
-    def test_mds_is_not_imported(
+class TestMainLoopManagementSelection:
+    def test_mds_is_imported_once_with_its_domains(
         self,
         mocker: MockerFixture,
+        tmp_path: Path,
         import_state_controller: ImportStateController,
-        api_call: FwoApiCall,
     ) -> None:
-        import_state_controller.state.mgm_details.device_type_name = "Check Point"
-        import_state_controller.state.mgm_details.device_type_version = "MDS R8x"
+        # the query lists the managements without a super manager: the MDS 1 with its domain 2, and the stand-alone 3
+        management_query_result: dict[str, Any] = {
+            "data": {"management": [{"id": 1, "subManager": [{"mgm_id": 2}]}, {"id": 3, "subManager": []}]}
+        }
+        fwo_api = MagicMock()
+        fwo_api.call.return_value = management_query_result
+        mocker.patch("importer.import_main_loop.FwoApi", return_value=fwo_api)
+        mocker.patch("importer.import_main_loop.get_fwo_jwt", return_value=json.dumps({"AccessToken": "jwt"}))
         mocker.patch("importer.import_main_loop.wait_with_shutdown_check")
+        mocker.patch("importer.import_main_loop.init_service_provider")
+        mocker.patch("importer.import_main_loop.ServiceProvider")
+        mocker.patch("importer.import_main_loop.register_global_state")
+        mocker.patch.object(FwoApiCall, "get_config_value", return_value=None)
+        mocker.patch.object(FwoApiCall, "get_rule_hit_import_requests", return_value=set())
+        mock_get_graphql_code(mocker, return_value="query getManagementWithSubs { management { mgm_id } }")
+        mgm_details = import_state_controller.state.mgm_details
+        mgm_details.device_type_name = "Check Point"
+        mgm_details.device_type_version = "MDS R8x"
         mocker.patch.object(ImportStateController, "initialize_import", return_value=import_state_controller)
         mock_import = mocker.patch("importer.import_main_loop.import_management")
+        password_file = tmp_path / "importer_pwd"
+        password_file.write_text("secret\n")
 
-        import_single_management(
-            mgm_id=1,
-            fwo_api_call=api_call,
-            verify_certificates=True,
-            api_fetch_limit=100,
-            clear=False,
-            suppress_certificate_warnings=False,
-            force=False,
-            fwo_major_version=9,
-            sleep_timer=0,
+        main_loop(
+            str(password_file), "importer", "https://mw.invalid/", "https://api.invalid/", 9, 100, 0, False, False
         )
 
-        mock_import.assert_not_called()
+        assert [import_call.args[0] for import_call in mock_import.call_args_list] == [1, 3]

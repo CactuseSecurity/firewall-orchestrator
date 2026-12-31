@@ -252,14 +252,14 @@
                     project = "",
                     comment = "",
                     viewAllDevices = false,
-                    create = DateTime.Now
+                    create = DateTime.UtcNow
                 };
                 await apiConnection.SendQueryAsync<ReturnIdWrapper>(AuthQueries.addTenant, Variables);
             }
         }
         catch(Exception exception)
         {
-            Log.WriteAudit("AddTenant", $"Adding new Tenant locally failed: {exception.Message}");
+            Log.WriteAudit("AddTenant", $"Adding new Tenant locally failed: {exception.Message}", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 

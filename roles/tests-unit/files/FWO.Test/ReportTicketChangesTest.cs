@@ -1,11 +1,9 @@
 using FWO.Api.Client;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
 using FWO.Data.Workflow;
 using FWO.Report;
-using FWO.Services.Workflow;
 using FWO.Api.Client.Queries;
 using NUnit.Framework;
 
@@ -1028,9 +1026,9 @@ namespace FWO.Test
             string csv = report.ExportToCsv();
 
             Assert.That(csv, Does.Contain("\"Id\",\"Name\",\"Tasks\",\"Requester\",\"State\",\"Ticket Created\",\"Ticket Closed\",\"Any activity\""));
-            Assert.That(csv, Does.Contain($"\"{inRangeActivityDate}\""));
-            Assert.That(csv, Does.Contain($"\"{tickets[0].CompletionDate}\""));
-            Assert.That(csv, Does.Not.Contain($"\"{new DateTime(2026, 1, 5, 12, 0, 0)}\""));
+            Assert.That(csv, Does.Contain($"\"{FWO.Basics.FwoTime.Iso(inRangeActivityDate)}\""));
+            Assert.That(csv, Does.Contain($"\"2026-01-10T09:00:00.0000000Z\""));
+            Assert.That(csv, Does.Not.Contain($"\"2026-01-05T12:00:00.0000000Z\""));
         }
 
         [Test]
@@ -1090,8 +1088,8 @@ namespace FWO.Test
 
             string csv = report.ExportToCsv();
 
-            Assert.That(csv, Does.Contain($"\"{inRangeActivityDate}\""));
-            Assert.That(csv, Does.Not.Contain($"\"{outOfRangeTaskStop}\""));
+            Assert.That(csv, Does.Contain($"\"{FWO.Basics.FwoTime.Iso(inRangeActivityDate)}\""));
+            Assert.That(csv, Does.Not.Contain($"\"{FWO.Basics.FwoTime.Iso(outOfRangeTaskStop)}\""));
         }
 
         [Test]
@@ -1128,9 +1126,9 @@ namespace FWO.Test
 
             string csv = report.ExportToCsv();
 
-            Assert.That(csv, Does.Contain($"\"{inRangeCreationDate}\""));
-            Assert.That(csv, Does.Contain($"\"{outOfRangeClosureDate}\""));
-            Assert.That(csv, Does.Not.Contain($"\"{outOfRangeClosureDate}\",\"{outOfRangeClosureDate}\""));
+            Assert.That(csv, Does.Contain($"\"{FWO.Basics.FwoTime.Iso(inRangeCreationDate)}\""));
+            Assert.That(csv, Does.Contain($"\"{FWO.Basics.FwoTime.Iso(outOfRangeClosureDate)}\""));
+            Assert.That(csv, Does.Not.Contain($"\"{FWO.Basics.FwoTime.Iso(outOfRangeClosureDate)}\",\"{FWO.Basics.FwoTime.Iso(outOfRangeClosureDate)}\""));
         }
 
         [Test]
@@ -1167,8 +1165,8 @@ namespace FWO.Test
 
             string csv = report.ExportToCsv();
 
-            Assert.That(csv, Does.Contain($"\"{inRangeCreationDate}\""));
-            Assert.That(csv, Does.Not.Contain($"\"{boundaryClosureDate}\",\"{boundaryClosureDate}\""));
+            Assert.That(csv, Does.Contain($"\"{FWO.Basics.FwoTime.Iso(inRangeCreationDate)}\""));
+            Assert.That(csv, Does.Not.Contain($"\"{FWO.Basics.FwoTime.Iso(boundaryClosureDate)}\",\"{FWO.Basics.FwoTime.Iso(boundaryClosureDate)}\""));
         }
 
         [Test]

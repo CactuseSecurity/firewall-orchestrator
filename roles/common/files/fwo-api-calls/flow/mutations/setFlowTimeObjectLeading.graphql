@@ -1,0 +1,14 @@
+mutation setFlowTimeObjectLeading($mgmId: Int!, $objectId: bigint!, $flowObjectId: bigint!) {
+  update_time_object(
+    where: { mgm_id: { _eq: $mgmId }, flow_timeobj_id: { _eq: $flowObjectId }, flow_active: { _eq: true }, time_obj_id: { _neq: $objectId } }
+    _set: { flow_active: false }
+  ) {
+    affected_rows
+  }
+  leading: update_time_object(
+    where: { time_obj_id: { _eq: $objectId }, flow_timeobj_id: { _eq: $flowObjectId } }
+    _set: { flow_active: true }
+  ) {
+    affected_rows
+  }
+}

@@ -92,6 +92,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         private static string? Status(JsonNode? content) => content?[kStatus]?.ToString().Trim().ToLowerInvariant();
 
+        /// <summary>addRule answers the "uuid" of the new rule; setRule and delRule answer none.</summary>
+        protected override string? ReadRuleUid(FirewallWriteOperation operation, JsonNode? content) => JsonText(content?["uuid"]);
+
         /// <summary>Failed if the HTTP call failed, the API reports validation errors, a failed result or a status other than done/ok.</summary>
         protected override bool IsSuccess(RestResponse response)
         {

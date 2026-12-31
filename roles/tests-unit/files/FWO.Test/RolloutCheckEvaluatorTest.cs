@@ -98,6 +98,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public void ImportData_ComparesInstantsRegardlessOfTheirKind()
+        {
+            DateTime importStartUtc = new(2026, 7, 1, 10, 0, 0, DateTimeKind.Utc);
+            List<ImportControl> imports = [CreateImport(1, importStartUtc)];
+            RolloutCheckImportData importData = new([new() { Id = 1, Name = "MDS" }], imports);
+            // The test initializer fakes Europe/Berlin: the local reading 11:30 is later than 10:00, the instant 09:30 UTC is not
+            DateTime implementationDoneLocal = new DateTime(2026, 7, 1, 9, 30, 0, DateTimeKind.Utc).ToLocalTime();
+            DateTime implementationDoneLaterUtc = new(2026, 7, 1, 10, 30, 0, DateTimeKind.Utc);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(importData.IsImportedAfter(1, implementationDoneLocal), Is.True);
+                Assert.That(importData.IsImportedAfter(1, implementationDoneLaterUtc), Is.False);
+            });
+        }
+
+        [Test]
         public void ImportData_ResolvesSuperManagementAndNames()
         {
             List<Management> managements =
@@ -234,7 +251,7 @@ namespace FWO.Test
 
             string comment = RolloutCheckComment.Build(new RolloutCheckTextConfig(), result, CreateNamedImportData());
 
-            Assert.That(comment, Is.EqualTo("ok 2026-11-11 09:30:00: MDS, 2"));
+            Assert.That(comment, Is.EqualTo("ok 2026-11-11 09:30:00 +00:00: MDS, 2"));
         }
 
         [Test]
@@ -254,7 +271,7 @@ namespace FWO.Test
 
             string comment = RolloutCheckComment.Build(new RolloutCheckTextConfig(), result, CreateNamedImportData());
 
-            Assert.That(comment, Is.EqualTo("missing 2026-11-11 09:30:00: 2"));
+            Assert.That(comment, Is.EqualTo("missing 2026-11-11 09:30:00 +00:00: 2"));
         }
 
         [Test]

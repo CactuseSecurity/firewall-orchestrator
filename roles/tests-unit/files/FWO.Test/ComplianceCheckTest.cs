@@ -1,12 +1,9 @@
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Basics.Enums;
 using FWO.Compliance;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Logging;
 using FWO.Test.Fixtures;
-using FWO.Test.Mocks;
 using NetTools;
 using NSubstitute;
 using NUnit.Framework;
@@ -764,8 +761,8 @@ namespace FWO.Test
 
             // Act
 
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
-                await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Standard, cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+    await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Standard, cancellationTokenSource.Token));
 
             // Assert
 
@@ -774,9 +771,9 @@ namespace FWO.Test
         }
 
         [Test]
-        public void RunComplianceCheck_PreCanceledToken_StopsBeforeQuerying()
+        public async Task RunComplianceCheck_PreCanceledToken_StopsBeforeQuerying()
         {
-            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await ComplianceCheck.RunComplianceCheck(ComplianceCheckType.Variable, new CancellationToken(canceled: true)));
             Assert.That(ApiConnection.AsSub().ReceivedCalls(), Is.Empty);
         }

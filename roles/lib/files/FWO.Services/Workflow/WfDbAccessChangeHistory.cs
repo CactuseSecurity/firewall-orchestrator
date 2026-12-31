@@ -204,6 +204,7 @@ namespace FWO.Services.Workflow
                 task.FreeText,
                 task.DeviceId,
                 task.ManagementId,
+                task.AdditionalInfo,
                 Elements = task.ImplElements.Select(element => new
                 {
                     element.Id,

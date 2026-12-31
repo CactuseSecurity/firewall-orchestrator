@@ -201,6 +201,26 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task DisplayTicketTable_ShowsTheLoadingIndicatorInsteadOfTheTableWhileTicketsLoad()
+        {
+            await using BunitContext context = new();
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), new WfTicket { Id = 1 });
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTable(context, handler, WorkflowPhases.request, new WfStateDict());
+            bool tableShownBefore = component.FindAll("table").Count > 0;
+
+            component.Render(parameters => parameters.Add(p => p.TicketsLoading, true));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(tableShownBefore, Is.True);
+                Assert.That(component.FindComponents<FWO.Ui.Shared.Loading>(), Has.Count.EqualTo(1));
+                Assert.That(component.FindAll("table"), Is.Empty);
+                // a new ticket can already be added
+                Assert.That(component.FindAll("button.btn-success"), Has.Count.EqualTo(1));
+            });
+        }
+
+        [Test]
         public async Task DisplayTicketTable_HidesTicketColumnsDisabledInTicketVisibility()
         {
             await using BunitContext context = new();
@@ -229,6 +249,30 @@ namespace FWO.Test
             });
         }
 
+        [TestCase("dmy", "24.12.2026")]
+        [TestCase("mdy", "12/24/2026")]
+        [TestCase("iso", "2026-12-24")]
+        public async Task DisplayTicketTable_ShowsTheDeadlineAsCalendarDateInTheFormatOfTheUser(string dateTimeFormat, string expectedDeadline)
+        {
+            await using BunitContext context = new();
+            WfTicket ticket = new() { Id = 1, DeadlineDate = new DateOnly(2026, 12, 24) };
+            WfHandler handler = CreateWorkflowHandler(WorkflowPhases.request, WfTaskType.access.ToString(), ticket);
+            UserConfig config = new RequestWorkflowUserConfig
+            {
+                InstallationTimeZone = "Europe/Berlin",
+                UserTimeZone = "Pacific/Honolulu",
+                DateTimeFormat = dateTimeFormat
+            };
+
+            IRenderedComponent<DisplayTicketTable> component = RenderDisplayTicketTableWithUserConfig(
+                context, handler, WorkflowPhases.request, new WfStateDict(), config);
+
+            List<string> cellTexts = component.FindAll("tbody td")
+                .Select(cell => cell.TextContent.Trim())
+                .ToList();
+            Assert.That(cellTexts, Does.Contain(expectedDeadline));
+        }
+
         [Test]
         public async Task DisplayTicketTable_ShowsHandlerColumnOnlyWhenConfigured()
         {
@@ -253,7 +297,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task DisplayTicketTable_ShowsClosedOnlyInOverview()
+        public async Task DisplayTicketTable_PhaseTables_DoNotShowTheClosedColumn()
         {
             await using BunitContext context = new();
             WfHandler handler = CreateWorkflowHandler(WorkflowPhases.approval, WfTaskType.access.ToString(), new WfTicket { Id = 1 });
@@ -262,12 +306,6 @@ namespace FWO.Test
             IRenderedComponent<DisplayTicketTable> approvalComponent = RenderDisplayTicketTable(
                 context, handler, WorkflowPhases.approval, new WfStateDict());
             List<string> approvalHeaders = approvalComponent.FindAll("thead th")
-                .Select(header => header.TextContent.Trim().ToLowerInvariant())
-                .ToList();
-
-            typeof(DisplayTicketTable).GetProperty(nameof(DisplayTicketTable.Overview))!.SetValue(approvalComponent.Instance, true);
-            approvalComponent.Render();
-            List<string> overviewHeaders = approvalComponent.FindAll("thead th")
                 .Select(header => header.TextContent.Trim().ToLowerInvariant())
                 .ToList();
 
@@ -281,7 +319,6 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(approvalHeaders, Does.Not.Contain("closed"));
-                Assert.That(overviewHeaders, Does.Contain("closed"));
                 Assert.That(lastPhaseHeaders, Does.Not.Contain("closed"));
             });
         }
@@ -356,9 +393,8 @@ namespace FWO.Test
             Assert.That(canEdit, Is.False);
         }
 
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        public void DisplayTicketTable_ReadOnlyMode_OpensEditOnPhasePagesButNotOnOverview(bool overview, bool expectedEdit)
+        [Test]
+        public void DisplayTicketTable_ReadOnlyMode_OpensEditOnPhasePages()
         {
             WfHandler handler = new()
             {
@@ -370,30 +406,12 @@ namespace FWO.Test
                 }
             };
             DisplayTicketTable component = CreateTicketTable(handler, WorkflowPhases.approval);
-            typeof(DisplayTicketTable).GetProperty(nameof(DisplayTicketTable.Overview))!.SetValue(component, overview);
             MethodInfo? method = typeof(DisplayTicketTable).GetMethod("CanEditTicketInPhase", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.That(method, Is.Not.Null);
 
             bool canEdit = (bool)method!.Invoke(component, [new WfTicket { StateId = 60 }])!;
 
-            Assert.That(canEdit, Is.EqualTo(expectedEdit));
-        }
-
-        [Test]
-        public void DisplayTicketTable_CanOpenChangeDialogs_HidesRequestDialogOnReadOnlyOverview()
-        {
-            DisplayTicketTable component = new();
-            SetMember(component, nameof(DisplayTicketTable.WfHandler), new WfHandler { ReadOnlyMode = true });
-
-            bool onPhasePage = UiRequestCoverageTest.InvokePrivateBool(component, "CanOpenChangeDialogs");
-            SetMember(component, nameof(DisplayTicketTable.Overview), true);
-            bool onOverview = UiRequestCoverageTest.InvokePrivateBool(component, "CanOpenChangeDialogs");
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(onPhasePage, Is.True);
-                Assert.That(onOverview, Is.False);
-            });
+            Assert.That(canEdit, Is.True);
         }
 
         [Test]

@@ -22,6 +22,9 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
     /// <summary>Managements returned for the management query of the device specific settings page.</summary>
     public List<Management> Managements { get; } = [];
 
+    /// <summary>Gateways with their management returned for the device details query.</summary>
+    public List<Device> Gateways { get; } = [];
+
     public List<DeviceSpecificSettingsApiCall> Calls { get; } = [];
 
     /// <summary>Answers of the queries for the imported layers of rules and for the section links, one list per query as the api returns it.</summary>
@@ -238,6 +241,7 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
             _ when query == DeviceQueries.getCredentialsWithoutSecrets => Credentials,
             _ when query == DeviceQueries.getManagementDetailsWithoutSecrets => Managements,
             _ when query == DeviceQueries.getManagementHierarchy => Managements,
+            _ when query == DeviceQueries.getDeviceDetails => Gateways,
             _ when query == DeviceQueries.getManagementById => ManagementsById(variables),
             _ when query == DeviceQueries.getImplementationTaskGatewayTarget => ImplementationTaskGatewaysById(variables),
             _ when query == DeviceQueries.getGatewayRulebaseLinks => GatewaysById(variables),

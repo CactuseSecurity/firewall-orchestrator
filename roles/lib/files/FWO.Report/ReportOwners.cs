@@ -41,7 +41,7 @@ namespace FWO.Report
         {
             StringBuilder report = new();
             report.AppendLine($"# report type: {userConfig.GetText(ReportType.ToString())}");
-            report.AppendLine($"# report generation date: {DateTime.Now.ToUniversalTime():yyyy-MM-ddTHH:mm:ssK} (UTC)");
+            report.AppendLine($"# report generation date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssK}");
             if (!string.IsNullOrWhiteSpace(Query.RawFilter))
             {
                 report.AppendLine($"# filter: {Query.RawFilter}");
@@ -65,7 +65,7 @@ namespace FWO.Report
                 AppendOwnerDataHtml(ref report, owner);
             }
             report.AppendLine("</table>");
-            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report);
+            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report);
         }
 
         private void AppendOwnerDataHeadlineHtml(ref StringBuilder report)

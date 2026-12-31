@@ -1,9 +1,7 @@
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Report;
 using Newtonsoft.Json;
 using System.Text.Json.Serialization;
 
@@ -62,7 +60,7 @@ namespace FWO.Middleware.Server
                     foreach (var notification in notificationService.Notifications.Where(n => n.OwnerId == null || n.OwnerId == owner.Id))
                     {
                         List<RuleExpiryInfo> dueEntries = timedEntries
-                            .Where(entry => NotificationService.IsNotificationDue(owner, entry.EndTime, notification))
+                            .Where(entry => FWO.Services.NotificationScheduleHelper.IsNotificationDue(owner, entry.EndTime, notification, GlobalConfig.InstallationZone()))
                             .ToList();
 
                         if (dueEntries.Count == 0)
@@ -78,14 +76,14 @@ namespace FWO.Middleware.Server
                                 timeIntervalText,
                                 dueEntries.OrderBy(item => item.EndTime),
                                 [GlobalConfig.GetText("deadline"), GlobalConfig.GetText("ruleExpiryInitiator")],
-                                expiryInfo => [expiryInfo.EndTime.ToString("yyyy-MM-dd"), expiryInfo.ExpiryInitiator])
+                                expiryInfo => [FormatMailDay(expiryInfo.EndTime), expiryInfo.ExpiryInitiator])
                             : BuildRuleTextBody(
                                 owner,
                                 GlobalConfig.RuleExpiryEmailBody,
                                 timeIntervalText,
                                 dueEntries.OrderBy(item => item.EndTime),
                                 [GlobalConfig.GetText("deadline"), GlobalConfig.GetText("ruleExpiryInitiator")],
-                                expiryInfo => [expiryInfo.EndTime.ToString("yyyy-MM-dd"), expiryInfo.ExpiryInitiator]);
+                                expiryInfo => [FormatMailDay(expiryInfo.EndTime), expiryInfo.ExpiryInitiator]);
                         emailsSent += await notificationService.SendNotification(notification, owner, body, null, timeIntervalText);
                     }
                 }

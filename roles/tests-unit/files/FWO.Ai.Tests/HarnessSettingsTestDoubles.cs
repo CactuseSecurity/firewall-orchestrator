@@ -109,6 +109,8 @@ internal sealed class RecordingAiApiConnection : ApiConnection
     internal List<AiConfigValue> ConfigValues { get; set; } = [];
 
     internal List<AiCredentialValue> Credentials { get; set; } = [];
+    internal List<ExternalMcpServerRow> ExternalMcpServers { get; set; } = [];
+    internal bool FailExternalMcpRead { get; set; }
 
     internal bool Disposed { get; private set; }
 
@@ -129,6 +131,11 @@ internal sealed class RecordingAiApiConnection : ApiConnection
         if (query == AiQueries.getAiProviderCredential)
         {
             return Task.FromResult((QueryResponseType)(object)Credentials);
+        }
+        if (query == AiQueries.getActiveExternalMcpServers)
+        {
+            return FailExternalMcpRead ? Task.FromException<QueryResponseType>(new HttpRequestException("Fixture API unavailable."))
+                : Task.FromResult((QueryResponseType)(object)ExternalMcpServers);
         }
         throw new NotSupportedException($"Unexpected query {query}");
     }

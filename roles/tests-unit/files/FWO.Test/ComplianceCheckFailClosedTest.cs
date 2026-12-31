@@ -77,7 +77,8 @@ namespace FWO.Test
         public async Task AreRulesCompliant_ThrowingCriterion_EvaluatesRemainingCriteria()
         {
             await SetUpBasic(setupRelevantManagements: true);
-            ComplianceCriterion throwingCriterion = CreateForbiddenServiceCriterion(null!);
+            SetUpFailingProtocolList();
+            ComplianceCriterion throwingCriterion = CreateForbiddenServiceCriterion("22/6");
             SetUpPolicy(throwingCriterion, CreateMinimumCidrCriterion("24"));
             Rule rule = CreateWideSourceRule(72);
             List<Rule> rulesToCheck = [rule];
@@ -140,7 +141,8 @@ namespace FWO.Test
         public async Task PostProcessRulesAsync_CriterionThatThrew_KeepsStoredViolations()
         {
             await SetUpBasic(setupRelevantManagements: true);
-            SetUpPolicy(CreateForbiddenServiceCriterion(null!), CreateMinimumCidrCriterion("24"));
+            SetUpFailingProtocolList();
+            SetUpPolicy(CreateForbiddenServiceCriterion("22/6"), CreateMinimumCidrCriterion("24"));
             Rule rule = CreateSimpleRule(75);
             rule.Uid = "rule-75";
             ComplianceViolation storedViolationOfFailedCriterion = CreateStoredViolation(rule, 100, kForbiddenServiceCriterionId);
@@ -197,6 +199,16 @@ namespace FWO.Test
 
             Assert.That(parsed, Is.False);
             Assert.That(ranges, Has.Count.EqualTo(1));
+        }
+
+        /// <summary>
+        /// Makes loading the IP protocols fail, so that a forbidden service criterion throws while it is evaluated.
+        /// </summary>
+        private void SetUpFailingProtocolList()
+        {
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols)
+                .Returns(Task.FromException<List<IpProtocol>>(new InvalidOperationException("IP protocols unavailable")));
         }
 
         private void SetUpPolicy(params ComplianceCriterion[] criteria)

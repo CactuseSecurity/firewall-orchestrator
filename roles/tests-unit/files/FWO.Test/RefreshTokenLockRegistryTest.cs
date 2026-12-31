@@ -110,21 +110,24 @@ namespace FWO.Test
         }
 
         /// <summary>
-        /// The registry itself must let only a few requests queue for one token. Its place count is
-        /// per token, so another token is not affected, and a place is free again after a release.
+        /// The registry itself must accept exactly eight requests for one token: the holder and seven
+        /// waiters. The limit is per token, so another token is not affected. The expected number is
+        /// written out here on purpose, so that a changed production constant makes the test fail.
         /// </summary>
         [Test]
         [CancelAfter(kTestTimeoutMs)]
-        public async Task TryAcquireAsync_BeyondMaxCallersPerToken_RefusesOnlyThatTokenAtOnce(CancellationToken cancellationToken)
+        public async Task TryAcquireAsync_NinthCallerOfAToken_IsRefusedAtOnce(CancellationToken cancellationToken)
         {
+            const int expectedWaiters = 7;
             string lockKey = NewLockKey();
             string otherLockKey = NewLockKey();
             IDisposable holder = (await RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken))!;
-            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, RefreshTokenLockRegistry.kMaxCallersPerToken - 1)
+            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, expectedWaiters)
                 .Select(_ => RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), cancellationToken))];
             bool allWaitersQueued = waiters.All(waiter => !waiter.IsCompleted);
 
-            Task<IDisposable?> refused = RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), cancellationToken);
+            // The short timeout ends the wait if the caller is queued by mistake, so the assertions below report it.
+            Task<IDisposable?> refused = RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken);
             bool refusedAtOnce = refused.IsCompleted;
             IDisposable? refusedLease = await refused;
             IDisposable? otherLease = await RefreshTokenLockRegistry.TryAcquireAsync(otherLockKey, TimeSpan.FromSeconds(1), cancellationToken);
@@ -144,7 +147,7 @@ namespace FWO.Test
                 Assert.That(refusedAtOnce, Is.True);
                 Assert.That(refusedLease, Is.Null);
                 Assert.That(otherLease, Is.Not.Null);
-                Assert.That(servedWaiters, Is.EqualTo(RefreshTokenLockRegistry.kMaxCallersPerToken - 1));
+                Assert.That(servedWaiters, Is.EqualTo(expectedWaiters));
                 Assert.That(RefreshTokenLockRegistry.IsTracked(lockKey), Is.False);
             });
         }

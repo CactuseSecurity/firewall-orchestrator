@@ -231,7 +231,7 @@ namespace FWO.Test
         /// the API, so a single call can fail at the transport level; the endpoint answers
         /// 503 for that, and this test tolerates it while warning, because it is a failure to
         /// complete rather than a second token being spent. Any other status is a defect and
-        /// fails, with every status and body in the message - a bare count comparison here
+        /// fails, with every status and error body in the message - a bare count comparison here
         /// cost a CI run that could not be diagnosed from its own output.
         /// </remarks>
         [Test]
@@ -251,8 +251,8 @@ namespace FWO.Test
                 .Select(_ => client!.PostAsJsonAsync("/api/AuthenticationToken/Refresh", refreshRequest, cancellationToken)));
 
             string[] outcomes = await Task.WhenAll(responses
-                .Select(async response => $"{(int)response.StatusCode} {response.StatusCode}: " +
-                    $"{(await response.Content.ReadAsStringAsync(cancellationToken)).Trim()}"));
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            await RevokeRefreshedTokens(responses);
             string report = string.Join(Environment.NewLine, outcomes);
 
             // Assert
@@ -283,8 +283,12 @@ namespace FWO.Test
         /// <summary>
         /// A burst of requests with the same token, far above the number the refresh lock lets
         /// wait, must still rotate the token exactly once and be answered without running into
-        /// the timeout of the lock. The surplus requests are refused with a retryable 503.
+        /// the timeout of the lock. Surplus requests are refused with a retryable 503.
         /// </summary>
+        /// <remarks>
+        /// How many requests are refused depends on how far they overlap, so the number is not
+        /// asserted here. The limit itself is covered by <see cref="RefreshTokenLockRegistryTest"/>.
+        /// </remarks>
         [Test]
         [Category("Authentication")]
         [Category("TokenRefresh")]
@@ -301,8 +305,8 @@ namespace FWO.Test
             stopwatch.Stop();
 
             string[] outcomes = await Task.WhenAll(responses
-                .Select(async response => $"{(int)response.StatusCode} {response.StatusCode}: " +
-                    $"{(await response.Content.ReadAsStringAsync(cancellationToken)).Trim()}"));
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            await RevokeRefreshedTokens(responses);
             string report = string.Join(Environment.NewLine, outcomes);
 
             int successCount = responses.Count(response => response.IsSuccessStatusCode);
@@ -349,8 +353,9 @@ namespace FWO.Test
 
             string[] responseBodies = await Task.WhenAll(responses
                 .Select(response => response.Content.ReadAsStringAsync(cancellationToken)));
-            string report = string.Join(Environment.NewLine, responses.Zip(responseBodies)
-                .Select(pair => $"{(int)pair.First.StatusCode} {pair.First.StatusCode}: {pair.Second.Trim()}"));
+            string[] outcomes = await Task.WhenAll(responses
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            string report = string.Join(Environment.NewLine, outcomes);
 
             int successCount = responses.Count(response => response.IsSuccessStatusCode);
             int upstreamFailureCount = responses.Count(response => response.StatusCode == HttpStatusCode.ServiceUnavailable);
@@ -383,9 +388,7 @@ namespace FWO.Test
             }
             finally
             {
-                await Task.WhenAll(responses.Zip(responseBodies)
-                    .Where(pair => pair.First.IsSuccessStatusCode)
-                    .Select(pair => RevokeTokenPairFromResponseBody(pair.Second)));
+                await RevokeRefreshedTokens(responses);
             }
         }
 
@@ -516,6 +519,18 @@ namespace FWO.Test
             }
 
             return (await response.Content.ReadFromJsonAsync<TokenPair>(cancellationToken))!;
+        }
+
+        /// <summary>
+        /// Ends the sessions of all successful refresh answers.
+        /// </summary>
+        /// <param name="responses">Answers of the refresh endpoint.</param>
+        private async Task RevokeRefreshedTokens(IEnumerable<HttpResponseMessage> responses)
+        {
+            foreach (HttpResponseMessage response in responses.Where(response => response.IsSuccessStatusCode))
+            {
+                await RevokeTokenPairFromResponseBody(await response.Content.ReadAsStringAsync());
+            }
         }
 
         private async Task RevokeTokenPairFromResponseBody(string responseBody)

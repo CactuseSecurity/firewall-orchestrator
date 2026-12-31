@@ -1666,6 +1666,8 @@ INSERT INTO txt VALUES ('path_analysis_paths_failed', 'German', 'Die Pfadanalyse
 INSERT INTO txt VALUES ('path_analysis_paths_failed', 'English', 'The path analysis failed for {0} of {1} paths, see the log. The gateways found are therefore incomplete and are not used.');
 INSERT INTO txt VALUES ('path_analysis_groups_unresolved', 'German', 'Die Mitglieder einer Gruppe konnten nicht aus dem Flow-Katalog gelesen werden, siehe Log. Die Pfadanalyse wurde daher nicht ausgef&uuml;hrt, es wurden keine Gateways ermittelt.');
 INSERT INTO txt VALUES ('path_analysis_groups_unresolved', 'English', 'The members of a group could not be read from the Flow catalog, see the log. The path analysis was therefore not run and no gateways were determined.');
+INSERT INTO txt VALUES ('auto_plan_groups_unresolved', 'German', 'F&uuml;r den Auftrag &quot;{0}&quot; wurden keine Implementierungsauftr&auml;ge angelegt: die Mitglieder einer Gruppe konnten nicht aus dem Flow-Katalog gelesen werden, siehe Log. Die Gateways sind daher nicht vollst&auml;ndig bekannt.');
+INSERT INTO txt VALUES ('auto_plan_groups_unresolved', 'English', 'No implementation tasks were created for the request task &quot;{0}&quot;: the members of a group could not be read from the Flow catalog, see the log. Its gateways are therefore not known completely.');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'German', 'Nicht im Ergebnis, da in Workflows ignoriert');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'English', 'Left out, as ignored in workflows');
 INSERT INTO txt VALUES ('analyzed_addresses',	'German', 	'Analysierte Adressen');

@@ -72,6 +72,3 @@ FROM (
 WHERE pc.ctid = links.link_row AND links.link_number > 1;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_policy_criterion_active ON compliance.policy_criterion (policy_id, criterion_id) WHERE removed IS NULL;
-
--- the routing based path analysis analyzes at most this many pairs of a source and a destination address per request task
-INSERT INTO config (config_key, config_value, config_user) VALUES ('reqPathAnalysisMaxPaths', '1000', 0) ON CONFLICT DO NOTHING;

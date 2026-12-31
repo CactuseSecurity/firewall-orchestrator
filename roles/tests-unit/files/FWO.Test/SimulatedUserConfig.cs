@@ -44,6 +44,7 @@ namespace FWO.Test
             {"path_analysis_too_many_paths", "Too many paths: {0}, at most {1}"},
             {"path_analysis_paths_failed", "Failed paths: {0} of {1}"},
             {"path_analysis_groups_unresolved", "Groups unresolved"},
+            {"auto_plan_groups_unresolved", "No tasks for {0}: groups unresolved"},
             {"Rules","Rules Report"},
             {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},

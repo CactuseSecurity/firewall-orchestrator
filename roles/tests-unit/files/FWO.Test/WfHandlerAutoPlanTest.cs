@@ -914,7 +914,10 @@ namespace FWO.Test
             Assert.That(WfHandler.IsRuleTaskType(taskType), Is.EqualTo(expected));
         }
 
-        /// <summary>Counts the requests of Flow catalog groups and returns no group.</summary>
+        /// <summary>
+        /// Counts the requests of Flow catalog groups and returns each requested network group without members, so that
+        /// the groups are read completely.
+        /// </summary>
         private sealed class CountingFlowGroupResolver : IFlowGroupResolver
         {
             public int Calls { get; private set; }
@@ -923,7 +926,10 @@ namespace FWO.Test
                 CancellationToken cancellationToken = default)
             {
                 Calls++;
-                return Task.FromResult(new FlowGroupResolutionResult());
+                return Task.FromResult(new FlowGroupResolutionResult
+                {
+                    NetworkGroups = [.. parameters.NetworkGroupNames.Select(name => new FlowNetworkGroupResolution { Name = name, Members = [] })]
+                });
             }
         }
     }

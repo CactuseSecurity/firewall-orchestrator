@@ -68,6 +68,9 @@ namespace FWO.Services.Workflow
         /// automatic creation and whose implementation mode for new rules is Automatic, or one without gateway when all
         /// devices are selected and one task is wanted for them. When no gateway can be determined at all, the
         /// fallback task without gateway is created. Gateways ignored in workflows get none, and no fallback either.
+        /// If the gateways cannot be determined completely, because the members of a Flow catalog group behind a source
+        /// or destination could not be read, no implementation task is created and the user is told: the tasks of some
+        /// gateways only would keep a later run from creating those of the others.
         /// </summary>
         /// <param name="reqTask">Access task to create the implementation tasks for.</param>
         private async Task AutoCreateAccessImplTasks(WfReqTask reqTask)
@@ -77,7 +80,13 @@ namespace FWO.Services.Workflow
                 Log.WriteInfo(kAutoPlanLogTitle, $"No implementation task created for request task {reqTask.Id}: all gateways are ignored in workflows.");
                 return;
             }
-            List<int?> targets = await DetermineAccessTargets(reqTask);
+            List<int?>? determinedTargets = await DetermineAccessTargets(reqTask);
+            if (determinedTargets == null)
+            {
+                ReportUnresolvedGroupsOnAutoPlan(reqTask);
+                return;
+            }
+            List<int?> targets = determinedTargets;
             // the fallback is only for a missing target, not for targets planned manually or ignored in workflows
             bool noTargetFound = targets.Count == 0;
             targets = await DropIgnoredGateways(reqTask, targets);
@@ -107,7 +116,9 @@ namespace FWO.Services.Workflow
         /// gateways "all devices" stands for. Gateways entered one by one outside of it are reported when the
         /// implementation tasks are created. A null entry stands for one implementation task without gateway.
         /// </summary>
-        private async Task<List<int?>> DetermineAccessTargets(WfReqTask reqTask)
+        /// <returns>The targets; null if the algorithm could not determine them completely, see
+        /// <see cref="GetAlgorithmDeviceIds"/>.</returns>
+        private async Task<List<int?>?> DetermineAccessTargets(WfReqTask reqTask)
         {
             if (reqTask.HasAllDevicesSelected() && userConfig.ReqDeviceInput == ReqDeviceInputOptions.oneTaskForAllDevices)
             {
@@ -128,7 +139,11 @@ namespace FWO.Services.Workflow
                 return [.. labelWriterGateway.Select(deviceId => (int?)deviceId)];
             }
             IReadOnlySet<int>? managementIds = await GetManagementsOfRequestTask(reqTask);
-            List<int> algorithmDeviceIds = await GetAlgorithmDeviceIds(reqTask, managementIds);
+            List<int>? algorithmDeviceIds = await GetAlgorithmDeviceIds(reqTask, managementIds);
+            if (algorithmDeviceIds == null)
+            {
+                return null;
+            }
             List<int> gatewayIds = KeepGatewaysOfManagements(reqTask, algorithmDeviceIds, managementIds);
             return [.. gatewayIds.Select(deviceId => (int?)deviceId)];
         }
@@ -234,7 +249,9 @@ namespace FWO.Services.Workflow
         /// <param name="reqTask">The access task.</param>
         /// <param name="managementIds">Managements of the request task, which the algorithms selecting gateways without
         /// a path select from; null for all managements.</param>
-        private async Task<List<int>> GetAlgorithmDeviceIds(WfReqTask reqTask, IReadOnlySet<int>? managementIds)
+        /// <returns>The gateways found; null if the addresses are not <see cref="PathAnalysisRanges.Complete"/>, as the
+        /// gateways of the missing group members would be left out.</returns>
+        private async Task<List<int>?> GetAlgorithmDeviceIds(WfReqTask reqTask, IReadOnlySet<int>? managementIds)
         {
             IPathAnalyzer? analyzer = CreatePathAnalyzer();
             if (analyzer == null)
@@ -246,6 +263,10 @@ namespace FWO.Services.Workflow
             {
                 // only resolved if the algorithm needs them, as the catalog groups may be resolved by the middleware
                 PathAnalysisRanges ranges = analyzer.UsesAddresses ? await GetPathAnalysisRanges(reqTask) : new();
+                if (!ranges.Complete)
+                {
+                    return null;
+                }
                 PathAnalysisRequest request = new()
                 {
                     Sources = ranges.Sources,
@@ -260,6 +281,18 @@ namespace FWO.Services.Workflow
                 Log.WriteError(kAutoPlanLogTitle, $"Path analysis failed for request task {reqTask.Id}; no gateway found.", exception);
                 return [];
             }
+        }
+
+        /// <summary>
+        /// Logs and tells the user that no implementation task was created for an access task, as the members of a Flow
+        /// catalog group behind a source or destination could not be read.
+        /// </summary>
+        private void ReportUnresolvedGroupsOnAutoPlan(WfReqTask reqTask)
+        {
+            Log.WriteWarning(kAutoPlanLogTitle, $"No implementation task created for request task {reqTask.Id}: the members of a " +
+                "Flow catalog group of its sources or destinations could not be read, so its gateways are not known completely.");
+            DisplayMessageInUi(null, userConfig.GetText("implementation"),
+                string.Format(userConfig.GetText("auto_plan_groups_unresolved"), reqTask.Title), true);
         }
 
         private IPathAnalyzer? CreatePathAnalyzer()

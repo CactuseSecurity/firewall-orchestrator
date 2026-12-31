@@ -1,7 +1,10 @@
 # Firewall Orchestrator Revision History
 
 
-## 10.3.4 - Unreleased
+## 10.3.5 - Unreleased
+- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
+
+## 10.3.4 - 30.12.2026
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities

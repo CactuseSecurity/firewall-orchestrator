@@ -15,6 +15,18 @@
 - report import rollback failures instead of silently showing success
 - import status fix: the rollback of an incomplete import rolls back exactly the import shown, and only while it holds the import lock; before, it rolled back the newest rule import, also when a rule hit import was hanging, and left the lock in place
 - import status: counts at most 100 failed imports since the last successful import (shown as "100+"), since failed imports now stay recorded
+- compliance: the fixed criterion ForbiddenService also finds forbidden services in requested rules of the workflow policy check and in flow requests
+  - port/protocol entries are compared by protocol number. The criterion editor offers the protocols of `stm_ip_proto` (TCP, UDP and SCTP first) instead of a free-text protocol, stores the number (`22/6`, `20-23/6`) and shows the name (`22/TCP`)
+  - protocols without ports (all but TCP, UDP and SCTP) are forbidden as a whole (`*/47`); a port for such a protocol (`22/ICMP`) is invalid. A service without destination port stands for all ports of its protocol
+  - invalid entries (`22/SSH`, invalid port or port range such as `1024-/6`, port for a protocol without ports) make the rule not assessable for the criterion instead of being ignored silently; the valid entries are still checked, and stored violations they no longer find are removed. The editor marks invalid entries and saves the criterion only once they are removed, and the UID mode refuses entries in port/protocol form
+  - upgrade: protocol names in existing port/protocol entries are converted to numbers (`443/TCP` -> `443/6`); invalid entries stay unchanged
+- compliance: maintaining fixed criteria and policies
+  - editing a criterion stores the new version, moves all policy links to it and removes the old version in one transaction (new database function `compliance.replace_criterion`, Hasura mutation for the admin role only); before, only enabled policies were moved and a failure could leave a half-done edit. If the criterion was changed or deleted in the meantime, e.g. in a second browser tab or by another admin, saving is refused; before, it created another active version that no policy used
+  - deleting a criterion also removes it from its policies; the confirmation names these policies. Deleted criteria are no longer checked, also when they are still linked from before
+  - a criterion can be added to a policy only once (`compliance.policy_criterion` gets a unique index on active links); the check evaluates a criterion linked twice only once, and violations stored twice are removed down to one on the next check
+  - the criterion and policy editors save only once at a time; a double click on Save created several active versions of a criterion
+  - upgrade: links to deleted criteria and duplicate links are marked as removed
+- installer: the Ansible collections are installed from GitHub at pinned commits instead of from galaxy.ansible.com, which has been offline since a security incident in December 2026. The collection versions are unchanged. The installing host needs `git` and access to github.com; galaxy.ansible.com is no longer used
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

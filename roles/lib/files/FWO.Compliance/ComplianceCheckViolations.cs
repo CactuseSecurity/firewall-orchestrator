@@ -99,14 +99,20 @@ namespace FWO.Compliance
 
         /// <summary>
         /// Records that a criterion could not be evaluated for a rule. The rule is reported as not assessable for
-        /// this criterion, and its stored violations of the criterion are kept instead of being marked removed.
+        /// this criterion. By default its stored violations of the criterion are kept instead of being marked removed,
+        /// because a criterion that was not evaluated proves nothing about them.
         /// </summary>
         /// <param name="rule">Rule under test.</param>
         /// <param name="criterion">Criterion that could not be evaluated.</param>
         /// <param name="reasonTextKey">Text key describing why the criterion could not be evaluated.</param>
-        private void CreateCriterionNotEvaluatedViolation(Rule rule, ComplianceCriterion criterion, string reasonTextKey)
+        /// <param name="keepStoredViolations">False if the criterion was still evaluated as far as possible, so that
+        /// stored violations it no longer finds are outdated and removed as usual.</param>
+        private void CreateCriterionNotEvaluatedViolation(Rule rule, ComplianceCriterion criterion, string reasonTextKey, bool keepStoredViolations = true)
         {
-            _criteriaNotEvaluated.TryAdd(((int)rule.Id, criterion.Id), 0);
+            if (keepStoredViolations)
+            {
+                _criteriaNotEvaluated.TryAdd(((int)rule.Id, criterion.Id), 0);
+            }
 
             ComplianceCheckResult complianceCheckResult = new(rule, ComplianceViolationType.NotAssessable)
             {

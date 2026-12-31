@@ -140,17 +140,7 @@ else
     {
         foreach (ImportStatus impStat in importStati)
         {
-            if (impStat.ErroneousImports != null && impStat.ErroneousImports.Length > 0)
-            {
-                long lastSuccess = (impStat.LastSuccessfulImport != null && impStat.LastSuccessfulImport.Length > 0 ? impStat.LastSuccessfulImport[0].ControlId : 0);
-                foreach (ImportControl import in impStat.ErroneousImports)
-                {
-                    if (import.ControlId > lastSuccess)
-                    {
-                        impStat.ErrorCount++;
-                    }
-                }
-            }
+            ImportStatusMonitor.CountErrorsSinceLastSuccess(impStat);
         }
     }
 

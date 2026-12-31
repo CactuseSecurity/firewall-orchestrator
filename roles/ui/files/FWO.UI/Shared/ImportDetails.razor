@@ -76,7 +76,7 @@
                 <div class="row">
                     <div class="col-sm-1" />
                     <div class="col-sm-5">@(userConfig.GetText("err_since_last_succ")):</div>
-                    <div class="col-sm-2">@(ImportStatus.ErrorCount)</div>
+                    <div class="col-sm-2">@(ImportStatus.ErrorCount)@(ImportStatus.ErrorCountCapped ? "+" : "")</div>
                 </div>
                 <br>
                 <h6>@(userConfig.GetText("last_import"))</h6>

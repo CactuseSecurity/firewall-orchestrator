@@ -43,6 +43,21 @@ namespace FWO.Test
             }
         }
 
+        [TestCase(false, "<div class=\"col-sm-2\">3</div>")]
+        [TestCase(true, "<div class=\"col-sm-2\">3+</div>")]
+        public async Task ErrorCountShowsWhenMoreFailuresMayExist(bool capped, string expectedCell)
+        {
+            await using BunitContext context = CreateContext();
+            ImportStatus status = CreateStatus(0);
+            status.ErrorCountCapped = capped;
+            IRenderedComponent<ImportDetails> component = context.Render<ImportDetails>(parameters => parameters
+                .Add(p => p.ImportStatus, status)
+                .Add(p => p.DetailsMode, true)
+                .Add(p => p.DetailsModeChanged, EventCallback.Factory.Create<bool>(this, _ => { })));
+
+            Assert.That(component.Markup, Does.Contain(expectedCell));
+        }
+
         [Test]
         public async Task ImportTimesAreShownInTheZoneAndFormatOfTheUser()
         {

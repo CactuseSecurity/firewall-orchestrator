@@ -73,10 +73,24 @@ namespace FWO.Data
         [JsonProperty("first_import"), JsonPropertyName("first_import")]
         public ImportControl[]? FirstImport { get; set; }
 
+        /// <summary>
+        /// The newest failed rule imports, at most <see cref="kMaxCountedErrors"/> (limit in getImportStatus.graphql).
+        /// </summary>
         [JsonProperty("erroneous_imports"), JsonPropertyName("erroneous_imports")]
         public ImportControl[]? ErroneousImports { get; set; }
 
+        /// <summary>
+        /// Most failed imports counted since the last successful import. A management that keeps failing records
+        /// a failed import on every run, so the status query reads only this many.
+        /// </summary>
+        public const int kMaxCountedErrors = 100;
+
         public int ErrorCount = 0;
+
+        /// <summary>
+        /// The count reached <see cref="kMaxCountedErrors"/>: there may be more failed imports since the last success.
+        /// </summary>
+        public bool ErrorCountCapped = false;
     }
 
     public class InsertImportControl

@@ -52,6 +52,17 @@ GRAPHQL_QUERY_PATH = _graphql_query_path
 # >25.000 rules exceed this limit
 API_CALL_CHUNK_SIZE = 1000
 RULE_NUM_NUMERIC_STEPS = 1024.0
+# import_errors is shown in a table cell in the monitoring ui, so a full traceback is truncated
+MAX_IMPORT_ERROR_LENGTH = 2000
+# a failed import is rolled back once more after a short pause, e.g. to bridge a brief API outage
+ROLLBACK_ATTEMPTS = 2
+ROLLBACK_RETRY_DELAY_SECONDS = 5
+# appended to the error of a failed import whose data could not be rolled back
+ROLLBACK_FAILED_NOTE = (
+    " - the rollback of the imported data failed as well: the import stays locked"
+    " until it is rolled back on the import status page"
+)
+
 # importer setting: skip rules with features the normalized model cannot represent (default) instead of failing
 IMPORT_SKIP_UNSUPPORTED_RULES_KEY = "importSkipUnsupportedRules"
 

@@ -584,6 +584,7 @@ namespace FWO.Test
             {"not_imported_yet","Not imported yet"},
             {"U51XX","Import missing"},
             {"U5107","Rollback done"},
+            {"U5125","Full rollback stopped: "},
             {"import_status_details","Import status details: "},
             {"import_enabled","Import enabled"},
             {"first_import","First import"},

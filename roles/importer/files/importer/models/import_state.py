@@ -31,6 +31,8 @@ class ImportState:
     responsible_for_importing: bool = True
     is_clearing_import: bool = False
     rollback_required: bool = False
+    # the data of a failed import could not be rolled back: its import_control row stays locked
+    rollback_failed: bool = False
 
     def __init__(self) -> None:
         self.stats: ImportStatisticsController = ImportStatisticsController()

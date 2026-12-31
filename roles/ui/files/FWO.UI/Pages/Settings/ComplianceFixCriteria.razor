@@ -33,7 +33,7 @@
     </Footer>
 </PopUp>
 <EditFixCriterion @bind-Display="EditCritMode" @bind-SelectedCriterion="ActCrit" AddMode="AddCritMode" @bind-CriteriaList="FixCriteria"/>
-<ConfirmDelete @bind-Display="DeleteCritMode" PerformAction="RemoveCriterion" Title="@userConfig.GetText("delete")" DeleteMessage="@(DeleteMessage)" />
+<ConfirmDelete @bind-Display="DeleteCritMode" PerformAction="RemoveCriterion" Title="@userConfig.GetText("delete")" DeleteMessage="@(DeleteMessage)" WarningMessage="@(DeleteWarning)" />
 
 
 @code
@@ -56,6 +56,7 @@
     private bool EditCritMode = false;
     private bool DeleteCritMode = false;
     private string DeleteMessage = "";
+    private string DeleteWarning = "";
  
 
     protected async override Task OnInitializedAsync()
@@ -84,13 +85,31 @@
         EditCritMode = true;
     }
     
-    private void RequestDeleteCriterion(ComplianceCriterion criterion)
+    /// <summary>
+    /// Asks for confirmation before a criterion is deleted and names the active policies it is removed from.
+    /// </summary>
+    /// <param name="criterion">Criterion to delete.</param>
+    private async Task RequestDeleteCriterion(ComplianceCriterion criterion)
     {
-        ActCrit = criterion;
-        DeleteMessage = $"{userConfig.GetText("U4502")}: {criterion.Name}?";
-        DeleteCritMode = true;
+        try
+        {
+            List<CompliancePolicy> usingPolicies = await apiConnection.SendQueryAsync<List<CompliancePolicy>>(ComplianceQueries.getPoliciesForCrit, new { critId = criterion.Id }) ?? [];
+            ActCrit = criterion;
+            DeleteMessage = $"{userConfig.GetText("U4502")}: {criterion.Name}?";
+            DeleteWarning = usingPolicies.Count == 0
+                ? ""
+                : $"{userConfig.GetText("criterion_delete_unlinks_policies")}: {string.Join(", ", usingPolicies.Select(policy => policy.Name))}";
+            DeleteCritMode = true;
+        }
+        catch (Exception exception)
+        {
+            DisplayMessageInUi(exception, userConfig.GetText("object_fetch"), "", true);
+        }
     }
 
+    /// <summary>
+    /// Marks the criterion as removed and removes it from all policies that use it, in one transaction.
+    /// </summary>
     private async Task RemoveCriterion()
     {
         try
@@ -99,7 +118,7 @@
             {
                 await apiConnection.SendQueryAsync<ReturnId>(ComplianceQueries.removeCriterion,
                     new { id = ActCrit.Id, removed = DateTime.UtcNow });
-                Log.WriteAudit(kAuditTitle, $"Removed compliance criterion: {ActCrit.Name} (id={ActCrit.Id})", userConfig.User.Name, userConfig.User.Dn);
+                Log.WriteAudit(kAuditTitle, $"Removed compliance criterion and its policy links: {ActCrit.Name} (id={ActCrit.Id})", userConfig.User.Name, userConfig.User.Dn);
                 FixCriteria.Remove(ActCrit);
                 ActCrit = new();
                 DeleteCritMode = false;

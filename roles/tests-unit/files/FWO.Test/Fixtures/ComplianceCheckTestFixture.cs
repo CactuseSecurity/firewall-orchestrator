@@ -35,6 +35,26 @@ namespace FWO.Test.Fixtures
 
             ComplianceCheck = new ComplianceCheck(UserConfig, ApiConnection, Logger.AsSub());
             ComplianceCheck.NetworkZones = CreateNetworkZones(true, true);
+
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<IpProtocol>>(StmQueries.getIpProtocols)
+                .Returns(CreateIpProtocols());
+        }
+
+        /// <summary>
+        /// IP protocols as in stm_ip_proto, reduced to those the tests use.
+        /// </summary>
+        protected static List<IpProtocol> CreateIpProtocols()
+        {
+            return
+            [
+                new IpProtocol { Id = GlobalConst.kAnyIpProtocolId, Name = "ANY" },
+                new IpProtocol { Id = 1, Name = "ICMP" },
+                new IpProtocol { Id = 6, Name = "TCP" },
+                new IpProtocol { Id = 17, Name = "UDP" },
+                new IpProtocol { Id = 107, Name = "A/N" },
+                new IpProtocol { Id = 132, Name = "SCTP" }
+            ];
         }
 
         protected virtual Task SetUpBasic(bool createEmptyPolicy = false, bool setupRelevantManagements = false, bool createPolicy = false, bool createRules = false, bool setupNoViolations = false)

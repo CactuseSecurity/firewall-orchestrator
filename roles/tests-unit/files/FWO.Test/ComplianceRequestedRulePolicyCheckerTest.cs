@@ -121,6 +121,83 @@ namespace FWO.Test
             });
         }
 
+        [TestCase("443/TCP", 443, false)]
+        [TestCase("443/6", 443, false)]
+        [TestCase("440-450/tcp", 443, false)]
+        [TestCase("443/UDP", 443, true)]
+        [TestCase("443/TCP", 80, true)]
+        public async Task CheckRequestTasks_ForbiddenPortProtocol_ComparesRequestedProtocolNumber(string criterionContent, int requestedPort, bool expectedCompliant)
+        {
+            CompliancePolicy policy = new()
+            {
+                Id = 5,
+                Criteria =
+                {
+                    new ComplianceCriterionWrapper
+                    {
+                        Content = new ComplianceCriterion
+                        {
+                            Id = 1,
+                            CriterionType = nameof(CriterionType.ForbiddenService),
+                            Content = criterionContent
+                        }
+                    }
+                }
+            };
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames)
+                .Returns([new() { Id = 1, Name = "Mgmt1" }]);
+            ApiConnection.AsSub()
+                .SendQueryAsync<CompliancePolicy>(ComplianceQueries.getPolicyById, Arg.Any<object>())
+                .Returns(policy);
+            WfReqTask task = CreateEligibleRequestTask(41);
+            task.Elements.Single(element => element.Field == ElemFieldType.service.ToString()).Port = requestedPort;
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult> results = await checker.CheckRequestTasks(kPolicyId5, Tasks(task));
+
+            Assert.That(results[41].IsCompliant, Is.EqualTo(expectedCompliant));
+        }
+
+        [TestCase("*/1", false)]
+        [TestCase("*/ICMP", false)]
+        [TestCase("*/47", true)]
+        [TestCase("22/6", true)]
+        public async Task CheckRequestTasks_ForbiddenWholeProtocol_MatchesRequestedServiceWithoutPort(string criterionContent, bool expectedCompliant)
+        {
+            CompliancePolicy policy = new()
+            {
+                Id = 5,
+                Criteria =
+                {
+                    new ComplianceCriterionWrapper
+                    {
+                        Content = new ComplianceCriterion
+                        {
+                            Id = 1,
+                            CriterionType = nameof(CriterionType.ForbiddenService),
+                            Content = criterionContent
+                        }
+                    }
+                }
+            };
+            ApiConnection.AsSub()
+                .SendQueryAsync<List<Management>>(DeviceQueries.getManagementNames)
+                .Returns([new() { Id = 1, Name = "Mgmt1" }]);
+            ApiConnection.AsSub()
+                .SendQueryAsync<CompliancePolicy>(ComplianceQueries.getPolicyById, Arg.Any<object>())
+                .Returns(policy);
+            WfReqTask task = CreateEligibleRequestTask(42);
+            WfReqElement icmpService = task.Elements.Single(element => element.Field == ElemFieldType.service.ToString());
+            icmpService.Name = "icmp";
+            icmpService.Port = null;
+            icmpService.PortEnd = null;
+            icmpService.ProtoId = 1;
+
+            IReadOnlyDictionary<long, RequestTaskComplianceResult> results = await checker.CheckRequestTasks(kPolicyId5, Tasks(task));
+
+            Assert.That(results[42].IsCompliant, Is.EqualTo(expectedCompliant));
+        }
+
         [Test]
         public async Task CheckRequestTasks_PolicyWithoutCriteria_ReportsFailedCheck()
         {

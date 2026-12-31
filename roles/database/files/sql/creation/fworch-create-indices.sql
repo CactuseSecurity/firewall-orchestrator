@@ -161,6 +161,8 @@ where is_default = true;
 -- compliance
 Create index IF NOT EXISTS idx_fkey_network_zone_from on compliance.network_zone_communication USING HASH (from_network_zone_id);
 Create index IF NOT EXISTS idx_fkey_network_zone_to on compliance.network_zone_communication USING HASH (to_network_zone_id);
+-- a criterion is linked to a policy at most once at a time
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_policy_criterion_active ON compliance.policy_criterion (policy_id, criterion_id) WHERE removed IS NULL;
 
 -- network_zone
 Create index IF NOT EXISTS idx_fkey_network_zone_id on network_zone.ip_range USING HASH (network_zone_id);

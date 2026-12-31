@@ -28,37 +28,37 @@ namespace FWO.Test
         }
 
         [Test]
-        public void CreateTokenPairAsync_ThrowsWhenAccessTokenIsMissing()
+        public async Task CreateTokenPairAsync_ThrowsWhenAccessTokenIsMissing()
         {
             using TestMiddlewareClient middlewareClient = new();
             middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.OK, "{\"RefreshToken\":\"refresh-token\"}"));
             using AnonymousGlobalConfigTokenProvider provider = new(middlewareClient);
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(() => provider.CreateTokenPairAsync(CancellationToken.None))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(() => provider.CreateTokenPairAsync(CancellationToken.None)))!;
 
             Assert.That(exception.Message, Does.Contain("Could not create anonymous global config token"));
         }
 
         [Test]
-        public void CreateTokenPairAsync_ThrowsOnNonSuccessStatus()
+        public async Task CreateTokenPairAsync_ThrowsOnNonSuccessStatus()
         {
             using TestMiddlewareClient middlewareClient = new();
             middlewareClient.UseHandler(new SingleResponseHandler(HttpStatusCode.InternalServerError, kTokenResponse));
             using AnonymousGlobalConfigTokenProvider provider = new(middlewareClient);
 
-            InvalidOperationException exception = Assert.ThrowsAsync<InvalidOperationException>(() => provider.CreateTokenPairAsync(CancellationToken.None))!;
+            InvalidOperationException exception = (await Assert.ThrowsAsync<InvalidOperationException>(() => provider.CreateTokenPairAsync(CancellationToken.None)))!;
 
             Assert.That(exception.Message, Does.Contain("Could not create anonymous global config token"));
         }
 
         [Test]
-        public void CreateTokenPairAsync_ThrowsAfterDispose()
+        public async Task CreateTokenPairAsync_ThrowsAfterDispose()
         {
             using TestMiddlewareClient middlewareClient = new();
             AnonymousGlobalConfigTokenProvider provider = new(middlewareClient);
             provider.Dispose();
 
-            Assert.ThrowsAsync<ObjectDisposedException>(() => provider.CreateTokenPairAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.CreateTokenPairAsync(CancellationToken.None));
         }
     }
 }

@@ -1,3 +1,4 @@
+using FWO.Ai.Mcp.Help;
 using FWO.Ai.Mcp.Prompts;
 using FWO.Ai.Mcp.Tools;
 using FWO.Basics;
@@ -42,12 +43,22 @@ internal static class McpServerSetup
     }
 
     /// <summary>
-    /// Adds the MCP services: the transport to use (http), the tools and prompts to register and the rate limiting.
+    /// Adds the MCP services: the transport to use (http), the tools and prompts to register, the services of the tools
+    /// and the rate limiting.
     /// </summary>
-    public static IServiceCollection AddFwoMcpServer(this IServiceCollection services, McpRateLimitSettings rateLimitSettings)
+    /// <param name="services">Services of the MCP server</param>
+    /// <param name="rateLimitSettings">Rate limits per user</param>
+    /// <param name="toolSettings">How the tools reach the FWO API with the caller's JWT, and the middleware address</param>
+    public static IServiceCollection AddFwoMcpServer(this IServiceCollection services, McpRateLimitSettings rateLimitSettings,
+        McpToolSettings toolSettings)
     {
         services.AddFwoMcpRateLimiting(rateLimitSettings);
         services.AddHttpContextAccessor();
+        services.AddSingleton(serviceProvider => new CallerApiConnectionFactory(serviceProvider.GetRequiredService<IHttpContextAccessor>(),
+            toolSettings.ConnectToApi));
+        services.AddSingleton<HelpTextSource>();
+        services.AddSingleton(_ => HelpPageCatalog.LoadEmbedded());
+        services.AddSingleton(_ => new HelpPageRenderer(toolSettings.MiddlewareServerUri));
         services
             .AddMcpServer()
             .WithHttpTransport(options =>
@@ -56,6 +67,7 @@ internal static class McpServerSetup
             })
             .AddAuthorizationFilters()
             .WithTools<UserTools>()
+            .WithTools<HelpTools>()
             .WithPrompts<RequestApplicationPrompts>()
             .WithPrompts<AgentPrompts>();
         return services;

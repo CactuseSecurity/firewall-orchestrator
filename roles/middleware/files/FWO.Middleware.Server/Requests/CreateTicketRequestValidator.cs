@@ -7,6 +7,10 @@ namespace FWO.Middleware.Server.Requests;
 /// </summary>
 public static class CreateTicketRequestValidator
 {
+    /// <summary>Message returned when a request contains neither a rule nor a group modification.</summary>
+    public const string kRulesRequiredMessage =
+        "'rules' must contain at least one rule, unless the request modifies an existing address or service group.";
+
     /// <summary>
     /// Validates the request without stopping at the first error.
     /// </summary>
@@ -22,7 +26,7 @@ public static class CreateTicketRequestValidator
         }
 
         ValidateRootFields(request, result);
-        ValidateRules(request.Rules, result);
+        ValidateRules(request.Rules, request.ModifiesExistingGroups(), result);
         ValidateNestedCollections(request, result);
 
         return result;
@@ -52,15 +56,22 @@ public static class CreateTicketRequestValidator
         ValidateText(request.Notes, "notes", result);
     }
 
-    /// <summary>Validates the required rules collection and each contained rule.</summary>
+    /// <summary>Validates the rules collection and each contained rule.</summary>
     /// <param name="rules">The rules supplied by the caller.</param>
+    /// <param name="modifiesExistingGroups">Whether the request modifies an existing group, which makes rules optional.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateRules(List<CreateTicketRequest.CreateTicketRuleRequest>? rules,
+    private static void ValidateRules(List<CreateTicketRequest.CreateTicketRuleRequest>? rules, bool modifiesExistingGroups,
         RequestValidationErrorResponse result)
     {
-        if (rules is not { Count: > 0 })
+        if (rules == null)
         {
-            result.Errors.Add(BuildError("rules", "'rules' must contain at least one rule."));
+            result.Errors.Add(BuildError("rules", $"'rules' must be an array with at most {CreateTicketRequest.kMaxCollectionCount} items."));
+            return;
+        }
+
+        if (rules.Count == 0 && !modifiesExistingGroups)
+        {
+            result.Errors.Add(BuildError("rules", kRulesRequiredMessage));
             return;
         }
 
@@ -77,9 +88,9 @@ public static class CreateTicketRequestValidator
     private static void ValidateNestedCollections(CreateTicketRequest request, RequestValidationErrorResponse result)
     {
         ValidateItems(request.AddressObjects, "addressObjects", ValidateAddressObject, result);
-        ValidateItems(request.AddressGroups, "addressGroups", ValidateAddressGroup, result);
+        ValidateItems(request.AddressGroups, "addressGroups", ValidateGroup, result);
         ValidateItems(request.ServiceObjects, "serviceObjects", ValidateServiceObject, result);
-        ValidateItems(request.ServiceGroups, "serviceGroups", ValidateServiceGroup, result);
+        ValidateItems(request.ServiceGroups, "serviceGroups", ValidateGroup, result);
         ValidateItems(request.TimeObjects, "timeObjects", ValidateTimeObject, result);
     }
 
@@ -192,15 +203,16 @@ public static class CreateTicketRequestValidator
         value.NormalizedIpEnd = bounds.IpEnd;
     }
 
-    /// <summary>Validates one declared network group and its members.</summary>
-    /// <param name="value">The network group to validate.</param>
+    /// <summary>Validates one declared address or service group and its members.</summary>
+    /// <param name="value">The group to validate.</param>
     /// <param name="path">The request path of the group.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateAddressGroup(CreateTicketRequest.CreateAddressGroupRequest value, string path,
+    private static void ValidateGroup(CreateTicketRequest.CreateGroupRequest value, string path,
         RequestValidationErrorResponse result)
     {
+        ValidateShortString(value.Predicate, $"{path}.predicate", result);
         ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
+        ValidateGroupMembers(value, path, result);
     }
 
     /// <summary>Validates one declared service object.</summary>
@@ -215,15 +227,50 @@ public static class CreateTicketRequestValidator
         ValidateShortString(value.Protocol, $"{path}.protocol", result);
     }
 
-    /// <summary>Validates one declared service group and its members.</summary>
-    /// <param name="value">The service group to validate.</param>
+    /// <summary>
+    /// Validates the member lists of a group entry: <c>memberIds</c> belongs to <c>create</c>, <c>addMemberIds</c>
+    /// and <c>removeMemberIds</c> belong to <c>modify</c>. Removed members must be positive Flow object ids, and no
+    /// id may be both added and removed.
+    /// </summary>
+    /// <param name="members">The group entry with its predicate and member lists.</param>
     /// <param name="path">The request path of the group.</param>
     /// <param name="result">The response receiving validation errors.</param>
-    private static void ValidateServiceGroup(CreateTicketRequest.CreateServiceGroupRequest value, string path,
-        RequestValidationErrorResponse result)
+    private static void ValidateGroupMembers(CreateTicketRequest.CreateGroupRequest members, string path, RequestValidationErrorResponse result)
     {
-        ValidateShortString(value.Name, $"{path}.name", result);
-        ValidateReferences(value.MemberIds, $"{path}.memberIds", result);
+        ValidateReferences(members.MemberIds, $"{path}.memberIds", result);
+        ValidateReferences(members.AddMemberIds, $"{path}.addMemberIds", result);
+        ValidateReferences(members.RemoveMemberIds, $"{path}.removeMemberIds", result);
+        if (members.MemberIds == null || members.AddMemberIds == null || members.RemoveMemberIds == null)
+        {
+            return;
+        }
+
+        if (!CreateTicketPredicates.IsModify(members.Predicate))
+        {
+            if (members.AddMemberIds.Count > 0 || members.RemoveMemberIds.Count > 0)
+            {
+                result.Errors.Add(BuildError(path,
+                    $"'{path}.addMemberIds' and '{path}.removeMemberIds' are only allowed with the predicate '{CreateTicketPredicates.kModify}'; use '{path}.memberIds' to declare the members of a new group."));
+            }
+            return;
+        }
+
+        if (members.MemberIds.Count > 0)
+        {
+            result.Errors.Add(BuildError($"{path}.memberIds",
+                $"'{path}.memberIds' is only allowed with the predicate '{CreateTicketPredicates.kCreate}'; use '{path}.addMemberIds' and '{path}.removeMemberIds' to change an existing group."));
+        }
+        if (members.RemoveMemberIds.Any(memberId => memberId < 0))
+        {
+            result.Errors.Add(BuildError($"{path}.removeMemberIds",
+                $"'{path}.removeMemberIds' must contain only positive Flow object ids, because only current members of the group can be removed."));
+        }
+        List<long> conflictingIds = [.. members.AddMemberIds.Intersect(members.RemoveMemberIds)];
+        if (conflictingIds.Count > 0)
+        {
+            result.Errors.Add(BuildError($"{path}.removeMemberIds",
+                $"'{path}.addMemberIds' and '{path}.removeMemberIds' must not contain the same id: {string.Join(", ", conflictingIds)}."));
+        }
     }
 
     /// <summary>Validates one declared time object.</summary>

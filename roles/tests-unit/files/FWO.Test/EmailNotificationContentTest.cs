@@ -6,7 +6,6 @@ using FWO.Services;
 using FWO.Services.Modelling;
 using Microsoft.AspNetCore.Http;
 using NUnit.Framework;
-using System.Text;
 
 namespace FWO.Test
 {
@@ -288,7 +287,7 @@ namespace FWO.Test
 
             WorkflowEmailContent content = WorkflowEmailContent.FromRequestTasks(tasks, new EmailNotificationUserConfig(), kProtocolNames);
 
-            Assert.That(content.Csv, Does.Contain("\"maintenance (2026-11-01 08:00 - 2026-11-30 18:00)\",\"maintenance (<= 2026-11-30 18:00)\""));
+            Assert.That(content.Csv, Does.Contain("\"maintenance (2026-11-01 08:00:00 +00:00 - 2026-11-30 18:00:00 +00:00)\",\"maintenance (<= 2026-11-30 18:00:00 +00:00)\""));
         }
 
         [Test]

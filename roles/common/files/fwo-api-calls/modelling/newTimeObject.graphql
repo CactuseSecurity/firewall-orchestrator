@@ -1,0 +1,19 @@
+mutation newTimeObject(
+  $name: String!
+  $startDate: date
+  $endDate: date!
+  $appId: Int
+  $creator: String
+  ) {
+  insert_modelling_time_object(objects: {
+    name: $name
+    start_date: $startDate
+    end_date: $endDate
+    app_id: $appId
+    creator: $creator
+  }) {
+    returning {
+      newId: id
+    }
+  }
+}

@@ -4,13 +4,14 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
+using FWO.Config.Api.Data;
 using FWO.Data;
-using FWO.Services;
 using FWO.Ui.Pages.Compliance;
 using FWO.Ui.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test;
@@ -67,6 +68,43 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
     }
 
     [Test]
+    public async Task AddMatrix_AuditorCannotSaveAndSanitizedNameIsRejected()
+    {
+        ComplianceUiApiConnection api = new();
+        await using BunitContext context = CreateContext(Roles.Auditor, api);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
+            .AddChildContent<AddMatrix>(child => child.Add(p => p.Display, true)));
+        IRenderedComponent<AddMatrix> rendered = wrapper.FindComponent<AddMatrix>();
+        List<string> messages = [];
+        SetPrivateField(rendered.Instance, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+        SetPrivateField(rendered.Instance, "MatrixName", " New matrix ");
+
+        await InvokePrivateTask(rendered.Instance, "Save");
+
+        Assert.That(rendered.Find(".popup-outer button.btn-success").HasAttribute("disabled"), Is.True);
+        Assert.That(api.AddCriterionCalls, Is.Zero);
+        Assert.That(messages, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task AddMatrix_ApiFailureKeepsDialogOpen()
+    {
+        ComplianceUiApiConnection api = new() { ThrowOnAddCriterion = true };
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
+            .AddChildContent<AddMatrix>(child => child.Add(p => p.Display, true)));
+        AddMatrix component = wrapper.FindComponent<AddMatrix>().Instance;
+        List<Exception?> errors = [];
+        SetPrivateField(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((error, _, _, _) => errors.Add(error)));
+        SetPrivateField(component, "MatrixName", "New matrix");
+
+        await InvokePrivateTask(component, "Save");
+
+        Assert.That(component.Display, Is.True);
+        Assert.That(errors.Single(), Is.TypeOf<InvalidOperationException>());
+    }
+
+    [Test]
     public async Task ComplianceLayout_ForAdmin_RendersPolicyAndMatrixLinks()
     {
         await using BunitContext context = CreateContext(Roles.Admin, new ComplianceUiApiConnection());
@@ -83,6 +121,19 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
             Assert.That(layout.Find("a[href='/compliance/matrix']"), Is.Not.Null);
             Assert.That(layout.Find("a[href='/compliance/checks']"), Is.Not.Null);
         });
+    }
+
+    [Test]
+    public async Task ComplianceLayout_ConfigChangeKeepsNavigationAvailable()
+    {
+        await using BunitContext context = CreateContext(Roles.Admin, new ComplianceUiApiConnection());
+        IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
+            .AddChildContent<ComplianceLayout>());
+        IRenderedComponent<ComplianceLayout> layout = wrapper.FindComponent<ComplianceLayout>();
+        await layout.InvokeAsync(() => context.Services.GetRequiredService<DomEventService>().InvokeNavbarHeightChanged(50));
+
+        InvokePrivate(layout.Instance, "OnChange", new SimulatedUserConfig(), Array.Empty<ConfigItem>());
+        layout.WaitForAssertion(() => Assert.That(layout.FindAll("a[href='/compliance/checks']"), Has.Count.EqualTo(1)));
     }
 
     [Test]
@@ -104,19 +155,22 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
     }
 
     [Test]
+    [NonParallelizable] // the log is captured by redirecting the process global console output
     public async Task CompliancePolicies_DeletePolicy_DisablesAndRemovesSelectedPolicy()
     {
         ComplianceUiApiConnection apiConnection = new();
         await using BunitContext context = CreateContext(Roles.Admin, apiConnection);
         IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters
             .AddChildContent<CompliancePolicies>());
-        CompliancePolicies page = wrapper.FindComponent<CompliancePolicies>().Instance;
+        IRenderedComponent<CompliancePolicies> rendered = wrapper.FindComponent<CompliancePolicies>();
+        CompliancePolicies page = rendered.Instance;
         List<CompliancePolicy> policies = GetPrivateField<List<CompliancePolicy>>(page, "policies");
         CompliancePolicy selectedPolicy = policies.Single();
         SetPrivateField(page, "SelectedPolicy", selectedPolicy);
 
-        await InvokePrivateTask(page, "DeletePolicy");
+        string log = await ConsoleOutput.CaptureAsync(() => rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy")));
 
+        Assert.That(log, Does.Contain("Disabled policy Existing policy (id=7) by User: admin1 (DN: uid=admin1,dc=fworch)"));
         Assert.That(apiConnection.DisablePolicyCalls, Is.EqualTo(1));
         Assert.That(policies, Is.Empty);
         Assert.That(GetPrivateField<bool>(page, "DeleteMode"), Is.False);
@@ -137,10 +191,51 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
         Assert.That(GetPrivateField<string>(page, "deleteMessage"), Does.Contain(policy.Name));
     }
 
+    [Test]
+    public async Task CompliancePolicies_ReporterSkipsLoadingAndAdminHandlesLoadFailure()
+    {
+        ComplianceUiApiConnection reporterApi = new();
+        await using BunitContext reporterContext = CreateContext(Roles.Reporter, reporterApi);
+        reporterContext.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<CompliancePolicies>());
+        Assert.That(reporterApi.GetPoliciesCalls, Is.Zero);
+
+        ComplianceUiApiConnection failingApi = new() { ThrowOnGetPolicies = true };
+        await using BunitContext adminContext = CreateContext(Roles.Admin, failingApi);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = adminContext.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<CompliancePolicies>());
+        CompliancePolicies page = wrapper.FindComponent<CompliancePolicies>().Instance;
+        Assert.That(failingApi.GetPoliciesCalls, Is.EqualTo(1));
+        Assert.That(GetPrivateField<List<CompliancePolicy>>(page, "policies"), Is.Empty);
+    }
+
+    [Test]
+    public async Task CompliancePolicies_EditSelectionAndDeleteFailurePreservePolicy()
+    {
+        ComplianceUiApiConnection api = new() { ThrowOnDisablePolicy = true };
+        await using BunitContext context = CreateContext(Roles.Admin, api);
+        IRenderedComponent<CascadingAuthenticationState> wrapper = context.Render<CascadingAuthenticationState>(parameters => parameters.AddChildContent<CompliancePolicies>());
+        IRenderedComponent<CompliancePolicies> rendered = wrapper.FindComponent<CompliancePolicies>();
+        CompliancePolicies page = rendered.Instance;
+        CompliancePolicy policy = GetPrivateField<List<CompliancePolicy>>(page, "policies").Single();
+
+        rendered.Find("button.btn-warning").Click();
+        Assert.Multiple(() =>
+        {
+            Assert.That(GetPrivateField<CompliancePolicy>(page, "SelectedPolicy"), Is.SameAs(policy));
+            Assert.That(GetPrivateField<bool>(page, "EditMode"), Is.True);
+            Assert.That(GetPrivateField<bool>(page, "AddMode"), Is.False);
+        });
+
+        SetPrivateField(page, "SelectedPolicy", policy);
+        await rendered.InvokeAsync(() => InvokePrivateTask(page, "DeletePolicy"));
+        Assert.That(GetPrivateField<List<CompliancePolicy>>(page, "policies"), Does.Contain(policy));
+    }
+
     private static BunitContext CreateContext(string role, ComplianceUiApiConnection apiConnection)
     {
         SimulatedUserConfig userConfig = new();
         userConfig.User.Roles = [role];
+        userConfig.User.Name = "admin1";
+        userConfig.User.Dn = "uid=admin1,dc=fworch";
         userConfig.SetExecutionMode(role);
 
         BunitContext context = new();
@@ -194,12 +289,21 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
     {
         public int AddCriterionCalls { get; private set; }
         public int DisablePolicyCalls { get; private set; }
+        public int GetPoliciesCalls { get; private set; }
+        public bool ThrowOnGetPolicies { get; set; }
+        public bool ThrowOnAddCriterion { get; set; }
+        public bool ThrowOnDisablePolicy { get; set; }
 
         public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null,
             string? operationName = null, QueryChunkingOptions? chunkingOptions = null)
         {
             if (query == ComplianceQueries.getPolicies && typeof(QueryResponseType) == typeof(List<CompliancePolicy>))
             {
+                GetPoliciesCalls++;
+                if (ThrowOnGetPolicies)
+                {
+                    throw new InvalidOperationException("Policy loading failed");
+                }
                 List<CompliancePolicy> policies =
                 [new CompliancePolicy { Id = 7, Name = "Existing policy" }];
                 return Task.FromResult((QueryResponseType)(object)policies);
@@ -208,6 +312,10 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
             if (query == ComplianceQueries.disablePolicy && typeof(QueryResponseType) == typeof(ReturnId))
             {
                 DisablePolicyCalls++;
+                if (ThrowOnDisablePolicy)
+                {
+                    throw new InvalidOperationException("Policy deletion failed");
+                }
                 return Task.FromResult((QueryResponseType)(object)new ReturnId { UpdatedId = 7 });
             }
 
@@ -219,6 +327,10 @@ internal sealed class UiComplianceAddMatrixLayoutPoliciesTest
             if (query == ComplianceQueries.addCriterion && typeof(QueryResponseType) == typeof(ReturnIdWrapper))
             {
                 AddCriterionCalls++;
+                if (ThrowOnAddCriterion)
+                {
+                    throw new InvalidOperationException("Matrix creation failed");
+                }
                 return Task.FromResult((QueryResponseType)(object)new ReturnIdWrapper
                 {
                     ReturnIds = [new ReturnId { InsertedId = 8 }]

@@ -4,7 +4,6 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Report;
-using FWO.Report.Filter;
 using FWO.Ui.Pages.Reporting;
 using FWO.Ui.Services;
 using FWO.Ui.Shared;
@@ -154,6 +153,42 @@ namespace FWO.Test
 
             Assert.That(shortcutLabel, Is.Not.Null);
             Assert.That((savedTimeFilter.IsShortcut, savedTimeFilter.TimeShortcut), Is.EqualTo((true, "now")));
+        }
+
+        /// <summary>Both occurrences display as 02:30, but confirming must preserve the selected instant.</summary>
+        [TestCase(0)]
+        [TestCase(1)]
+        public async Task ConfirmingRepeatedHourPreservesTheInstant(int utcHour)
+        {
+            userConfig.UserTimeZone = "Europe/Berlin";
+            await using BunitContext context = CreateContext();
+            DateTime original = new(2026, 10, 25, utcHour, 30, 0, DateTimeKind.Utc);
+            TimeFilter saved = new();
+            TimeFilter active = new() { IsShortcut = false, ReportTime = original };
+            IRenderedComponent<ReportSelectTime> component = Render(context, ReportType.Rules, active, saved);
+
+            ClickOk(component);
+
+            Assert.That(saved.ReportTime, Is.EqualTo(original));
+            Assert.That(saved.ReportTime.Kind, Is.EqualTo(DateTimeKind.Utc));
+        }
+
+        /// <summary>An edit to one boundary must not move the other occurrence.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RangeBoundariesPreserveTheirOwnOccurrence(bool editEnd)
+        {
+            userConfig.UserTimeZone = "Europe/Berlin";
+            await using BunitContext context = CreateContext();
+            DateTime original = new(2026, 10, 25, 1, 30, 0, DateTimeKind.Utc);
+            TimeFilter saved = new();
+            TimeFilter active = new() { TimeRangeType = TimeRangeType.Fixeddates, StartTime = original, EndTime = original };
+            IRenderedComponent<ReportSelectTime> component = Render(context, ReportType.Changes, active, saved);
+            component.Find(editEnd ? "#endTime" : "#startTime").Change(editEnd ? "03:30" : "02:15");
+            ClickOk(component);
+
+            Assert.That(saved.StartTime, Is.EqualTo(editEnd ? original : original.AddMinutes(-75)));
+            Assert.That(saved.EndTime, Is.EqualTo(editEnd ? original.AddHours(1) : original));
         }
 
         [Test]

@@ -41,7 +41,7 @@ namespace FWO.Test
 
         private static string? Missing(FirewallWriteStep step, string placeholder) => step.Values[placeholder].MissingReason;
 
-        private static void AssertKind(FirewallWriteErrorKind kind, TestDelegate planning)
+        private static void AssertKind(FirewallWriteErrorKind kind, Action planning)
         {
             FirewallWriteException? exception = Assert.Throws<FirewallWriteException>(planning);
             Assert.That(exception?.Error.Kind, Is.EqualTo(kind));
@@ -166,15 +166,15 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Groups_RejectServiceMembersAndMissingNames()
+        public void Groups_RejectMixedMembersAndMissingNames()
         {
-            WfImplTask withService = Task(WfTaskType.group_create, Service("svc", kTcp, 80));
+            WfImplTask withService = Task(WfTaskType.group_create, Service("svc", kTcp, 80), Network("h1", "10.0.0.1"));
             WfImplTask withoutName = Task(WfTaskType.group_create, Network(null, "10.0.0.1"));
             withoutName.Title = "";
             WfImplTask unnamedMember = Task(WfTaskType.group_create, Network(null, null, action: RequestAction.unchanged));
             using (Assert.EnterMultipleScope())
             {
-                AssertKind(FirewallWriteErrorKind.Unsupported, () => Plan(withService));
+                AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(withService));
                 AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(withoutName));
                 AssertKind(FirewallWriteErrorKind.InvalidTaskData, () => Plan(unnamedMember));
             }
@@ -606,6 +606,21 @@ namespace FWO.Test
                 Assert.Throws<InvalidOperationException>(() => new FirewallRulePlacement(FirewallRuleAnchor.Above).ToJson());
                 Assert.That(new EndOfRulebasePlacementProvider().GetPlacement(new WfImplTask()), Is.Null);
             }
+        }
+
+        [Test]
+        public void TicketId_IsWrittenWithTheTicketPrefixOfTheContext()
+        {
+            FirewallWriteContext plain = Context(FirewallVendors.kCheckPointR8x);
+            FirewallWriteContext prefixed = plain with { TicketIdPrefix = "FWOT" };
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), plain, null)[FirewallWritePlaceholders.TicketId].Value,
+                    Is.EqualTo("3"));
+                Assert.That(ImplTaskStepPlanner.ContextValues(Task(WfTaskType.access), prefixed, null)[FirewallWritePlaceholders.TicketId].Value,
+                    Is.EqualTo("FWOT3"));
+            });
         }
 
         private static FirewallPlaceholderValue InstallOn(FirewallWriteContext context) =>

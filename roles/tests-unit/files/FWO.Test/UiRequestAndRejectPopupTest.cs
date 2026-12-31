@@ -6,9 +6,7 @@ using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Modelling;
-using FWO.Data.Workflow;
 using FWO.Middleware.Client;
-using FWO.Services;
 using FWO.Services.Modelling;
 using FWO.Ui.Pages.NetworkModelling;
 using Microsoft.AspNetCore.Authorization;
@@ -19,7 +17,6 @@ using NUnit.Framework;
 using RestSharp;
 using System.Security.Claims;
 using System.Reflection;
-using static FWO.Basics.Placeholder;
 
 namespace FWO.Test
 {
@@ -347,7 +344,7 @@ namespace FWO.Test
             Task task = (Task)(method.Invoke(component.Instance, new object?[] { 123L, null })
                 ?? throw new InvalidOperationException("RejectInTicket returned null task."));
 
-            Assert.DoesNotThrowAsync(async () => await task);
+            await Assert.DoesNotThrowAsync(async () => await task);
         }
 
         [Test]

@@ -1,6 +1,4 @@
-using FWO.Services.EventMediator.Events;
 using FWO.Services.EventMediator.Interfaces;
-using System.Threading;
 
 namespace FWO.Services
 {

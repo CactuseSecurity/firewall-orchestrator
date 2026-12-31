@@ -4,15 +4,11 @@ using FWO.Basics;
 using FWO.Basics.Enums;
 using FWO.Config.Api;
 using FWO.Data;
-using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Middleware.Server;
-using FWO.Middleware.Client;
 using FWO.Services;
 using Microsoft.AspNetCore.Http;
 using NUnit.Framework;
-using System.Net;
-using System.IO;
 using System.Reflection;
 using FWO.Test.Helpers;
 
@@ -287,7 +283,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SendEmailToNotificationRecipients_MarksLogFailed_WhenMailerThrows()
+        public async Task SendEmailToNotificationRecipients_MarksLogFailed_WhenMailerThrows()
         {
             SimulatedUserConfig userConfig = new() { UseDummyEmailAddress = false };
             RecordingNotificationLogApiConnection apiConnection = new();
@@ -303,7 +299,7 @@ namespace FWO.Test
                 EmailAddressTo = "to@example.test"
             };
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await helper.SendEmailToNotificationRecipients(notification, null, "Subject", "Body"));
 
             Assert.That(apiConnection.UpdateCalls, Is.EqualTo(new List<(int Id, string Status, string Error)>
@@ -425,6 +421,39 @@ namespace FWO.Test
                 Assert.That(helper.CapturedAttachment, Is.Not.Null);
                 Assert.That(helper.CapturedAttachment!.ContentType, Is.EqualTo("application/html"));
                 Assert.That(helper.CapturedAttachment.FileName, Does.EndWith(".html"));
+            });
+        }
+
+        [Test]
+        public async Task SendWorkflowActionEmail_ResolvesConfiguredResponsiblesOfTheOwner()
+        {
+            SimulatedUserConfig userConfig = new()
+            {
+                UseDummyEmailAddress = false
+            };
+            CapturingEmailHelper helper = new(userConfig);
+            SetPrivateField(helper, "uiUsers", new List<UiUser>
+            {
+                new() { Dn = "cn=main,dc=test", Email = "main@example.test" },
+                new() { Dn = "cn=supporting,dc=test", Email = "supporting@example.test" }
+            });
+            FwoOwner owner = new() { Id = 5, Name = "Owner A" };
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeMain, "cn=main,dc=test");
+            owner.AddOwnerResponsible(GlobalConst.kOwnerResponsibleTypeSupporting, "cn=supporting,dc=test");
+            FwoNotification notification = new()
+            {
+                RecipientTo = EmailRecipientOption.ConfiguredResponsibles,
+                EmailAddressTo = new EmailRecipientSelection { OwnerResponsibleTypeIds = [GlobalConst.kOwnerResponsibleTypeMain] }.ToConfigValue(),
+                EmailSubject = "Implementation started",
+                EmailBody = "Body"
+            };
+
+            WorkflowEmailDeliveryResult deliveryResult = await helper.SendWorkflowActionEmail(notification, new WfTicket { Id = 7 }, owner);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(deliveryResult, Is.EqualTo(WorkflowEmailDeliveryResult.Delivered));
+                Assert.That(helper.CapturedTo, Is.EqualTo(new List<string> { "main@example.test" }));
             });
         }
 

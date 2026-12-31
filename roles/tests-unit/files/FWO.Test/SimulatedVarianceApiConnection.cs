@@ -49,6 +49,7 @@ namespace FWO.Test
         /// </summary>
         public Dictionary<int, string> WrittenConnectionProperties { get; } = [];
 
+
         protected override Task<QueryResponseType> HandleQueryAsync<QueryResponseType>(string query, object? variables, string? operationName, QueryChunkingOptions? chunkingOptions)
         {
             if (query == ModellingQueries.updateConnectionProperties)

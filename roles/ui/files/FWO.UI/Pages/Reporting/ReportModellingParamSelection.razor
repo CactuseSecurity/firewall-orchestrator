@@ -14,7 +14,7 @@
         <h5 class="text-start">@(userConfig.GetText("owner"))</h5>
         @if(ownerList.Count == 1)
         {
-            <label class="col-form-label mb-3 text-white">@(ModellingFilter.SelectedOwner.Display(userConfig.GetText("common_service")))</label>
+            <label class="col-form-label mb-3 text-on-nav">@(ModellingFilter.SelectedOwner.Display(userConfig.GetText("common_service")))</label>
         }
         else
         {
@@ -48,10 +48,10 @@
         }
         else
         {
-            <Dropdown ElementType="OwnerRecertification" ElementToString="@(o => o.RecertDate?.ToString("yyyy-MM-dd HH:mm:ss") ?? string.Empty)" Nullable="true" 
+            <Dropdown ElementType="OwnerRecertification" ElementToString="@(o => userConfig.FormatTime(o.RecertDate))" Nullable="true"
                     SelectedElement="selectedOwnerRecert" SelectedElementChanged="OwnerRecertChanged" Elements="ownerRecerts">
                 <ElementTemplate Context="rec">
-                    @(rec.RecertDate?.ToString("yyyy-MM-dd HH:mm:ss") ?? string.Empty)
+                    @(userConfig.FormatTime(rec.RecertDate))
                 </ElementTemplate>
             </Dropdown>
         }

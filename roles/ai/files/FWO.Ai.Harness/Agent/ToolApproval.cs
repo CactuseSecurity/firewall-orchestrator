@@ -1,3 +1,4 @@
+using FWO.Ai.Harness.Mcp;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 
@@ -39,16 +40,18 @@ internal static class ToolApproval
     /// Tells whether the function is an MCP tool the MCP server annotates as read-only. The hint is taken from the
     /// tool itself only, not from a function wrapping it, as a wrapper may do more than the tool.
     /// </summary>
-    private static bool IsReadOnlyMcpTool(AIFunction function)
+    private static bool IsReadOnlyMcpTool(AIFunction function) => function switch
     {
-        return function is McpClientTool mcpTool && mcpTool.ProtocolTool.Annotations?.ReadOnlyHint == true;
-    }
+        McpClientTool mcpTool => mcpTool.ProtocolTool.Annotations?.ReadOnlyHint == true,
+        ExternalMcpTool externalTool => externalTool.IsReadOnly,
+        _ => false
+    };
 
     /// <summary>
     /// Tells whether the function already requires approval, detected the same way the function invocation of
     /// Microsoft.Extensions.AI detects it.
     /// </summary>
-    private static bool RequiresApproval(AIFunction function)
+    internal static bool RequiresApproval(AIFunction function)
     {
         return function.GetService<ApprovalRequiredAIFunction>() != null;
     }

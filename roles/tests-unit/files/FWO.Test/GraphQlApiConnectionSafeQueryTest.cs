@@ -1,10 +1,6 @@
-using System;
 using System.Net;
-using System.Net.Http;
 using System.Reflection;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 using FWO.Api.Client;
 using GraphQL.Client.Http;
 using GraphQL.Client.Serializer.Newtonsoft;
@@ -159,12 +155,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void SendQueryAsync_Throws_WhenGraphQlErrorsPresent()
+        public async Task SendQueryAsync_Throws_WhenGraphQlErrorsPresent()
         {
             const string json = "{\"errors\":[{\"message\":\"boom\"}]}";
             using GraphQlApiConnection connection = CreateConnectionWithHandler(new StubHttpMessageHandler(_ => JsonResponse(json)));
 
-            InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+            InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
                 async () => await connection.SendQueryAsync<string>("query { test }"));
 
             Assert.That(exception!.Message, Does.Contain("boom"));

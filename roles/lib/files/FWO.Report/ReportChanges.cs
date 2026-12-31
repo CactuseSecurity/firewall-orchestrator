@@ -32,7 +32,7 @@ namespace FWO.Report
             Query.QueryVariables[QueryVar.Limit] = elementsPerFetch;
             Query.QueryVariables[QueryVar.Offset] = 0;
 
-            (string startTime, string stopTime) = DynGraphqlQuery.ResolveTimeRange(timeFilter);
+            (string startTime, string stopTime) = Query.ResolveUtcRange(timeFilter);
             Dictionary<int, List<long>> managementImportIds = [];
             int queriesNeeded = 0;
 
@@ -414,7 +414,7 @@ namespace FWO.Report
                 }
             }
 
-            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.Now, report, timeFilter);
+            return GenerateHtmlFrame(userConfig.GetText(ReportType.ToString()), Query.RawFilter, DateTime.UtcNow, report, timeFilter);
         }
 
         private void AppendRuleChangeRowsHTML(StringBuilder report, ManagementReport management, RuleChangeDisplayHtml ruleChangeDisplayHtml)

@@ -66,11 +66,11 @@ internal class HarnessStreamAnswerGuardTest
     /// Verifies that a stream ending without any update fails, naming provider and model.
     /// </summary>
     [Test]
-    public void Stream_WithoutUpdate_FailsAsInvalidAnswer()
+    public async Task Stream_WithoutUpdate_FailsAsInvalidAnswer()
     {
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(kNoUpdates), AiProvider.OpenAi, kModel);
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
 
         Assert.That(exception!.Message, Does.StartWith(
             $"The AI provider {AiProvider.OpenAi} ended its streamed answer for the model {kModel} without content and without finish reason"));
@@ -81,12 +81,12 @@ internal class HarnessStreamAnswerGuardTest
     /// neither content nor a finish reason, fails.
     /// </summary>
     [Test]
-    public void Stream_WithOnlyAnUpdateWithoutContent_FailsAsInvalidAnswer()
+    public async Task Stream_WithOnlyAnUpdateWithoutContent_FailsAsInvalidAnswer()
     {
         List<ChatResponseUpdate> updates = [CreateOpenAiUpdate(kFilterResultsEvent)];
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAi, kModel);
 
-        Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
+        await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
     }
 
     /// <summary>
@@ -128,12 +128,12 @@ internal class HarnessStreamAnswerGuardTest
     /// </summary>
     [TestCase(kErrorEventAsText)]
     [TestCase(kErrorEventAsObject)]
-    public void Stream_WithErrorObject_FailsWithItsText(string errorEvent)
+    public async Task Stream_WithErrorObject_FailsWithItsText(string errorEvent)
     {
         List<ChatResponseUpdate> updates = [CreateOpenAiUpdate(errorEvent)];
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAi, kModel);
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
 
         Assert.That(exception!.Message, Is.EqualTo(
             $"The AI provider {AiProvider.OpenAi} sent an error instead of its streamed answer for the model {kModel}: {kGatewayError}"));
@@ -143,13 +143,13 @@ internal class HarnessStreamAnswerGuardTest
     /// Verifies that an error object after a part of the answer fails the stream as well, after the part was passed on.
     /// </summary>
     [Test]
-    public void Stream_WithErrorObjectAfterText_FailsAfterTheText()
+    public async Task Stream_WithErrorObjectAfterText_FailsAfterTheText()
     {
         List<ChatResponseUpdate> updates = [new ChatResponseUpdate(ChatRole.Assistant, kFirstText), CreateOpenAiUpdate(kErrorEventAsText)];
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAi, kModel);
         List<ChatResponseUpdate> received = [];
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(async () =>
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(async () =>
         {
             await foreach (ChatResponseUpdate update in guard.GetStreamingResponseAsync(kPrompt))
             {
@@ -254,13 +254,13 @@ internal class HarnessStreamAnswerGuardTest
     /// stopped, after the part was passed on, instead of ending the answer cut off without a trace.
     /// </summary>
     [Test]
-    public void Stream_WithIncompleteResponseAfterText_FailsWithItsReason()
+    public async Task Stream_WithIncompleteResponseAfterText_FailsWithItsReason()
     {
         List<ChatResponseUpdate> updates = [new ChatResponseUpdate(ChatRole.Assistant, kFirstText), CreateResponsesUpdate(kIncompleteResponseEvent)];
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAiResponses, kModel);
         List<ChatResponseUpdate> received = [];
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(async () =>
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(async () =>
         {
             await foreach (ChatResponseUpdate update in guard.GetStreamingResponseAsync(kPrompt))
             {
@@ -280,12 +280,12 @@ internal class HarnessStreamAnswerGuardTest
     /// Verifies that an error content fails the stream with its text, for every provider.
     /// </summary>
     [Test]
-    public void Stream_WithErrorContent_FailsWithItsText()
+    public async Task Stream_WithErrorContent_FailsWithItsText()
     {
         List<ChatResponseUpdate> updates = [new ChatResponseUpdate { Contents = { new ErrorContent(kGatewayError) { ErrorCode = kErrorCode } } }];
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(updates), AiProvider.OpenAiResponses, kModel);
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
 
         Assert.That(exception!.Message, Is.EqualTo(
             $"The AI provider {AiProvider.OpenAiResponses} sent an error instead of its streamed answer for the model {kModel}: {kErrorCode}: {kGatewayError}"));
@@ -295,13 +295,13 @@ internal class HarnessStreamAnswerGuardTest
     /// Verifies that a stream without update whose request was cancelled ends as cancelled, not as invalid answer.
     /// </summary>
     [Test]
-    public void Stream_CancelledWithoutUpdate_IsCancelled()
+    public async Task Stream_CancelledWithoutUpdate_IsCancelled()
     {
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(kNoUpdates), AiProvider.OpenAi, kModel);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        Assert.CatchAsync<OperationCanceledException>(() => ReadAllAsync(guard, cancellation.Token));
+        await Assert.CatchAsync<OperationCanceledException>(() => ReadAllAsync(guard, cancellation.Token));
     }
 
     /// <summary>
@@ -322,11 +322,11 @@ internal class HarnessStreamAnswerGuardTest
     /// Verifies that the model is put on one line in the message, so that it cannot add lines to the log.
     /// </summary>
     [Test]
-    public void Stream_WithoutUpdate_PutsTheModelOnOneLine()
+    public async Task Stream_WithoutUpdate_PutsTheModelOnOneLine()
     {
         using StreamAnswerGuardChatClient guard = new(new FixedStreamChatClient(kNoUpdates), AiProvider.Anthropic, kModelWithLineBreak);
 
-        AiProviderInvalidAnswerException? exception = Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
+        AiProviderInvalidAnswerException? exception = await Assert.ThrowsAsync<AiProviderInvalidAnswerException>(() => ReadAllAsync(guard, CancellationToken.None));
 
         Assert.Multiple(() =>
         {

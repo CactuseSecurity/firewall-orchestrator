@@ -22,7 +22,7 @@ Display api container status
 
     tim@fworch-comp:~$ sudo podman ps --all
     CONTAINER ID  IMAGE                                      COMMAND     CREATED       STATUS       PORTS       NAMES
-    6a4941843351  docker.io/hasura/graphql-engine:v2.50.3    serve       15 hours ago  Up 15 hours              fworch-api
+    6a4941843351  docker.io/hasura/graphql-engine:v2.51.10   serve       15 hours ago  Up 15 hours              fworch-api
     tim@fworch-comp:~$ 
 
 Restart FWORCH API (the container is managed by its systemd service)

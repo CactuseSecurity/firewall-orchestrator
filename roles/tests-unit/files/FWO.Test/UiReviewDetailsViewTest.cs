@@ -7,7 +7,6 @@ using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
 using FWO.Ui.Services;
-using FWO.Ui.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -48,9 +47,9 @@ internal sealed class UiReviewDetailsViewTest
             StateId = kStateInPhase,
             TaskType = taskType,
             ManagementId = management.Id,
-            ImplementedRuleUids = [.. ruleUids],
             ImplElements = [new WfImplElement { Field = ElemFieldType.source.ToString(), Name = "impl-client", IpString = "10.0.0.5" }]
         };
+        implementationTask.SetImplementedRuleUids(ruleUids);
         WfReqTask accessTask = new()
         {
             Id = 11,
@@ -419,7 +418,8 @@ internal sealed class UiReviewDetailsViewTest
     [Test]
     public void PlanningImplTaskDisplayLogic_JoinsImplementedRuleUidsWithoutBlanks()
     {
-        WfImplTask implementationTask = new() { ImplementedRuleUids = ["uid-1", "", " ", "uid-2"] };
+        WfImplTask implementationTask = new();
+        implementationTask.SetImplementedRuleUids(["uid-1", "", " ", "uid-2"]);
 
         Assert.Multiple(() =>
         {
@@ -431,10 +431,11 @@ internal sealed class UiReviewDetailsViewTest
     [Test]
     public void WfImplTask_CopyKeepsImplementedRuleUids()
     {
-        WfImplTask implementationTask = new() { ImplementedRuleUids = ["uid-1"] };
+        WfImplTask implementationTask = new();
+        implementationTask.SetImplementedRuleUids(["uid-1"]);
 
         WfImplTask copy = new(implementationTask);
 
-        Assert.That(copy.ImplementedRuleUids, Is.EqualTo(new List<string> { "uid-1" }));
+        Assert.That(copy.GetImplementedRuleUids(), Is.EqualTo(new List<string> { "uid-1" }));
     }
 }

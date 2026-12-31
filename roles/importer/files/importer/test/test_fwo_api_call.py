@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -9,7 +10,13 @@ import fwo_const
 import pytest
 from fwo_api import FwoApi
 from fwo_api_call import FwoApiCall, is_import_lock_conflict
-from fwo_exceptions import FwoApiFailedLockImportError, FwoApiFailureError, FwoApiWriteError, FwoImporterError
+from fwo_exceptions import (
+    FwApiCallFailedError,
+    FwoApiFailedLockImportError,
+    FwoApiFailureError,
+    FwoApiWriteError,
+    FwoImporterError,
+)
 from models.import_state import ImportState
 from test.utils.test_utils import mock_get_graphql_code
 
@@ -114,7 +121,7 @@ class TestManagementAndConfigQueries:
         variables = _passed_variables(api)
         assert variables["mgmId"] == MGM_ID
         assert variables["success"] is True
-        assert "timeStamp" in variables
+        assert datetime.fromisoformat(variables["timeStamp"]).utcoffset() == timedelta(0)
 
     def test_call_delegates_to_api(self, fwo_api_call: FwoApiCall, api: MagicMock) -> None:
         api.call.return_value = {"data": {"x": 1}}
@@ -245,6 +252,7 @@ class TestImportLock:
         assert variables["changesFound"] is True
         assert variables["policyChangesFound"] is True
         assert variables["changeNumber"] == 2
+        assert "stopTime" not in variables
 
     def test_unlock_import_logs_api_errors(
         self, fwo_api_call: FwoApiCall, api: MagicMock, import_state: ImportState, mocker: MockerFixture
@@ -478,6 +486,8 @@ class TestAlerts:
 
         assert _passed_variables(api, 0) == {"mgmId": MGM_ID, "alertCode": IMPORT_ERROR_ALERT_CODE, "currentAlertId": 0}
         assert [_passed_variables(api, index)["alertId"] for index in (1, 2)] == [5, 6]
+        for index in (1, 2):
+            assert datetime.fromisoformat(_passed_variables(api, index)["ackTimeStamp"]).utcoffset() == timedelta(0)
 
     def test_set_alert_stops_without_existing_alert_data(self, fwo_api_call: FwoApiCall, api: MagicMock) -> None:
         api.call.side_effect = [{"data": {"insert_alert": {"returning": [{"newIdLong": 9}]}}}, {"errors": []}]
@@ -543,6 +553,32 @@ class TestCompleteImport:
         assert mock_alert.call_args.kwargs["alert_code"] == IMPORT_ERROR_ALERT_CODE
         assert "threw errors" in mock_info.call_args.args[0]
         assert "ERRORS: import failed" in mock_info.call_args.args[0]
+
+    def test_complete_import_logs_the_error_message_unchanged(
+        self, fwo_api_call: FwoApiCall, import_state: ImportState, mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(fwo_api_call, "log_import_attempt")
+        mocker.patch.object(fwo_api_call, "unlock_import")
+        mock_issue = mocker.patch.object(fwo_api_call, "create_data_issue")
+        mocker.patch.object(fwo_api_call, "set_alert")
+        mock_info = mocker.patch("fwo_api_call.FWOLogger.info")
+        message = "vendor answer: \\u0070\\u0077 \\x41 trailing backslash \\"
+
+        fwo_api_call.complete_import(import_state, FwApiCallFailedError(message))
+
+        mock_issue.assert_called_once_with(severity=1, description=message)
+        assert mock_info.call_args.args[0].endswith(f", ERRORS: {message}")
+
+    def test_complete_import_without_exception_logs_no_errors(
+        self, fwo_api_call: FwoApiCall, import_state: ImportState, mocker: MockerFixture
+    ) -> None:
+        mocker.patch.object(fwo_api_call, "log_import_attempt")
+        mocker.patch.object(fwo_api_call, "unlock_import")
+        mock_info = mocker.patch("fwo_api_call.FWOLogger.info")
+
+        fwo_api_call.complete_import(import_state)
+
+        assert "ERRORS" not in mock_info.call_args.args[0]
 
     def test_complete_import_uses_str_for_exceptions_without_message(
         self, fwo_api_call: FwoApiCall, import_state: ImportState, mocker: MockerFixture

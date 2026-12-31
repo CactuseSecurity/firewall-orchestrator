@@ -1,7 +1,5 @@
 @using FWO.Data.Workflow
 @using FWO.Data
-@using FWO.Data.Flow
-@using FWO.Ui.Display
 @using FWO.Ui.Shared
 @using FWO.Ui.Services
 @using FWO.Services.Workflow
@@ -11,6 +9,10 @@
 
 <PopUp Title="@ApprovalTaskViewTitle" Show="@Display" Size="PopupSize.FullScreen" OnClose="ClosePopup">
     <Body>
+        @if (Display)
+        {
+            <ZoneMatrixHintAlert TaskGroups="GetTaskGroups()" />
+        }
         @if (Display && ListView)
         {
             List<List<WfReqTask>> listTaskGroups = GetTaskGroups().ToList();
@@ -179,7 +181,7 @@
         builder.OpenElement(0, "span");
         builder.AddAttribute(1, "class", "d-flex align-items-center flex-wrap gap-2");
         builder.OpenElement(2, "small");
-        builder.AddAttribute(3, "class", "text-dark mr-2 text-nowrap");
+        builder.AddAttribute(3, "class", "text-body mr-2 text-nowrap");
         builder.AddContent(4, $"{userConfig.GetText("id")}: {TaskIds(taskGroup)}");
         builder.CloseElement();
         if (CanShowTaskPromotion(task))

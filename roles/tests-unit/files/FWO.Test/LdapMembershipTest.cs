@@ -356,7 +356,7 @@ namespace FWO.Test
 
             List<string> groups = [];
 
-            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await InvokePrivateAsync(
                     ldap,
                     "SearchAndCollectMemberships",
@@ -526,6 +526,129 @@ namespace FWO.Test
             bool removed = await ldap.RemoveUserFromAllEntries("uid=user,ou=users,dc=example,dc=com");
 
             Assert.That(removed, Is.True);
+        }
+
+        [Test]
+        public async Task GetGroupMembers_ReturnsEmptyForBlankMissingAndMemberlessGroups()
+        {
+            TestableLdap blankLdap = new(new RecordingLdapClient());
+            RecordingLdapClient missingClient = new();
+            TestableLdap missingLdap = new(missingClient)
+            {
+                SearchUser = "cn=search,dc=example,dc=com",
+                SearchUserPwd = kSearchPassword
+            };
+            RecordingLdapClient memberlessClient = new()
+            {
+                ReadResult = LdapTestSupport.CreateEntry(kRootGroupDn)
+            };
+            TestableLdap memberlessLdap = new(memberlessClient)
+            {
+                SearchUser = "cn=search,dc=example,dc=com",
+                SearchUserPwd = kSearchPassword
+            };
+
+            List<string> blank = await blankLdap.GetGroupMembers("");
+            List<string> missing = await missingLdap.GetGroupMembers(kRootGroupDn);
+            List<string> memberless = await memberlessLdap.GetGroupMembers(kRootGroupDn);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(blank, Is.Empty);
+                Assert.That(missing, Is.Empty);
+                Assert.That(memberless, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task GetGroupsOfUser_ReturnsEmptyForNoGroupsMissingUsersAndSearchErrors()
+        {
+            RecordingLdapClient noGroupsClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults(LdapTestSupport.CreateEntry(kResolvedUserDn))
+            };
+            RecordingLdapClient missingClient = new()
+            {
+                SearchResults = LdapTestSupport.CreateSearchResults()
+            };
+            RecordingLdapClient errorClient = new() { SearchException = new InvalidOperationException("search failed") };
+
+            List<string> noGroups = await CreateSearchLdap(noGroupsClient).GetGroupsOfUser("user");
+            List<string> missing = await CreateSearchLdap(missingClient).GetGroupsOfUser("user");
+            List<string> error = await CreateSearchLdap(errorClient).GetGroupsOfUser("user");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(noGroups, Is.Empty);
+                Assert.That(missing, Is.Empty);
+                Assert.That(error, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task GroupMutations_ReturnFallbackValuesWhenDirectoryRejectsOperations()
+        {
+            RecordingLdapClient addClient = new() { ThrowOnAdd = true };
+            RecordingLdapClient renameClient = new() { ThrowOnRename = true };
+            RecordingLdapClient deleteClient = new() { ThrowOnDelete = true };
+
+            TestableLdap addLdap = CreateWriteLdap(addClient);
+            TestableLdap renameLdap = CreateWriteLdap(renameClient);
+            TestableLdap deleteLdap = CreateWriteLdap(deleteClient);
+
+            string added = await addLdap.AddGroup("AppOwners", false);
+            string renamed = await renameLdap.UpdateGroup("Old", "New");
+            bool deleted = await deleteLdap.DeleteGroup("AppOwners");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(added, Is.Empty);
+                Assert.That(renamed, Is.Empty);
+                Assert.That(deleted, Is.False);
+            });
+        }
+
+        [Test]
+        public async Task ResolveUsersFromDns_DoesNotProcessTheSameGroupTwice()
+        {
+            RecordingLdapClient client = new()
+            {
+                ReadResultsByDn =
+                {
+                    [kRootGroupDn] = LdapTestSupport.CreateEntry(kRootGroupDn,
+                        new LdapAttribute("uniqueMember", kResolvedUserValues))
+                }
+            };
+            TestableLdap ldap = new(client)
+            {
+                UserSearchPath = kUserSearchPath,
+                GroupSearchPath = kGroupSearchPath
+            };
+
+            List<string> resolved = await ldap.ResolveUsersFromDns([kRootGroupDn, kRootGroupDn]);
+
+            Assert.That(resolved, Is.EqualTo(new List<string> { kResolvedUserDn }));
+            Assert.That(client.ReadCalls, Is.EqualTo(new List<string> { kRootGroupDn, kNestedGroupDn }));
+        }
+
+        private static TestableLdap CreateSearchLdap(RecordingLdapClient client)
+        {
+            return new TestableLdap(client)
+            {
+                SearchUser = "cn=search,dc=example,dc=com",
+                SearchUserPwd = kSearchPassword,
+                UserSearchPath = kUserSearchPath
+            };
+        }
+
+        private static TestableLdap CreateWriteLdap(RecordingLdapClient client)
+        {
+            return new TestableLdap(client)
+            {
+                WriteUser = "cn=write,dc=example,dc=com",
+                WriteUserPwd = "writepwd",
+                GroupWritePath = kGroupSearchPath
+            };
         }
 
         private static T InvokePrivate<T>(object instance, string methodName, params object?[] parameters)

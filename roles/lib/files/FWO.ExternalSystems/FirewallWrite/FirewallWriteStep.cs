@@ -25,6 +25,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>Placeholder values keyed by placeholder, e.g. "@@OBJECT_NAME@@".</summary>
         public Dictionary<string, FirewallPlaceholderValue> Values { get; } = [];
 
+        /// <summary>
+        /// Placeholders the endpoint or body template of the step must use, with the reason: a template without them
+        /// would silently drop a requested part of the change, e.g. the time restriction of a rule.
+        /// </summary>
+        public Dictionary<string, string> RequiredPlaceholders { get; } = [];
+
         /// <summary>Name of the object, group or rule the call changes; used by vendor clients that look up IDs by name.</summary>
         public string TargetName { get; set; } = "";
 
@@ -92,6 +98,13 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             List<Dictionary<string, string>> objects = [.. names.Select(name => new Dictionary<string, string> { { "name", name } })];
             Values[placeholder] = new FirewallPlaceholderValue(JsonSerializer.Serialize(objects), true);
+            return this;
+        }
+
+        /// <summary>Marks a placeholder the template of the step must use; rendering a template without it fails with the reason.</summary>
+        public FirewallWriteStep Require(string placeholder, string reason)
+        {
+            RequiredPlaceholders[placeholder] = reason;
             return this;
         }
 

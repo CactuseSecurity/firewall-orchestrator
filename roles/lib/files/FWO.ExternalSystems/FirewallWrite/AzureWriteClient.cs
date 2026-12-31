@@ -117,8 +117,16 @@ namespace FWO.ExternalSystems.FirewallWrite
             AzureRuleCollectionMerge.Apply(ruleCollectionGroup, request.Operation, fragment);
             request.Body = ruleCollectionGroup.ToJsonString();
             RestResponse response = await SendRendered(request);
-            return ToResult(request, response, IsSuccess(response));
+            FirewallStepResult result = ToResult(request, response, IsSuccess(response));
+            string? ruleName = RuleName(fragment);
+            return result.Success && !string.IsNullOrWhiteSpace(ruleName) ? result with { RuleUids = [ruleName] } : result;
         }
+
+        /// <summary>
+        /// The name of the rule a rule template writes, which is its uid: the answer holds the whole rule collection group,
+        /// not the rule written.
+        /// </summary>
+        private static string? RuleName(JsonObject fragment) => JsonText(fragment["rule"]?["name"]) ?? JsonText(fragment["ruleName"]);
 
         /// <summary>
         /// Maps the error code of Azure Resource Manager ({"error":{"code":...}}) or of the Entra ID login ({"error":"..."}),

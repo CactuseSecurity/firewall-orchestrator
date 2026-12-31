@@ -229,15 +229,31 @@ namespace FWO.Test
         [Test]
         public void TestDisplayReqIntRequestedOtherOwner()
         {
-            string expected = "<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"Requested by other owner\"><i>Interface requested: (Ticket 123)</i></span>";
+            string expected = "<span class=\"text-warning\" data-toggle=\"tooltip\" title=\"Requested by other owner\"><i>Interface requested: (Ticket FWOT123)</i></span>";
             ClassicAssert.AreEqual(expected, ModellingHandlerBase.DisplayReqInt(userConfig, 123, true));
         }
 
         [Test]
         public void TestDisplayReqIntRejected()
         {
-            string expected = "<span class=\"text-danger\" data-toggle=\"tooltip\" title=\"Rejected\"><i>Interface rejected: (Ticket 456)</i></span>";
+            string expected = "<span class=\"text-danger\" data-toggle=\"tooltip\" title=\"Rejected\"><i>Interface rejected: (Ticket FWOT456)</i></span>";
             ClassicAssert.AreEqual(expected, ModellingHandlerBase.DisplayReqInt(userConfig, 456, false, true));
+        }
+
+        [TestCase("<b>T")]
+        [TestCase("T\" onmouseover=\"x")]
+        [TestCase("T'&<")]
+        public void TestDisplayReqIntKeepsMarkupOfThePrefixOut(string prefix)
+        {
+            SimulatedUserConfig hostileConfig = new() { ReqTicketPrefix = prefix };
+
+            string display = ModellingHandlerBase.DisplayReqInt(hostileConfig, 7, false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(display, Does.Not.Contain("<b>").And.Not.Contain("onmouseover=\"").And.Not.Contain("'"));
+                Assert.That(display, Does.Contain($"{hostileConfig.FormatTicketId(7)})</i>"));
+            });
         }
 
 

@@ -74,14 +74,14 @@ internal class UiAiSettingsApplyServiceTest
     }
 
     [Test]
-    public void ApplyAsync_WhenCancelled_PassesCancellationOn()
+    public async Task ApplyAsync_WhenCancelled_PassesCancellationOn()
     {
         IAiSettingsRefreshClient refreshClient = Substitute.For<IAiSettingsRefreshClient>();
         refreshClient.RefreshSettingsAsync(Arg.Any<Func<CancellationToken, Task<string?>>>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new OperationCanceledException());
         AiSettingsApplyService service = new(refreshClient, CreateTokenSource());
 
-        Assert.CatchAsync<OperationCanceledException>(() => service.ApplyAsync());
+        await Assert.CatchAsync<OperationCanceledException>(() => service.ApplyAsync());
     }
 
     [Test]

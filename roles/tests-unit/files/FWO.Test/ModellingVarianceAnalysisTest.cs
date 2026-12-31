@@ -132,7 +132,7 @@ namespace FWO.Test
         {
             ModellingVarianceAnalysis varianceAnalysis = new(varianceAnalysisApiConnection, extStateHandler, userConfig, Application, DefaultInit.DoNothing);
 
-            ClassicAssert.AreEqual("Last successful: 1967-01-10 08:00:00, Implemented: 2025-06-26 08:00:00, Walter", await varianceAnalysis.GetSuccessfulRequestState());
+            ClassicAssert.AreEqual("Last successful: 1967-01-10 08:00:00 +00:00, Implemented: 2025-06-26 08:00:00 +00:00, Walter", await varianceAnalysis.GetSuccessfulRequestState());
         }
 
         [Test]
@@ -1526,7 +1526,7 @@ namespace FWO.Test
             Assert.That(apiConnection.Queries, Does.Contain(RuleQueries.getModelledRulesByRuleOwnerNameField));
             Assert.That(apiConnection.Queries, Does.Not.Contain(RuleQueries.getModelledRulesByManagementName));
             Assert.That(taskList, Has.Some.Matches<WfReqTask>(task =>
-                task.TaskType == WfTaskType.rule_delete.ToString()
+                task is not null && task.TaskType == WfTaskType.rule_delete.ToString()
                 && task.Title == "Delete Rule: FWOC5047"));
         }
 

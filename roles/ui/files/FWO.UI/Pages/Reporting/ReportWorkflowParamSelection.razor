@@ -38,9 +38,15 @@ else
     private List<string> availableAddInfoNames = [];
     private static readonly List<WfStateAction> EmptyStateActions = [];
 
-    private List<WfTaskType?> availableTaskTypes => [null, .. availableRealTaskTypes.Cast<WfTaskType?>()];
+    /// <summary>
+    /// Returns the selectable task types, led by null for "all".
+    /// </summary>
+    private List<WfTaskType?> GetAvailableTaskTypes() => [null, .. availableRealTaskTypes.Cast<WfTaskType?>()];
     private List<WfState> availableStates => GetAvailableStates();
-    private List<int?> availableStateIds => [null, .. availableStates.Select(state => (int?)state.Id)];
+    /// <summary>
+    /// Returns the selectable state ids, led by null for "all".
+    /// </summary>
+    private List<int?> GetAvailableStateIds() => [null, .. availableStates.Select(state => (int?)state.Id)];
 
     [Parameter]
     public WorkflowFilter WorkflowFilter { get; set; } = new();
@@ -119,8 +125,8 @@ else
         return taskType == null ? userConfig.GetText("all") : userConfig.GetText(taskType.ToString() ?? "");
     }
 
-    private string SectionHeaderClass => UseLightText ? "text-start text-white" : "text-start";
-    private string CheckboxLabelClass => UseLightText ? "form-check-label text-white" : "form-check-label";
+    private string SectionHeaderClass => UseLightText ? "text-start text-on-nav" : "text-start";
+    private string CheckboxLabelClass => UseLightText ? "form-check-label text-on-nav" : "form-check-label";
     private string DetailedViewCheckboxId => UseFormLayout ? "detailedViewTemplate" : "detailedView";
     private string ShowFullTicketCheckboxId => UseFormLayout ? "showFullTicketTemplate" : "showFullTicket";
     private string FieldContainerClass => UseFormLayout ? "form-group row mt-2" : "mt-3";
@@ -150,7 +156,7 @@ else
             <label class="@FieldLabelClass">@(userConfig.GetText("task_type")):</label>
             <div class="@FieldContentClass">
                 <Dropdown ElementType="WfTaskType?" SelectedElements="selectedTaskTypesForUi" SelectedElementsChanged="TaskTypesChanged"
-                          ElementToString="TaskTypeToString" Elements="availableTaskTypes" Multiselect="true" Nullable="true" NoneSelectedText="@(userConfig.GetText("all"))">
+                          ElementToString="TaskTypeToString" Elements="GetAvailableTaskTypes()" Multiselect="true" Nullable="true" NoneSelectedText="@(userConfig.GetText("all"))">
                     <ElementTemplate>
                         @(TaskTypeToString(context))
                     </ElementTemplate>
@@ -172,7 +178,7 @@ else
             <label class="@FieldLabelClass">@(userConfig.GetText("state")):</label>
             <div class="@FieldContentClass">
                 <Dropdown ElementType="int?" SelectedElements="selectedStateIdsForUi" SelectedElementsChanged="StateIdsChanged"
-                          ElementToString="StateIdToString" Elements="availableStateIds" Multiselect="true" Nullable="true" NoneSelectedText="@(userConfig.GetText("all"))">
+                          ElementToString="StateIdToString" Elements="GetAvailableStateIds()" Multiselect="true" Nullable="true" NoneSelectedText="@(userConfig.GetText("all"))">
                     <ElementTemplate>
                         @(StateIdToString(context))
                     </ElementTemplate>

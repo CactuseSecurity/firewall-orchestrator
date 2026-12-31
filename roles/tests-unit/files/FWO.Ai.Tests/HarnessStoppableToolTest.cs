@@ -141,14 +141,14 @@ internal class HarnessStoppableToolTest
         await waitingTool.Started;
         await request.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await call);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await call);
     }
 
     /// <summary>
     /// Verifies that a tool failing after the stop passes its failure on.
     /// </summary>
     [Test]
-    public void Invoke_ToolFailingAfterStop_PassesTheFailureOn()
+    public async Task Invoke_ToolFailingAfterStop_PassesTheFailureOn()
     {
         using RunStop runStop = new(kLongGrace);
         using SemaphoreSlim slots = new(kTwoSlots);
@@ -158,7 +158,7 @@ internal class HarnessStoppableToolTest
             throw new InvalidOperationException(kFailure);
         }, kToolName);
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await Wrap(failingTool, runStop, slots).InvokeAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Wrap(failingTool, runStop, slots).InvokeAsync());
     }
 
     /// <summary>

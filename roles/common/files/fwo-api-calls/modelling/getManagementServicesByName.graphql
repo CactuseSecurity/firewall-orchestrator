@@ -1,0 +1,20 @@
+query getManagementServicesByName($mgmId: Int!, $names: [String!]!) {
+  firewall_nw_service(where: { mgm_id: { _eq: $mgmId }, svc_name: { _in: $names }, active: { _eq: true }, removed: { _is_null: true } }) {
+    svc_id
+    svc_name
+    svc_typ_id
+    svc_port
+    svc_port_end
+    ip_proto_id
+    svcgrps(where: { active: { _eq: true }, removed: { _is_null: true } }) {
+      id: svcgrp_member_id
+      byId: serviceBySvcgrpMemberId {
+        svc_id
+        svc_name
+        svc_port
+        svc_port_end
+        ip_proto_id
+      }
+    }
+  }
+}

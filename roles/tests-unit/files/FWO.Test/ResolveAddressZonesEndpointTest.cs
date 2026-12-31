@@ -132,11 +132,29 @@ internal class ResolveAddressZonesEndpointTest
         Assert.That(((StatusCodeResult)result.Result!).StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
     }
 
+    /// <summary>
+    /// The designated zone matrix is read on every call: a matrix designated while the middleware runs is used by the
+    /// next call without a restart.
+    /// </summary>
+    [Test]
+    public async Task ResolveAddressZonesAsync_ReadsTheMatrixDesignatedNow()
+    {
+        CountingZoneMatrixReader reader = new(Success(CreateZones()));
+        StoredConfigApiConnection apiConnection = new(new SimulatedGlobalConfig { DesignatedZoneMatrixId = 12 });
+        DesignatedZoneMatrixService service = CreateService(reader, apiConnection);
+
+        await service.ResolveAddressZonesAsync(Request(Host("10.0.0.5")));
+        apiConnection.StoredSettings = new SimulatedGlobalConfig { DesignatedZoneMatrixId = 13 };
+        await service.ResolveAddressZonesAsync(Request(Host("10.0.0.5")));
+
+        Assert.That(reader.ReadMatrixIds, Is.EqualTo(new List<int> { 12, 13 }));
+    }
+
     [Test]
     public async Task ResolveAddressZonesAsync_WithoutDesignatedMatrix_ReturnsNoAssignments()
     {
         CountingZoneMatrixReader reader = new(DesignatedZoneMatrixReadResult.Failure(DesignatedZoneMatrixReadFailureCategory.ConfigurationInvalid));
-        DesignatedZoneMatrixService service = new(reader, new SimulatedGlobalConfig());
+        DesignatedZoneMatrixService service = CreateService(reader, new SimulatedGlobalConfig());
 
         List<AddressZoneResponse> assignments = await service.ResolveAddressZonesAsync(Request(Host("10.0.0.5")));
 
@@ -146,7 +164,7 @@ internal class ResolveAddressZonesEndpointTest
     [Test]
     public async Task ResolveAddressZonesAsync_DoesNotReturnTheSyntheticInternetFallbackZone()
     {
-        DesignatedZoneMatrixService service = new(new CountingZoneMatrixReader(Success(CreateZones())),
+        DesignatedZoneMatrixService service = CreateService(new CountingZoneMatrixReader(Success(CreateZones())),
             new SimulatedGlobalConfig { DesignatedZoneMatrixId = 12, AutoCalculateInternetZone = false });
 
         List<AddressZoneResponse> assignments = await service.ResolveAddressZonesAsync(Request(Host("203.0.113.10"), Host("10.0.0.5")));
@@ -165,7 +183,7 @@ internal class ResolveAddressZonesEndpointTest
             IsAutoCalculatedInternetZone = true,
             IPRanges = [IPAddressRange.Parse("203.0.113.0/24")]
         });
-        DesignatedZoneMatrixService service = new(new CountingZoneMatrixReader(Success(zones)),
+        DesignatedZoneMatrixService service = CreateService(new CountingZoneMatrixReader(Success(zones)),
             new SimulatedGlobalConfig { DesignatedZoneMatrixId = 12, AutoCalculateInternetZone = true });
 
         List<AddressZoneResponse> assignments = await service.ResolveAddressZonesAsync(Request(Host("203.0.113.10")));
@@ -178,12 +196,26 @@ internal class ResolveAddressZonesEndpointTest
         return CreateController(new CountingZoneMatrixReader(Success(zones)), globalConfig);
     }
 
-    private static ComplianceZoneController CreateController(IDesignatedZoneMatrixReader reader, SimulatedGlobalConfig globalConfig)
+    private static ComplianceZoneController CreateController(IDesignatedZoneMatrixReader reader, SimulatedGlobalConfig storedSettings)
     {
-        return new ComplianceZoneController(new DesignatedZoneMatrixService(reader, globalConfig), globalConfig)
+        return new ComplianceZoneController(CreateService(reader, storedSettings), storedSettings)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
+    }
+
+    /// <summary>
+    /// Creates the service as the middleware does, with the config loaded at its start, which here holds only defaults,
+    /// while the database holds <paramref name="storedSettings"/>.
+    /// </summary>
+    private static DesignatedZoneMatrixService CreateService(IDesignatedZoneMatrixReader reader, SimulatedGlobalConfig storedSettings)
+    {
+        return CreateService(reader, new StoredConfigApiConnection(storedSettings));
+    }
+
+    private static DesignatedZoneMatrixService CreateService(IDesignatedZoneMatrixReader reader, StoredConfigApiConnection apiConnection)
+    {
+        return new DesignatedZoneMatrixService(reader, new SimulatedGlobalConfig(), apiConnection);
     }
 
     private static List<NetworkZone> CreateZones()
@@ -221,10 +253,12 @@ internal class ResolveAddressZonesEndpointTest
     private sealed class CountingZoneMatrixReader(DesignatedZoneMatrixReadResult result) : IDesignatedZoneMatrixReader
     {
         public int ReadCount { get; private set; }
+        public List<int> ReadMatrixIds { get; } = [];
 
         public Task<DesignatedZoneMatrixReadResult> ReadAsync(int criterionId, CancellationToken cancellationToken)
         {
             ReadCount++;
+            ReadMatrixIds.Add(criterionId);
             return Task.FromResult(result);
         }
     }

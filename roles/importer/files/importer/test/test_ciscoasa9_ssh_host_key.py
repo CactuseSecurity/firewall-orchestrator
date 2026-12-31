@@ -8,7 +8,7 @@ import fwo_globals
 import pytest
 from fw_modules.ciscoasa9 import fwcommon
 from fwo_const import ALERT_CODE_SSH_HOST_KEY_REJECTED
-from fwo_exceptions import FwoImporterError, SshHostKeyRejectedError
+from fwo_exceptions import SshHostKeyRejectedError, SshKeyExchangeRejectedError
 from scrapli.exceptions import ScrapliAuthenticationFailed
 
 if TYPE_CHECKING:
@@ -201,19 +201,43 @@ def test_sha1_key_exchange_only_when_switched_on(
     assert known_hosts_file
 
 
-def test_missing_key_exchange_names_the_setting(
+KEY_EXCHANGE_FAILURE = "No matching key exchange found for host, their offer: diffie-hellman-group14-sha1"
+
+
+@pytest.mark.parametrize("legacy_key_exchange", [False, True])
+def test_missing_key_exchange_names_the_setting_while_it_is_off(
     generic_driver: MagicMock,
     known_hosts_file: str,
     management_controller: ManagementController,
     monkeypatch: pytest.MonkeyPatch,
+    legacy_key_exchange: bool,
 ) -> None:
     monkeypatch.setattr(fwo_globals, "verify_certs", True)
-    generic_driver.return_value.open.side_effect = ScrapliAuthenticationFailed(
-        "No matching key exchange found for host, their offer: diffie-hellman-group14-sha1"
-    )
+    management_controller.ssh_legacy_key_exchange = legacy_key_exchange
+    generic_driver.return_value.open.side_effect = ScrapliAuthenticationFailed(KEY_EXCHANGE_FAILURE)
 
-    with pytest.raises(FwoImporterError) as raised:
+    with pytest.raises(SshKeyExchangeRejectedError) as raised:
         fwcommon._connect_to_device(management_controller)  # pyright: ignore[reportPrivateUsage]
 
-    assert "Allow SHA-1 SSH key exchange" in str(raised.value)
+    message = str(raised.value)
+    assert KEY_EXCHANGE_FAILURE in message
+    assert ("Allow SHA-1 SSH key exchange" in message) is not legacy_key_exchange
     assert known_hosts_file
+
+
+def test_missing_key_exchange_is_not_retried(
+    generic_driver: MagicMock,
+    mocker: MockerFixture,
+    management_controller: ManagementController,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fwo_globals, "verify_certs", False)
+    generic_driver.return_value.open.side_effect = ScrapliAuthenticationFailed(KEY_EXCHANGE_FAILURE)
+    generic_driver.return_value.isalive.return_value = False
+    retry_wait = mocker.patch.object(fwcommon, "_log_retry_attempt")
+
+    with pytest.raises(SshKeyExchangeRejectedError):
+        fwcommon.load_config_from_management(management_controller, is_virtual_asa=False, max_retries=5)
+
+    assert generic_driver.return_value.open.call_count == 1
+    assert retry_wait.call_count == 1

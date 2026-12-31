@@ -1,4 +1,5 @@
 using FWO.Basics;
+using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.Workflow;
 using NetTools;
@@ -30,7 +31,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             { kIpProtoUdp, "udp" }
         };
 
-        /// <summary>Whether an element describes a network object (source, destination or modelled address).</summary>
+        /// <summary>Whether an element describes a network object (source, destination or modelled address), not a service, rule or time.</summary>
         public static bool IsNetworkElement(WfImplElement element) =>
             element.Field != nameof(ElemFieldType.service) && element.Field != nameof(ElemFieldType.rule) && element.Field != nameof(ElemFieldType.time);
 
@@ -71,17 +72,23 @@ namespace FWO.ExternalSystems.FirewallWrite
             return step;
         }
 
-        /// <summary>Creates the step that creates, modifies or deletes the service of an element.</summary>
+        /// <summary>Whether a service element has ports, i.e. uses TCP or UDP; services of other protocols match the whole protocol.</summary>
+        public static bool IsPortService(WfImplElement element) => element.ProtoId is kIpProtoTcp or kIpProtoUdp;
+
+        /// <summary>
+        /// Creates the step that creates, modifies or deletes the service of an element: a TCP or UDP service with its
+        /// ports, or a service of another protocol (e.g. ICMP, ESP) that matches the whole protocol.
+        /// </summary>
+        /// <exception cref="FirewallWriteException">Thrown for an unsupported action, a service without protocol and ports of other protocols than TCP and UDP.</exception>
         public static FirewallWriteStep ServiceStep(WfImplElement element, string action, FirewallVendorProfile profile, string comment)
         {
             string name = ServiceName(element);
-            FirewallWriteOperation operation = action switch
+            bool portService = IsPortService(element);
+            if (action != nameof(RequestAction.delete))
             {
-                nameof(RequestAction.create) => FirewallWriteOperation.ServiceCreate,
-                nameof(RequestAction.modify) => FirewallWriteOperation.ServiceModify,
-                nameof(RequestAction.delete) => FirewallWriteOperation.ServiceDelete,
-                _ => throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Unsupported service action '{action}'.")
-            };
+                EnsureWritableService(element, name, portService);
+            }
+            FirewallWriteOperation operation = ServiceOperation(action, portService);
             int port = element.Port ?? 0;
             int portEnd = element.PortEnd ?? port;
             return new FirewallWriteStep(operation) { TargetName = name }
@@ -93,6 +100,35 @@ namespace FWO.ExternalSystems.FirewallWrite
                 .SetText(FirewallWritePlaceholders.PortEnd, portEnd.ToString(CultureInfo.InvariantCulture))
                 .SetText(FirewallWritePlaceholders.PortRange, PortRange(element))
                 .SetText(FirewallWritePlaceholders.Comment, comment);
+        }
+
+        /// <summary>Refuses a service to create or modify that has no protocol, or ports with another protocol than TCP or UDP.</summary>
+        private static void EnsureWritableService(WfImplElement element, string name, bool portService)
+        {
+            if (element.ProtoId == null)
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Service '{name}' has no protocol.");
+            }
+            if (!portService && element.Port != null)
+            {
+                throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
+                    $"Service '{name}' has ports, but ports can only be written for TCP and UDP; protocol {element.ProtoId} matches as a whole.");
+            }
+        }
+
+        /// <summary>The operation of a service action: TCP and UDP services have ports, services of other protocols operations of their own.</summary>
+        private static FirewallWriteOperation ServiceOperation(string action, bool portService)
+        {
+            (FirewallWriteOperation create, FirewallWriteOperation modify, FirewallWriteOperation delete) = portService
+                ? (FirewallWriteOperation.ServiceCreate, FirewallWriteOperation.ServiceModify, FirewallWriteOperation.ServiceDelete)
+                : (FirewallWriteOperation.ProtocolServiceCreate, FirewallWriteOperation.ProtocolServiceModify, FirewallWriteOperation.ProtocolServiceDelete);
+            return action switch
+            {
+                nameof(RequestAction.create) => create,
+                nameof(RequestAction.modify) => modify,
+                nameof(RequestAction.delete) => delete,
+                _ => throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData, $"Unsupported service action '{action}'.")
+            };
         }
 
         /// <summary>
@@ -149,12 +185,18 @@ namespace FWO.ExternalSystems.FirewallWrite
             return fullLength && !address.StartsWith(kIpv6GroupSeparator) ? address : groupEntry;
         }
 
-        /// <summary>Returns the service name of an element, or a name built from protocol and ports if it has none.</summary>
+        /// <summary>
+        /// Returns the service name of an element, or if it has none the name generated from protocol and ports as for
+        /// services of the modelling (<see cref="ServiceNaming"/>): "tcp_8080", "udp_1000-1010", or "icmp_all" for a
+        /// service without ports.
+        /// </summary>
         public static string ServiceName(WfImplElement element)
         {
-            return string.IsNullOrWhiteSpace(element.Name)
-                ? $"{ProtocolName(element.ProtoId)}_{PortRange(element)}"
-                : element.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(element.Name))
+            {
+                return element.Name.Trim();
+            }
+            return ServiceNaming.GeneratedName(element.ProtoId, element.Port, element.PortEnd);
         }
 
         /// <summary>Returns the address of a network element in CIDR notation, or "start-end" for a range.</summary>

@@ -18,6 +18,7 @@ namespace FWO.Test
     {
         private const string kButton = "button.ai-chat-toggle";
         private const string kBadge = ".ai-chat-badge";
+        private const string kNavLogo = "button.ai-chat-toggle > svg.beo-logo.beo-logo-on-nav";
         private const string kRunningBadge = ".ai-chat-badge-running";
         private const string kAnswerBadge = ".ai-chat-badge-answer";
         private const string kApprovalBadge = ".ai-chat-badge-approval";
@@ -51,7 +52,8 @@ namespace FWO.Test
             IRenderedComponent<AiChatNavButton> button = context.Render<AiChatNavButton>();
             Assert.Multiple(() =>
             {
-                Assert.That(button.Find(kButton).TextContent, Does.Contain(AiChatDisplay.kChatTextKey));
+                Assert.That(button.Find(kButton).TextContent.Trim(), Is.EqualTo(AiChatDisplay.kAssistantNameTextKey));
+                Assert.That(button.FindAll(kNavLogo), Has.Count.EqualTo(1));
                 Assert.That(button.FindAll(kBadge), Is.Empty);
             });
 

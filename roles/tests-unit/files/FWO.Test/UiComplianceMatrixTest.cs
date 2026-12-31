@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -133,7 +134,17 @@ namespace FWO.Test
             {
                 Assert.That(apiConnection.AutoCalculatedInternetZoneAdditions, Is.EqualTo(1));
                 Assert.That(apiConnection.AutoCalculatedUndefinedInternalZoneRemovals, Is.Zero);
+                // the existing undefined-internal zone is updated in place and keeps its communications
+                Assert.That(apiConnection.NetworkZoneUpdates, Has.Count.EqualTo(1));
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "addZoneCommunication"), Is.Empty);
+                Assert.That(ReadCollection(apiConnection.NetworkZoneUpdates[0], "deleteZoneCommunicationExp"), Is.Empty);
             });
+        }
+
+        private static IEnumerable<object> ReadCollection(object? variables, string propertyName)
+        {
+            object? value = variables?.GetType().GetProperty(propertyName)?.GetValue(variables);
+            return value is System.Collections.IEnumerable collection ? collection.Cast<object>() : [];
         }
 
         [Test]
@@ -273,6 +284,7 @@ namespace FWO.Test
         }
 
         [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
         public async Task ComplianceMatrix_CommitChanges_SendsUpdateAndShowsSuccess()
         {
             MatrixApiConnection apiConnection = new();
@@ -292,15 +304,99 @@ namespace FWO.Test
             SetPrivateField(component, "addCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
             SetPrivateField(component, "deleteCommunication", new List<(NetworkZone, NetworkZone)> { (zones[0], zones[0]) });
 
-            await root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges"));
+            string zone = NetworkZoneService.DisplayZone(zones[0]);
+            string log = await ConsoleOutput.CaptureAsync(() => root.InvokeAsync(() => InvokePrivateTask(component, "CommitChanges")));
 
             Assert.Multiple(() =>
             {
+                Assert.That(log, Does.Contain("Audit - Compliance Matrix Settings").And.Contain($"allowed [{zone} -> {zone}], disallowed [{zone} -> {zone}]"));
                 Assert.That(apiConnection.UpdateNetworkZoneCommunicationCalls, Is.EqualTo(1));
                 Assert.That(messages, Has.Count.EqualTo(1));
                 Assert.That(messages[0].IsError, Is.False, messages[0].Exception?.ToString() ?? messages[0].Message);
                 Assert.That(GetPrivateField<bool>(component, "editMode"), Is.False);
             });
+        }
+
+        [Test]
+        public async Task ComplianceMatrix_LoadFailureLeavesLoadingState()
+        {
+            MatrixApiConnection api = new() { ThrowOnGetMatrices = true };
+            await using BunitContext context = CreateContext(api, CreateAdminUserConfig(new SimulatedGlobalConfig()));
+
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<ComplianceMatrix>());
+            ComplianceMatrix page = root.FindComponent<ComplianceMatrix>().Instance;
+
+            Assert.That(GetPrivateField<bool>(page, "matrixLoaded"), Is.False);
+            Assert.That(GetPrivateField<List<ComplianceCriterion>>(page, "matrices"), Is.Empty);
+        }
+
+        [Test]
+        public async Task ComplianceMatrix_AddingFirstMatrixSelectsAndLoadsIt()
+        {
+            MatrixApiConnection api = new() { Matrices = [] };
+            await using BunitContext context = CreateContext(api, CreateAdminUserConfig(new SimulatedGlobalConfig()));
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<ComplianceMatrix>());
+            ComplianceMatrix page = root.FindComponent<ComplianceMatrix>().Instance;
+            ComplianceCriterion matrix = new() { Id = 9, Name = "New matrix" };
+
+            typeof(ComplianceMatrix).GetMethod("AddMatrix", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+            Assert.That(GetPrivateField<bool>(page, "addMatrixMode"), Is.True);
+            await root.InvokeAsync(() => InvokePrivateTask(page, "AddNewMatrix", matrix));
+
+            Assert.That(GetPrivateField<ComplianceCriterion>(page, "selectedMatrix"), Is.SameAs(matrix));
+            Assert.That(api.NetworkZoneLoads, Is.EqualTo(1));
+            Assert.That(GetPrivateField<List<ComplianceCriterion>>(page, "matrices"), Does.Contain(matrix));
+        }
+
+        [Test]
+        public async Task ComplianceMatrix_DeleteRequestAllowsUnlinkedMatrixAndHandlesLookupFailure()
+        {
+            MatrixApiConnection api = new();
+            await using BunitContext context = CreateContext(api, CreateAdminUserConfig(new SimulatedGlobalConfig()));
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<ComplianceMatrix>());
+            ComplianceMatrix page = root.FindComponent<ComplianceMatrix>().Instance;
+
+            await root.InvokeAsync(() => InvokePrivateTask(page, "RequestDeleteMatrix"));
+            Assert.That(GetPrivateField<bool>(page, "deleteAllowed"), Is.True);
+            Assert.That(GetPrivateField<string>(page, "deleteMessage"), Does.Contain("Manual matrix"));
+
+            api.ThrowOnGetPolicyIds = true;
+            await root.InvokeAsync(() => InvokePrivateTask(page, "RequestDeleteMatrix"));
+            Assert.That(GetPrivateField<bool>(page, "deleteAllowed"), Is.False);
+        }
+
+        [Test]
+        public async Task ComplianceMatrix_DeleteFailureKeepsMatrix()
+        {
+            MatrixApiConnection api = new() { ThrowOnRemoveCriterion = true };
+            await using BunitContext context = CreateContext(api, CreateAdminUserConfig(new SimulatedGlobalConfig()));
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<ComplianceMatrix>());
+            ComplianceMatrix page = root.FindComponent<ComplianceMatrix>().Instance;
+
+            await root.InvokeAsync(() => InvokePrivateTask(page, "DeleteMatrix"));
+
+            Assert.That(api.RemovedCriterionCalls, Is.EqualTo(1));
+            Assert.That(GetPrivateField<List<ComplianceCriterion>>(page, "matrices"), Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ComplianceMatrix_CommitFailureKeepsPendingEdits()
+        {
+            MatrixApiConnection api = new() { ThrowOnUpdateNetworkZoneCommunication = true };
+            await using BunitContext context = CreateContext(api, CreateAdminUserConfig(new SimulatedGlobalConfig()));
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<ComplianceMatrix>());
+            ComplianceMatrix page = root.FindComponent<ComplianceMatrix>().Instance;
+            SetPrivateField(page, "editMode", true);
+
+            await root.InvokeAsync(() => InvokePrivateTask(page, "CommitChanges"));
+
+            Assert.That(api.UpdateNetworkZoneCommunicationCalls, Is.EqualTo(1));
+            Assert.That(GetPrivateField<bool>(page, "editMode"), Is.True);
         }
 
         private static UserConfig CreateAdminUserConfig(SimulatedGlobalConfig globalConfig)
@@ -332,11 +428,11 @@ namespace FWO.Test
             return context;
         }
 
-        private static async Task InvokePrivateTask(object instance, string methodName)
+        private static async Task InvokePrivateTask(object instance, string methodName, params object?[] parameters)
         {
             MethodInfo method = instance.GetType().GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance)
                 ?? throw new MissingMethodException(instance.GetType().FullName, methodName);
-            await (Task)(method.Invoke(instance, null) ?? throw new InvalidOperationException($"Method {methodName} returned null."));
+            await (Task)(method.Invoke(instance, parameters) ?? throw new InvalidOperationException($"Method {methodName} returned null."));
         }
 
         private static T GetPrivateField<T>(object instance, string fieldName)
@@ -368,10 +464,15 @@ namespace FWO.Test
             public int AutoCalculatedInternetZoneAdditions { get; private set; }
             public int AutoCalculatedUndefinedInternalZoneRemovals { get; private set; }
             public int NetworkZoneLoads { get; private set; }
+            public List<object?> NetworkZoneUpdates { get; } = [];
             public bool DelayAutoCalculatedInternetZoneAddition { get; init; }
             public bool ThrowWhenAddingAutoCalculatedInternetZone { get; init; }
             public int RemovedCriterionCalls { get; private set; }
             public int UpdateNetworkZoneCommunicationCalls { get; private set; }
+            public bool ThrowOnGetMatrices { get; set; }
+            public bool ThrowOnGetPolicyIds { get; set; }
+            public bool ThrowOnRemoveCriterion { get; set; }
+            public bool ThrowOnUpdateNetworkZoneCommunication { get; set; }
             public TaskCompletionSource<object?> AutoCalculatedInternetZoneAdditionStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public TaskCompletionSource<object?> ReleaseAutoCalculatedInternetZoneAddition { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -379,23 +480,39 @@ namespace FWO.Test
             {
                 if (query == ComplianceQueries.getMatrices && typeof(QueryResponseType) == typeof(List<ComplianceCriterion>))
                 {
+                    if (ThrowOnGetMatrices)
+                    {
+                        throw new InvalidOperationException("Matrix loading failed");
+                    }
                     return Task.FromResult((QueryResponseType)(object)Matrices);
                 }
 
                 if (query == ComplianceQueries.getPolicyIdsForCrit && typeof(QueryResponseType) == typeof(List<LinkedPolicy>))
                 {
+                    if (ThrowOnGetPolicyIds)
+                    {
+                        throw new InvalidOperationException("Linked policy lookup failed");
+                    }
                     return Task.FromResult((QueryResponseType)(object)LinkedPolicies);
                 }
 
                 if (query == ComplianceQueries.removeCriterion)
                 {
                     RemovedCriterionCalls++;
+                    if (ThrowOnRemoveCriterion)
+                    {
+                        throw new InvalidOperationException("Matrix removal failed");
+                    }
                     return Task.FromResult(default(QueryResponseType)!);
                 }
 
                 if (query == ComplianceQueries.updateNetworkZoneCommunication)
                 {
                     UpdateNetworkZoneCommunicationCalls++;
+                    if (ThrowOnUpdateNetworkZoneCommunication)
+                    {
+                        throw new InvalidOperationException("Communication update failed");
+                    }
                     return Task.FromResult(default(QueryResponseType)!);
                 }
 
@@ -431,6 +548,12 @@ namespace FWO.Test
                         AddAutoCalculatedInternetZone();
                     }
 
+                    return Task.FromResult(default(QueryResponseType)!);
+                }
+
+                if (query == NetworkZoneQueries.updateNetworkZone)
+                {
+                    NetworkZoneUpdates.Add(variables);
                     return Task.FromResult(default(QueryResponseType)!);
                 }
 

@@ -1,0 +1,7 @@
+query getHelpCustomTexts($keys: [String!]!, $language: String!) {
+  customtxt(where: { id: { _in: $keys }, language: { _eq: $language } }) {
+    id
+    language
+    txt
+  }
+}

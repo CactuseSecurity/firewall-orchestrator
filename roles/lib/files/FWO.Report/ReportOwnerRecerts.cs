@@ -29,7 +29,7 @@ namespace FWO.Report
 
             StringBuilder report = new();
             report.AppendLine($"# report type: {userConfig.GetText(ReportType.ToString())}");
-            report.AppendLine($"# report generation date: {DateTime.Now.ToUniversalTime():yyyy-MM-ddTHH:mm:ssK} (UTC)");
+            report.AppendLine($"# report generation date: {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssK}");
             string addInfoFilterSummary = BuildOwnerAddInfoFilterSummary(ownerAddInfoFilter);
             if (!string.IsNullOrWhiteSpace(addInfoFilterSummary))
             {
@@ -94,7 +94,7 @@ namespace FWO.Report
             if (displayedOwnerData.Count == 0)
             {
                 report.AppendLine(userConfig.GetText("no_recertifiable_owners_assigned"));
-                return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), addInfoFilterSummary, DateTime.Now, report, new HtmlFrameOptions
+                return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), addInfoFilterSummary, DateTime.UtcNow, report, new HtmlFrameOptions
                 {
                     OtherFilter = Query.RawFilter,
                     FilterTextKey = "add_info"
@@ -105,7 +105,7 @@ namespace FWO.Report
             report.AppendLine("<hr>");
             AppendOwnerRecertTablesHtml(ref report, overdueOwners, upcomingOwners, furtherOwners, inactiveOwners, ownerAddInfoFilter);
 
-            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), addInfoFilterSummary, DateTime.Now, report, new HtmlFrameOptions
+            return GenerateHtmlFrameBase(userConfig.GetText(ReportType.ToString()), addInfoFilterSummary, DateTime.UtcNow, report, new HtmlFrameOptions
             {
                 OtherFilter = Query.RawFilter,
                 FilterTextKey = "add_info"
@@ -193,7 +193,7 @@ namespace FWO.Report
             List<FwoOwner> furtherOwners, List<FwoOwner> inactiveOwners)
         {
             return [.. GetDisplayedOwners(overdueOwners, upcomingOwners, furtherOwners, inactiveOwners)
-                .OrderBy(owner => owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod) ?? DateTime.MaxValue)
+                .OrderBy(owner => owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod, userConfig.InstallationZone()) ?? DateTime.MaxValue)
                 .ThenBy(owner => owner.ExtAppId ?? "")
                 .ThenBy(owner => owner.Name)];
         }
@@ -273,14 +273,16 @@ namespace FWO.Report
         {
             if (includeRecertData)
             {
-                report.Append(OutputCsv(OwnerRecertDisplay.FormatNextRecertDate(owner, userConfig)));
+                DateTime? due = owner.GetEffectiveNextRecertDate(userConfig.RecertificationPeriod, userConfig.InstallationZone());
+                report.Append(OutputCsv(due?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? ""));
             }
             report.Append(OutputCsv(owner.ExtAppId));
             report.Append(OutputCsv(owner.Name));
             report.Append(OutputCsv(OwnerRecertDisplay.FormatMainResponsibles(owner)));
             if (includeRecertData)
             {
-                report.Append(OutputCsv(OwnerRecertDisplay.FormatLastRecertified(owner, userConfig)));
+                DateTime? last = owner.GetEffectiveLastRecertified();
+                report.Append(OutputCsv(last.HasValue ? FWO.Basics.FwoTime.Iso(last.Value) : ""));
                 report.Append(OutputCsv(GetRecertifierName(owner)));
             }
             if (HasOwnerAdditionalInfoColumn(ownerAddInfoFilter))

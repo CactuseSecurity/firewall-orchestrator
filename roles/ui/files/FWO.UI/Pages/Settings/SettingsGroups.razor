@@ -246,60 +246,11 @@
             {
                 if (AddGroupMode)
                 {
-                    actGroup.Roles = new List<string>();
-                    if(selectedRole != null)
-                    {
-                        actGroup.Roles.Add(selectedRole.Name);
-                    }
-
-                    // insert new group to ldap
-                    GroupAddDeleteParameters addGroupParameters = new GroupAddDeleteParameters { GroupName = newGroupName, OwnerGroup = actGroup.OwnerGroup };
-                    RestResponse<string> middlewareServerResponse = await middlewareClient.AddGroup(addGroupParameters);
-
-                    if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null || middlewareServerResponse.Data == "")
-                    {
-                        DisplayMessageInUi(null, userConfig.GetText("add_new_group"), userConfig.GetText("E5236"), true);
-                    }
-                    else
-                    {
-                        actGroup.Dn = middlewareServerResponse.Data;
-                        actGroup.Name = newGroupName;
-                        groups.Add(actGroup);
-                        await AddGroupToRolesInLdap(actGroup);
-                        AddGroupMode = false;
-                        EditGroupMode = false;
-
-                        Log.WriteAudit(
-                            Title: $"Groups Settings",
-                            Text: $"Added Group: {actGroup.Name} (DN: {actGroup.Dn}) with Roles: {string.Join(", ", actGroup.Roles)}",
-                            UserName: userConfig.User.Name,
-                            UserDN: userConfig.User.Dn);
-                    }
+                    await AddNewGroup();
                 }
                 else
                 {
-                    // Update existing group in ldap --> currently only name
-                    GroupEditParameters groupEditParameters = new GroupEditParameters { OldGroupName = actGroup.Name, NewGroupName = newGroupName };
-                    RestResponse<string> middlewareServerResponse = await middlewareClient.UpdateGroup(groupEditParameters);
-
-                    if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null || middlewareServerResponse.Data == "")
-                    {
-                        DisplayMessageInUi(null, userConfig.GetText("edit_group"), userConfig.GetText("E5237"), true);
-                    }
-                    else
-                    {
-                        string newDn = middlewareServerResponse.Data;
-                        int changedGroup = groups.FindIndex(x => DistName.DnEquals(x.Dn, actGroup.Dn));
-                        groups[changedGroup].Dn = newDn;
-                        groups[changedGroup].Name = newGroupName;
-                        EditGroupMode = false;
-
-                        Log.WriteAudit(
-                            Title: $"Groups Settings",
-                            Text: $"Edited Group: {actGroup.Name} (DN: {actGroup.Dn}) with Roles: {string.Join(", ", actGroup.Roles)}",
-                            UserName: userConfig.User.Name,
-                            UserDN: userConfig.User.Dn);
-                    }
+                    await UpdateGroup();
                 }
                 CollectSampleGroups();
             }
@@ -307,6 +258,71 @@
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("save_group"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Inserts the new group with the selected role into ldap.
+    /// </summary>
+    private async Task AddNewGroup()
+    {
+        actGroup.Roles = new List<string>();
+        if(selectedRole != null)
+        {
+            actGroup.Roles.Add(selectedRole.Name);
+        }
+
+        // insert new group to ldap
+        GroupAddDeleteParameters addGroupParameters = new GroupAddDeleteParameters { GroupName = newGroupName, OwnerGroup = actGroup.OwnerGroup };
+        RestResponse<string> middlewareServerResponse = await middlewareClient.AddGroup(addGroupParameters);
+
+        if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null || middlewareServerResponse.Data == "")
+        {
+            DisplayMessageInUi(null, userConfig.GetText("add_new_group"), userConfig.GetText("E5236"), true);
+        }
+        else
+        {
+            actGroup.Dn = middlewareServerResponse.Data;
+            actGroup.Name = newGroupName;
+            groups.Add(actGroup);
+            await AddGroupToRolesInLdap(actGroup);
+            AddGroupMode = false;
+            EditGroupMode = false;
+
+            Log.WriteAudit(
+                Title: $"Groups Settings",
+                Text: $"Added Group: {actGroup.Name} (DN: {actGroup.Dn}) with Roles: {string.Join(", ", actGroup.Roles)}",
+                UserName: userConfig.User.Name,
+                UserDN: userConfig.User.Dn);
+        }
+    }
+
+    /// <summary>
+    /// Updates the existing group in ldap; currently only the name can change.
+    /// </summary>
+    private async Task UpdateGroup()
+    {
+        // Update existing group in ldap --> currently only name
+        GroupEditParameters groupEditParameters = new GroupEditParameters { OldGroupName = actGroup.Name, NewGroupName = newGroupName };
+        RestResponse<string> middlewareServerResponse = await middlewareClient.UpdateGroup(groupEditParameters);
+
+        if (middlewareServerResponse.StatusCode != HttpStatusCode.OK || middlewareServerResponse.Data == null || middlewareServerResponse.Data == "")
+        {
+            DisplayMessageInUi(null, userConfig.GetText("edit_group"), userConfig.GetText("E5237"), true);
+        }
+        else
+        {
+            string newDn = middlewareServerResponse.Data;
+            int changedGroup = groups.FindIndex(x => DistName.DnEquals(x.Dn, actGroup.Dn));
+            groups[changedGroup].Dn = newDn;
+            groups[changedGroup].Name = newGroupName;
+            EditGroupMode = false;
+
+            Log.WriteAudit(
+                Title: $"Groups Settings",
+                Text: $"Edited Group: {actGroup.Name} (DN: {actGroup.Dn}) with Roles: {string.Join(", ", actGroup.Roles)}",
+                UserName: userConfig.User.Name,
+                UserDN: userConfig.User.Dn);
         }
     }
 

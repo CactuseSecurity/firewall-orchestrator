@@ -28,14 +28,14 @@ internal class DeviceSpecificSettingsGuardicoreTest
     private static readonly List<string> kExpectedKeys =
     [
         "installOn", "positioningAlgorithm", "checkPointLayerGuardSectionNameTemplate", "rulesetNameFormat", "commonServiceRulesetNameFormat",
-        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride",
+        "checkPointLayerGuardZoneNameReplacements", "ruleLoggingOverride", "provisionNewRulesDisabled",
         "serviceObjectCreation", "addressObjectCreation", "timeObjectCreation", "labelCreation",
         "ruleType", "commonServiceSeparation", "ruleZoneFromOverride", "ruleZoneToOverride",
         "implementationMode", "implementationModeForRules", "implementationModeForNewRules", "rerouteToExternalTicketSystem",
         "scUrl", "scCredential", "scLookupRequesterId",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
-        "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
-        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "modellingCreateAppZones",
+        "securityProfiles", "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
+        "autoPlanImplementation", "autoPlanImplementationForRules", "autoCompletePlanning", "ignoreInWorkflows", "modellingCreateAppZones",
         "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
         "modellingConnectionIdField", "modellingConnectionIdTemplate", "resolveServiceGroups", "templates", "provisioningExcludedObjectTypes",
         .. FirewallWriteKeys(),
@@ -43,7 +43,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
     ];
     private static readonly HashSet<string> kManagerConfigKeys =
     [
-        "ownerIdCustomFieldName", "changeIdCustomFieldName", "importerHostName", "sshLegacyKeyExchange",
+        "ownerIdCustomFieldName", "changeIdCustomFieldName", "managementTimeZone", "importerHostName", "sshLegacyKeyExchange",
         "rulesetNameFormat", "commonServiceRulesetNameFormat", "modellingCreateAppZones", "modellingImplementNetworkAreaObjects", "modellingDynIpLabelsVisibleAsGroups",
         "modellingConnectionIdField", "modellingConnectionIdTemplate", "provisioningExcludedObjectTypes", "resolveServiceGroups",
         "requestResponseTimeout", "requestMaxAttempts", "requestCyclesBetweenAttempts",
@@ -196,6 +196,7 @@ internal class DeviceSpecificSettingsGuardicoreTest
             DeviceSpecificFieldKind.FirewallEndpoint => "POST custom-endpoint",
             DeviceSpecificFieldKind.Number => "42",
             DeviceSpecificFieldKind.Text when DeviceSpecificSettingValueRules.RulesetNameFormatKeys.Contains(field.Key) => "custom {name} ({id})",
+            DeviceSpecificFieldKind.Text when field.Key == DeviceSpecificSettingKeys.ManagementTimeZone => "Europe/Berlin",
             _ => "custom value"
         };
         DeviceSpecificSettingsChangeSet changes = new(new DeviceSpecificSettingsScope

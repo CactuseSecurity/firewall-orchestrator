@@ -4,7 +4,7 @@ namespace FWO.Basics.OAuth
     /// Provides the access token of one OAuth 2.0 client (client credentials grant) and keeps it until shortly before it
     /// expires, so that not every request goes to the token endpoint. Only one renewal runs at a time; callers that need
     /// a token meanwhile wait for it. A token the resource server refuses is dropped with <see cref="Invalidate"/>.
-    /// Thread-safe. Owns the token client and disposes it.
+    /// Thread-safe. Disposes the token client, unless the client is shared with other providers.
     /// </summary>
     public sealed class CachedOAuthTokenProvider : IDisposable
     {
@@ -21,21 +21,25 @@ namespace FWO.Basics.OAuth
         private readonly OAuthClientCredentials credentials;
         private readonly TimeProvider timeProvider;
         private readonly SemaphoreSlim renewalLock = new(1, 1);
+        private readonly bool ownsTokenClient;
         private CachedToken? cachedToken;
 
         /// <summary>
         /// Creates the provider.
         /// </summary>
-        /// <param name="tokenClient">Requests the tokens; disposed with the provider</param>
+        /// <param name="tokenClient">Requests the tokens; disposed with the provider if it owns the client</param>
         /// <param name="credentials">Token endpoint, client id and secret, and the scope if any</param>
         /// <param name="timeProvider">Clock deciding when a token is renewed; the system clock if null</param>
-        public CachedOAuthTokenProvider(OAuthTokenClient tokenClient, OAuthClientCredentials credentials, TimeProvider? timeProvider = null)
+        /// <param name="ownsTokenClient">False if the client is shared with other providers, and its owner disposes it</param>
+        public CachedOAuthTokenProvider(OAuthTokenClient tokenClient, OAuthClientCredentials credentials, TimeProvider? timeProvider = null,
+            bool ownsTokenClient = true)
         {
             ArgumentNullException.ThrowIfNull(tokenClient);
             ArgumentNullException.ThrowIfNull(credentials);
             this.tokenClient = tokenClient;
             this.credentials = credentials;
             this.timeProvider = timeProvider ?? TimeProvider.System;
+            this.ownsTokenClient = ownsTokenClient;
         }
 
         /// <summary>
@@ -86,11 +90,14 @@ namespace FWO.Basics.OAuth
         }
 
         /// <summary>
-        /// Disposes the token client.
+        /// Disposes the token client if the provider owns it.
         /// </summary>
         public void Dispose()
         {
-            tokenClient.Dispose();
+            if (ownsTokenClient)
+            {
+                tokenClient.Dispose();
+            }
             renewalLock.Dispose();
         }
 

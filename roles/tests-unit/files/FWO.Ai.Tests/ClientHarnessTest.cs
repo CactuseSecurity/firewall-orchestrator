@@ -49,6 +49,9 @@ internal class ClientHarnessTest
     private const int kStopWaitTimeoutSeconds = 30;
     private const int kFirstRequest = 0;
     private const string kPartialAnswer = "You are a rep";
+    private const string kUiPage = "networkmodelling/12";
+    private const string kPageNoteStart = "\n\n<ui_page>The user sent this message from the page \"/";
+    private const string kPageNoteEnd = "\" of the Firewall Orchestrator user interface. It may or may not be related to the message.</ui_page>";
 
     private static readonly Uri kTestServerUri = new("http://localhost/");
     private static readonly TimeSpan kShortKeepAliveInterval = TimeSpan.FromMilliseconds(kShortKeepAliveIntervalMilliseconds);
@@ -155,6 +158,31 @@ internal class ClientHarnessTest
         Assert.That(second.ThreadId, Is.EqualTo(first.ThreadId));
         Assert.That(HarnessTestSetup.GetTexts(chatClient.ReceivedMessages[^1]), Is.EqualTo(kFirstAndSecondTurn));
         Assert.That(HarnessTestSetup.GetTexts(second.Conversation!), Is.EqualTo(kBothTurns));
+    }
+
+    /// <summary>
+    /// Verifies that the page of the UI the client sends with a run (forwardedProps.page) reaches the model as note on
+    /// the user message and comes back in the conversation, so that client and harness agree on the property and the
+    /// note survives the AG-UI snapshot.
+    /// </summary>
+    [Test]
+    public async Task Run_WithPageOfTheUi_SendsThePageAsNoteOnTheUserMessage()
+    {
+        await using WebApplication mcpApp = await McpTestServer.Start();
+        ScriptedChatClient chatClient = new ScriptedChatClient { Strict = true }.RespondWithText(kAnswer);
+        await using WebApplication app = await HarnessTestServer.Start(mcpApp, chatClient);
+        using HttpClient httpClient = app.GetTestClient();
+        using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
+        using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
+        ChatOptions options = AgentConversation.CreateRunOptions(kThreadId, AgentConversation.CreateRunId(), kUiPage);
+
+        ClientRun run = await ClientRun.RunAsync(client, kQuestionMessages, options);
+
+        string expectedUserText = kQuestion + kPageNoteStart + kUiPage + kPageNoteEnd;
+        Assert.That(run.Text, Is.EqualTo(kAnswer));
+        Assert.That(chatClient.ReceivedMessages.Single().Single().Text, Is.EqualTo(expectedUserText));
+        Assert.That(chatClient.ReceivedOptions.Single()?.Instructions, Is.EqualTo(HarnessTestSetup.kInstructions));
+        Assert.That(run.Conversation?.First().Text, Is.EqualTo(expectedUserText));
     }
 
     /// <summary>
@@ -342,7 +370,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
         using IChatClient client = CreateClient(factory, kInvalidToken);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
         Assert.That(exception?.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
@@ -363,7 +391,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri);
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Anonymous));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Forbidden));
         Assert.That(chatClient.ReceivedMessages, Is.Empty);
@@ -384,7 +412,7 @@ internal class ClientHarnessTest
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
         await client.GetResponseAsync(kQuestion);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kNextQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kNextQuestion));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.RateLimited));
         Assert.That(exception?.RetryAfter, Is.EqualTo(TimeSpan.FromSeconds(HarnessRateLimiting.kRetryAfterSeconds)));
@@ -430,7 +458,7 @@ internal class ClientHarnessTest
         using FwoAgentChatClientFactory factory = new(httpClient, kTestServerUri, kShortIdleTimeout);
         using IChatClient client = CreateClient(factory, McpTestServer.CreateMiddlewareToken(Roles.Reporter));
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => client.GetResponseAsync(kQuestion));
         blockingAnswer.Release(kAnswer);
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
@@ -482,7 +510,7 @@ internal class ClientHarnessTest
         string reporterToken = McpTestServer.CreateMiddlewareToken(Roles.Reporter);
 
         AiSettingsApplyResult result = await factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(adminToken)).WaitAsync(kStopWaitTimeout);
-        AgentClientException? refusal = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? refusal = await Assert.ThrowsAsync<AgentClientException>(() =>
             factory.RefreshSettingsAsync(_ => Task.FromResult<string?>(reporterToken)));
 
         Assert.That(result.Status, Is.EqualTo(AiSettingsApplyStatus.NotConfigured));
@@ -506,7 +534,7 @@ internal class ClientHarnessTest
     {
         using CancellationTokenSource cancellation = new();
         List<ChatMessage>? conversation = null;
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
         {
             ChatOptions options = new() { ConversationId = kThreadId };
             await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options, cancellation.Token))

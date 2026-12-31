@@ -1,27 +1,8 @@
-using System.Reflection;
-using System.Text.Json;
 using Bunit;
-using FWO.Api.Client;
-using FWO.Api.Client.Queries;
-using FWO.Basics;
-using FWO.Config.Api;
-using FWO.Config.Api.Data;
-using FWO.Data;
 using FWO.Data.Modelling;
-using FWO.Data.Workflow;
-using FWO.Middleware.Client;
-using FWO.Services.EventMediator;
-using FWO.Services.EventMediator.Interfaces;
 using FWO.Services.Modelling;
-using FWO.Services.Workflow;
 using FWO.Ui.Pages.NetworkModelling;
-using FWO.Ui.Services;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Localization;
 using NUnit.Framework;
 
 namespace FWO.Test
@@ -65,6 +46,8 @@ namespace FWO.Test
                 Assert.That(handlerChangedCalls, Is.EqualTo(1));
                 Assert.That(displayChanged, Is.False);
                 Assert.That(group.Id, Is.EqualTo(77));
+                Assert.That(group.IdString, Is.EqualTo("SG1"));
+                Assert.That(component.Markup, Does.Contain("value=\"SG\""));
                 Assert.That(group.Services.Select(item => item.Content.Id), Is.EquivalentTo(new List<long> { service.Id }));
                 Assert.That(availableSvcElems, Has.Count.EqualTo(1));
                 Assert.That(apiConn.NewServiceGroupCalls, Is.EqualTo(1));

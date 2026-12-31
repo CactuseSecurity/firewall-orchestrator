@@ -572,28 +572,8 @@ RETURNS SETOF rule_to AS $$
 $$ LANGUAGE 'plpgsql' STABLE;
 
 
-CREATE OR REPLACE FUNCTION get_rules_for_owner(device_row device, ownerid integer)
-RETURNS SETOF rule AS $$
-    BEGIN
-        RETURN QUERY
-        SELECT r.* FROM rule r
-            LEFT JOIN rule_from rf ON (r.rule_id=rf.rule_id)
-            LEFT JOIN objgrp_flat rf_of ON (rf.obj_id=rf_of.objgrp_flat_id)
-            LEFT JOIN firewall.nw_object rf_o ON (rf_of.objgrp_flat_member_id=rf_o.obj_id)
-            LEFT JOIN owner_network ON
-            (ip_ranges_overlap(rf_o.obj_ip, rf_o.obj_ip_end, ip, ip_end, rf.negated != r.rule_src_neg))
-        WHERE r.dev_id = device_row.dev_id AND owner_id = ownerid AND rule_head_text IS NULL
-        UNION
-        SELECT r.* FROM rule r
-            LEFT JOIN rule_to rt ON (r.rule_id=rt.rule_id)
-            LEFT JOIN objgrp_flat rt_of ON (rt.obj_id=rt_of.objgrp_flat_id)
-            LEFT JOIN firewall.nw_object rt_o ON (rt_of.objgrp_flat_member_id=rt_o.obj_id)
-            LEFT JOIN owner_network ON
-            (ip_ranges_overlap(rt_o.obj_ip, rt_o.obj_ip_end, ip, ip_end, rt.negated != r.rule_dst_neg))
-        WHERE r.dev_id = device_row.dev_id AND owner_id = ownerid AND rule_head_text IS NULL
-        ORDER BY rule_name;
-    END;
-$$ LANGUAGE 'plpgsql' STABLE;
+-- the device-level variant of get_rulebase_for_owner was not used by any query; drop it on upgrades
+DROP FUNCTION IF EXISTS public.get_rules_for_owner(device, integer);
 
 DROP FUNCTION IF EXISTS public.get_rulebase_for_owner;
 DROP VIEW IF EXISTS public.rule_api;
@@ -606,6 +586,13 @@ CREATE OR REPLACE VIEW public.rule_api AS
         dev_id, rule_custom_fields, access_rule, nat_rule, xlate_rule, is_global, rulebase_id, removed
     FROM rule;
 
+-- active rules of the rulebase with a source or destination object in a network of the owner (computed field
+-- get_rules_for_owner of rulebase, used by the modelling rule report); an object matches by its own address or, for a
+-- group, by a member. As in nw_obj_in_tenant_network, only groups have objgrp_flat rows: plain objects have none and
+-- are matched by their own address.
+-- An "any" object (0.0.0.0-255.255.255.255 or ::-ffff:...:ffff) overlaps every owner network, so its rules are
+-- listed for every owner on purpose: the modelling rule report (ReportAppRules) shows such objects only with the
+-- option "show any match" (ModellingFilter.ShowAnyMatch) and drops a rule that matches the owner by "any" objects only.
 CREATE OR REPLACE FUNCTION public.get_rulebase_for_owner(
     rulebase_row rulebase,
     ownerid integer
@@ -616,41 +603,37 @@ STABLE
 AS $function$
 BEGIN
     RETURN QUERY
-    SELECT *
-    FROM (
-        WITH src_rules AS (
-            SELECT r.rule_id, r.rule_src_neg, r.rulebase_id, rf_o.obj_ip, rf_o.obj_ip_end, rf.negated
-            FROM rule_api r
-            LEFT JOIN rule_from rf ON r.rule_id = rf.rule_id
-            LEFT JOIN objgrp_flat rf_of ON rf.obj_id = rf_of.objgrp_flat_id
-            LEFT JOIN firewall.nw_object rf_o ON rf_of.objgrp_flat_member_id = rf_o.obj_id
-            WHERE r.rulebase_id = rulebase_row.id
-              AND r.active = true
-              AND rule_head_text IS NULL
-        ),
-        dst_rules AS (
-            SELECT r.rule_id, r.rule_dst_neg, r.rulebase_id, rt_o.obj_ip, rt_o.obj_ip_end, rt.negated
-            FROM rule_api r
-            LEFT JOIN rule_to rt ON r.rule_id = rt.rule_id
-            LEFT JOIN objgrp_flat rt_of ON rt.obj_id = rt_of.objgrp_flat_id
-            LEFT JOIN firewall.nw_object rt_o ON rt_of.objgrp_flat_member_id = rt_o.obj_id
-            WHERE r.rulebase_id = rulebase_row.id
-              AND r.active = true
-              AND rule_head_text IS NULL
-        )
-        SELECT r.*
-        FROM src_rules s
-        LEFT JOIN owner_network onw ON ip_ranges_overlap(s.obj_ip, s.obj_ip_end, ip, ip_end, s.negated != s.rule_src_neg)
-        JOIN rule_api r ON r.rule_id = s.rule_id
+    WITH rulebase_rules AS (
+        SELECT r.* FROM rule_api r
+        WHERE r.rulebase_id = rulebase_row.id AND r.active = true AND r.rule_head_text IS NULL
+    ),
+    rule_objects AS (
+        SELECT rr.rule_id, rf.negated != rr.rule_src_neg AS negated, rf.obj_id
+        FROM rulebase_rules rr
+            JOIN rule_from rf ON (rr.rule_id=rf.rule_id)
+        UNION ALL
+        SELECT rr.rule_id, rt.negated != rr.rule_dst_neg AS negated, rt.obj_id
+        FROM rulebase_rules rr
+            JOIN rule_to rt ON (rr.rule_id=rt.rule_id)
+    ),
+    rule_object_ips AS (
+        SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+        FROM rule_objects ro
+            JOIN firewall.nw_object o ON (ro.obj_id=o.obj_id)
+        UNION ALL
+        SELECT ro.rule_id, ro.negated, o.obj_ip, o.obj_ip_end
+        FROM rule_objects ro
+            JOIN objgrp_flat flat ON (ro.obj_id=flat.objgrp_flat_id)
+            JOIN firewall.nw_object o ON (flat.objgrp_flat_member_id=o.obj_id)
+    ),
+    owner_rule_ids AS (
+        SELECT roi.rule_id FROM rule_object_ips roi
+            JOIN owner_network onw ON (ip_ranges_overlap(roi.obj_ip, roi.obj_ip_end, onw.ip, onw.ip_end, roi.negated))
         WHERE onw.owner_id = ownerid
-        UNION
-        SELECT r.*
-        FROM dst_rules d
-        LEFT JOIN owner_network onw ON ip_ranges_overlap(d.obj_ip, d.obj_ip_end, ip, ip_end, d.negated != d.rule_dst_neg)
-        JOIN rule_api r ON r.rule_id = d.rule_id
-        WHERE onw.owner_id = ownerid
-    ) AS combined
-    ORDER BY rule_name ASC;
+    )
+    SELECT rr.* FROM rulebase_rules rr
+    WHERE rr.rule_id IN (SELECT owner_rule_ids.rule_id FROM owner_rule_ids)
+    ORDER BY rr.rule_name;
 END;
 $function$;
 
@@ -683,4 +666,75 @@ STABLE
 AS $function$
     SELECT CASE WHEN uiuser_row.uiuser_id::text = hasura_session ->> 'x-hasura-user-id'
         THEN uiuser_row.uiuser_password_must_be_changed END;
+$function$;
+
+-- Whether the provisioning of the ticket of an implementation task is running: an external request of the ticket is
+-- unfinished and carries the provisioning on, i.e. it is no firewall write of a single implementation task started by its
+-- own action (SingleImplTask), which nothing follows, unless it ended a wait for a person (ResumeProvisioning). Such a
+-- write counts for its own task only. Only then does the mark of a task as written by the provisioning (additional info
+-- ImplementedAutomatically) count, so that a mark left by a stopped provisioning needs no cleanup. Exposed as the Hasura
+-- computed field provisioning_running of request.impltask, so that the users implementing tasks need no access to the
+-- external requests. The query variables are int lists under fixed keys, so a key is found as text.
+CREATE OR REPLACE FUNCTION public.impltask_provisioning_running(impltask_row request.impltask)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $function$
+    SELECT EXISTS (
+        SELECT 1
+        FROM request.reqtask reqtask
+        JOIN public.ext_request ext_req ON ext_req.ticket_id = reqtask.ticket_id
+        WHERE reqtask.id = impltask_row.reqtask_id
+            AND ext_req.finish_date IS NULL
+            AND (ext_req.impltask_id = impltask_row.id
+                OR strpos(coalesce(ext_req.ext_query_variables, ''), '"SingleImplTask"') = 0
+                OR strpos(coalesce(ext_req.ext_query_variables, ''), '"ResumeProvisioning"') > 0)
+    );
+$function$;
+
+-- Stores an edited compliance criterion as a new version in one transaction: the new version takes over the active
+-- policy links of the old version, and the old version and its links are marked as removed. Exposed as the Hasura
+-- mutation compliance_replace_criterion (admin only). The old version is locked first. If it is no longer active, e.g.
+-- because a second browser tab or another admin replaced or deleted it in the meantime, nothing is changed and no row
+-- is returned, so that the caller refuses the save instead of creating a version that no policy uses.
+CREATE OR REPLACE FUNCTION compliance.replace_criterion(
+    old_criterion_id integer,
+    new_name text,
+    new_criterion_type text,
+    new_content text,
+    new_comment text)
+RETURNS SETOF compliance.criterion
+LANGUAGE plpgsql
+VOLATILE
+AS $function$
+DECLARE
+    v_new_id integer;
+    r_new_version compliance.criterion;
+BEGIN
+    PERFORM 1 FROM compliance.criterion
+        WHERE id = old_criterion_id AND removed IS NULL
+        FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO compliance.criterion (name, criterion_type, content, comment)
+        VALUES (new_name, new_criterion_type, new_content, new_comment)
+        RETURNING id INTO v_new_id;
+
+    INSERT INTO compliance.policy_criterion (policy_id, criterion_id)
+        SELECT DISTINCT policy_id, v_new_id
+        FROM compliance.policy_criterion
+        WHERE criterion_id = old_criterion_id AND removed IS NULL;
+
+    UPDATE compliance.policy_criterion SET removed = now()
+        WHERE criterion_id = old_criterion_id AND removed IS NULL;
+
+    UPDATE compliance.criterion SET removed = now()
+        WHERE id = old_criterion_id;
+
+    -- the whole row, so that a new column of compliance.criterion needs no change here
+    r_new_version := (SELECT c FROM compliance.criterion c WHERE c.id = v_new_id);
+    RETURN NEXT r_new_version;
+END;
 $function$;

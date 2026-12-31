@@ -3,8 +3,8 @@
 # this script must be executed from within the repo directory using source as follows:
 # source scripts/install-ansible-from-venv.sh
 
-# for this you also need access to pypi.org (either directly or through proxy) 
-# for downloading ansible
+# for this you also need access to pypi.org and github.com (either directly or through proxy)
+# for downloading ansible and the ansible collections
 
 main() {
     local python_bin="python3"
@@ -27,10 +27,10 @@ main() {
         *debian*)
             sudo apt "${apt_lock_options[@]}" update || return $?
             # python3-dev supplies Python.h, which python-ldap needs to build its C extension.
-            sudo apt "${apt_lock_options[@]}" install python3-venv python3-dev build-essential libldap2-dev libsasl2-dev -y || return $?
+            sudo apt "${apt_lock_options[@]}" install git python3-venv python3-dev build-essential libldap2-dev libsasl2-dev -y || return $?
             ;;
         *rhel*|*fedora*)
-            sudo dnf install python3.11 python3.11-pip python3.11-devel gcc openldap-devel cyrus-sasl-devel -y || return $?
+            sudo dnf install git python3.11 python3.11-pip python3.11-devel gcc openldap-devel cyrus-sasl-devel -y || return $?
             python_bin="python3.11"
             ;;
         *)
@@ -50,7 +50,9 @@ main() {
         pip install "${pip_install_options[@]}" -r scripts/requirements.txt || return $?
     fi
     pip install "${pip_install_options[@]}" ansible || return $?
-    ansible-galaxy collection install -r installer/collections/requirements.yml -p installer/collections --force || return $?
+    # --no-deps: a dependency missing in the requirements file would be downloaded from
+    # galaxy.ansible.com, without a pinned commit.
+    ansible-galaxy collection install -r installer/collections/requirements.yml -p installer/collections --force --no-deps || return $?
 }
 
 main "$@"

@@ -41,14 +41,27 @@ internal sealed class UiSettingsStatesRenderTest
         public int CreateStateAffectedRows { get; set; } = 1;
         public bool ThrowOnDelete { get; set; }
         public bool ThrowOnRemoveAction { get; set; }
+        /// <summary>Holds back the sort order write with this number (counted from 1) until <see cref="SortOrderGate"/> opens.</summary>
+        public int SortOrderGateOnCallNumber { get; set; }
+        public TaskCompletionSource<bool>? SortOrderGate { get; set; }
+        /// <summary>The sort order writes in the order they were sent.</summary>
+        public List<(int ActionId, int SortOrder)> SortOrderWrites { get; } = [];
 
-        public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
+        public override async Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
             QueryChunkingOptions? chunkingOptions = null)
         {
             Queries.Add(query);
             if (FailInitialization)
             {
                 throw new InvalidOperationException("api not available");
+            }
+            if (query == RequestQueries.updateStateActionSortOrder)
+            {
+                SortOrderWrites.Add((Variable(variables, "actionId"), Variable(variables, "sortOrder")));
+                if (SortOrderGate != null && SortOrderWrites.Count == SortOrderGateOnCallNumber)
+                {
+                    await SortOrderGate.Task;
+                }
             }
             object result = query switch
             {
@@ -62,7 +75,12 @@ internal sealed class UiSettingsStatesRenderTest
                 string q when q == RequestQueries.removeStateAction && ThrowOnRemoveAction => throw new InvalidOperationException("remove failed"),
                 _ => new ReturnId { AffectedRows = 1 }
             };
-            return Task.FromResult((QueryResponseType)result);
+            return (QueryResponseType)result;
+        }
+
+        private static int Variable(object? variables, string name)
+        {
+            return (int)variables!.GetType().GetProperty(name)!.GetValue(variables)!;
         }
     }
 
@@ -190,11 +208,10 @@ internal sealed class UiSettingsStatesRenderTest
         IRenderedComponent<SettingsStates> page = RenderPage(context);
         await Buttons(page, Texts(context), "edit")[0].ClickAsync(new());
 
-        // the second button of the first action row moves it down
-        await page.FindAll(".modal-body table button.btn-secondary")[1].ClickAsync(new());
+        // drag the first action row below the second one
+        RowDragSimulation.DragRow(() => page.FindAll(".modal-body table tr.reorderable-row"), 0, 1);
         List<string> moved = [.. Member<WfState>(page.Instance, "actState").Actions.Select(action => action.Action.Name)];
         await Buttons(page, Texts(context), "remove")[0].ClickAsync(new());
-        await page.FindAll(".modal-body table button.btn-secondary")[0].ClickAsync(new());
 
         Assert.Multiple(() =>
         {
@@ -285,6 +302,85 @@ internal sealed class UiSettingsStatesRenderTest
             Assert.That(Buttons(page, Texts(context), "save").Single().HasAttribute("disabled"), Is.True);
             Assert.That(Buttons(page, Texts(context), "add").Single().HasAttribute("disabled"), Is.True);
         });
+    }
+
+    [Test]
+    public async Task AuditorCannotDragTheActionsOfAState()
+    {
+        List<WfStateAction> actions = Actions();
+        StatesApiConnection apiConnection = new(States(actions), actions);
+        await using BunitContext context = CreateContext(apiConnection, Roles.Auditor);
+        IRenderedComponent<SettingsStates> page = RenderPage(context);
+        await Buttons(page, Texts(context), "edit")[0].ClickAsync(new());
+
+        IReadOnlyList<AngleSharp.Dom.IElement> rows = page.FindAll(".modal-body table tbody tr");
+        RowDragSimulation.DragRow(() => page.FindAll(".modal-body table tbody tr"), 0, 1);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows, Has.Count.EqualTo(2));
+            Assert.That(rows.Select(row => row.GetAttribute("draggable")), Is.All.EqualTo("false"));
+            Assert.That(rows.Select(row => row.ClassList.Contains("reorderable-row")), Is.All.False);
+            Assert.That(Member<WfState>(page.Instance, "actState").Actions.Select(action => action.Action.Name),
+                Is.EqualTo(new List<string> { "first action", "second action" }));
+            Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.updateStateActionSortOrder));
+        });
+    }
+
+    [Test]
+    public async Task EditDialog_BlocksFurtherChangesUntilTheNewOrderIsStored()
+    {
+        List<WfStateAction> actions = Actions();
+        List<WfState> states =
+        [
+            new()
+            {
+                Id = kUsedStateId,
+                Name = "Draft",
+                Actions = [.. actions.Select((action, index) => new WfStateActionDataHelper { SortOrder = index + 1, Action = action })]
+            }
+        ];
+        TaskCompletionSource<bool> gate = new();
+        StatesApiConnection apiConnection = new(states, actions) { SortOrderGate = gate, SortOrderGateOnCallNumber = 2 };
+        await using BunitContext context = CreateContext(apiConnection, Roles.Admin);
+        IRenderedComponent<SettingsStates> page = RenderPage(context);
+        await Buttons(page, Texts(context), "edit")[0].ClickAsync(new());
+        IReadOnlyList<AngleSharp.Dom.IElement> Rows() => page.FindAll(".modal-body table tbody tr");
+
+        // drag the first action to the end; its second write is held back
+        RowDragSimulation.DragRow(Rows, 0, 2);
+        List<string> draggedOrder = ActionNames(page);
+        bool rowsDraggableWhileSaving = Rows().Any(row => row.GetAttribute("draggable") == "true");
+        bool removeEnabledWhileSaving = Buttons(page, Texts(context), "remove").Any(button => !button.HasAttribute("disabled"));
+        // a second drag and a removal while the first order is written must not start further writes
+        RowDragSimulation.DragRow(Rows, 2, 1);
+        await Buttons(page, Texts(context), "remove")[0].ClickAsync(new());
+        List<string> orderWhileSaving = ActionNames(page);
+
+        gate.SetResult(true);
+        page.WaitForAssertion(() => Assert.That(Rows().All(row => row.GetAttribute("draggable") == "true"), Is.True));
+        List<string> storedOrder = [.. apiConnection.SortOrderWrites
+            .GroupBy(write => write.ActionId)
+            .Select(writes => writes.Last())
+            .OrderBy(write => write.SortOrder)
+            .Select(write => actions.Single(action => action.Id == write.ActionId).Name)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(draggedOrder, Is.EqualTo(new List<string> { "second action", "third action", "first action" }));
+            Assert.That(rowsDraggableWhileSaving, Is.False);
+            Assert.That(removeEnabledWhileSaving, Is.False);
+            Assert.That(orderWhileSaving, Is.EqualTo(draggedOrder));
+            Assert.That(apiConnection.Queries, Does.Not.Contain(RequestQueries.removeStateAction));
+            Assert.That(apiConnection.SortOrderWrites, Has.Count.EqualTo(3));
+            Assert.That(storedOrder, Is.EqualTo(ActionNames(page)));
+            Assert.That(Buttons(page, Texts(context), "remove").All(button => !button.HasAttribute("disabled")), Is.True);
+        });
+    }
+
+    private static List<string> ActionNames(IRenderedComponent<SettingsStates> page)
+    {
+        return [.. Member<WfState>(page.Instance, "actState").Actions.Select(action => action.Action.Name)];
     }
 
     [Test]

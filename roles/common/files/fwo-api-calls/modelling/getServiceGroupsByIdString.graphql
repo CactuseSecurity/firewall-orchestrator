@@ -1,0 +1,6 @@
+query getServiceGroupsByIdString($pattern: String!) {
+  modelling_service_group(where: { id_string: { _ilike: $pattern } }, order_by: { id: desc }) {
+    id
+    id_string
+  }
+}

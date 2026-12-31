@@ -1,6 +1,8 @@
 using AGUI.Abstractions;
 using Microsoft.Extensions.AI;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace FWO.Ai.Client;
 
@@ -34,20 +36,61 @@ public static class AgentConversation
 
     /// <summary>
     /// Returns the chat options of one run on the given thread with the given run id (AG-UI runId), which
-    /// <see cref="IFwoAgentChatClientFactory.StopRunAsync"/> names to stop the run. The options are for this run only.
+    /// <see cref="IFwoAgentChatClientFactory.StopRunAsync"/> names to stop the run, the page of the FWO UI the user
+    /// is on (see <see cref="AgentUiPage"/>), which the harness appends as a note to the new user message of the run,
+    /// and the language the user has chosen in the UI (see <see cref="AgentUiLanguage"/>), which the instructions of
+    /// the agent name. The options are for this run only.
     /// </summary>
     /// <param name="threadId">Thread (AG-UI threadId) of the conversation; a new thread if null or blank</param>
     /// <param name="runId">Run id of the run, e.g. of <see cref="CreateRunId"/>; unique among the runs of the user</param>
-    /// <exception cref="ArgumentException">The run id is blank.</exception>
-    public static ChatOptions CreateRunOptions(string? threadId, string runId)
+    /// <param name="uiPage">Path of the page of the FWO UI the user is on, see <see cref="AgentUiPage.IsValid"/>; no
+    /// page is sent if null</param>
+    /// <param name="uiLanguage">Language the user has chosen in the UI, see <see cref="AgentUiLanguage.IsValid"/>; no
+    /// language is sent if null</param>
+    /// <exception cref="ArgumentException">The run id is blank, or the page path or the language is not valid.</exception>
+    public static ChatOptions CreateRunOptions(string? threadId, string runId, string? uiPage = null, string? uiLanguage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        JsonElement? forwardedProperties = CreateForwardedProperties(uiPage, uiLanguage);
         return new ChatOptions
         {
             ConversationId = string.IsNullOrWhiteSpace(threadId) ? null : threadId,
-            // the AG-UI chat client takes over the run id of the input this factory returns
-            RawRepresentationFactory = _ => new RunAgentInput { RunId = runId }
+            // the AG-UI chat client takes over the run id and the forwarded properties of the input this factory returns
+            RawRepresentationFactory = _ => new RunAgentInput { RunId = runId, ForwardedProperties = forwardedProperties }
         };
+    }
+
+    /// <summary>
+    /// Returns the forwarded properties naming the page and the language: <c>{ "page": ..., "language": ... }</c>, each
+    /// only if it is given; null if neither is given.
+    /// </summary>
+    /// <exception cref="ArgumentException">The page path or the language is not valid.</exception>
+    internal static JsonElement? CreateForwardedProperties(string? uiPage, string? uiLanguage)
+    {
+        if (uiPage == null && uiLanguage == null)
+        {
+            return null;
+        }
+        JsonObject forwardedProperties = [];
+        if (uiPage != null)
+        {
+            if (!AgentUiPage.IsValid(uiPage))
+            {
+                throw new ArgumentException($"The page must be a path of at most {AgentUiPage.kMaxPageLength} characters of letters, digits, \"/\", \"-\", \"_\" and \".\".",
+                    nameof(uiPage));
+            }
+            forwardedProperties[AgentUiPage.kPageProperty] = uiPage;
+        }
+        if (uiLanguage != null)
+        {
+            if (!AgentUiLanguage.IsValid(uiLanguage))
+            {
+                throw new ArgumentException($"The language must be a language name of letters, spaces and hyphens of at most {AgentUiLanguage.kMaxLanguageLength} characters, e.g. English.",
+                    nameof(uiLanguage));
+            }
+            forwardedProperties[AgentUiLanguage.kLanguageProperty] = uiLanguage;
+        }
+        return JsonSerializer.SerializeToElement(forwardedProperties, AGUIJsonSerializerContext.Default.JsonObject);
     }
 
     /// <summary>

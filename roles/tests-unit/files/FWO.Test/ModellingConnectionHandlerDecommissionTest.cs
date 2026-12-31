@@ -1,9 +1,7 @@
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
-using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Data.Modelling;
 using FWO.Services;
@@ -11,10 +9,6 @@ using FWO.Services.Modelling;
 using FWO.Middleware.Client;
 using FWO.Api.Client.Queries;
 using RestSharp;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace FWO.Test
 {
@@ -25,6 +19,7 @@ namespace FWO.Test
         private static readonly Func<int, ReturnId[]> kInsertedConnectionReturnIds =
             connectionId => [new ReturnId { InsertedId = connectionId }];
         private static readonly ReturnId[] kHistoryReturnIds = [new ReturnId { AffectedRows = 1 }];
+        private static readonly DateTime kDecommissionInstant = new(2026, 7, 14, 22, 30, 0, DateTimeKind.Utc);
 
         [Test]
         public async Task DecommissionInterface_NotifiesAndAddsPermissionsAndSelections()
@@ -93,6 +88,39 @@ namespace FWO.Test
             ClassicAssert.IsTrue(apiConnection.RemovedSelectedConnections.Contains(interfaceConn.Id));
         }
 
+        /// <summary>
+        /// Other users read the note, so it shows the installation day (Berlin: July 15, unlike UTC and the
+        /// author's New York day) in the installation's default date format, not in the author's personal one.
+        /// </summary>
+        [TestCase("iso", "2026-07-15")]
+        [TestCase("dmy", "15.07.2026")]
+        public void DecommissionDateUsesTheInstallationDayAndDefaultFormat(string defaultFormat, string expectedDate)
+        {
+            SimulatedGlobalConfig globalConfig = new() { InstallationTimeZone = "Europe/Berlin", DateTimeFormat = defaultFormat };
+            UserConfig author = UserConfig.ForTextOnly(globalConfig, false);
+            author.UserTimeZone = "America/New_York";
+            author.DateTimeFormat = "mdy";
+
+            Assert.That(CreateHandler(author).FormatDecommissionDate(kDecommissionInstant), Is.EqualTo(expectedDate));
+        }
+
+        /// <summary>Without a global configuration the note uses ISO 8601, never the author's personal format.</summary>
+        [Test]
+        public void DecommissionDateFallsBackToIsoWithoutGlobalConfig()
+        {
+            SimulatedUserConfig author = new() { InstallationTimeZone = "Europe/Berlin", UserTimeZone = "America/New_York", DateTimeFormat = "mdy" };
+
+            Assert.That(author.GlobalConfig, Is.Null);
+            Assert.That(CreateHandler(author).FormatDecommissionDate(kDecommissionInstant), Is.EqualTo("2026-07-15"));
+        }
+
+        private static TestableModellingConnectionHandler CreateHandler(UserConfig userConfig)
+        {
+            FwoOwner owner = new() { Id = 1 };
+            ModellingConnection connection = new() { App = owner, AppId = owner.Id, IsInterface = true };
+            return new(new(), userConfig, owner, [connection], connection, DefaultInit.DoNothing);
+        }
+
         [Test]
         public async Task NotifyUsers_FailureDoesNotClaimExactRecipientCount()
         {
@@ -120,7 +148,7 @@ namespace FWO.Test
 
         private sealed class TestableModellingConnectionHandler : ModellingConnectionHandler
         {
-            public TestableModellingConnectionHandler(DecommissionTestApiConn apiConnection, SimulatedUserConfig userConfig,
+            public TestableModellingConnectionHandler(DecommissionTestApiConn apiConnection, UserConfig userConfig,
                 FwoOwner application, List<ModellingConnection> connections, ModellingConnection activeConnection,
                 Action<Exception?, string, string, bool> displayMessage)
                 : base(apiConnection, userConfig, application, connections, activeConnection, false, false,

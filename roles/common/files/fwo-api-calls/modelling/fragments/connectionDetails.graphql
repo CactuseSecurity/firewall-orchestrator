@@ -18,6 +18,10 @@ fragment connectionDetails on modelling_connection {
   removed
   removal_date
   interface_permission
+  time_object_id
+  time_object {
+    ...timeObjectDetails
+  }
   owner {
     id
     name

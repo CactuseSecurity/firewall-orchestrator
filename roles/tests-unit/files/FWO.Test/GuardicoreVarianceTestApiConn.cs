@@ -121,6 +121,7 @@ namespace FWO.Test
                 Type type when type == typeof(List<ModellingConnection>) => new List<ModellingConnection>(),
                 Type type when type == typeof(List<ModellingNetworkArea>) => new List<ModellingNetworkArea>(),
                 Type type when type == typeof(List<DeviceReport>) => new List<DeviceReport>(),
+                Type type when type == typeof(List<NetworkService>) && query == ModellingQueries.getManagementServicesByName => new List<NetworkService>(),
                 _ => throw new NotImplementedException($"{typeof(QueryResponseType)}: {query}")
             };
             return (QueryResponseType)result;

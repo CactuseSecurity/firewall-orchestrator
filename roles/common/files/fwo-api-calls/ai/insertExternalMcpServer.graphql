@@ -1,0 +1,5 @@
+mutation insertExternalMcpServer($server: ai_external_mcp_server_insert_input!) {
+  insert_ai_external_mcp_server_one(object: $server) {
+    id
+  }
+}

@@ -249,7 +249,7 @@ internal class FlowComplianceServiceTest
     /// Verifies a null address entry that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_NullAddressEntry_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_NullAddressEntry_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -257,7 +257,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Source = [null];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'source[0]'"));
@@ -267,7 +267,7 @@ internal class FlowComplianceServiceTest
     /// Verifies an invalid address that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_InvalidAddress_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_InvalidAddress_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -275,7 +275,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Destination = [new AddressInputRequest { IpHost = "banana" }];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'destination[0]'"));
@@ -285,7 +285,7 @@ internal class FlowComplianceServiceTest
     /// Verifies a null service entry that bypassed the validator surfaces as a programming error naming its path.
     /// </summary>
     [Test]
-    public void GetFlowComplianceStateAsync_NullServiceEntry_ThrowsInvalidOperation()
+    public async Task GetFlowComplianceStateAsync_NullServiceEntry_ThrowsInvalidOperation()
     {
         FlowComplianceServiceApiConn apiConnection = new();
         ConfigureComplianceFixture(apiConnection);
@@ -293,7 +293,7 @@ internal class FlowComplianceServiceTest
         GetFlowComplianceStateRequest request = BuildComplianceRequest();
         request.Service = [null];
 
-        InvalidOperationException? exception = Assert.ThrowsAsync<InvalidOperationException>(
+        InvalidOperationException? exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.GetFlowComplianceStateAsync(request));
 
         Assert.That(exception!.Message, Does.Contain("'service[0]'"));
@@ -514,6 +514,29 @@ internal class FlowComplianceServiceTest
 
         Assert.That(result, Has.Count.EqualTo(1));
         Assert.That(result[0].Violations, Is.Empty);
+    }
+
+    [TestCase("22/6", "tcp")]
+    [TestCase("22/tcp", "6")]
+    [TestCase("22/TCP", "Tcp")]
+    [TestCase("20-23/6", "6")]
+    public async Task GetFlowComplianceStateAsync_ProtocolNameOrNumber_ViolatesPortProtocolForbiddenService(string criterionContent, string requestedProtocol)
+    {
+        FlowComplianceServiceApiConn apiConnection = new();
+        ConfigureComplianceFixture(apiConnection);
+        apiConnection.PoliciesById[kForbiddenServicePolicyId].Criteria[0].Content.Content = criterionContent;
+
+        FlowComplianceService service = new(apiConnection, new SimulatedGlobalConfig());
+
+        List<FlowComplianceStateResponse> result = await service.GetFlowComplianceStateAsync(
+            BuildForbiddenServiceRequest(requestedProtocol, 22, 22));
+
+        Assert.That(result, Has.Count.EqualTo(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result[0].Violations, Has.Count.EqualTo(1));
+            Assert.That(result[0].Violations[0].Type, Is.EqualTo(nameof(CriterionType.ForbiddenService)));
+        });
     }
 
     [Test]
@@ -877,6 +900,16 @@ internal class FlowComplianceServiceTest
                 return Task.FromResult((QueryResponseType)(object)NetworkZones);
             }
 
+            if (typeof(QueryResponseType) == typeof(List<IpProtocol>) && query == StmQueries.getIpProtocols)
+            {
+                return Task.FromResult((QueryResponseType)(object)new List<IpProtocol>
+                {
+                    new() { Id = GlobalConst.kAnyIpProtocolId, Name = "ANY" },
+                    new() { Id = 6, Name = "TCP" },
+                    new() { Id = 17, Name = "UDP" }
+                });
+            }
+
             throw new NotImplementedException($"Unsupported response type {typeof(QueryResponseType).Name} for query {query}");
         }
 
@@ -901,7 +934,7 @@ internal class FlowComplianceServiceTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 

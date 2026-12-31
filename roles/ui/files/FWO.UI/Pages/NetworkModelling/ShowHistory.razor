@@ -41,7 +41,10 @@
                 <Column TableItem="ModellingHistoryEntry" Title="@(userConfig.GetText("text"))" Field="@(x => x.ChangeText)" Sortable="true" Filterable="true" />
                 <Column TableItem="ModellingHistoryEntry" Title="@(userConfig.GetText("changed_by"))" Field="@(x => x.ChangerName)" Sortable="true" Filterable="true" />
                 <Column TableItem="ModellingHistoryEntry" Title="@(userConfig.GetText("change_source"))" Field="@(x => x.ChangeSource)" Sortable="true" Filterable="true" />
-                <Column TableItem="ModellingHistoryEntry" Title="@(userConfig.GetText("change_time"))" Field="@(x => x.ChangeTime)" Sortable="true" Filterable="true" />
+                <Column TableItem="ModellingHistoryEntry" Title="@(userConfig.GetText("change_time"))" Field="@(x => x.ChangeTime)" Sortable="true" Filterable="true">
+                    <CustomIFilters><DisplayDateFilter TableItem="ModellingHistoryEntry" /></CustomIFilters>
+                    <Template>@userConfig.FormatTime(context.ChangeTime)</Template>
+                </Column>
                 <Pager ShowPageNumber="true" ShowTotalCount="true" />
             </Table>
         }

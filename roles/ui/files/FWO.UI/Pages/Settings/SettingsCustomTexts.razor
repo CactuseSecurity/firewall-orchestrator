@@ -1,5 +1,3 @@
-@using FWO.Ui.Services
-
 @page "/settings/customtexts"
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.Auditor}")]
 
@@ -80,6 +78,8 @@
 
 @code
 {
+    private const string kAuditTitle = "Custom Text Settings";
+
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
 
@@ -128,16 +128,14 @@
     private void Search()
     {
         results = new();
-        foreach(var entry in actDict)
+        foreach(var entry in actDict.Where(entry => IsSearchedKey(entry.Key) && MatchesSearchString(entry.Value)))
         {
-            if (!(ignoreHelpTexts && entry.Key.StartsWith("H")) && (caseSensitive ? entry.Value.Contains(searchString) : entry.Value.ToLower().Contains(searchString.ToLower())))
-            {
-                results.Add(new TextEntry(){ Key = entry.Key, Text = entry.Value, CustomText = actCustomDict.ContainsKey(entry.Key) ? actCustomDict[entry.Key] : ""});
-            }
+            results.Add(new TextEntry(){ Key = entry.Key, Text = entry.Value, CustomText = actCustomDict.ContainsKey(entry.Key) ? actCustomDict[entry.Key] : ""});
         }
-        foreach(var entry in actCustomDict)
+        // custom texts whose default text did not match; they are always searched case sensitive
+        foreach(var entry in actCustomDict.Where(entry => IsSearchedKey(entry.Key) && entry.Value.Contains(searchString)))
         {
-            if (!(ignoreHelpTexts && entry.Key.StartsWith("H")) && entry.Value.Contains(searchString) && results.FirstOrDefault(x => x.Key == entry.Key) == null)
+            if (results.FirstOrDefault(x => x.Key == entry.Key) == null)
             {
                 results.Add(new TextEntry(){ Key = entry.Key, Text = actDict.ContainsKey(entry.Key) ? actDict[entry.Key] : "", CustomText = entry.Value});
             }
@@ -145,31 +143,59 @@
         displayResults = true;
     }
 
+    /// <summary>
+    /// True if texts with this key are searched: help texts (keys starting with H) are skipped if they are to be ignored.
+    /// </summary>
+    private bool IsSearchedKey(string key)
+    {
+        return !(ignoreHelpTexts && key.StartsWith("H"));
+    }
+
+    /// <summary>
+    /// True if the text contains the search string, case sensitive or not as selected.
+    /// </summary>
+    private bool MatchesSearchString(string text)
+    {
+        return caseSensitive ? text.Contains(searchString) : text.ToLower().Contains(searchString.ToLower());
+    }
+
     private async Task Save()
     {
         try
         {
-            foreach(TextEntry entry in results.Where(e => e.Delete))
+            List<string> deletedKeys = [];
+            List<string> savedKeys = [];
+            try
             {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
-                entry.Delete = false;
-                entry.CustomText = "";
-            }
+                foreach(TextEntry entry in results.Where(e => e.Delete))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.deleteCustomText, text);
+                    deletedKeys.Add(entry.Key);
+                    entry.Delete = false;
+                    entry.CustomText = "";
+                }
 
-            foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
+                foreach(TextEntry entry in results.Where(e => e.CustomText != ""))
+                {
+                    var text = new 
+                    { 
+                        id = entry.Key, 
+                        lang = selectedLanguage.Name,
+                        text = entry.CustomText 
+                    };
+                    await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
+                    savedKeys.Add(entry.Key);
+                }
+            }
+            finally
             {
-                var text = new 
-                { 
-                    id = entry.Key, 
-                    lang = selectedLanguage.Name,
-                    text = entry.CustomText 
-                };
-                await apiConnection.SendQueryAsync<object>(ConfigQueries.upsertCustomText, text);
+                // texts stored before a failure stay stored, so they are audited too
+                WriteAudit(deletedKeys, savedKeys);
             }
             await LoadDicts(selectedLanguage);
             DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("U5301"), false);
@@ -177,6 +203,23 @@
         catch (Exception exception)
         {
             DisplayMessageInUi(exception, userConfig.GetText("save"), "", true);
+        }
+    }
+
+    /// <summary>
+    /// Writes the deleted and saved custom texts of the selected language to the audit log.
+    /// </summary>
+    /// <param name="deletedKeys">Keys of the deleted custom texts.</param>
+    /// <param name="savedKeys">Keys of the saved custom texts.</param>
+    private void WriteAudit(List<string> deletedKeys, List<string> savedKeys)
+    {
+        if (deletedKeys.Count > 0)
+        {
+            Log.WriteAudit(kAuditTitle, $"Deleted custom texts in language {selectedLanguage.Name}: {string.Join(", ", deletedKeys)}", userConfig.User.Name, userConfig.User.Dn);
+        }
+        if (savedKeys.Count > 0)
+        {
+            Log.WriteAudit(kAuditTitle, $"Saved custom texts in language {selectedLanguage.Name}: {string.Join(", ", savedKeys)}", userConfig.User.Name, userConfig.User.Dn);
         }
     }
 }

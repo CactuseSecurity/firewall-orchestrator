@@ -40,7 +40,7 @@ namespace FWO.Middleware.Server.Services
         protected override int SleepTime => globalConfig.ImportLogDataSleepTime;
 
         /// <inheritdoc/>
-        protected override DateTime StartAt => globalConfig.ImportLogDataStartAt;
+        protected override DateTime? StartAt => globalConfig.ImportLogDataStartAt;
 
         /// <inheritdoc/>
         protected override TimeSpan Interval => LogDataImportSchedule.GetInterval(

@@ -4,10 +4,8 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
 using FWO.Ui.Pages.Request;
-using FWO.Ui.Services;
 using NUnit.Framework;
 using System.Reflection;
-using static FWO.Test.UiRequestCoverageTest;
 using static FWO.Test.UiRequestWorkflowTest;
 
 namespace FWO.Test
@@ -597,9 +595,9 @@ namespace FWO.Test
                 Id = 22,
                 DeviceId = 1,
                 Title = "Reviewed",
-                TaskType = WfTaskType.access.ToString(),
-                ImplementedRuleUids = ["<i class=\"injected\">uid-1</i>", "uid-2"]
+                TaskType = WfTaskType.access.ToString()
             };
+            implTask.SetImplementedRuleUids(["<i class=\"injected\">uid-1</i>", "uid-2"]);
             WfHandler handler = new()
             {
                 DisplayImplTaskMode = true,

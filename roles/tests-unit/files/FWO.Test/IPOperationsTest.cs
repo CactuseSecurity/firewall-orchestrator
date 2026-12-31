@@ -378,7 +378,7 @@ namespace FWO.Test
             string input = "10.0.0.235-10.0.0.43";
 
             // Act
-            TestDelegate action = () => IpOperations.GetIPAdressRange(input);
+            Action action = () => IpOperations.GetIPAdressRange(input);
 
             // Assert
             Assert.Throws<FormatException>(action);

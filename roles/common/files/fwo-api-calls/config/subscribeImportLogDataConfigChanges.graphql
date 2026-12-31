@@ -1,5 +1,6 @@
 subscription subscribeImportLogDataConfigChanges {
   config(where: {config_user: {_eq: 0}, _or: [
+    {config_key: {_eq: "installationTimeZone"}},
     {config_key: {_eq: "importLogDataSleepTime"}},
     {config_key: {_eq: "importLogDataSleepTimeUnit"}},
     {config_key: {_eq: "importLogDataStartAt"}},

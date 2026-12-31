@@ -1,0 +1,8 @@
+mutation removeSelectedTimeObject(
+  $appId: Int!
+  $timeObjectId: Int!
+  ) {
+  delete_modelling_selected_time_objects(where: {app_id: {_eq: $appId}, time_object_id: {_eq: $timeObjectId}}) {
+    affected_rows
+  }
+}

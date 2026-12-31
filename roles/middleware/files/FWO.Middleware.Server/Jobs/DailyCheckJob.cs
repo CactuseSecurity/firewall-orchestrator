@@ -10,6 +10,7 @@ using FWO.Logging;
 using FWO.Middleware.Server.Services;
 using FWO.Recert;
 using FWO.Services;
+using System.Globalization;
 using FWO.Services.Workflow;
 using Quartz;
 
@@ -320,7 +321,7 @@ namespace FWO.Middleware.Server.Jobs
                 return 0;
             }
 
-            if (!NotificationService.IsNotificationDue(owner, ticket.CreationDate, notification))
+            if (!FWO.Services.NotificationScheduleHelper.IsNotificationDue(owner, ticket.CreationDate, notification, globalConfig.InstallationZone()))
             {
                 Log.WriteDebug(LogMessageTitle,
                     $"Reminder notification {notification.Id} is not due for unanswered interface request ticket {ticket.Id}.");
@@ -404,7 +405,7 @@ namespace FWO.Middleware.Server.Jobs
         /// <returns>Maximum supported cut-off period in interval units.</returns>
         private static long GetMaximumCutOffPeriod(SchedulerInterval interval)
         {
-            DateTime referenceDate = DateTime.Now.Date;
+            DateTime referenceDate = DateTime.UtcNow.Date;
             return interval switch
             {
                 SchedulerInterval.Days => (long)(referenceDate - DateTime.MinValue.Date).TotalDays,
@@ -448,7 +449,7 @@ namespace FWO.Middleware.Server.Jobs
                 Reason = reqTask?.Reason ?? ticket.Reason ?? "",
                 UserName = ticket.Requester?.Name ?? "",
                 RequesterName = string.IsNullOrWhiteSpace(ticket.RequesterDisplayName) ? ticket.RequesterDn ?? "" : ticket.RequesterDisplayName,
-                RequestDate = ticket.CreationDate.ToString("dd.MM.yyyy")
+                RequestDate = globalConfig.InstallationDate(ticket.CreationDate).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)
             };
         }
 

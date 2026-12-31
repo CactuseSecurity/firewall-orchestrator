@@ -1,0 +1,58 @@
+# Decides whether the .NET runtimes listed by `dotnet --list-runtimes` meet a minimum version.
+#
+# Input:  dotnet_runtime_listing    - stdout of `dotnet --list-runtimes` (may be empty)
+#         dotnet_eval_minimum       - minimum runtime version (callers pass dotnet_min_runtime_version)
+#         dotnet_eval_channel       - major.minor channel (callers pass dotnet_version)
+#         dotnet_eval_frameworks    - required shared frameworks (callers pass dotnet_required_shared_frameworks)
+# Output: dotnet_runtime_shortfall - the required shared frameworks without a runtime of the
+#                                    channel at or above the minimum (empty when met)
+#         dotnet_runtime_evaluated_listing - the listing the decision was taken on
+#         dotnet_runtime_reachable_minimum - the lower of the minimum and the highest patch of the channel
+#                                            every required framework has installed: the runtime a restarted
+#                                            service gets at least ('' when a framework has none). Equals the
+#                                            minimum when the host meets it.
+#
+# Middleware, UI and the AI services are published framework-dependent, so Kestrel, hosting and authentication come
+# from the shared frameworks of the host. A framework-dependent app rolls forward to the highest
+# installed patch of its major.minor, so one runtime of the channel at or above the minimum is enough.
+#
+# Touches nothing on the host, so roles/tests-integration drives it with literal listings. The inputs
+# have names of their own, so extra vars such as -e dotnet_min_runtime_version=... cannot override the
+# literal minimum of those cases (extra vars beat include vars).
+- name: decide which required dotnet shared frameworks are below {{ dotnet_eval_minimum }}
+  set_fact:
+    dotnet_runtime_shortfall: >-
+      {{ dotnet_eval_frameworks
+         | reject('in', dotnet_frameworks_meeting_minimum)
+         | list }}
+    dotnet_runtime_evaluated_listing: "{{ dotnet_runtime_listing | default('') }}"
+    dotnet_runtime_reachable_minimum: >-
+      {%- set reachable = namespace(version=dotnet_eval_minimum, missing=false) -%}
+      {%- for framework in dotnet_eval_frameworks -%}
+        {%- set highest = namespace(version='') -%}
+        {%- for runtime in dotnet_channel_runtimes if runtime[0] == framework -%}
+          {%- if highest.version == '' or runtime[1] is version(highest.version, '>') -%}
+            {%- set highest.version = runtime[1] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if highest.version == '' -%}
+          {%- set reachable.missing = true -%}
+        {%- elif highest.version is version(reachable.version, '<') -%}
+          {%- set reachable.version = highest.version -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ '' if reachable.missing else reachable.version }}
+  vars:
+    # one "<framework> <version>" entry per runtime of the channel; preview builds
+    # (10.0.0-rc.2...) are in the channel but compare below every release of it
+    dotnet_channel_runtimes: >-
+      {{ (dotnet_runtime_listing | default('')).splitlines()
+         | map('regex_search', '^(\S+)\s+(' ~ (dotnet_eval_channel | regex_escape) ~ '\.\S+)\s', '\1', '\2')
+         | select
+         | list }}
+    dotnet_frameworks_meeting_minimum: >-
+      {{ dotnet_channel_runtimes
+         | selectattr(1, 'version', dotnet_eval_minimum, '>=')
+         | map('first')
+         | unique
+         | list }}

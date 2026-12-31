@@ -1,6 +1,7 @@
-.nav-tabs-rsb {
-    top: 0 !important;
-    background-color: #054887 !important;
+/* .nav-tabs raises the specificity above ".sticky-group .sticky-marker" (top) and .nav-tabs-dark (background) */
+.nav-tabs.nav-tabs-rsb {
+    top: 0;
+    background-color: var(--fwo-brand);
 }
 
 .nav-tabs-dark {
@@ -12,27 +13,33 @@
 }
 
 .nav-link-active {
-    border-color: #0d6efd;
+    border-color: var(--bs-primary);
     border-bottom-style: none;
 }
 
 .nav-link-inactive {
-    border-color: #0d6efd;
+    border-color: var(--bs-primary);
     border-right-style: none;
     border-top-style: none;
     border-left-style: none;
 }
 
+/* tab text on the brand coloured bar of the right sidebar */
+.tab-link-on-brand {
+    color: var(--fwo-brand-fg);
+}
+
 .nav-link-active-rsb {
-    background-color: #054887;
+    background-color: var(--fwo-brand);
 }
 
 .nav-link-inactive-rsb {
-    background-color: #03335E;
+    background-color: var(--fwo-brand-active);
 }
 
+/* :hover is more specific than .nav-link-active-rsb and .nav-link-inactive-rsb */
 .nav-link-rsb-hover:hover {
-    background-color: #054887 !important;
+    background-color: var(--fwo-brand);
 }
 
 .nav-tabs-body {
@@ -54,7 +61,6 @@
 }
 
 .nav-tabs-body .pt-3 {
-    padding-top: 1rem !important;
     flex: 1;
     display: flex;
     flex-direction: column;

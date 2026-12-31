@@ -1,6 +1,5 @@
 using FWO.Api.Client;
 using FWO.Basics;
-using Microsoft.AspNetCore.Components.Authorization;
 using NUnit.Framework;
 using System.Security.Claims;
 
@@ -213,7 +212,7 @@ namespace FWO.Test
             public override void DisposeSubscriptions<T>()
             { }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             { }
         }
     }

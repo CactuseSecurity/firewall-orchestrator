@@ -191,6 +191,26 @@ namespace FWO.Test
             Assert.That(condition, Is.EqualTo(Normalize(kIdCondition7)));
         }
 
+        [TestCase("FWOT7")]
+        [TestCase("fwot7")]
+        [TestCase(" 7 ")]
+        public void IdFilter_AcceptsTheTicketIdWithAndWithoutPrefix(string value)
+        {
+            WorkflowTicketQuery query = WorkflowTicketQueryBuilder.Build(
+                Request(filter: new FancyColumnFilter("id", FancyColumnFilterOperator.Equals, value)), kTaskTypes, kStateIds, kStateNames, "FWOT");
+
+            Assert.That(ExtraCondition(query), Is.EqualTo(Normalize(kIdCondition7)));
+        }
+
+        [Test]
+        public void IdFilter_OtherPrefix_MatchesNothing()
+        {
+            WorkflowTicketQuery query = WorkflowTicketQueryBuilder.Build(
+                Request(filter: new FancyColumnFilter("id", FancyColumnFilterOperator.Equals, "REQ7")), kTaskTypes, kStateIds, kStateNames, "FWOT");
+
+            Assert.That(ExtraCondition(query), Is.EqualTo(Normalize("""{"id":{"_is_null":true}}""")));
+        }
+
         [Test]
         public void IdFilter_NonNumeric_EqualsMatchesNothing()
         {

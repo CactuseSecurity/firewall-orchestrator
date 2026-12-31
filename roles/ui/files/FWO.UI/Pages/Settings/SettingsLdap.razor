@@ -413,44 +413,11 @@
                 EncryptPasswords();
                 if (AddMode)
                 {
-                    RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.AddLdap(actLdapConnection.ToApiParams());
-                    if (ldapMiddlewareServerResponse.StatusCode != HttpStatusCode.OK)
-                    {
-                        DisplayMessageInUi(null, userConfig.GetText("save_ldap_conn"), userConfig.GetText("E5201"), true);
-                    }
-                    else
-                    {
-                        actLdapConnection.Id = ldapMiddlewareServerResponse.Data;
-                        connectedLdaps.Add(actLdapConnection);
-                        AddMode = false;
-                        EditMode = false;
-
-                        Log.WriteAudit(
-                            Title: $"LDAP Connection Settings",
-                            Text: $"Added LDAP: {actLdapConnection.Name} (Address: {actLdapConnection.AddressText})",
-                            UserName: userConfig.User.Name,
-                            UserDN: userConfig.User.Dn);
-                    }
+                    await AddLdapConnection();
                 }
                 else
                 {
-                    RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.UpdateLdap(actLdapConnection.ToApiParams());
-                    if (ldapMiddlewareServerResponse.StatusCode != HttpStatusCode.OK)
-                    {
-                        DisplayMessageInUi(null, userConfig.GetText("save_ldap_conn"), userConfig.GetText("E5202"), true);
-                    }
-                    else
-                    {
-                        int udId = ldapMiddlewareServerResponse.Data;
-                        EditMode = (udId == actLdapConnection.Id ? false : true);
-                        connectedLdaps[connectedLdaps.FindIndex(x => x.Id == actLdapConnection.Id)] = actLdapConnection;
-
-                        Log.WriteAudit(
-                            Title: $"LDAP Connection Settings",
-                            Text: $"Edited LDAP: {actLdapConnection.Name} (Address: {actLdapConnection.AddressText})",
-                            UserName: userConfig.User.Name,
-                            UserDN: userConfig.User.Dn);
-                    }
+                    await UpdateLdapConnection();
                 }
             }
         }
@@ -458,6 +425,62 @@
         {
             DisplayMessageInUi(exception, userConfig.GetText("save_ldap_conn"), "", true);
         }
+    }
+
+    /// <summary>
+    /// Adds the edited LDAP connection through the middleware, lists it and leaves the edit mode. Shows a message if the
+    /// middleware refuses it.
+    /// </summary>
+    private async Task AddLdapConnection()
+    {
+        RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.AddLdap(actLdapConnection.ToApiParams());
+        if (ldapMiddlewareServerResponse.StatusCode != HttpStatusCode.OK)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("save_ldap_conn"), userConfig.GetText("E5201"), true);
+            return;
+        }
+        actLdapConnection.Id = ldapMiddlewareServerResponse.Data;
+        connectedLdaps.Add(actLdapConnection);
+        AddMode = false;
+        EditMode = false;
+
+        Log.WriteAudit(
+            Title: $"LDAP Connection Settings",
+            Text: $"Added LDAP: {actLdapConnection.Name} (Address: {actLdapConnection.AddressText})",
+            UserName: userConfig.User.Name,
+            UserDN: userConfig.User.Dn);
+    }
+
+    /// <summary>
+    /// Saves the changes of the edited LDAP connection through the middleware and replaces it in the list (or lists it
+    /// again if the list no longer holds it). Shows a message if the middleware refuses the changes.
+    /// </summary>
+    private async Task UpdateLdapConnection()
+    {
+        RestResponse<int> ldapMiddlewareServerResponse = await middlewareClient.UpdateLdap(actLdapConnection.ToApiParams());
+        if (ldapMiddlewareServerResponse.StatusCode != HttpStatusCode.OK)
+        {
+            DisplayMessageInUi(null, userConfig.GetText("save_ldap_conn"), userConfig.GetText("E5202"), true);
+            return;
+        }
+        int udId = ldapMiddlewareServerResponse.Data;
+        EditMode = udId != actLdapConnection.Id;
+        int listIndex = connectedLdaps.FindIndex(x => x.Id == actLdapConnection.Id);
+        if (listIndex >= 0)
+        {
+            connectedLdaps[listIndex] = actLdapConnection;
+        }
+        else
+        {
+            // the list no longer holds the saved connection (e.g. reloaded meanwhile), so show it again
+            connectedLdaps.Add(actLdapConnection);
+        }
+
+        Log.WriteAudit(
+            Title: $"LDAP Connection Settings",
+            Text: $"Edited LDAP: {actLdapConnection.Name} (Address: {actLdapConnection.AddressText})",
+            UserName: userConfig.User.Name,
+            UserDN: userConfig.User.Dn);
     }
 
     // the stored passwords are never handed out by the api, so an empty field means

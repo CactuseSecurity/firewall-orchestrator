@@ -73,7 +73,7 @@ namespace FWO.Test
             WfApproval approval = handler.ActReqTask.Approvals[^1];
             Assert.That(approval.StateId, Is.EqualTo(7));
             Assert.That(approval.ApproverGroup, Is.EqualTo("cn=group"));
-            Assert.That(approval.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(1).Date));
+            Assert.That(approval.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(1)));
         }
 
         [Test]
@@ -93,7 +93,7 @@ namespace FWO.Test
             WfApproval approval = handler.ActReqTask.Approvals[^1];
             Assert.That(approval.StateId, Is.EqualTo(0));
             Assert.That(approval.InitialApproval, Is.True);
-            Assert.That(approval.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(2).Date));
+            Assert.That(approval.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(2)));
         }
 
         [Test]
@@ -322,11 +322,11 @@ namespace FWO.Test
         }
 
         [Test]
-        public void AddApproval_WithUnparsableExtParams_Throws()
+        public async Task AddApproval_WithUnparsableExtParams_Throws()
         {
             WfHandler handler = CreateApprovalHandler(4);
 
-            Assert.ThrowsAsync<JsonException>(async () => await handler.AddApproval("null"));
+            await Assert.ThrowsAsync<JsonException>(async () => await handler.AddApproval("null"));
             Assert.That(handler.ActReqTask.Approvals, Has.Count.EqualTo(1));
         }
 

@@ -40,7 +40,7 @@
   changed_when: false
   failed_when: false
   become: true
-  when: ai_mcp_deploy_changed | default(false)
+  when: ai_mcp_deploy_changed | default(false) or dotnet_runtime_upgraded | default(false) | bool
 
 - name: start ai mcp server
   systemd:
@@ -48,7 +48,7 @@
     state: restarted
     daemon_reload: true
   become: true
-  when: ai_mcp_deploy_changed | default(false)
+  when: ai_mcp_deploy_changed | default(false) or dotnet_runtime_upgraded | default(false) | bool
 
 # a service that is not redeployed is still expected to run after an installer run
 - name: make sure the ai mcp server is running

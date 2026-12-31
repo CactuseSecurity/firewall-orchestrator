@@ -176,6 +176,25 @@ def test_remove_opnsense_sensitive_data_sweeps_sections_without_deny_list_entry(
     assert dhcpd_lan["range"] == {"from": "10.0.0.10"}
 
 
+def test_remove_opnsense_sensitive_data_strips_api_key_of_last_revision() -> None:
+    # OPNsense records the API key of the last change made through the API in the revision entry
+    revision = {
+        "username": "fwo@192.0.2.1 (API)",
+        "time": "1766303000.12",
+        "description": "/api/firewall/alias/addItem made changes",
+        "user_apitoken": _PLACEHOLDER,
+    }
+    native_config: dict[str, Any] = {"opnsense": {"revision": revision}}
+
+    out = remove_opnsense_sensitive_data(native_config)
+
+    sanitized_revision = out["opnsense"]["revision"]
+    assert "user_apitoken" not in sanitized_revision
+    # the parser reads the time of the last change from the revision entry
+    assert sanitized_revision["time"] == "1766303000.12"
+    assert sanitized_revision["description"] == "/api/firewall/alias/addItem made changes"
+
+
 def test_redact_sensitive_keys_stops_at_max_depth() -> None:
     # secrets within the supported nesting level are removed, deeper levels are not walked
     deep: dict[str, Any] = {"password": _PLACEHOLDER}

@@ -40,6 +40,7 @@ namespace FWO.Test
 
         public static Dictionary<string, string> DummyTranslate = new()
         {
+            {"autodiscovery_query_failed", "Autodiscovery failed for {0}: {1}"},
             {"Rules","Rules Report"},
             {"E0001","Unclassified error: "},
             {"ResolvedRules","Rules Report (resolved)"},
@@ -68,6 +69,10 @@ namespace FWO.Test
             {"change_type","Change Type"},
             {"number","No."},
             {"name","Name"},
+            {"source_object","Source object"},
+            {"protocol_filter","Protocol filter"},
+            {"U5038","stays selected for its management"},
+            {"U5039","only services with this protocol can be mapped together"},
             {"modIntegrationStates","Integration States"},
             {"modIntegrationStateMarker","State Marker"},
             {"monitor_status","Monitor status"},
@@ -203,8 +208,7 @@ namespace FWO.Test
             {"Months","Months"},
             {"Years","Years"},
             {"service_objects","Service Objects"},
-            {"move_up","Move up"},
-            {"move_down","Move down"},
+            {"drag_to_reorder","Drag the row to the desired position"},
             {"custom_objects","Custom Network Objects"},
             {"custom_network_objects","Custom Network Objects"},
             {"custom_service_objects","Custom Service Objects"},
@@ -710,6 +714,14 @@ namespace FWO.Test
             {"criterion_error_minimum_cidr_length","Invalid CIDR"},
             {"criterion_error_forbidden_service_protocol_port","Invalid port protocol"},
             {"criterion_error_non_empty_content","Content required"},
+            {"criterion_error_forbidden_service_invalid_entries","Invalid entries"},
+            {"criterion_error_forbidden_service_uid_port_format","Use port protocol mode"},
+            {"criterion_error_changed_meanwhile","Changed meanwhile"},
+            {"criterion_entry_invalid","invalid"},
+            {"criterion_entry_invalid_port","Invalid port"},
+            {"criterion_entry_unknown_protocol","Unknown protocol"},
+            {"criterion_entry_port_without_port_protocol","Port not allowed"},
+            {"criterion_delete_unlinks_policies","Removed from policies"},
             {"criterion_no_content_required","No content required"},
             {"port_protocol","Port/Protocol"},
             {"edit_app_server","edit_app_server"},
@@ -903,7 +915,9 @@ namespace FWO.Test
             {"add_owner_lc_state","Add Owner Lifecycle State"},
             {"edit_owner_lc_state","Edit Owner Lifecycle State"},
             {"delete_owner_lc_state","Delete Owner Lifecycle State"},
-            {"U5219","Are you sure you want to delete Owner Lifecycle State: "}
+            {"U5219","Are you sure you want to delete Owner Lifecycle State: "},
+            {"U8007","These gateways get no implementation task, as they are ignored in workflows: {0}"},
+            {"U8008","Please create the new rule disabled on: {0}"}
         };
 
         public override string GetText(string key)

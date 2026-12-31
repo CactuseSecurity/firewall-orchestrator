@@ -134,17 +134,28 @@ namespace FWO.Basics.OAuth
         /// </summary>
         private static HttpRequestMessage CreateRequest(OAuthClientCredentials credentials)
         {
-            List<KeyValuePair<string, string>> parameters =
-            [
-                new("grant_type", kGrantTypeClientCredentials),
-                new("client_id", credentials.ClientId),
-                new("client_secret", credentials.ClientSecret)
-            ];
+            List<KeyValuePair<string, string>> parameters = [new("grant_type", kGrantTypeClientCredentials)];
+            if (!credentials.UseBasicAuthentication)
+            {
+                parameters.Add(new("client_id", credentials.ClientId));
+                parameters.Add(new("client_secret", credentials.ClientSecret));
+            }
             if (credentials.Scope != null)
             {
                 parameters.Add(new("scope", credentials.Scope));
             }
+            if (credentials.Resource != null)
+            {
+                parameters.Add(new("resource", credentials.Resource.AbsoluteUri));
+            }
             HttpRequestMessage request = new(HttpMethod.Post, credentials.TokenUrl) { Content = new FormUrlEncodedContent(parameters) };
+            if (credentials.UseBasicAuthentication)
+            {
+                string encodedId = System.Net.WebUtility.UrlEncode(credentials.ClientId);
+                string encodedSecret = System.Net.WebUtility.UrlEncode(credentials.ClientSecret);
+                string authentication = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes($"{encodedId}:{encodedSecret}"));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Basic", authentication);
+            }
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(kJsonMediaType));
             return request;
         }

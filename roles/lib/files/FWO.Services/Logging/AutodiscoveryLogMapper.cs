@@ -14,6 +14,12 @@ public static class AutodiscoveryLogMapper
 
     public static bool TryMapPromptAction(ActionItem action, out PromptLogData? logData)
     {
+        if (action.ActionType is nameof(ActionCode.DiscoveryQueryFailed) or nameof(ActionCode.DiscoveryProcessingFailed)
+            or nameof(ActionCode.WaitForTempLoginFailureToPass))
+        {
+            logData = null;
+            return true;
+        }
         logData = action.ActionType switch
         {
             nameof(ActionCode.AddManagement) => CreateManagementAddLogData(action),

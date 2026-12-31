@@ -3,7 +3,6 @@ using System.Runtime.Serialization;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FWO.Api.Client.Queries;
-using FWO.Data;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Data.RulePositioning;
 using FWO.Data.RulePositioning.CheckPoint;
@@ -283,7 +282,7 @@ public class RulePositionPersistenceTest
     }
 
     [Test]
-    public void DedicatedMutation_UpdatesOnlyRulePosition()
+    public void DedicatedMutation_UpdatesOnlyRulePositionAndItsStatus()
     {
         string mutation = RequestQueries.updateImplementationTaskRulePosition;
 
@@ -291,10 +290,32 @@ public class RulePositionPersistenceTest
         {
             Assert.That(mutation, Does.Contain("$id: bigint!"));
             Assert.That(mutation, Does.Contain("$rulePosition: jsonb"));
-            Assert.That(mutation, Does.Contain("_set: { rule_position: $rulePosition }"));
+            Assert.That(mutation, Does.Contain("_set: { rule_position: $rulePosition rule_positioning_status: $status " +
+                "rule_positioning_failure: $failure rule_positioning_time: $time }"));
             Assert.That(mutation, Does.Not.Contain("title:"));
             Assert.That(mutation, Does.Not.Contain("state_id:"));
             Assert.That(mutation, Does.Not.Contain("implementation_action:"));
+        });
+    }
+
+    [Test]
+    public void PositioningWrites_AreGuardedByTheGatewayAndManagementOfTheCalculation()
+    {
+        // the database discards the position when either changes, see fworch-rule-positioning.sql
+        Assert.Multiple(() =>
+        {
+            foreach (string mutation in new[]
+            {
+                RequestQueries.startImplementationTaskRulePositioning,
+                RequestQueries.updateImplementationTaskRulePositioningStatus,
+                RequestQueries.updateImplementationTaskRulePosition
+            })
+            {
+                Assert.That(mutation, Does.Contain("$gateway: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("$management: Int_comparison_exp!"));
+                Assert.That(mutation, Does.Contain("where: { id: { _eq: $id }, device_id: $gateway, mgm_id: $management }"));
+                Assert.That(mutation, Does.Contain("affected_rows"));
+            }
         });
     }
 

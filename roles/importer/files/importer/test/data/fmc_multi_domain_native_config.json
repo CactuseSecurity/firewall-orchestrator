@@ -1,0 +1,73 @@
+{
+  "isMultiDomain": true,
+  "domains": [
+    {
+      "domainUid": "global-uuid", "domainName": "Global",
+      "networkObjects": [
+        {"id": "g-host", "name": "dns-server", "type": "Host", "value": "10.0.0.53", "metadata": {"domain": {"id": "global-uuid", "name": "Global"}}},
+        {"id": "g-net", "name": "corp", "type": "Network", "value": "10.0.0.0/255.0.0.0", "metadata": {"domain": {"id": "global-uuid"}}}
+      ],
+      "networkGroups": [],
+      "portObjects": [
+        {"id": "g-dns", "name": "DNS", "type": "ProtocolPortObject", "protocol": "UDP", "port": "53", "metadata": {"domain": {"id": "global-uuid"}}}
+      ],
+      "portGroups": [],
+      "securityZones": [{"id": "z-in", "name": "inside", "type": "SecurityZone"}],
+      "devices": [],
+      "accessPolicies": []
+    },
+    {
+      "domainUid": "branch-uuid", "domainName": "Global/Branch",
+      "networkObjects": [
+        {"id": "g-host", "name": "dns-server", "type": "Host", "value": "10.0.0.53", "metadata": {"domain": {"id": "global-uuid"}}},
+        {"id": "b-range", "name": "clients", "type": "Range", "value": "10.20.0.10-10.20.0.99", "metadata": {"domain": {"id": "branch-uuid"}}},
+        {"id": "b-fqdn", "name": "updates", "type": "FQDN", "value": "updates.example.com", "metadata": {"domain": {"id": "branch-uuid"}}}
+      ],
+      "networkGroups": [
+        {"id": "b-grp", "name": "branch-servers", "type": "NetworkGroup", "metadata": {"domain": {"id": "branch-uuid"}},
+         "objects": [{"id": "g-host", "name": "dns-server", "type": "Host"}, {"id": "b-range", "name": "clients", "type": "Range"}],
+         "literals": [{"type": "Host", "value": "10.20.1.1"}]}
+      ],
+      "portObjects": [
+        {"id": "b-https", "name": "HTTPS", "type": "ProtocolPortObject", "protocol": "TCP", "port": "443", "metadata": {"domain": {"id": "branch-uuid"}}},
+        {"id": "b-ping", "name": "echo", "type": "ICMPV4Object", "icmpType": "8", "metadata": {"domain": {"id": "branch-uuid"}}}
+      ],
+      "portGroups": [
+        {"id": "b-pgrp", "name": "web-and-dns", "type": "PortObjectGroup", "metadata": {"domain": {"id": "branch-uuid"}},
+         "objects": [{"id": "b-https", "name": "HTTPS"}, {"id": "g-dns", "name": "DNS"}]}
+      ],
+      "securityZones": [{"id": "z-out", "name": "outside", "type": "SecurityZone"}],
+      "devices": [
+        {"id": "dev-uuid-1", "name": "ftd-branch-1", "accessPolicy": {"id": "pol-branch", "name": "Branch Policy", "type": "AccessPolicy"}},
+        {"id": "dev-uuid-2", "name": "ftd-branch-2", "accessPolicy": {"id": "pol-global", "name": "Global Policy", "type": "AccessPolicy"}}
+      ],
+      "accessPolicies": [
+        {
+          "id": "pol-branch", "name": "Branch Policy", "ownerDomainUid": "branch-uuid",
+          "rules": [
+            {"id": "r1", "name": "allow-web", "action": "ALLOW", "enabled": true,
+             "sourceZones": {"objects": [{"name": "inside", "type": "SecurityZone"}]},
+             "destinationZones": {"objects": [{"name": "outside"}, {"name": "dmz"}]},
+             "sourceNetworks": {"objects": [{"id": "b-grp", "name": "branch-servers", "type": "NetworkGroup"}], "literals": [{"type": "Network", "value": "192.0.2.0/24"}]},
+             "destinationNetworks": {"objects": [{"id": "geo-de", "name": "Germany", "type": "Country"}]},
+             "destinationPorts": {"objects": [{"id": "b-pgrp", "name": "web-and-dns", "type": "PortObjectGroup"}],
+                                  "literals": [{"type": "PortLiteral", "protocol": "6", "port": "8443"}, {"type": "ICMPv4PortLiteral", "protocol": "1", "icmpType": "0"}]},
+             "sourcePorts": {"literals": [{"type": "PortLiteral", "protocol": "6", "port": "1024"}]},
+             "applications": {"applications": [{"id": "929", "name": "HTTPS", "type": "Application"}]},
+             "logEnd": true, "metadata": {"ruleIndex": 1}},
+            {"id": "r0", "name": "monitor-all", "action": "MONITOR", "metadata": {"ruleIndex": 2}},
+            {"id": "r2", "name": "block-rest", "action": "BLOCK_RESET", "enabled": false, "metadata": {"ruleIndex": 3}}
+          ]
+        },
+        {
+          "id": "pol-global", "name": "Global Policy", "ownerDomainUid": "global-uuid",
+          "rules": [
+            {"id": "gr1", "name": "dns", "action": "TRUST",
+             "destinationNetworks": {"objects": [{"id": "g-host", "name": "dns-server", "type": "Host"}]},
+             "destinationPorts": {"objects": [{"id": "g-dns", "name": "DNS", "type": "ProtocolPortObject"}]}}
+          ]
+        }
+      ]
+    }
+  ]
+}

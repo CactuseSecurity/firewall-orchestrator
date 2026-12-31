@@ -22,8 +22,10 @@ internal class McpServerAuthenticationTest
     private const string kRoleRestrictedTool = McpTestRoleRestrictedTools.kRoleRestrictedTool;
     private const string kCurrentUserTool = "get_current_user";
 
-    private static readonly List<string> kAllTools = [kRoleRestrictedTool, kCurrentUserTool];
-    private static readonly List<string> kToolsWithoutRoleRestriction = [kCurrentUserTool];
+    private static readonly List<string> kAllTools = [kRoleRestrictedTool, kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool];
+    private static readonly List<string> kToolsWithoutRoleRestriction = [kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool];
     private static readonly List<string> kReporterAndModellerRoles = [Roles.Reporter, Roles.Modeller];
 
     /// <summary>
@@ -175,7 +177,7 @@ internal class McpServerAuthenticationTest
         using HttpClient httpClient = app.GetTestClient();
         await using McpClient client = await McpTestServer.ConnectAsync(httpClient, Roles.Reporter);
 
-        Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync(kRoleRestrictedTool));
+        await Assert.ThrowsAsync<McpProtocolException>(async () => await client.CallToolAsync(kRoleRestrictedTool));
     }
 
     /// <summary>

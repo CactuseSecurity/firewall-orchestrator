@@ -137,6 +137,7 @@ internal sealed class UiRequestPagesRenderTest
         context.Services.AddSingleton(new MiddlewareClient("http://localhost/"));
         context.ComponentFactories.AddStub<ImplOptSelection>();
         context.ComponentFactories.AddStub<DisplayTicketTable>();
+        context.ComponentFactories.AddStub<TicketOverviewList>();
         context.ComponentFactories.AddStub<DisplayImplTaskTable>();
         context.ComponentFactories.AddStub<DisplayTicket>();
         context.ComponentFactories.AddStub<Loading>();
@@ -471,6 +472,25 @@ internal sealed class UiRequestPagesRenderTest
     }
 
     [Test]
+    public async Task RequestTickets_ResetReloadsTheTicketsWithTheInitialization()
+    {
+        List<string> messages = [];
+        await using BunitContext context = CreateContext(CreateUserConfig(Roles.Admin), new PageApiConnection(CreateTicket()));
+        IRenderedComponent<RequestTickets> page = RenderPage<RequestTickets>(context, messages);
+        WfHandler handler = Handler(page.Instance);
+        handler.TicketList = [];
+
+        await InvokeOnPage(page, "Reset");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(messages, Is.Empty);
+            Assert.That(handler.InitDone, Is.True);
+            Assert.That(handler.TicketList.ConvertAll(ticket => ticket.Id), Is.EqualTo(new List<long> { kTicketId }));
+        });
+    }
+
+    [Test]
     public async Task RequestTickets_ShowsTheLoadingIndicatorIfTheInitializationFails()
     {
         List<string> messages = [];
@@ -497,14 +517,17 @@ internal sealed class UiRequestPagesRenderTest
         await using BunitContext context = CreateContext(CreateUserConfig(role), new PageApiConnection(CreateTicket()));
 
         IRenderedComponent<RequestTicketsOverview> page = RenderPage<RequestTicketsOverview>(context, messages);
-        IRenderedComponent<Stub<DisplayTicketTable>> table = page.FindComponent<Stub<DisplayTicketTable>>();
+        IRenderedComponent<Stub<TicketOverviewList>> list = page.FindComponent<Stub<TicketOverviewList>>();
 
         Assert.Multiple(() =>
         {
             Assert.That(messages, Is.Empty);
             Assert.That(page.Markup, Does.Contain("<h3>all_readonly</h3>"));
-            Assert.That(table.Instance.Parameters.Get(ticketTable => ticketTable.Overview), Is.True);
+            Assert.That(list.Instance.Parameters.Get(ticketList => ticketList.WfHandler), Is.SameAs(Handler(page.Instance)));
+            Assert.That(page.FindComponents<Stub<DisplayTicketTable>>(), Is.Empty);
             Assert.That(Handler(page.Instance).ReadOnlyMode, Is.True);
+            // the overview loads its tickets page by page, never the whole ticket list
+            Assert.That(Handler(page.Instance).TicketList, Is.Empty);
             Assert.That(UiRequestWorkflowTest.GetMember<List<int>?>(page.Instance, "OwnerIds"), role == Roles.Admin ? Is.Null : Is.Empty);
         });
     }
@@ -520,7 +543,7 @@ internal sealed class UiRequestPagesRenderTest
         Assert.Multiple(() =>
         {
             Assert.That(messages, Is.Empty);
-            Assert.That(page.FindComponents<Stub<DisplayTicketTable>>(), Is.Empty);
+            Assert.That(page.FindComponents<Stub<TicketOverviewList>>(), Is.Empty);
             Assert.That(page.FindComponents<Stub<Loading>>(), Is.Empty);
             Assert.That(UiRequestWorkflowTest.GetMember<bool>(page.Instance, "InitComplete"), Is.True);
         });

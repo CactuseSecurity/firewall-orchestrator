@@ -24,6 +24,12 @@ namespace FWO.Services.PathAnalysis
         /// When omitted, the configured designated zone matrix is used.
         /// </summary>
         public int? MatrixId { get; init; }
+        /// <summary>
+        /// Managements the devices of the result are taken from; null for all managements. The algorithms that select
+        /// devices without a path (for each device, first device) select among the devices of these managements only;
+        /// the other algorithms ignore it, so the caller filters their result.
+        /// </summary>
+        public IReadOnlySet<int>? ManagementIds { get; init; }
     }
     /// <summary>The result of a path analysis run.</summary>
     public sealed class PathAnalysisResult

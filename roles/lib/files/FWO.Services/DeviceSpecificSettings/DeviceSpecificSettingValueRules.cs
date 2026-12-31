@@ -1,3 +1,4 @@
+using FWO.Basics;
 using FWO.Data.DeviceSpecificSettings;
 using FWO.Services.RulePositioning.CheckPoint;
 
@@ -5,8 +6,8 @@ namespace FWO.Services.DeviceSpecificSettings;
 
 /// <summary>
 /// Value rules of device specific settings beyond their JSON type, shared by the settings page and the import: number
-/// minimums, the "METHOD path" form of firewall write endpoints, the Check Point LayerGuard section name template and the
-/// ruleset name formats.
+/// minimums, the "METHOD path" form of firewall write endpoints, the Check Point LayerGuard section name template, the
+/// ruleset name formats and the IANA name of the management time zone.
 /// </summary>
 public static class DeviceSpecificSettingValueRules
 {
@@ -72,7 +73,27 @@ public static class DeviceSpecificSettingValueRules
             return NormalizeRulesetNameFormat(key, format);
         }
 
+        if (value is string zone && key == DeviceSpecificSettingKeys.ManagementTimeZone)
+        {
+            return NormalizeTimeZone(key, zone);
+        }
+
         return value;
+    }
+
+    /// <summary>
+    /// A management time zone trimmed; empty stands for the installation zone and is kept.
+    /// </summary>
+    /// <exception cref="ArgumentException">The zone is not empty and no IANA time zone, see <see cref="FwoTime.IsIanaZone"/>.</exception>
+    private static string NormalizeTimeZone(DeviceSpecificSettingKey key, string zone)
+    {
+        string trimmed = zone.Trim();
+        if (trimmed.Length > 0 && !FwoTime.IsIanaZone(trimmed))
+        {
+            // The settings page recognizes this error by the key as parameter name.
+            throw new ArgumentException("The management time zone is no IANA time zone.", key.DatabaseKey);
+        }
+        return trimmed;
     }
 
     /// <summary>

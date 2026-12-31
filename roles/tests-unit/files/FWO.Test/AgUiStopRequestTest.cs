@@ -77,34 +77,34 @@ internal class AgUiStopRequestTest
     }
 
     [TestCaseSource(nameof(kRefusals))]
-    public void StopRunAsync_Refused_ThrowsTheFailureOfTheStatus(HttpStatusCode statusCode, AgentClientFailure failure)
+    public async Task StopRunAsync_Refused_ThrowsTheFailureOfTheStatus(HttpStatusCode statusCode, AgentClientFailure failure)
     {
         using HttpClient httpClient = new(AgUiFakeHandler.WithStatus(statusCode));
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.StopRunAsync(kRunId, ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.StopRunAsync(kRunId, ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(failure));
         Assert.That(exception?.StatusCode, Is.EqualTo(statusCode));
     }
 
     [Test]
-    public void StopRunAsync_HarnessNotReachable_ThrowsUnavailable()
+    public async Task StopRunAsync_HarnessNotReachable_ThrowsUnavailable()
     {
         using HttpClient httpClient = new(AgUiFakeHandler.Throwing(new HttpRequestException("connection refused")));
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() => factory.StopRunAsync(kRunId, ProvideToken));
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() => factory.StopRunAsync(kRunId, ProvideToken));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unavailable));
     }
 
     [Test]
-    public void SendAsync_HarnessSilentForTimeout_ThrowsTimeout()
+    public async Task SendAsync_HarnessSilentForTimeout_ThrowsTimeout()
     {
         using HttpClient httpClient = new(AgUiFakeHandler.Hanging());
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() =>
             AgUiStopRequest.SendAsync(httpClient, new Uri(kStopEndpoint), kRunId, ProvideToken, kShortTimeout, CancellationToken.None));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Timeout));
@@ -120,17 +120,17 @@ internal class AgUiStopRequestTest
         Task<bool> stop = factory.StopRunAsync(kRunId, ProvideToken, cancellation.Token);
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await stop);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await stop);
     }
 
     [Test]
-    public void StopRunAsync_WithoutToken_ThrowsUnauthorizedWithoutRequest()
+    public async Task StopRunAsync_WithoutToken_ThrowsUnauthorizedWithoutRequest()
     {
         AgUiFakeHandler handler = AgUiFakeHandler.WithStatus(HttpStatusCode.Accepted);
         using HttpClient httpClient = new(handler);
         using FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        AgentClientException? exception = Assert.ThrowsAsync<AgentClientException>(() =>
+        AgentClientException? exception = await Assert.ThrowsAsync<AgentClientException>(() =>
             factory.StopRunAsync(kRunId, _ => Task.FromResult<string?>(null)));
 
         Assert.That(exception?.Failure, Is.EqualTo(AgentClientFailure.Unauthorized));
@@ -138,15 +138,15 @@ internal class AgUiStopRequestTest
     }
 
     [Test]
-    public void StopRunAsync_WithInvalidArgumentsOrAfterDispose_Throws()
+    public async Task StopRunAsync_WithInvalidArgumentsOrAfterDispose_Throws()
     {
         using HttpClient httpClient = new(AgUiFakeHandler.WithStatus(HttpStatusCode.Accepted));
         FwoAgentChatClientFactory factory = new(httpClient, kMiddlewareServerUri);
 
-        Assert.ThrowsAsync<ArgumentException>(() => factory.StopRunAsync(" ", ProvideToken));
-        Assert.ThrowsAsync<ArgumentNullException>(() => factory.StopRunAsync(kRunId, null!));
+        await Assert.ThrowsAsync<ArgumentException>(() => factory.StopRunAsync(" ", ProvideToken));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => factory.StopRunAsync(kRunId, null!));
         factory.Dispose();
-        Assert.ThrowsAsync<ObjectDisposedException>(() => factory.StopRunAsync(kRunId, ProvideToken));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => factory.StopRunAsync(kRunId, ProvideToken));
     }
 
     /// <summary>

@@ -3,7 +3,6 @@ using FWO.Ai.Mcp;
 using FWO.Ai.Mcp.Prompts;
 using FWO.Basics;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol;
 using NUnit.Framework;
@@ -22,14 +21,16 @@ internal class HarnessMcpConnectionTest
     private const string kEscapedReasonWithMarkup = "Reads &lt;b&gt;customer data&lt;/b&gt; for order checks.";
     private const string kUnknownPrompt = "unknown_prompt";
 
-    private static readonly List<string> kAllTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kRoleRestrictedTool];
-    private static readonly List<string> kUnrestrictedTools = [HarnessTestSetup.kCurrentUserTool];
+    private static readonly List<string> kAllTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool, HarnessTestSetup.kRoleRestrictedTool];
+    private static readonly List<string> kUnrestrictedTools = [HarnessTestSetup.kCurrentUserTool, HarnessTestSetup.kListHelpPagesTool,
+        HarnessTestSetup.kGetHelpPageTool];
 
     /// <summary>
     /// Verifies that plain http to a remote MCP server is refused before the token is asked for or any request is sent.
     /// </summary>
     [Test]
-    public void ConnectAsync_WithRemoteHttpEndpoint_ThrowsBeforeAskingForToken()
+    public async Task ConnectAsync_WithRemoteHttpEndpoint_ThrowsBeforeAskingForToken()
     {
         bool tokenRequested = false;
         McpConnectionSettings settings = new()
@@ -42,7 +43,7 @@ internal class HarnessMcpConnectionTest
             }
         };
 
-        Assert.ThrowsAsync<ArgumentException>(async () => await FwoMcpConnection.ConnectAsync(settings));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await FwoMcpConnection.ConnectAsync(settings));
         Assert.That(tokenRequested, Is.False);
     }
 
@@ -50,9 +51,9 @@ internal class HarnessMcpConnectionTest
     /// Verifies that missing settings are refused.
     /// </summary>
     [Test]
-    public void ConnectAsync_WithoutSettings_Throws()
+    public async Task ConnectAsync_WithoutSettings_Throws()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(async () => await FwoMcpConnection.ConnectAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(async () => await FwoMcpConnection.ConnectAsync(null!));
     }
 
     /// <summary>
@@ -64,7 +65,7 @@ internal class HarnessMcpConnectionTest
     {
         await using WebApplication app = await McpTestServer.Start();
 
-        Assert.CatchAsync<HttpRequestException>(async () => await HarnessTestSetup.ConnectAsync(app, role));
+        await Assert.CatchAsync<HttpRequestException>(async () => await HarnessTestSetup.ConnectAsync(app, role));
     }
 
     /// <summary>
@@ -163,7 +164,7 @@ internal class HarnessMcpConnectionTest
         await using WebApplication app = await McpTestServer.Start();
         await using FwoMcpConnection connection = await HarnessTestSetup.ConnectAsync(app, Roles.Requester);
 
-        Assert.CatchAsync<ArgumentException>(async () => await connection.GetPromptMessagesAsync(promptName));
+        await Assert.CatchAsync<ArgumentException>(async () => await connection.GetPromptMessagesAsync(promptName));
     }
 
     /// <summary>
@@ -175,7 +176,7 @@ internal class HarnessMcpConnectionTest
         await using WebApplication app = await McpTestServer.Start();
         await using FwoMcpConnection connection = await HarnessTestSetup.ConnectAsync(app, Roles.Requester);
 
-        Assert.CatchAsync<McpException>(async () => await connection.GetPromptMessagesAsync(kUnknownPrompt));
+        await Assert.CatchAsync<McpException>(async () => await connection.GetPromptMessagesAsync(kUnknownPrompt));
     }
 
     /// <summary>
@@ -188,7 +189,7 @@ internal class HarnessMcpConnectionTest
         await using FwoMcpConnection connection = await HarnessTestSetup.ConnectAsync(app, Roles.Requester);
         string reason = new('a', RequestApplicationPrompts.kMaxReasonLength + 1);
 
-        Assert.CatchAsync<McpException>(async () => await connection.GetPromptMessagesAsync(HarnessTestSetup.kAccessRequestPrompt,
+        await Assert.CatchAsync<McpException>(async () => await connection.GetPromptMessagesAsync(HarnessTestSetup.kAccessRequestPrompt,
             new Dictionary<string, object?> { [HarnessTestSetup.kReasonArgument] = reason }));
     }
 
@@ -203,7 +204,7 @@ internal class HarnessMcpConnectionTest
 
         await connection.DisposeAsync();
 
-        Assert.DoesNotThrowAsync(async () => await connection.DisposeAsync());
+        await Assert.DoesNotThrowAsync(async () => await connection.DisposeAsync());
     }
 
     /// <summary>

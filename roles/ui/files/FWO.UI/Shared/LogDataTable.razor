@@ -43,7 +43,7 @@ else
             {
                 <Column TableItem="OwnerFirewallLogEntry" Title="@(userConfig.GetText("log_time"))" Field="@(x => x.LogTimeLocal)" Sortable="true" Filterable="true">
                     <Template>
-                        @context.LogTimeLocal.ToString(kLogTimeFormat)
+                        @userConfig.FormatTime(context.LogTime)
                     </Template>
                 </Column>
             }
@@ -68,7 +68,6 @@ else
 
 @code
 {
-    private const string kLogTimeFormat = "yyyy-MM-dd HH:mm:ss";
     // the loudest flows of an owner are enough for the display, an owner with more logged flows
     // than this would only fill the browser memory of every session which opens a connection
     private const int kMaxLoadedEntries = 500;
@@ -133,6 +132,8 @@ else
             LogDataImportPeriod? loadedPeriod = LogDataTitle.GetCommonPeriod(loadedEntries);
             if (IsCurrentLoad(requestedOwnerId))
             {
+                TimeZoneInfo zone = userConfig.DisplayZone();
+                loadedEntries.ForEach(entry => entry.DisplayZone = zone);
                 logEntries = loadedEntries;
                 importPeriod = loadedPeriod;
                 // the rows of another owner may be higher or lower, so the window is measured again

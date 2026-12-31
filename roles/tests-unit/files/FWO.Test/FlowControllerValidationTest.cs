@@ -824,7 +824,7 @@ internal class FlowControllerValidationTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 
@@ -892,7 +892,7 @@ internal class FlowControllerValidationTest
         {
         }
 
-        protected override void Dispose(bool disposing)
+        protected override void DisposeResources(bool disposing)
         {
         }
 

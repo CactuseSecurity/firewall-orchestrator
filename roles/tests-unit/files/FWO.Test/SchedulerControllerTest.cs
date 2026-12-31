@@ -1,13 +1,17 @@
 using FWO.Basics;
 using FWO.Data;
 using FWO.Data.Middleware;
+using FWO.Middleware.Server;
 using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
+using FWO.Test.Helpers;
 using NUnit.Framework;
 using Quartz;
+using System.Security.Claims;
 
 // Quartz 4 returns ValueTask from IScheduler/ISchedulerFactory. The NSubstitute arrange calls below
 // only record the invocation - the returned instance is never awaited, so CA2012 does not apply.
@@ -168,6 +172,33 @@ namespace FWO.Test
 
             Assert.That(result.Value, Is.True);
             await scheduler.Received(1).TriggerJob(new JobKey("trigger-job"), null, CancellationToken.None);
+        }
+
+        [Test]
+        [NonParallelizable] // the log is captured by redirecting the process global console output
+        public async Task Run_NamesTheCallerInTheAuditLog()
+        {
+            IScheduler scheduler = Substitute.For<IScheduler>();
+            scheduler.Exists(new JobKey("audit-job"), CancellationToken.None)
+                .Returns(_ => ValueTask.FromResult(true));
+            scheduler.TriggerJob(new JobKey("audit-job"), null, CancellationToken.None)
+                .Returns(_ => ValueTask.CompletedTask);
+            SchedulerController controller = CreateController(scheduler, new JobExecutionTracker());
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [
+                        new Claim(AuditActor.kNameClaim, "jdoe"),
+                        new Claim(AuditActor.kDnClaim, "uid=jdoe,ou=users,dc=fworch,dc=internal")
+                    ], "jwt"))
+                }
+            };
+
+            string log = await ConsoleOutput.CaptureAsync(() => controller.Run(new SchedulerJobTriggerParameters { JobName = "audit-job" }));
+
+            Assert.That(log, Does.Contain("Manual trigger for audit-job. by User: jdoe (DN: uid=jdoe,ou=users,dc=fworch,dc=internal)"));
         }
 
         [Test]

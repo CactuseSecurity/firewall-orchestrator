@@ -5,8 +5,9 @@ namespace FWO.Services.Workflow
     /// <summary>
     /// Four eyes principle of the review phase: if activated, the user who planned a ticket may not review it. The planner of
     /// a request task is recorded in its additional info (<see cref="AdditionalInfoKeys.Planner"/>) whenever a user works on
-    /// it in the planning phase: starts or continues it, adds, changes or deletes its implementation tasks or promotes it or
-    /// its ticket. So the last planning handler counts, independent of the view used for planning. The current handler of the
+    /// it in the planning phase: starts or continues it, adds, changes, deletes or promotes its implementation tasks or promotes
+    /// it or its ticket, in any task selection, in the UI or by a workflow action executed for the user in the middleware. So
+    /// the last planning handler counts, independent of the view used for planning. The current handler of the
     /// request task is no indicator, as the planning views work on the implementation tasks without taking the request task over.
     /// </summary>
     public partial class WfHandler
@@ -14,12 +15,13 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Returns whether the four eyes principle keeps the user from reviewing a ticket: the setting is active, this is the
         /// review phase, the planning phase is active and the user is the recorded planner of one of the request tasks. The
-        /// engine acting on its own behalf is never kept from it.
+        /// engine acting on its own behalf is never kept from it; acting for a caller (see <see cref="ActsForCaller"/>), the
+        /// caller is, as in the UI.
         /// </summary>
         /// <param name="ticket">The ticket.</param>
         public bool IsBlockedByFourEyes(WfTicket ticket)
         {
-            return !SystemContext && IsUserBlockedByFourEyes(ticket);
+            return (!SystemContext || ActsForCaller) && IsUserBlockedByFourEyes(ticket);
         }
 
         /// <summary>
@@ -79,14 +81,16 @@ namespace FWO.Services.Workflow
         /// <summary>
         /// Records the user as planner of request tasks when working on them in the planning phase. The record is written only
         /// for the tasks whose planner changes, and always, independent of the setting, so that activating the setting covers
-        /// the tickets already planned. The engine acting on its own behalf plans nothing. The stored ticket is read once per
-        /// ticket for all its tasks, not once per task, as a promotion may record the planner of many tasks.
+        /// the tickets already planned. The engine acting on its own behalf plans nothing; acting for a caller, as the
+        /// middleware does for a workflow action a user triggered (see <see cref="ActsForCaller"/>), it records the caller,
+        /// like the UI does for the same action. The stored ticket is read once per ticket for all its tasks, not once per
+        /// task, as a promotion may record the planner of many tasks.
         /// </summary>
         /// <param name="reqTasks">The request tasks worked on; their instances in the current ticket are updated as well.</param>
         private async Task RecordPlanner(IEnumerable<WfReqTask> reqTasks)
         {
             string plannerDn = userConfig.User.Dn;
-            if (Phase != WorkflowPhases.planning || SystemContext || ReadOnlyMode || string.IsNullOrWhiteSpace(plannerDn))
+            if (Phase != WorkflowPhases.planning || (SystemContext && !ActsForCaller) || ReadOnlyMode || string.IsNullOrWhiteSpace(plannerDn))
             {
                 return;
             }

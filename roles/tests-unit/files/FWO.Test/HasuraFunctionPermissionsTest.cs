@@ -25,6 +25,9 @@ namespace FWO.Test
 
         private static readonly List<string> kMiddlewareServerOnly = [kMiddlewareServerRole];
 
+        /// <summary>Functions that write data the UI changes only for administrators; Hasura's admin role needs no entry.</summary>
+        private static readonly List<string> kAdminOnly = [];
+
         /// <summary>Roles that run the workflow path analysis; the device filter still applies to the result.</summary>
         private static readonly List<string> kPathAnalysisRoles =
             ["approver", "auditor", "implementer", kMiddlewareServerRole, "modeller", "planner", "requester", "reviewer"];
@@ -33,17 +36,16 @@ namespace FWO.Test
         private static readonly List<string> kDeviceTypeReaders = ["auditor", kMiddlewareServerRole, "reporter-viewall"];
 
         /// <summary>
-        /// Expected root-field roles per tracked function. get_rules_for_owner is only used as a computed field of
-        /// device and is governed by the device and rule select permissions.
+        /// Expected root-field roles per tracked function.
         /// </summary>
         private static readonly Dictionary<string, List<string>> kExpectedFunctionRoles = new()
         {
             ["devices_in_path"] = kPathAnalysisRoles,
-            ["get_rules_for_owner"] = [],
             ["get_visible_devices_per_tenant"] = kMiddlewareServerOnly,
             ["get_visible_managements_per_tenant"] = kMiddlewareServerOnly,
             ["recert_get_one_owner_one_mgm"] = kMiddlewareServerOnly,
-            ["refresh_view_rule_with_owner"] = kMiddlewareServerOnly
+            ["refresh_view_rule_with_owner"] = kMiddlewareServerOnly,
+            ["replace_criterion"] = kAdminOnly
         };
 
         private static readonly Lazy<FileInfo?> kMetadataFileInfo = new(() => LocateRepositoryFile(Path.Combine("roles", "api", "files", kMetadataFile), kMetadataFile));

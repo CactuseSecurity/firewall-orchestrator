@@ -670,7 +670,7 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task SettingsActions_SaveWhileSetActionSleepTime_WritesConfigItem()
+        public async Task SettingsActions_SaveActionSettings_WritesConfigItem()
         {
             SimulatedGlobalConfig globalConfig = new();
             ConfigData configData = await globalConfig.GetEditableConfig();
@@ -680,7 +680,7 @@ namespace FWO.Test
             SettingsActions component = CreateSettingsActions(globalConfig, apiConnection, messages);
             SetMember(component, "configData", configData);
 
-            await InvokeAsync(component, "SaveWhileSetActionSleepTime");
+            await InvokeAsync(component, "SaveActionSettings");
 
             List<ConfigItem> writtenItems = apiConnection.ConfigItems ?? [];
             Assert.Multiple(() =>
@@ -697,7 +697,7 @@ namespace FWO.Test
             MessageRecorder messages = new();
             SettingsActions component = CreateSettingsActions(new SimulatedGlobalConfig(), apiConnection, messages);
 
-            await InvokeAsync(component, "SaveWhileSetActionSleepTime");
+            await InvokeAsync(component, "SaveActionSettings");
 
             Assert.That(messages.ErrorFlags, Is.EqualTo(kError));
             Assert.That(apiConnection.Queries, Is.Empty);

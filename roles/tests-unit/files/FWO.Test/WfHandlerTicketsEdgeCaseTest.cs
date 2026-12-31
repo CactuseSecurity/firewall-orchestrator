@@ -3,7 +3,6 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Workflow;
-using FWO.Services;
 using FWO.Services.Workflow;
 using NUnit.Framework;
 using System.Reflection;
@@ -102,12 +101,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GetOpenTickets_WithUnsupportedInterval_Throws()
+        public async Task GetOpenTickets_WithUnsupportedInterval_Throws()
         {
             WfHandler handler = CreateHandler(new EdgeCaseApiConn());
             SetMatrix(handler, kAccessTaskType, new StateMatrix());
 
-            Assert.ThrowsAsync<NotSupportedException>(async () => await handler.GetOpenTickets(kAccessTaskType, 1, SchedulerInterval.Hours));
+            await Assert.ThrowsAsync<NotSupportedException>(async () => await handler.GetOpenTickets(kAccessTaskType, 1, SchedulerInterval.Hours));
         }
 
         [Test]
@@ -161,20 +160,21 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task SaveTicket_WhenSavingThrows_ReportsErrorAndReturnsZero()
+        public async Task SaveTicket_TicketNotInTicketList_SavesWithoutError()
         {
             WfHandler handler = CreateHandler(new EdgeCaseApiConn());
             List<string> messages = CaptureMessages(handler);
-            // The ticket is not in the ticket list, so replacing it there fails.
+            // A direct-link ticket saved before the ticket list has loaded is not in the list yet.
             handler.ActTicket = new WfTicket { Id = kTicketId, StateId = 1 };
+            handler.TicketList = [];
 
             long ticketId = await handler.SaveTicket(new WfStatefulObject { StateId = 1 });
 
             Assert.Multiple(() =>
             {
-                Assert.That(ticketId, Is.EqualTo(0));
-                Assert.That(messages, Has.Count.EqualTo(1));
-                Assert.That(messages[0], Does.StartWith(nameof(ArgumentOutOfRangeException)));
+                Assert.That(ticketId, Is.EqualTo(kTicketId));
+                Assert.That(messages, Is.Empty);
+                Assert.That(handler.TicketList, Is.Empty);
             });
         }
 
@@ -209,13 +209,15 @@ namespace FWO.Test
             handler.SetTicketOpt(ObjAction.add);
             handler.ActTicket = new WfTicket { StateId = 0, Requester = new UiUser { DbId = 0, Name = "unstored" } };
 
+            DateTime before = DateTime.UtcNow;
             await handler.SaveTicket(new WfStatefulObject { StateId = 0 });
 
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.NewTicketCount, Is.EqualTo(1));
                 Assert.That(handler.ActTicket.Requester, Is.SameAs(handler.userConfig.User));
-                Assert.That(handler.ActTicket.CreationDate.Date, Is.EqualTo(DateTime.Now.Date));
+                Assert.That(handler.ActTicket.CreationDate.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(handler.ActTicket.CreationDate, Is.InRange(before, DateTime.UtcNow));
                 Assert.That(handler.TicketList, Has.Member(handler.ActTicket));
                 Assert.That(handler.AddTicketMode, Is.False);
             });
@@ -416,7 +418,7 @@ namespace FWO.Test
             {
                 Assert.That(lowerTask.StateId, Is.EqualTo(5));
                 Assert.That(higherTask.StateId, Is.EqualTo(7));
-                Assert.That(handler.ActTicket.Deadline?.Date, Is.EqualTo(DateTime.Now.AddDays(3).Date));
+                Assert.That(handler.ActTicket.DeadlineDate, Is.EqualTo(handler.userConfig.Today().AddDays(3)));
             });
         }
 

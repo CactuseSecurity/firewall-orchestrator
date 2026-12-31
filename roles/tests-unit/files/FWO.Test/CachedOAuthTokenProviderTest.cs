@@ -181,7 +181,7 @@ namespace FWO.Test
             endpoint.AnswerToken(kFirstToken, kOneHourSeconds);
             using CachedOAuthTokenProvider provider = CreateProvider(endpoint, new OAuthTestClock(kNow));
 
-            Assert.ThrowsAsync<OAuthTokenException>(() => provider.GetAccessTokenAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<OAuthTokenException>(() => provider.GetAccessTokenAsync(CancellationToken.None));
             string token = await provider.GetAccessTokenAsync(CancellationToken.None);
 
             Assert.That(token, Is.EqualTo(kFirstToken));
@@ -196,6 +196,25 @@ namespace FWO.Test
             provider.Dispose();
 
             Assert.That(endpoint.IsDisposed, Is.True);
+        }
+
+        [Test]
+        public async Task Dispose_SharedTokenClient_KeepsItForTheOtherProviders()
+        {
+            OAuthTestEndpoint endpoint = new();
+            OAuthTestClock clock = new(kNow);
+            using OAuthTokenClient sharedClient = new(endpoint, clock);
+            CachedOAuthTokenProvider disposed = new(sharedClient, kCredentials, clock, ownsTokenClient: false);
+            using CachedOAuthTokenProvider other = new(sharedClient, kCredentials, clock, ownsTokenClient: false);
+            endpoint.AnswerToken(kFirstToken, kOneHourSeconds);
+
+            disposed.Dispose();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(endpoint.IsDisposed, Is.False);
+                Assert.That(await other.GetAccessTokenAsync(CancellationToken.None), Is.EqualTo(kFirstToken));
+            }
         }
 
         [Test]

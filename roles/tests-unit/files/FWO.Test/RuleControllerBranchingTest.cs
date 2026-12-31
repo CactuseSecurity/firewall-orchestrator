@@ -2,10 +2,8 @@ using System.Text.Json;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
-using FWO.Config.Api;
 using FWO.Config.Api.Data;
 using FWO.Data;
-using FWO.Data.Networking;
 using FWO.Middleware.Server.Controllers;
 using FWO.Test.Helpers;
 using Microsoft.AspNetCore.Http;
@@ -946,7 +944,7 @@ namespace FWO.Test
                 throw new NotImplementedException();
             }
 
-            protected override void Dispose(bool disposing)
+            protected override void DisposeResources(bool disposing)
             {
             }
 

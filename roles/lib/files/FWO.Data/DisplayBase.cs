@@ -167,34 +167,44 @@ namespace FWO.Data
             }
         }
 
+        /// <summary>
+        /// Formats an ip range like <see cref="DisplayIp(string, string, bool)"/>, but shows a network given as
+        /// start and end ip as a range.
+        /// </summary>
+        /// <returns>The plain text range, or an empty string if the ips have no valid or different ip families.
+        /// An end ip that cannot be parsed is shown unformatted, as in <see cref="DisplayIp(string, string, string, bool)"/>.</returns>
         public static string DisplayIpRange(string ip1, string ip2, bool inBrackets = false)
         {
-            string nwObjType = IpOperations.GetObjectType(ip1, ip2);
-            if (nwObjType == ObjectType.Group || !HaveValidIpFamilies(ip1, ip2))
-            {
-                return "";
-            }
             if (ip2 == "")
             {
                 ip2 = ip1;
+            }
+            // check the families first: the object type of a mixed pair cannot be determined
+            if (!HaveValidIpFamilies(ip1, ip2))
+            {
+                return "";
             }
 
             string ipStart = ip1.StripOffUnnecessaryNetmask();
             string ipEnd = ip2.StripOffUnnecessaryNetmask();
             string prefix = inBrackets ? " (" : "";
+            string suffix = inBrackets ? ")" : "";
             try
             {
-                return prefix + FormatIpRange(ipStart, ipEnd, nwObjType) + (inBrackets ? ")" : "");
+                string nwObjType = IpOperations.GetObjectType(ip1, ip2);
+                return prefix + FormatIpRange(ipStart, ipEnd, nwObjType) + suffix;
             }
             catch (Exception exc)
             {
                 Log.WriteError("Ip displaying", $"Wrong ip format {ipStart} - {ipEnd}\nMessage: {exc.Message}");
-                return prefix;
+                // like DisplayIp: show the incorrect ip data nevertheless, with both brackets
+                return $"{prefix}{ipStart}-{ipEnd}{suffix}";
             }
         }
 
         /// <summary>
-        /// Checks that the first ip has a known family and that both ips belong to the same family. Logs an error otherwise.
+        /// Checks that the first ip has a known family and that the second ip does not belong to the other family.
+        /// A second ip of no known family is not a mixed pair: it is shown unformatted. Logs an error otherwise.
         /// </summary>
         private static bool HaveValidIpFamilies(string ip1, string ip2)
         {
@@ -203,7 +213,11 @@ namespace FWO.Data
                 Log.WriteError("Ip displaying", $"Found undefined IP family: {ip1} - {ip2}");
                 return false;
             }
-            if (ip1.IsV4Address() == ip2.IsV6Address())
+            // an ipv6 address can contain an embedded ipv4 address (e.g. ::ffff:10.0.0.1), so ':' decides the family
+            bool ip1IsV6 = ip1.IsV6Address();
+            bool ip2IsV6 = ip2.IsV6Address();
+            bool ip2IsV4 = !ip2IsV6 && ip2.IsV4Address();
+            if (ip1IsV6 ? ip2IsV4 : ip2IsV6)
             {
                 Log.WriteError("Ip displaying", $"Found mixed IP family: {ip1} - {ip2}");
                 return false;

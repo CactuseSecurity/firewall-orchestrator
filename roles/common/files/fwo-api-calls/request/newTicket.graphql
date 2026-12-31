@@ -4,7 +4,7 @@ mutation newTicket(
   $state: Int
   $requesterId: Int
   $additionalInfo: String
-  $deadline: timestamp
+  $deadline: date
   $priority: Int
   $preWorkflowTicketReference: String
   $locked: Boolean

@@ -244,7 +244,7 @@ internal class HarnessHistoryCompactionTest
 
         await cancellation.CancelAsync();
 
-        Assert.CatchAsync<OperationCanceledException>(async () => await reduction);
+        await Assert.CatchAsync<OperationCanceledException>(async () => await reduction);
     }
 
     /// <summary>

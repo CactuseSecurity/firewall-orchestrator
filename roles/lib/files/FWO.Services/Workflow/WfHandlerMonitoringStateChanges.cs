@@ -97,7 +97,7 @@ namespace FWO.Services.Workflow
             if (approvalTaskMatrix.ApprovalLowestEndState > 0
                 && approvalTaskMatrix.IsApprovalDecision(ActApproval.StateId))
             {
-                ActApproval.ApprovalDate = DateTime.Now;
+                ActApproval.ApprovalDate = DateTime.UtcNow;
                 ActApproval.ApproverDn = CurrentUserDn();
             }
             await UpdateActApproval(mode == MonitoringStateChangeMode.TriggerActions);

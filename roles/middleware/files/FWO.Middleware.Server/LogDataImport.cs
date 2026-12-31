@@ -2,7 +2,6 @@ using FWO.Api.Client;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
 using FWO.Config.Api;
-using FWO.Config.Api.Data;
 using FWO.Data;
 using FWO.Logging;
 using NetTools;
@@ -676,7 +675,6 @@ namespace FWO.Middleware.Server
             await apiConnection.SendQueryAsync<object>(ImportQueries.completeLogImport, new
             {
                 controlId,
-                stopTime = DateTime.UtcNow,
                 successful
             });
         }

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
 using FWO.Basics.Exceptions;
 using FWO.Middleware.Server;
 using NUnit.Framework;
@@ -104,12 +101,12 @@ namespace FWO.Test
         }
 
         [Test]
-        public void GivesUpOnceTheBudgetIsSpent()
+        public async Task GivesUpOnceTheBudgetIsSpent()
         {
             TimeSpan budget = TimeSpan.FromSeconds(30);
 
-            ApiUnavailableAtStartupException exception = Assert.ThrowsAsync<ApiUnavailableAtStartupException>(
-                () => RunProbe(QueryFailingTimes(int.MaxValue), budget))!;
+            ApiUnavailableAtStartupException exception = (await Assert.ThrowsAsync<ApiUnavailableAtStartupException>(
+                () => RunProbe(QueryFailingTimes(int.MaxValue), budget)))!;
 
             Assert.Multiple(() =>
             {
@@ -122,20 +119,20 @@ namespace FWO.Test
         }
 
         [Test]
-        public void NeverWaitsLongerThanTheBudget()
+        public async Task NeverWaitsLongerThanTheBudget()
         {
             TimeSpan budget = TimeSpan.FromSeconds(30);
 
-            Assert.ThrowsAsync<ApiUnavailableAtStartupException>(() => RunProbe(QueryFailingTimes(int.MaxValue), budget));
+            await Assert.ThrowsAsync<ApiUnavailableAtStartupException>(() => RunProbe(QueryFailingTimes(int.MaxValue), budget));
 
             Assert.That(virtualNow - kStartTime, Is.LessThanOrEqualTo(budget),
                 "a bounded budget is the whole point: overshooting it is the silent hang again");
         }
 
         [Test]
-        public void GivesUpImmediatelyWhenNoBudgetIsLeft()
+        public async Task GivesUpImmediatelyWhenNoBudgetIsLeft()
         {
-            Assert.ThrowsAsync<ApiUnavailableAtStartupException>(
+            await Assert.ThrowsAsync<ApiUnavailableAtStartupException>(
                 () => RunProbe(QueryFailingTimes(int.MaxValue), TimeSpan.Zero));
 
             Assert.Multiple(() =>

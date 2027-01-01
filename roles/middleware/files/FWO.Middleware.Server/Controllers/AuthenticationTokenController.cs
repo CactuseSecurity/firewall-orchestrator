@@ -29,7 +29,7 @@ namespace FWO.Middleware.Server.Controllers
 
         // Longer than a healthy refresh ever takes, short enough that a caller stuck behind
         // a hanging one gets an answer before its own HTTP timeout.
-        private static readonly TimeSpan kRefreshLockTimeout = TimeSpan.FromSeconds(30);
+        internal static readonly TimeSpan kRefreshLockTimeout = TimeSpan.FromSeconds(30);
 
         private const string kRefreshLogCategory = "Token Refresh";
         private const string kRevokeLogCategory = "Token Revoke";

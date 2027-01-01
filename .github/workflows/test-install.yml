@@ -129,6 +129,12 @@ jobs:
       - name: Replace the EC2 apt mirror
         run: sudo scripts/ci/replace_ec2_apt_mirror.sh
 
+      # On some runners a process of GitHub listens on 127.0.0.2:443, so Apache cannot bind port 443
+      # on all addresses and the install fails (actions/runner-images#15496). Only this runner's
+      # Apache changes: an installation still listens on all addresses.
+      - name: Limit Apache port 443 to loopback
+        run: sudo scripts/ci/bind_apache_https_to_loopback.sh
+
       # The installer environment of a real installation: a venv of the system's own python3
       # (3.10 on Ubuntu 22.04, 3.12 on 24.04, 3.14 on 26.04), which also decides the pinned
       # Ansible version, see requirements.txt. The importer venv uses the same interpreter.
@@ -337,6 +343,11 @@ jobs:
           sudo openssl x509 -in /usr/local/fworch/etc/fworch-internal-ca.crt -noout -subject -dates || true
           sudo apachectl configtest || true
           sudo tail -n 100 /var/log/apache2/error.log || true
+
+      # Names the process that holds a port a service could not bind.
+      - name: Collect listening ports after a failure
+        if: ${{ failure() && steps.version.outcome != 'failure' }}
+        run: sudo ss -ltnp || true
 
       # The UI blocks before it listens until its config subscription delivers, so a broken API
       # websocket path only shows up as a 503 from Apache - its own log says why.

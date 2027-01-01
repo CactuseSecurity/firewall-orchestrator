@@ -43435,6 +43435,16 @@
           "functions": [
             {
               "function": {
+                "name": "replace_criterion",
+                "schema": "compliance"
+              },
+              "configuration": {
+                "custom_root_fields": {},
+                "exposed_as": "mutation"
+              }
+            },
+            {
+              "function": {
                 "name": "devices_in_path",
                 "schema": "public"
               },

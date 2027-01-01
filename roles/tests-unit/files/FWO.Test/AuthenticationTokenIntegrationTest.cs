@@ -1,7 +1,9 @@
 using NUnit.Framework;
+using System.Diagnostics;
 using System.Net.Http.Json;
 using FWO.Data.Middleware;
 using FWO.Logging;
+using FWO.Middleware.Server.Controllers;
 using FWO.Middleware.Server.Services;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
@@ -23,7 +25,10 @@ namespace FWO.Test
         // High enough that the requests genuinely overlap on the single-use token, but not above the
         // number of requests the refresh lock lets wait for one token: further ones are refused with
         // 503 by design and would be miscounted as failures to reach the API.
-        private const int kConcurrentRefreshRequests = KeyedAsyncLock<string>.kDefaultMaxCallersPerKey;
+        private const int kConcurrentRefreshRequests = RefreshTokenLockRegistry.kMaxCallersPerToken;
+        // Far more requests for one token than the refresh lock lets wait.
+        private const int kRefreshBurstRequests = 32;
+        private const string kRefreshInProgressAnswer = "Another refresh with this token is still in progress";
         private const int kConcurrentDistinctRefreshRequests = 8;
         // A burst this size can lose a call to a transport blip, which is a failure to
         // complete rather than a second token being spent. Tolerated, but bounded: without
@@ -226,7 +231,7 @@ namespace FWO.Test
         /// the API, so a single call can fail at the transport level; the endpoint answers
         /// 503 for that, and this test tolerates it while warning, because it is a failure to
         /// complete rather than a second token being spent. Any other status is a defect and
-        /// fails, with every status and body in the message - a bare count comparison here
+        /// fails, with every status and error body in the message - a bare count comparison here
         /// cost a CI run that could not be diagnosed from its own output.
         /// </remarks>
         [Test]
@@ -246,8 +251,8 @@ namespace FWO.Test
                 .Select(_ => client!.PostAsJsonAsync("/api/AuthenticationToken/Refresh", refreshRequest, cancellationToken)));
 
             string[] outcomes = await Task.WhenAll(responses
-                .Select(async response => $"{(int)response.StatusCode} {response.StatusCode}: " +
-                    $"{(await response.Content.ReadAsStringAsync(cancellationToken)).Trim()}"));
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            await RevokeRefreshedTokens(responses);
             string report = string.Join(Environment.NewLine, outcomes);
 
             // Assert
@@ -276,6 +281,53 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A burst of requests with the same token, far above the number the refresh lock lets
+        /// wait, must still rotate the token exactly once and be answered without running into
+        /// the timeout of the lock. Surplus requests are refused with a retryable 503.
+        /// </summary>
+        /// <remarks>
+        /// How many requests are refused depends on how far they overlap, so the number is not
+        /// asserted here. The limit itself is covered by <see cref="RefreshTokenLockRegistryTest"/>.
+        /// </remarks>
+        [Test]
+        [Category("Authentication")]
+        [Category("TokenRefresh")]
+        [CancelAfter(kConcurrentRefreshTestTimeoutMs)]
+        public async Task RefreshToken_WithBurstForSameToken_IsAnsweredWithoutLockTimeout(CancellationToken cancellationToken)
+        {
+            TokenPair initialTokens = await GetValidTokenPair(cancellationToken);
+            RefreshTokenRequest refreshRequest = new() { RefreshToken = initialTokens.RefreshToken };
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            HttpResponseMessage[] responses = await Task.WhenAll(Enumerable
+                .Range(0, kRefreshBurstRequests)
+                .Select(_ => client!.PostAsJsonAsync("/api/AuthenticationToken/Refresh", refreshRequest, cancellationToken)));
+            stopwatch.Stop();
+
+            string[] outcomes = await Task.WhenAll(responses
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            await RevokeRefreshedTokens(responses);
+            string report = string.Join(Environment.NewLine, outcomes);
+
+            int successCount = responses.Count(response => response.IsSuccessStatusCode);
+            int unauthorizedCount = responses.Count(response => response.StatusCode == HttpStatusCode.Unauthorized);
+            int unavailableCount = responses.Count(response => response.StatusCode == HttpStatusCode.ServiceUnavailable);
+            int refusedCount = outcomes.Count(outcome => outcome.Contains(kRefreshInProgressAnswer, StringComparison.Ordinal));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(successCount, Is.EqualTo(1),
+                    $"Exactly one request of the burst must succeed. Responses:{Environment.NewLine}{report}");
+                Assert.That(unauthorizedCount + unavailableCount, Is.EqualTo(kRefreshBurstRequests - 1),
+                    $"Every other request must be answered with 401 or 503. Responses:{Environment.NewLine}{report}");
+                Assert.That(unavailableCount - refusedCount, Is.LessThanOrEqualTo(kMaxToleratedUpstreamFailures),
+                    $"At most {kMaxToleratedUpstreamFailures} requests may fail to reach the API. Responses:{Environment.NewLine}{report}");
+                Assert.That(stopwatch.Elapsed, Is.LessThan(AuthenticationTokenController.kRefreshLockTimeout),
+                    $"No request may wait until the refresh lock times out. Responses:{Environment.NewLine}{report}");
+            });
+        }
+
+        /// <summary>
         /// Different refresh tokens must not be serialized behind one another by the
         /// in-process refresh-token lock. Each request has its own single-use token, so no
         /// concurrent refresh may be rejected. A transport blip (503) is tolerated under the
@@ -301,8 +353,9 @@ namespace FWO.Test
 
             string[] responseBodies = await Task.WhenAll(responses
                 .Select(response => response.Content.ReadAsStringAsync(cancellationToken)));
-            string report = string.Join(Environment.NewLine, responses.Zip(responseBodies)
-                .Select(pair => $"{(int)pair.First.StatusCode} {pair.First.StatusCode}: {pair.Second.Trim()}"));
+            string[] outcomes = await Task.WhenAll(responses
+                .Select(response => AuthTestHelpers.DescribeResponse(response, cancellationToken)));
+            string report = string.Join(Environment.NewLine, outcomes);
 
             int successCount = responses.Count(response => response.IsSuccessStatusCode);
             int upstreamFailureCount = responses.Count(response => response.StatusCode == HttpStatusCode.ServiceUnavailable);
@@ -335,9 +388,7 @@ namespace FWO.Test
             }
             finally
             {
-                await Task.WhenAll(responses.Zip(responseBodies)
-                    .Where(pair => pair.First.IsSuccessStatusCode)
-                    .Select(pair => RevokeTokenPairFromResponseBody(pair.Second)));
+                await RevokeRefreshedTokens(responses);
             }
         }
 
@@ -468,6 +519,18 @@ namespace FWO.Test
             }
 
             return (await response.Content.ReadFromJsonAsync<TokenPair>(cancellationToken))!;
+        }
+
+        /// <summary>
+        /// Ends the sessions of all successful refresh answers.
+        /// </summary>
+        /// <param name="responses">Answers of the refresh endpoint.</param>
+        private async Task RevokeRefreshedTokens(IEnumerable<HttpResponseMessage> responses)
+        {
+            foreach (HttpResponseMessage response in responses.Where(response => response.IsSuccessStatusCode))
+            {
+                await RevokeTokenPairFromResponseBody(await response.Content.ReadAsStringAsync());
+            }
         }
 
         private async Task RevokeTokenPairFromResponseBody(string responseBody)

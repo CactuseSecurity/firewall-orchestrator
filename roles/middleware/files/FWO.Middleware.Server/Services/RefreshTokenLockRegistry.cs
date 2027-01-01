@@ -14,11 +14,19 @@ namespace FWO.Middleware.Server.Services
     /// </remarks>
     internal static class RefreshTokenLockRegistry
     {
+        /// <summary>
+        /// Maximum number of requests that hold or wait for the lock of one refresh token. A waiting request
+        /// keeps its connection occupied, and only one of them can consume the token, so few may wait; further
+        /// ones are refused at once and can be retried.
+        /// </summary>
+        internal const int kMaxCallersPerToken = 8;
+
         // The token hash is the key and the owner: callers of the anonymous refresh endpoint cannot be
         // told apart reliably, since the UI server forwards the refreshes of all its users. With one owner
         // per key, the per-key cap is the one that applies, so the per-owner-and-key cap must not be lower.
         private static readonly KeyedAsyncLock<string> Locks = new(
-            maxCallersPerOwnerAndKey: KeyedAsyncLock<string>.kDefaultMaxCallersPerKey);
+            maxCallersPerKey: kMaxCallersPerToken,
+            maxCallersPerOwnerAndKey: kMaxCallersPerToken);
 
         /// <summary>
         /// Waits for the lock of the given key.

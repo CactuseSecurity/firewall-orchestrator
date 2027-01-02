@@ -294,15 +294,17 @@ internal sealed class UiAssignObjectRenderTest
     }
 
     private static IRenderedComponent<DisplayPathAnalysis> RenderPathAnalysis(BunitContext context, ApiConnection apiConnection,
-        List<string> messages)
+        List<string> messages, WfReqTask? analyzedTask = null, int? maxPaths = null)
     {
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddLocalization();
-        context.Services.AddSingleton<UserConfig>(UiRequestCoverageTest.CreateUserConfig(Roles.Planner));
+        UserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Planner);
+        userConfig.ReqPathAnalysisMaxPaths = maxPaths ?? userConfig.ReqPathAnalysisMaxPaths;
+        context.Services.AddSingleton(userConfig);
         context.Services.AddSingleton(apiConnection);
         context.Services.AddScoped<DomEventService>();
         Action<Exception?, string, string, bool> displayMessage = (_, title, _, _) => messages.Add(title);
-        WfReqTask reqTask = new()
+        WfReqTask reqTask = analyzedTask ?? new()
         {
             Title = "access",
             Elements =
@@ -357,8 +359,46 @@ internal sealed class UiAssignObjectRenderTest
         });
     }
 
+    /// <summary>
+    /// With more paths than configured (reqPathAnalysisMaxPaths), the popup says the analysis was not done instead of
+    /// "no gateways found".
+    /// </summary>
     [Test]
-    public async Task DisplayPathAnalysis_ShowsNoGatewayIfTheAnalysisFails()
+    public async Task DisplayPathAnalysis_WithTooManyPaths_SaysSoInsteadOfNoGateways()
+    {
+        await using BunitContext context = new();
+        List<string> messages = [];
+        WfReqTask reqTask = new()
+        {
+            Title = "large",
+            Elements =
+            [
+                .. Enumerable.Range(0, 3).Select(index => new WfReqElement
+                {
+                    Field = ElemFieldType.source.ToString(),
+                    Cidr = new Cidr($"10.0.{index / 254}.{index % 254 + 1}/32")
+                }),
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.9.0.1/32") }
+            ]
+        };
+
+        IRenderedComponent<DisplayPathAnalysis> component = RenderPathAnalysis(context,
+            new PathApiConnection([], failing: true), messages, reqTask, maxPaths: 2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(component.Find("div.text-danger").TextContent,
+                Is.EqualTo("Too many paths: 3, at most 2"));
+            Assert.That(component.Markup, Does.Not.Contain("no_gws_found"));
+            Assert.That(messages, Is.Empty, "no query is sent, so none fails");
+        });
+    }
+
+    /// <summary>
+    /// Verifies a failing path query is reported as such instead of as a path without gateway.
+    /// </summary>
+    [Test]
+    public async Task DisplayPathAnalysis_TellsThatTheAnalysisFailedInsteadOfShowingNoGateway()
     {
         await using BunitContext context = new();
         List<string> messages = [];
@@ -366,7 +406,64 @@ internal sealed class UiAssignObjectRenderTest
         // the analyzer logs the failure itself
         IRenderedComponent<DisplayPathAnalysis> component = RenderPathAnalysis(context, new PathApiConnection([], failing: true), messages);
 
-        Assert.That(component.Markup, Does.Contain("no_gws_found"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(component.Markup, Does.Contain("Failed paths: 1 of 1"));
+            Assert.That(component.Markup, Does.Not.Contain("no_gws_found"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies the popup lists the analyzed addresses per element: a group of the ticket with its members, a plain
+    /// address, and a group whose members cannot be resolved.
+    /// </summary>
+    [Test]
+    public async Task DisplayPathAnalysis_ListsTheAnalyzedGroupMembers()
+    {
+        await using BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.Services.AddLocalization();
+        context.Services.AddSingleton<UserConfig>(UiRequestCoverageTest.CreateUserConfig(Roles.Planner));
+        context.Services.AddSingleton<ApiConnection>(new PathApiConnection([]));
+        context.Services.AddScoped<DomEventService>();
+        WfReqTask groupTask = new()
+        {
+            Id = 7,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.1.0.1"), GroupName = "grp-a" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.1.0.2"), GroupName = "grp-a" }
+            ]
+        };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "grp-a");
+        WfReqTask reqTask = new()
+        {
+            Id = 1,
+            Title = "access",
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "grp-a" },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.2.0.1") },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), GroupName = "unknown-role" }
+            ]
+        };
+
+        List<WfReqTask> ticketTasks = [groupTask, reqTask];
+        IRenderedComponent<DisplayPathAnalysis> component = context.Render<DisplayPathAnalysis>(parameters => parameters
+            .Add(parameter => parameter.Display, true)
+            .Add(parameter => parameter.ReqTask, reqTask)
+            .Add(parameter => parameter.TicketTasks, ticketTasks));
+
+        List<string> items = [.. component.FindAll("li").Select(item => item.TextContent.Trim())];
+        Assert.Multiple(() =>
+        {
+            Assert.That(items, Has.Count.EqualTo(3));
+            Assert.That(items[0], Does.StartWith("grp-a").And.EndWith("10.1.0.1, 10.1.0.2"));
+            Assert.That(items[1], Is.EqualTo("10.2.0.1"));
+            Assert.That(items[2], Does.StartWith("unknown-role").And.EndWith("no_address_resolved"));
+        });
     }
 
     [Test]

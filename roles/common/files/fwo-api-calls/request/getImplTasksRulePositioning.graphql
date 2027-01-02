@@ -1,0 +1,12 @@
+# the stored rule positions of implementation tasks with the state of their calculation, read back after a position was
+# calculated anew and while an open page waits for a pending or retried calculation, so that it shows the new position
+query getImplTasksRulePositioning($ids: [bigint!]!) {
+  request_impltask(where: { id: { _in: $ids } }) {
+    id
+    rule_position
+    rule_positioning_status
+    rule_positioning_failure
+    rule_positioning_attempts
+    rule_positioning_time
+  }
+}

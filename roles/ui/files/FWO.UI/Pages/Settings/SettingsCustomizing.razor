@@ -222,6 +222,9 @@
                 <input id="cbx_activate_path_analysis" type="checkbox" role="switch" class="form-check-input" @bind="configData!.ReqActivatePathAnalysis">
             </div>
         </SettingsRow>
+        <SettingsRow LabelKey="reqPathAnalysisMaxPaths" TooltipKey="H5567a" LabelFor="num_path_analysis_max_paths">
+            <input id="num_path_analysis_max_paths" type="number" min="1" class="form-control form-control-sm settings-input-sm" @bind="configData!.ReqPathAnalysisMaxPaths" />
+        </SettingsRow>
         <hr />
         <SettingsRow LabelKey="reqAllowedChangesByApprover" TooltipKey="H5576">
             <button type="button" class="btn btn-sm btn-warning" @onclick="() => editAllowedChangesByApproverMode = true">
@@ -564,6 +567,11 @@ else
                 if (!TicketIdFormat.IsValidPrefix(configData.ReqTicketPrefix))
                 {
                     DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("E5509"), true);
+                    return;
+                }
+                if (configData.ReqPathAnalysisMaxPaths < 1)
+                {
+                    DisplayMessageInUi(null, userConfig.GetText("change_default"), userConfig.GetText("E5510"), true);
                     return;
                 }
                 configData.ReqTicketPrefix = configData.ReqTicketPrefix.Trim();

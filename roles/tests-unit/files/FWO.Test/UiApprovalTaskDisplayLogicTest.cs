@@ -499,6 +499,167 @@ internal class UiApprovalTaskDisplayLogicTest
         });
     }
 
+    [Test]
+    public void NetworkElementRows_ExpandCatalogGroupsToTheirResolvedMembersExceptInTheUnresolvedGroupView()
+    {
+        WfReqTask groupTask = new()
+        {
+            Id = 130,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Old", FlowNetworkGroupId = 77 }]
+        };
+        groupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "web-group");
+        WfReqTask accessTask = new()
+        {
+            Id = 131,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Name = "AR-Db", GroupName = "AR-Db" },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Name = "AR-Unknown", GroupName = "AR-Unknown" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "web-group", GroupName = "web-group" }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [groupTask, accessTask] } };
+        ApprovalTaskZoneLookup lookup = new();
+        lookup.SetCatalogGroupMembers("name:AR-DB",
+        [
+            new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "db-1", IpString = "10.0.1.1", IpEnd = "10.0.1.1", FlowNetworkObjectId = 31 },
+            new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "db-2", IpString = "10.0.1.2", IpEnd = "10.0.1.2", FlowNetworkObjectId = 32 }
+        ]);
+        lookup.SetCatalogGroupMembers("id:77",
+            [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "old-1", IpString = "10.0.0.9", IpEnd = "10.0.0.9", FlowNetworkObjectId = 33 }]);
+
+        List<ApprovalTaskNetworkElementRow> Rows(ApprovalTaskElementDisplayMode mode, ElemFieldType field) =>
+            [.. new ApprovalTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], [], lookup, mode).NetworkElementRows([accessTask], field)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Rows(ApprovalTaskElementDisplayMode.Resolved, ElemFieldType.destination).Select(row => $"{row.Name}|{row.Ip}"),
+                Is.EqualTo(new List<string> { "db-1|10.0.1.1", "db-2|10.0.1.2", "AR-Unknown|" }));
+            Assert.That(Rows(ApprovalTaskElementDisplayMode.Technical, ElemFieldType.destination).Select(row => row.Ip),
+                Is.EqualTo(new List<string> { "10.0.1.1", "10.0.1.2", "" }));
+            Assert.That(Rows(ApprovalTaskElementDisplayMode.UnresolvedGroups, ElemFieldType.destination).Select(row => row.Name),
+                Is.EqualTo(new List<string> { "AR-Db", "AR-Unknown" }));
+            Assert.That(Rows(ApprovalTaskElementDisplayMode.Resolved, ElemFieldType.source).Select(row => $"{row.Name}|{row.Ip}"),
+                Is.EqualTo(new List<string> { "old-1|10.0.0.9" }), "a catalog group in a ticket group is expanded as well");
+        });
+    }
+
+    [Test]
+    public void NetworkElementRows_ResolveGroupsAsThePathAnalysisDoes()
+    {
+        WfReqTask innerGroupTask = new()
+        {
+            Id = 140,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements = [new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "inner", Name = "app-1", IpString = "10.0.0.1", IpEnd = "10.0.0.1" }]
+        };
+        innerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "inner");
+        WfReqTask outerGroupTask = new()
+        {
+            Id = 141,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "outer", Name = "app-2", IpString = "10.0.0.2", IpEnd = "10.0.0.2" },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "outer", Name = "inner", ObjectTaskId = 140 },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), GroupName = "outer", Name = "AR-Old", FlowNetworkGroupId = 77 }
+            ]
+        };
+        outerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "outer");
+        WfReqTask accessTask = new()
+        {
+            Id = 142,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "outer" },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Name = "AR-Old", GroupName = "AR-Old", FlowNetworkGroupId = 77 }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [innerGroupTask, outerGroupTask, accessTask] } };
+        ApprovalTaskZoneLookup lookup = new();
+        lookup.SetCatalogGroupMembers("id:77",
+            [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "old-1", IpString = "10.0.0.9", IpEnd = "10.0.0.9", FlowNetworkObjectId = 33 }]);
+
+        List<string> Rows(ElemFieldType field) =>
+            [.. new ApprovalTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], [], lookup, ApprovalTaskElementDisplayMode.Resolved)
+                .NetworkElementRows([accessTask], field).Select(row => $"{row.Name}|{row.Ip}")];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Rows(ElemFieldType.source), Is.EqualTo(new List<string> { "app-2|10.0.0.2", "app-1|10.0.0.1", "old-1|10.0.0.9" }),
+                "the group named without group name, with its nested ticket and catalog groups");
+            Assert.That(Rows(ElemFieldType.destination), Is.EqualTo(new List<string> { "old-1|10.0.0.9" }),
+                "the catalog group, not the ticket group containing it");
+        });
+    }
+
+    [Test]
+    public void ServiceElementRows_ResolveGroupsAsTheNetworkGroupsAre()
+    {
+        string service = ElemFieldType.service.ToString();
+        WfReqTask innerGroupTask = new()
+        {
+            Id = 150,
+            TaskType = WfTaskType.group_create.ToString(),
+            Elements = [new WfReqElement { Field = service, GroupName = "inner-svc", Name = "ntp", Port = 123, ProtoId = 17 }]
+        };
+        innerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "inner-svc");
+        WfReqTask outerGroupTask = new()
+        {
+            Id = 151,
+            TaskType = WfTaskType.group_modify.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = service, GroupName = "outer-svc", Name = "outer-svc" },
+                new WfReqElement { Field = service, GroupName = "outer-svc", Name = "https", Port = 443, ProtoId = 6 },
+                new WfReqElement { Field = service, GroupName = "outer-svc", Name = "dns", Port = 53, ProtoId = 17, RequestAction = RequestAction.delete.ToString() },
+                new WfReqElement { Field = service, GroupName = "outer-svc", Name = "inner-svc", ObjectTaskId = 150 },
+                new WfReqElement { Field = service, GroupName = "outer-svc", Name = "Infra", FlowServiceGroupId = 88 }
+            ]
+        };
+        outerGroupTask.SetAddInfo(AdditionalInfoKeys.GrpName, "outer-svc");
+        WfReqTask accessTask = new()
+        {
+            Id = 152,
+            TaskType = WfTaskType.access.ToString(),
+            Elements =
+            [
+                new WfReqElement { Field = service, Name = "outer-svc" },
+                new WfReqElement { Field = service, Name = "Infra", GroupName = "Infra", FlowServiceGroupId = 88 },
+                new WfReqElement { Field = service, Name = "Unknown", GroupName = "Unknown", FlowServiceGroupId = 89 }
+            ]
+        };
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [innerGroupTask, outerGroupTask, accessTask] } };
+        ApprovalTaskZoneLookup lookup = new();
+        lookup.SetCatalogServiceGroupMembers("id:88", [new WfReqElement { Field = service, Name = "ldaps", Port = 636, ProtoId = 6, FlowServiceObjectId = 34 }]);
+        List<IpProtocol> protocols = [new() { Id = 6, Name = "tcp" }, new() { Id = 17, Name = "udp" }];
+
+        List<ApprovalTaskServiceElementRow> Rows(ApprovalTaskElementDisplayMode mode) =>
+            [.. new ApprovalTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], protocols, lookup, mode)
+                .ServiceElementRows([accessTask], ElemFieldType.service)];
+
+        List<ApprovalTaskServiceElementRow> resolved = Rows(ApprovalTaskElementDisplayMode.Resolved);
+        List<ApprovalTaskServiceElementRow> technical = Rows(ApprovalTaskElementDisplayMode.Technical);
+        List<ApprovalTaskServiceElementRow> unresolved = Rows(ApprovalTaskElementDisplayMode.UnresolvedGroups);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(resolved.Select(row => row.Name), Is.EqualTo(new List<string> { "https", "ntp", "ldaps", "Unknown" }),
+                "the group named without group name, with its nested ticket and catalog groups, the same catalog group once, and a catalog group kept by name");
+            Assert.That(technical.Select(row => row.Name), Is.All.Empty);
+            Assert.That(technical.Take(3).Select(row => row.Content), Is.EqualTo(new List<string>
+                {
+                    DisplayBase.DisplayService(new NwServiceElement { Port = 443, ProtoId = 6 }, protocols),
+                    DisplayBase.DisplayService(new NwServiceElement { Port = 123, ProtoId = 17 }, protocols),
+                    DisplayBase.DisplayService(new NwServiceElement { Port = 636, ProtoId = 6 }, protocols)
+                }));
+            Assert.That(unresolved.Select(row => row.Content), Is.EqualTo(new List<string> { "outer-svc", "Infra", "Unknown" }));
+        });
+    }
+
     private static readonly IPAddressRange[] kInternalRanges = [IPAddressRange.Parse("10.0.0.0/8")];
     private static readonly IPAddressRange[] kDmzRanges = [IPAddressRange.Parse("172.16.0.0/12")];
     private static readonly List<NetworkZone> kZones =

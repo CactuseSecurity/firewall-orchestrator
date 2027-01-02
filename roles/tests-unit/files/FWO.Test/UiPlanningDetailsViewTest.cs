@@ -120,6 +120,33 @@ internal sealed class UiPlanningDetailsViewTest
     }
 
     [Test]
+    public static async Task PlanningDetailsView_PollsTheRulePositionsOfAllItsImplementationTasksWhileShown()
+    {
+        WfImplTask pending = new() { Id = 21, RulePositioningStatus = FWO.Data.RulePositioning.RulePositioningTaskStatus.kPending };
+        WfImplTask other = new() { Id = 22 };
+        WfReqTask first = new() { Id = 11, TaskType = WfTaskType.access.ToString(), ImplementationTasks = [pending] };
+        WfReqTask second = new() { Id = 12, TaskType = WfTaskType.access.ToString(), ImplementationTasks = [other] };
+        WfHandler handler = UiRequestWorkflowTest.CreateWorkflowHandler(
+            WorkflowPhases.planning,
+            first.TaskType,
+            new WfTicket { Id = 7, Tasks = [first, second] });
+        await using BunitContext context = CreateContext();
+        IRenderedComponent<PlanningDetailsView> rendered = context.Render<PlanningDetailsView>(parameters => parameters
+            .Add(parameter => parameter.Display, false)
+            .Add(parameter => parameter.WfHandler, handler));
+
+        RulePositionPolling polling = rendered.FindComponent<RulePositionPolling>().Instance;
+        await rendered.InvokeAsync(polling.Changed);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(polling.Active, Is.False);
+            Assert.That(polling.IsPolling, Is.False, "nothing is read while the view is hidden");
+            Assert.That(polling.ImplementationTasks, Is.EqualTo(new[] { pending, other }));
+        });
+    }
+
+    [Test]
     public static async Task PlanningDetailsView_HidesMutationActionsOutsideActionableStates()
     {
         string taskType = WfTaskType.access.ToString();

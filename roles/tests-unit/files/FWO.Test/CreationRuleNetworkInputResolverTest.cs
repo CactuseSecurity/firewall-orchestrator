@@ -4,6 +4,7 @@ using FWO.Data.Middleware;
 using FWO.Data.RulePositioning;
 using FWO.Data.Workflow;
 using FWO.Services.Workflow;
+using NetTools;
 using NUnit.Framework;
 using CreationRuleNetworkResolutionResult = FWO.Data.RulePositioning.PositioningResult<
     FWO.Data.RulePositioning.CreationRuleNetworkInput,
@@ -36,7 +37,7 @@ public class CreationRuleNetworkInputResolverTest
             Assert.That(input.SourceRanges[0].Begin.ToString(), Is.EqualTo("192.0.2.1"));
             Assert.That(input.DestinationRanges[0].Begin.ToString(), Is.EqualTo("2001:db8::"));
             Assert.That(input.DestinationRanges[0].End.ToString(), Is.EqualTo("2001:db8::3"));
-            Assert.That(input.SourceRanges, Is.Not.InstanceOf<List<NetTools.IPAddressRange>>());
+            Assert.That(input.SourceRanges, Is.Not.InstanceOf<List<IPAddressRange>>());
         });
     }
 
@@ -1675,6 +1676,62 @@ public class CreationRuleNetworkInputResolverTest
     [Test]
     public async Task GroupModify_FoldsCatalogBaselineActions()
     {
+        (WfReqTask access, List<WfReqTask> tasks, FakeFlowGroupResolver groups) = GroupModifyFoldingFixture();
+
+        CreationRuleNetworkInput input = AssertSuccess(
+            await Resolver(groups).ResolveAsync(access, tasks, CancellationToken.None));
+
+        Assert.That(input.SourceRanges.Single().Begin.ToString(), Is.EqualTo("10.0.0.9"));
+    }
+
+    [Test]
+    public async Task GroupModify_PathAnalysisRoutesTheAddressesRulePositioningUses()
+    {
+        (WfReqTask access, List<WfReqTask> tasks, FakeFlowGroupResolver groups) = GroupModifyFoldingFixture();
+        CreationRuleNetworkInput positioning = AssertSuccess(
+            await Resolver(groups).ResolveAsync(access, tasks, CancellationToken.None));
+        Dictionary<string, List<IPAddressRange>> catalogRanges = await RequestElementRanges.ResolveCatalogGroupsAsync(
+            RequestElementRanges.CatalogGroupReferences(tasks),
+            async parameters => await groups.ResolveFlowGroupMembersAsync(parameters));
+
+        List<string> routedSources = [.. RequestElementRanges.SideRanges(access, ElemFieldType.source, tasks, catalogRanges).Select(RangeText)];
+        List<string> routedDestinations = [.. RequestElementRanges.SideRanges(access, ElemFieldType.destination, tasks, catalogRanges).Select(RangeText)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(routedSources, Is.EqualTo(positioning.SourceRanges.Select(RangeText)),
+                "neither the address the modification replaces nor the addition deleted again is routed");
+            Assert.That(routedDestinations, Is.EqualTo(positioning.DestinationRanges.Select(RangeText)));
+        });
+    }
+
+    [TestCase("modify", CreationRuleNetworkResolutionFailureCategory.GroupAmbiguous)]
+    [TestCase("replace", CreationRuleNetworkResolutionFailureCategory.InvalidInput)]
+    public async Task GroupCreate_WithAnAmbiguousOrUnknownMemberAction_Fails(string action,
+        CreationRuleNetworkResolutionFailureCategory expected)
+    {
+        WfReqElement change = Member(1, "10.0.0.9", RequestAction.modify);
+        change.RequestAction = action;
+        WfReqTask group = GroupCreate(1, 1, "group", Items(
+            Member(1, "10.0.0.1", RequestAction.create),
+            Member(1, "10.0.0.2", RequestAction.create),
+            change));
+        WfReqTask access = Access(
+            Items(new WfReqElement { Field = ElemFieldType.source.ToString(), ObjectTaskId = group.Id }),
+            Items(Leaf(ElemFieldType.destination, "203.0.113.1", "203.0.113.1")), 2, 2);
+
+        CreationRuleNetworkResolutionFailureCategory failure = AssertFailure(
+            await Resolver().ResolveAsync(access, Items(access, group), CancellationToken.None));
+
+        Assert.That(failure, Is.EqualTo(expected));
+    }
+
+    /// <summary>
+    /// A group modification that keeps a catalog member unchanged and then replaces its address, and adds a member and
+    /// deletes it again; an access task uses the group as source.
+    /// </summary>
+    private static (WfReqTask Access, List<WfReqTask> Tasks, FakeFlowGroupResolver Groups) GroupModifyFoldingFixture()
+    {
         WfReqTask modify = new()
         {
             Id = 1,
@@ -1724,15 +1781,10 @@ public class CreationRuleNetworkInputResolverTest
                 }
             ]
         });
-
-        CreationRuleNetworkInput input = AssertSuccess(
-            await Resolver(groups).ResolveAsync(
-                access,
-                Items(unrelatedDelete, access, modify),
-                CancellationToken.None));
-
-        Assert.That(input.SourceRanges.Single().Begin.ToString(), Is.EqualTo("10.0.0.9"));
+        return (access, Items(unrelatedDelete, access, modify), groups);
     }
+
+    private static string RangeText(IPAddressRange range) => $"{range.Begin}-{range.End}";
 
     [Test]
     public async Task ReferencedGroupWithMissingAddress_FailsDespiteMatchingObjectSibling()

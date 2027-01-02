@@ -54,6 +54,15 @@ namespace FWO.Data.Workflow
         public bool HasRulePositioning() => RulePosition != null || RulePositioningStatus != null;
 
         /// <summary>
+        /// Whether the rule position of the task is still to be calculated: the calculation is running or waits for its
+        /// first attempt, or it timed out and is retried. A failed or given up calculation is not.
+        /// </summary>
+        public bool AwaitsRulePositionCalculation() => RulePosition == null
+            && (RulePositioningStatus == RulePositioningTaskStatus.kPending
+                || (RulePositioningStatus == RulePositioningTaskStatus.kTimedOut
+                    && RulePositioningAttempts < RulePositioningTaskStatus.kMaxAttempts));
+
+        /// <summary>
         /// Removes the rule position with the state of its calculation, as for a newly created task, e.g. because the
         /// position was removed in the database after the gateway or management of the task was changed.
         /// </summary>
@@ -64,6 +73,20 @@ namespace FWO.Data.Workflow
             RulePositioningFailure = null;
             RulePositioningAttempts = 0;
             RulePositioningTime = null;
+        }
+
+        /// <summary>
+        /// Takes the rule position with the state of its calculation over from another copy of the task, e.g. the one
+        /// read back from the database after the position was calculated anew.
+        /// </summary>
+        /// <param name="implTask">Copy of the task holding the rule position to take over.</param>
+        public void TakeOverRulePositioning(WfImplTask implTask)
+        {
+            RulePosition = implTask.RulePosition?.DeepCopy();
+            RulePositioningStatus = implTask.RulePositioningStatus;
+            RulePositioningFailure = implTask.RulePositioningFailure;
+            RulePositioningAttempts = implTask.RulePositioningAttempts;
+            RulePositioningTime = implTask.RulePositioningTime;
         }
 
         public List<WfImplElement> RemovedElements { get; set; } = [];
@@ -102,11 +125,7 @@ namespace FWO.Data.Workflow
             ManagementId = implTask.ManagementId;
             ImplElements = implTask.ImplElements;
             Comments = implTask.Comments;
-            RulePosition = implTask.RulePosition?.DeepCopy();
-            RulePositioningStatus = implTask.RulePositioningStatus;
-            RulePositioningFailure = implTask.RulePositioningFailure;
-            RulePositioningAttempts = implTask.RulePositioningAttempts;
-            RulePositioningTime = implTask.RulePositioningTime;
+            TakeOverRulePositioning(implTask);
             RemovedElements = implTask.RemovedElements;
             TicketId = implTask.TicketId;
             ProvisioningRunning = implTask.ProvisioningRunning;
@@ -167,52 +186,12 @@ namespace FWO.Data.Workflow
 
         public List<NwObjectElement> GetNwObjectElements(ElemFieldType field)
         {
-            List<NwObjectElement> elements = [];
-            foreach (var implElem in ImplElements)
-            {
-                if (implElem.Field == field.ToString())
-                {
-                    NwObjectElement element = new()
-                    {
-                        ElemId = implElem.Id,
-                        TaskId = implElem.ImplTaskId,
-                        NetworkId = implElem.NetworkId,
-                        FlowNetworkObjectId = implElem.FlowNetworkObjectId,
-                        FlowNetworkGroupId = implElem.FlowNetworkGroupId,
-                        Name = implElem.Name,
-                        GroupName = implElem.GroupName ?? ""
-                    };
-                    ApplyNetworkAddress(element, implElem.Cidr, implElem.CidrEnd, implElem.IpString, implElem.IpEnd);
-                    elements.Add(element);
-                }
-            }
-            return elements;
+            return [.. ImplElements.Where(implElem => implElem.Field == field.ToString()).Select(NwObjectElement.FromImplElement)];
         }
 
         public List<NwServiceElement> GetServiceElements()
         {
-            List<NwServiceElement> elements = [];
-            foreach (var implElem in ImplElements)
-            {
-                if (implElem.Field == ElemFieldType.service.ToString())
-                {
-                    elements.Add(new NwServiceElement()
-                    {
-                        ElemId = implElem.Id,
-                        TaskId = implElem.ImplTaskId,
-                        Port = implElem.Port,
-                        PortEnd = implElem.PortEnd,
-                        ProtoId = implElem.ProtoId ?? 0,
-                        HasProtocol = implElem.ProtoId != null,
-                        ServiceId = implElem.ServiceId,
-                        FlowServiceObjectId = implElem.FlowServiceObjectId,
-                        FlowServiceGroupId = implElem.FlowServiceGroupId,
-                        Name = implElem.Name,
-                        GroupName = implElem.GroupName
-                    });
-                }
-            }
-            return elements;
+            return [.. ImplElements.Where(implElem => implElem.Field == ElemFieldType.service.ToString()).Select(NwServiceElement.FromImplElement)];
         }
 
         /// <summary>

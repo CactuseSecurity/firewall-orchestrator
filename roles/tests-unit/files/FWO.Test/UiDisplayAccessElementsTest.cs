@@ -5,6 +5,7 @@ using FWO.Api.Client.Queries;
 using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Flow;
+using FWO.Data.Middleware;
 using FWO.Data.Workflow;
 using FWO.Ui.Pages.Request;
 using FWO.Ui.Shared;
@@ -217,6 +218,209 @@ namespace FWO.Test
                 Assert.That(component.Markup, Does.Contain("198.51.100.2"));
                 Assert.That(component.Markup, Does.Contain("From Ticket"));
             });
+        }
+
+        [Test]
+        public async Task DisplayAccessElements_LocalGroupDetailsLeaveOutRemovedAndExpandNestedCatalogGroups()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig());
+            WfReqTask groupTask = new()
+            {
+                Id = 7,
+                TaskType = WfTaskType.group_modify.ToString(),
+                AdditionalInfo = JsonSerializer.Serialize(new Dictionary<string, string>
+                {
+                    [AdditionalInfoKeys.GrpName] = "Local Group"
+                }),
+                Elements =
+                [
+                    new() { Field = ElemFieldType.source.ToString(), IpString = "198.51.100.1/32", RequestAction = RequestAction.create.ToString() },
+                    new() { Field = ElemFieldType.source.ToString(), IpString = "198.51.100.2/32", RequestAction = RequestAction.delete.ToString() },
+                    new() { Field = ElemFieldType.source.ToString(), Name = "AR-Old", FlowNetworkGroupId = 77 }
+                ]
+            };
+            List<FlowGroupResolutionParameters> calls = [];
+
+            IRenderedComponent<DisplayAccessElements> component = context.Render<DisplayAccessElements>(parameters => parameters
+                .Add(p => p.Sources, [new() { ObjectTaskId = 7, Name = "Local Group" }])
+                .Add(p => p.Destinations, [])
+                .Add(p => p.Services, [])
+                .Add(p => p.TicketTasks, [groupTask])
+                .Add(p => p.IpProtos, [])
+                .Add(p => p.ResolveCatalogGroups, ResolveGroups(calls, 77, "AR-Old", "old-1", "203.0.113.9"))
+                .Add(p => p.EditMode, false));
+
+            component.FindAll("button").Single().Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("198.51.100.1"));
+                Assert.That(component.Markup, Does.Not.Contain("198.51.100.2"));
+                Assert.That(component.Markup, Does.Contain("old-1").And.Contain("203.0.113.9"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayAccessElements_CatalogGroupDetailsShowTheResolvedMembersWithoutFlowDb()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig());
+            List<FlowGroupResolutionParameters> calls = [];
+
+            IRenderedComponent<DisplayAccessElements> component = context.Render<DisplayAccessElements>(parameters => parameters
+                .Add(p => p.Sources, [new() { GroupName = "AR-Db", Name = "AR-Db" }])
+                .Add(p => p.Destinations, [])
+                .Add(p => p.Services, [])
+                .Add(p => p.IpProtos, [])
+                .Add(p => p.ResolveCatalogGroups, ResolveGroups(calls, 3, "AR-Db", "db-1", "10.0.1.1"))
+                .Add(p => p.EditMode, false));
+
+            component.FindAll("button").Single().Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls.Single().NetworkGroupNames, Is.EqualTo(new List<string> { "AR-Db" }));
+                Assert.That(component.Markup, Does.Contain("db-1").And.Contain("10.0.1.1"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayAccessElements_CatalogGroupDetailsWithFailingResolution_KeepTheGroup()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig());
+
+            IRenderedComponent<DisplayAccessElements> component = context.Render<DisplayAccessElements>(parameters => parameters
+                .Add(p => p.Sources, [new() { GroupName = "AR-Db", Name = "AR-Db" }])
+                .Add(p => p.Destinations, [])
+                .Add(p => p.Services, [])
+                .Add(p => p.IpProtos, [])
+                .Add(p => p.ResolveCatalogGroups, _ => Task.FromResult<FlowGroupResolutionResult?>(null))
+                .Add(p => p.EditMode, false));
+
+            component.FindAll("button").Single().Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(component.Markup, Does.Contain("AR-Db"));
+                Assert.That(component.Markup, Does.Not.Contain("no_address_resolved"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayAccessElements_LocalServiceGroupDetailsLeaveOutRemovedAndExpandNestedGroups()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig());
+            string service = ElemFieldType.service.ToString();
+            WfReqTask innerTask = new()
+            {
+                Id = 8,
+                TaskType = WfTaskType.group_create.ToString(),
+                AdditionalInfo = JsonSerializer.Serialize(new Dictionary<string, string> { [AdditionalInfoKeys.GrpName] = "Inner services" }),
+                Elements = [new() { Field = service, GroupName = "Inner services", Name = "ntp-member", Port = 123, ProtoId = 17 }]
+            };
+            WfReqTask groupTask = new()
+            {
+                Id = 7,
+                TaskType = WfTaskType.group_modify.ToString(),
+                AdditionalInfo = JsonSerializer.Serialize(new Dictionary<string, string> { [AdditionalInfoKeys.GrpName] = "Local services" }),
+                Elements =
+                [
+                    new() { Field = service, GroupName = "Local services", Name = "kept-member", Port = 8443, ProtoId = 6 },
+                    new() { Field = service, GroupName = "Local services", Name = "removed-member", Port = 8080, ProtoId = 6, RequestAction = RequestAction.delete.ToString() },
+                    new() { Field = service, GroupName = "Local services", Name = "Inner services", ObjectTaskId = 8 },
+                    new() { Field = service, GroupName = "Local services", Name = "Catalog services", FlowServiceGroupId = 88 }
+                ]
+            };
+            List<FlowGroupResolutionParameters> calls = [];
+
+            IRenderedComponent<DisplayAccessElements> component = context.Render<DisplayAccessElements>(parameters => parameters
+                .Add(p => p.Sources, [])
+                .Add(p => p.Destinations, [])
+                .Add(p => p.Services, [new() { ObjectTaskId = 7, Name = "Local services", HasProtocol = false }])
+                .Add(p => p.TicketTasks, [groupTask, innerTask])
+                .Add(p => p.IpProtos, [new() { Id = 6, Name = "tcp" }, new() { Id = 17, Name = "udp" }])
+                .Add(p => p.ResolveCatalogGroups, ResolveServiceGroups(calls, 88, "Catalog services", "ldaps-member", 636))
+                .Add(p => p.EditMode, false));
+
+            component.FindAll("button").Single().Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls.Single().ServiceGroupIds, Is.EqualTo(new List<long> { 88 }));
+                Assert.That(component.Markup, Does.Contain("kept-member").And.Contain("8443"));
+                Assert.That(component.Markup, Does.Contain("ntp-member").And.Contain("123"));
+                Assert.That(component.Markup, Does.Contain("ldaps-member").And.Contain("636"));
+                Assert.That(component.Markup, Does.Not.Contain("removed-member"));
+            });
+        }
+
+        [Test]
+        public async Task DisplayAccessElements_CatalogServiceGroupDetailsShowTheResolvedMembersWithoutFlowDb()
+        {
+            await using BunitContext context = new();
+            context.Services.AddSingleton<ApiConnection>(new UiRequestWorkflowTest.RequestWorkflowApiConn());
+            context.Services.AddSingleton<UserConfig>(new UiRequestWorkflowTest.RequestWorkflowUserConfig());
+            List<FlowGroupResolutionParameters> calls = [];
+
+            IRenderedComponent<DisplayAccessElements> component = context.Render<DisplayAccessElements>(parameters => parameters
+                .Add(p => p.Sources, [])
+                .Add(p => p.Destinations, [])
+                .Add(p => p.Services, [new() { GroupName = "Web services", Name = "Web services", HasProtocol = false }])
+                .Add(p => p.IpProtos, [new() { Id = 6, Name = "tcp" }])
+                .Add(p => p.ResolveCatalogGroups, ResolveServiceGroups(calls, 5, "Web services", "https-member", 443))
+                .Add(p => p.EditMode, false));
+
+            component.FindAll("button").Single().Click();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(calls.Single().ServiceGroupNames, Is.EqualTo(new List<string> { "Web services" }));
+                Assert.That(calls.Single().NetworkGroupNames, Is.Empty);
+                Assert.That(component.Markup, Does.Contain("https-member").And.Contain("443"));
+            });
+        }
+
+        private static Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>> ResolveServiceGroups(
+            List<FlowGroupResolutionParameters> calls, long groupId, string groupName, string memberName, int port)
+        {
+            return parameters =>
+            {
+                calls.Add(parameters);
+                return Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult
+                {
+                    ServiceGroups = [new FlowServiceGroupResolution
+                    {
+                        Id = groupId,
+                        Name = groupName,
+                        Members = [new() { Id = 21, Name = memberName, PortStart = port, ProtoId = 6 }]
+                    }]
+                });
+            };
+        }
+
+        private static Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>> ResolveGroups(
+            List<FlowGroupResolutionParameters> calls, long groupId, string groupName, string memberName, string ip)
+        {
+            return parameters =>
+            {
+                calls.Add(parameters);
+                return Task.FromResult<FlowGroupResolutionResult?>(new FlowGroupResolutionResult
+                {
+                    NetworkGroups = [new FlowNetworkGroupResolution
+                    {
+                        Id = groupId,
+                        Name = groupName,
+                        Members = [new() { Id = 11, Name = memberName, IpStart = ip, IpEnd = ip }]
+                    }]
+                });
+            };
         }
 
         [Test]

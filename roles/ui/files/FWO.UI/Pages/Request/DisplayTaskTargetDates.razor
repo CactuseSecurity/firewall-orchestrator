@@ -204,7 +204,7 @@
         }
         catch (Exception exception)
         {
-            DisplayMessageInUi(exception, userConfig.GetText("display"), "", true);
+            DisplayMessageInUi(exception, userConfig.GetText("time_object_precision"), "", true);
             return userConfig.FormatTime(dateTime);
         }
     }

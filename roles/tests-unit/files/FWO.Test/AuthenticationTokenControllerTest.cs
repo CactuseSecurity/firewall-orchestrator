@@ -260,7 +260,7 @@ namespace FWO.Test
         public async Task RefreshToken_WithConcurrentRequestsForSameToken_OnlyOneRebuildsAndRotates()
         {
             // As many requests as the refresh lock lets wait for one token; further ones are refused with 503.
-            const int requestCount = KeyedAsyncLock<string>.kDefaultMaxCallersPerKey;
+            const int requestCount = RefreshTokenLockRegistry.kMaxCallersPerToken;
             CancellationToken cancellationToken = TestContext.CurrentContext.CancellationToken;
             int tokenIsLive = 1;
             int liveTokenValidationCount = 0;
@@ -455,7 +455,7 @@ namespace FWO.Test
             string lockKey = GenerateTokenHash(refreshToken);
             IDisposable holder = (await RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromSeconds(1), cancellationToken))!;
             using CancellationTokenSource waitersCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, KeyedAsyncLock<string>.kDefaultMaxCallersPerKey - 1)
+            List<Task<IDisposable?>> waiters = [.. Enumerable.Range(1, RefreshTokenLockRegistry.kMaxCallersPerToken - 1)
                 .Select(_ => RefreshTokenLockRegistry.TryAcquireAsync(lockKey, TimeSpan.FromMinutes(1), waitersCancellation.Token))];
             DefaultHttpContext httpContext = new();
             AuthenticationTokenController controller = CreateController(new RecordingApiConnection());

@@ -145,7 +145,9 @@ operation of a login waits at most 10 s for an answer (the LDAP library does not
 So a directory that does not answer cannot keep the LDAP slots occupied for longer than that. A directory that needs
 more than 10 s for a login cannot be used for logins.
 Token refreshes are not rate limited, as they require a valid refresh token, but share the deadline; a refresh that
-runs out of time answers `503` without consuming the token.
+runs out of time answers `503` without consuming the token. Requests with the same refresh token are handled one after
+the other. At most 8 of them are accepted at a time, and each waits at most 30 s; the others get a `503` with
+`Retry-After` and can be retried.
 
 The address of the calling host is the one the local Apache reverse proxy appends to `X-Forwarded-For`. The
 middleware host itself and the UI hosts (`login_trusted_client_hosts`) are trusted callers:

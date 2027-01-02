@@ -9,6 +9,8 @@
 - dependencies: remove the unused, deprecated NuGet package Microsoft.Rest.ClientRuntime
 - dependencies: remove the unused NuGet packages Microsoft.Agents.AI.Hosting.AspNetCore, Microsoft.AspNetCore.Http and Microsoft.AspNetCore.WebUtilities
 - installer: a host whose .NET runtime is below `dotnet_min_runtime_version` and cannot be upgraded from its package sources (e.g. an offline mirror or Satellite content view not synchronized yet) is refused at the start; before, an upgrade stopped only after the maintenance site was up, the importer stopped and the database migrated. The check simulates the package upgrade and changes nothing
+- CI: the install jobs no longer fail on GitHub runners where port 443 is already in use (actions/runner-images#15496), see documentation/developer-docs/github/test-install-workflow.md
+- middleware: at most 8 requests wait for the refresh of the same token (before: 32); further ones are answered at once with a retryable 503
 - compliance: the fixed criterion ForbiddenService also finds forbidden services in requested rules of the workflow policy check and in flow requests
   - port/protocol entries are compared by protocol number. The criterion editor offers the protocols of `stm_ip_proto` (TCP, UDP and SCTP first) instead of a free-text protocol, stores the number (`22/6`, `20-23/6`) and shows the name (`22/TCP`)
   - protocols without ports (all but TCP, UDP and SCTP) are forbidden as a whole (`*/47`); a port for such a protocol (`22/ICMP`) is invalid. A service without destination port stands for all ports of its protocol

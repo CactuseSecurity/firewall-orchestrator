@@ -13,13 +13,15 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// and the rules of other rule sets, stay,</item>
     /// <item>the rule sets FWO created that hold no other rule (allow, deny or iptables rule),</item>
     /// <item>the IP lists FWO created that no remaining rule uses,</item>
-    /// <item>optionally, the labels FWO created (App labels) are taken off the workloads; the labels themselves stay.</item>
+    /// <item>optionally, the labels FWO created (App labels) are taken off the workloads, unless a remaining rule set or rule
+    /// uses them; the labels themselves stay.</item>
     /// </list>
     /// Rules, rule sets and IP lists are deleted in the draft policy, and exactly these changes are provisioned (change
     /// subset), so that draft changes of others stay unprovisioned. If provisioning fails, the deletions are reverted. Nothing
     /// is deleted in a rule set with draft changes that are not provisioned, nor an IP list with such changes, as provisioning
     /// or reverting the deletion would publish or discard them.
-    /// Workload labels have no draft and are changed after the provisioning.
+    /// Workload labels have no draft and are changed after the provisioning. Which rule sets and rules remain is read from the
+    /// PCE then, so that a failed provisioning or a rule set that had to stay keeps its workloads, whatever the reason.
     /// </summary>
     public partial class IllumioWriteClient : ITestManagementResetClient
     {
@@ -35,6 +37,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             "deletion would publish or discard; provision or revert them in the PCE, then remove the objects again.";
         private const string kPendingIpListReason = "The IP list has draft changes that are not provisioned, which reverting a failed deletion " +
             "would discard; provision or revert them in the PCE, then remove the objects again.";
+        private const string kUsedLabelReason = "A rule set or rule that remains uses a label of the workload and would no longer apply to it; remove that " +
+            "rule set or rule first, then remove the objects again.";
+        private const string kUnknownLabelUseReason = "Whether a remaining rule uses a label of the workload could not be checked, so the labels were left alone:";
         private const string kDenyRulesField = "deny_rules";
         private const string kIpTablesRulesField = "ip_tables_rules";
 
@@ -54,8 +59,8 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>A planned IP list, or another object without children: the object and its pending change.</summary>
         private sealed record PlannedObject(TestResetObject Item, string PendingChange);
 
-        /// <summary>A planned workload: the object and the labels it keeps.</summary>
-        private sealed record PlannedWorkload(TestResetObject Item, List<string> KeptLabelHrefs);
+        /// <summary>A planned workload: the object, the labels taken off it, and the labels it keeps.</summary>
+        private sealed record PlannedWorkload(TestResetObject Item, List<string> TakenLabelHrefs, List<string> KeptLabelHrefs);
 
         /// <summary>The objects FWO wrote to the PCE, and the rules that are not pending deletion.</summary>
         private sealed class ResetPlan
@@ -107,7 +112,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             await DeleteRuleSetsAndRules(plan, requested, outcome);
             await DeleteIpLists(plan, requested, outcome);
             await ProvisionReset(request, description, outcome);
-            await TakeLabelsOffWorkloads(plan, requested, outcome);
+            await TakeLabelsOffWorkloads(request, plan, requested, outcome);
             int skipped = requested.Count - plan.All().Count(item => requested.Contains(item.Id));
             string message = $"Deleted {outcome.Deleted.Count} object(s) of FWO on '{Management.Name}', {outcome.Failed.Count} failed, {skipped} skipped " +
                 $"(no object of FWO, or not found).{outcome.Note}";
@@ -215,7 +220,7 @@ namespace FWO.ExternalSystems.FirewallWrite
                 if (carried.Count > 0)
                 {
                     TestResetObject item = new(TestResetObjectKinds.kWorkloadLabel, workload.Href, workload.Name, string.Join(", ", carried.Select(href => fwoLabels[href])));
-                    plan.Workloads.Add(new(item, [.. workload.LabelHrefs.Where(href => !fwoLabels.ContainsKey(href))]));
+                    plan.Workloads.Add(new(item, carried, [.. workload.LabelHrefs.Where(href => !fwoLabels.ContainsKey(href))]));
                 }
             }
         }
@@ -365,24 +370,55 @@ namespace FWO.ExternalSystems.FirewallWrite
             outcome.Note = $" {reason}{draftOnly}";
         }
 
-        /// <summary>Takes the labels FWO created off the named workloads, one PUT per workload with the labels it keeps.</summary>
-        private async Task TakeLabelsOffWorkloads(ResetPlan plan, HashSet<string> requested, ResetOutcome outcome)
+        /// <summary>
+        /// Takes the labels FWO created off the named workloads. A workload with such a label that a remaining rule set or
+        /// rule uses keeps its labels and counts as failed, as do all of them if this cannot be checked.
+        /// </summary>
+        private async Task TakeLabelsOffWorkloads(RenderedFirewallRequest request, ResetPlan plan, HashSet<string> requested, ResetOutcome outcome)
         {
-            foreach (PlannedWorkload workload in plan.Workloads.Where(workload => requested.Contains(workload.Item.Id)))
+            List<PlannedWorkload> workloads = [.. plan.Workloads.Where(workload => requested.Contains(workload.Item.Id))];
+            if (workloads.Count == 0)
             {
-                RestRequest writeRequest = new(workload.Item.Id, Method.Put);
-                JsonArray labels = [.. workload.KeptLabelHrefs.Select(href => (JsonNode)new JsonObject { [kHrefField] = href })];
-                writeRequest.AddStringBody(new JsonObject { [kLabelsField] = labels }.ToJsonString(), ContentType.Json);
-                RestResponse response = await SendAuthenticated(writeRequest);
-                if (response.IsSuccessful)
+                return;
+            }
+            HashSet<string> usedLabels;
+            try
+            {
+                usedLabels = await LabelsUsedByRuleSets(request);
+            }
+            catch (FirewallWriteException exception)
+            {
+                outcome.Failed.AddRange(workloads.Select(workload => new TestResetFailure(workload.Item, $"{kUnknownLabelUseReason} {exception.Message}")));
+                return;
+            }
+            foreach (PlannedWorkload workload in workloads)
+            {
+                if (workload.TakenLabelHrefs.Exists(usedLabels.Contains))
                 {
-                    outcome.Deleted.Add(workload.Item);
+                    outcome.Failed.Add(new(workload.Item, kUsedLabelReason));
                 }
                 else
                 {
-                    FirewallWriteError error = ClassifyFailure(response, FirewallWriteOperation.LabelWrite);
-                    outcome.Failed.Add(new(workload.Item, $"Writing its labels failed ({error.Kind}): {(int)response.StatusCode}."));
+                    await TakeLabelsOffWorkload(workload, outcome);
                 }
+            }
+        }
+
+        /// <summary>Writes the labels a workload keeps, which takes the labels FWO created off it.</summary>
+        private async Task TakeLabelsOffWorkload(PlannedWorkload workload, ResetOutcome outcome)
+        {
+            RestRequest writeRequest = new(workload.Item.Id, Method.Put);
+            JsonArray labels = [.. workload.KeptLabelHrefs.Select(href => (JsonNode)new JsonObject { [kHrefField] = href })];
+            writeRequest.AddStringBody(new JsonObject { [kLabelsField] = labels }.ToJsonString(), ContentType.Json);
+            RestResponse response = await SendAuthenticated(writeRequest);
+            if (response.IsSuccessful)
+            {
+                outcome.Deleted.Add(workload.Item);
+            }
+            else
+            {
+                FirewallWriteError error = ClassifyFailure(response, FirewallWriteOperation.LabelWrite);
+                outcome.Failed.Add(new(workload.Item, $"Writing its labels failed ({error.Kind}): {(int)response.StatusCode}."));
             }
         }
     }

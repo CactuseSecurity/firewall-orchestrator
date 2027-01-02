@@ -17,6 +17,8 @@ namespace FWO.Services.Modelling
     /// </summary>
     public partial class ModellingVarianceAnalysis
     {
+        // the importers (Guardicore, Illumio) join the ids of the labels of an AND-group by it
+        private const char kAndGroupUidSeparator = '&';
         private const int kRuleOwnerPollIntervalSeconds = 2;
         private const int kRuleOwnerRebuildMaxAgeHours = 2;
         private const int kDefaultRulesPerFetch = 100;
@@ -684,10 +686,23 @@ namespace FWO.Services.Modelling
                     aRCount++;
                     AddAsset(assets, objGrp, prodGroup);
                     AddMemberAssets(objGrp, prodGroup);
+                    AddAndGroup(objGrp, prodGroup);
                 }
                 prodAssets[mgtId] = assets;
             }
             return aRCount;
+        }
+
+        /// <summary>
+        /// Notes an imported group that stands for an AND-group of labels (uid "id&amp;id", name "key: value &amp; key: value")
+        /// a rule side uses.
+        /// </summary>
+        private void AddAndGroup(NetworkObject group, ModellingAppRole prodGroup)
+        {
+            if (group.Uid.Contains(kAndGroupUidSeparator) && group.Name.Contains(LabelAndGroups.kAndSeparator, StringComparison.Ordinal))
+            {
+                prodAndGroups.Add(prodGroup);
+            }
         }
 
         private async Task<int> CollectAppServers(int mgtId)

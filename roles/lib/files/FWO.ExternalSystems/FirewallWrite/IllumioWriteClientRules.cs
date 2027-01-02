@@ -420,7 +420,7 @@ namespace FWO.ExternalSystems.FirewallWrite
 
         /// <summary>
         /// The FWO rule set of the name, created if missing. Returns the rule set, or the failed step if a rule set of the name
-        /// is not FWO's or is pending deletion, or if creating it failed.
+        /// is not FWO's, is pending deletion or is disabled, or if creating it failed.
         /// </summary>
         private async Task<(JsonObject? RuleSet, FirewallStepResult? Failure)> TargetRuleSet(RenderedFirewallRequest request, string name)
         {
@@ -431,6 +431,11 @@ namespace FWO.ExternalSystems.FirewallWrite
                 {
                     return (null, RuleSetFailure(request, $"The rule set '{name}' is deleted in the draft policy of '{Management.Name}'; " +
                         "provision or revert its deletion in the PCE first."));
+                }
+                if (!IllumioRules.IsEnabled(ruleSet))
+                {
+                    return (null, RuleSetFailure(request, $"The rule set '{name}' is disabled in the draft policy of '{Management.Name}', so its rules " +
+                        "have no effect; enable it in the PCE first."));
                 }
                 return await ScopeFailure(request, ruleSet, name) is FirewallStepResult wrongScope ? (null, wrongScope) : (ruleSet, null);
             }

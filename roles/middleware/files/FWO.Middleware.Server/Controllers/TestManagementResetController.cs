@@ -31,6 +31,12 @@ public class TestManagementResetController(ApiConnection apiConnection, GlobalCo
     private const string kLogTitle = "Test Management Reset";
     private const string kNoMarker = "No connection marker is configured (modelling settings), so no rule can be told an FWO rule.";
 
+    /// <summary>
+    /// The managements a removal is running on. The expensive policy limits the removals of a user, so only the management
+    /// counts here: one removal each.
+    /// </summary>
+    private static readonly KeyedAsyncLock<int> RunningRemovals = new(maxKeysPerOwner: int.MaxValue);
+
     private AuditActor Caller => AuditActor.FromClaims(User);
 
     /// <summary>Creates the vendor clients; replaced by tests.</summary>
@@ -108,8 +114,11 @@ public class TestManagementResetController(ApiConnection apiConnection, GlobalCo
     /// a management that may not be reset). Objects created since the preview stay: only the named ids are deleted, a rule
     /// set only if all its rules are named, an IP list only if no remaining rule uses it. Rules, rule sets and IP lists are
     /// deleted in the draft policy and exactly these changes are provisioned, with the description "FWO test reset by
-    /// &lt;user&gt;"; if provisioning fails, the deletions are reverted. The labels are then taken off the named workloads.
+    /// &lt;user&gt;"; if provisioning fails, the deletions are reverted. The labels are then taken off the named workloads,
+    /// except for workloads with a label that a remaining rule set or rule uses, which are reported as failed.
     /// The removal is written to the audit log and raises an alert. A failure to read the management gives <c>502</c>.
+    /// Only one removal runs on a management at a time: while one is running, and without a configured connection marker,
+    /// the answer is <c>409</c> and nothing is changed. A removal goes on if the caller stops waiting for the answer.
     /// The answer holds at most as many objects as were named.
     /// </remarks>
     /// <param name="request">Management, confirmation and the ids of the objects to delete.</param>
@@ -153,6 +162,12 @@ public class TestManagementResetController(ApiConnection apiConnection, GlobalCo
                 return BadRequest(TestManagementResetRequestValidator.BuildConfirmNameMismatchError());
             }
             string caller = CallerName.Of(User);
+            using IDisposable? removal = RunningRemovals.TryAcquireImmediately(managementId, caller);
+            if (removal == null)
+            {
+                return Problem(detail: $"A removal is already running on the management '{management.Name}'. Wait until it has finished, then preview " +
+                    "the objects again.", statusCode: StatusCodes.Status409Conflict);
+            }
             TestManagementResetResult result = await reset.Execute(management, ConnectionMarker(), request.ObjectIds!, $"FWO test reset by {caller}");
             await Report(management, caller, result);
             return Ok(result);

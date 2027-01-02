@@ -430,14 +430,14 @@ namespace FWO.Test
         private static NetworkObject Renamed(NetworkObject label, string name) =>
             new() { Id = label.Id, Name = name, Type = label.Type, ObjectGroupFlats = label.ObjectGroupFlats };
 
-        /// <summary>The connection of the standard test with named app roles and the value format "{name} ({id})".</summary>
-        private static ModellingVarianceAnalysis FormattedAnalysis(GuardicoreVarianceTestApiConn api) =>
+        /// <summary>The connection of the standard test with named app roles and a value format, by default "{name} ({id})".</summary>
+        private static ModellingVarianceAnalysis FormattedAnalysis(GuardicoreVarianceTestApiConn api, string valueFormat = kNameAndId) =>
             new(api, new ExtStateHandler(ExtStateApiConnection), new SimulatedUserConfig
             {
                 ModNamingConvention = UserConfig.ModNamingConvention,
                 CreateAppZones = true,
                 RuleRecognitionOption = kRecognitionOption,
-                GroupLabelValueFormat = kNameAndId
+                GroupLabelValueFormat = valueFormat
             }, Application, DefaultInit.DoNothing);
 
         private static List<ModellingConnection> NamedConnections()
@@ -489,6 +489,28 @@ namespace FWO.Test
                 Assert.That(access.Elements.Select(element => element.GroupName), Does.Contain("AppRole: Billing (AR504711-001)"));
                 Assert.That(DeletedLabels(tasks), Is.EqualTo(kObsoleteLabels), "the renamed labels are no obsolete ones");
             });
+        }
+
+        /// <summary>
+        /// With a value format ending in the name, the name of an AND-group of a rule side reads like the label of an app role:
+        /// it is none, so the missing label is created instead of the AND-group being renamed.
+        /// </summary>
+        [Test]
+        public async Task Request_TakesNoAndGroupForTheLabelOfAnAppRole()
+        {
+            GuardicoreVarianceTestApiConn api = Api();
+            NetworkObject andGroup = new() { Id = 90, Uid = "lab-1&lab-2", Name = "AppRole: AR504711-002 Missing & Stage: Prod", Type = new() { Name = ObjectType.Group } };
+            api.ImportedLabels = [.. GuardicoreVarianceTestApiConn.StandardLabels, andGroup];
+
+            List<WfReqTask> tasks = await FormattedAnalysis(api, "{id} {name}").AnalyseModelledConnectionsForRequest(NamedConnections());
+
+            WfReqTask newAppRole = Task(tasks, "New AppRole: AR504711-002");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(newAppRole.TaskType, Is.EqualTo(nameof(WfTaskType.group_create)));
+                Assert.That(newAppRole.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo("AppRole: AR504711-002 Missing"));
+                Assert.That(newAppRole.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.Empty);
+            }
         }
 
         /// <summary>

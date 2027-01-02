@@ -334,5 +334,46 @@ namespace FWO.Test
                 Assert.That(Addresses(task, RequestAction.create), Is.EqualTo((List<string>)["10.0.0.5/32", "192.0.2.5/32"]));
             });
         }
+
+        private const string kIdAndName = "{id} {name}";
+        private const string kNamedAppLabel = "App: 4711 App1";
+
+        /// <summary>
+        /// With a value format ending in the name, the name of an AND-group ("App: 4711 App1 &amp; Role: web") reads like a label
+        /// of the owner with another name: it is none, so an App label that is as requested causes no task.
+        /// </summary>
+        [Test]
+        public async Task AndGroupOfTheOwnLabel_IsNoFormerLabelWithAFormatEndingInTheName()
+        {
+            NetworkObject appLabel = IllumioLabel(4001, kNamedAppLabel, "lab-app", "w-1", "w-2");
+            NetworkObject andGroup = IllumioLabel(4003, kNamedAppLabel + " & Role: web", "lab-app&lab-web", "w-2");
+            NetworkObject guardicoreLabel = Group(4001, kNamedAppLabel, "lab-app", "1.2.3.4", "10.0.0.5", "192.0.2.5");
+            NetworkObject guardicoreAndGroup = Group(4003, kNamedAppLabel + " & Role: web", "lab-app&lab-web", "1.2.3.4");
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(AppLabelTasks(await Request(IllumioApi(appLabel, andGroup), appLabelValueFormat: kIdAndName)), Is.Empty);
+                Assert.That(AppLabelTasks(await Request(Api(guardicoreLabel, guardicoreAndGroup), appLabelValueFormat: kIdAndName)), Is.Empty);
+            }
+        }
+
+        /// <summary>A missing App label is created, not taken for the AND-group; a label whose value holds the separator still is one.</summary>
+        [Test]
+        public async Task MissingAppLabel_IsCreatedBesideAnAndGroupButALabelWithTheSeparatorIsRenamed()
+        {
+            NetworkObject andGroup = IllumioLabel(4003, "App: 4711 Old & Role: web", "lab-app&lab-web", "w-2");
+            NetworkObject formerLabel = IllumioLabel(4001, "App: 4711 Sales & Marketing", "lab-app", "w-1", "w-2");
+
+            WfReqTask created = AppLabelTasks(await Request(IllumioApi(andGroup), appLabelValueFormat: kIdAndName)).Single();
+            WfReqTask renamed = AppLabelTasks(await Request(IllumioApi(andGroup, formerLabel), appLabelValueFormat: kIdAndName)).Single();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(created.TaskType, Is.EqualTo(nameof(WfTaskType.group_create)));
+                Assert.That(created.GetAddInfoValue(AdditionalInfoKeys.LabelName), Is.EqualTo(kNamedAppLabel));
+                Assert.That(renamed.TaskType, Is.EqualTo(nameof(WfTaskType.group_modify)));
+                Assert.That(renamed.GetAddInfoValue(AdditionalInfoKeys.FormerLabelName), Is.EqualTo("App: 4711 Sales & Marketing"));
+            }
+        }
     }
 }

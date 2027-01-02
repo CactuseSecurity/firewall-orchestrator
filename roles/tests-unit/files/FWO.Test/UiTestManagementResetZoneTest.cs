@@ -45,6 +45,9 @@ namespace FWO.Test
             public List<TestManagementResetExecuteParameters> Executions { get; } = [];
             public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
 
+            /// <summary>The status of the removals, if it differs from that of the previews.</summary>
+            public HttpStatusCode? ExecuteStatus { get; init; }
+
             /// <summary>Starts each later page one object early, as if an object was added before it between two reads.</summary>
             public bool ShiftLaterPages { get; init; }
 
@@ -55,7 +58,7 @@ namespace FWO.Test
                 int limit = parameters.Options.Limit;
                 int start = ShiftLaterPages && offset > 0 ? offset - 1 : offset;
                 List<TestResetObject> page = [.. objects.Skip(start).Take(limit)];
-                RestResponse<List<TestResetObject>> response = Answer<List<TestResetObject>>(page);
+                RestResponse<List<TestResetObject>> response = Answer<List<TestResetObject>>(page, Status);
                 response.Headers = [new HeaderParameter("X-Has-More", start + limit < objects.Count ? "true" : "false")];
                 return Task.FromResult(response);
             }
@@ -65,16 +68,16 @@ namespace FWO.Test
                 Executions.Add(parameters);
                 List<TestResetObject> deleted = [.. objects.Where(item => parameters.ObjectIds.Contains(item.Id)).Skip(1)];
                 List<TestResetFailure> failed = [new(objects[0], "in use")];
-                return Task.FromResult(Answer(new TestManagementResetResult(false, deleted, failed, 0, "done")));
+                return Task.FromResult(Answer(new TestManagementResetResult(false, deleted, failed, 0, "done"), ExecuteStatus ?? Status));
             }
 
-            private RestResponse<T> Answer<T>(T data)
+            private static RestResponse<T> Answer<T>(T data, HttpStatusCode status)
             {
-                bool ok = Status == HttpStatusCode.OK;
+                bool ok = status == HttpStatusCode.OK;
                 return new RestResponse<T>(new RestRequest())
                 {
                     Data = ok ? data : default,
-                    StatusCode = Status,
+                    StatusCode = status,
                     ResponseStatus = ResponseStatus.Completed,
                     IsSuccessStatusCode = ok
                 };
@@ -96,7 +99,7 @@ namespace FWO.Test
         }
 
         private static IRenderedComponent<TestManagementResetZone> Render(BunitContext context, ApiConnection api, MiddlewareClient middlewareClient,
-            List<(string Title, bool Error)> messages, string role = Roles.Admin)
+            List<(string Title, bool Error)> messages, string role = Roles.Admin, List<string>? details = null)
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             SimulatedUserConfig userConfig = new();
@@ -108,7 +111,11 @@ namespace FWO.Test
             context.Services.AddSingleton(api);
             context.Services.AddSingleton(middlewareClient);
             context.Services.AddLocalization();
-            Action<Exception?, string, string, bool> displayMessage = (_, title, _, error) => messages.Add((title, error));
+            Action<Exception?, string, string, bool> displayMessage = (_, title, text, error) =>
+            {
+                details?.Add(text);
+                messages.Add((title, error));
+            };
             return context.Render<CascadingValue<Action<Exception?, string, string, bool>>>(parameters => parameters
                 .Add(parameter => parameter.Value, displayMessage)
                 .AddChildContent<TestManagementResetZone>(zone => zone.Add(parameter => parameter.Management, kManagement)))
@@ -213,6 +220,31 @@ namespace FWO.Test
             component.WaitForAssertion(() => Assert.That(messages, Is.EqualTo((List<(string, bool)>)[("E5135", true)])), kRenderTimeout);
 
             Assert.That(component.FindAll("#resetConfirmName"), Is.Empty);
+        }
+
+        /// <summary>While another removal runs on the management, the message says so; other failures show their status.</summary>
+        [TestCase(HttpStatusCode.Conflict, "E5136")]
+        [TestCase(HttpStatusCode.BadGateway, "502 ")]
+        public void FailedRemoval_IsReportedAndKeepsThePreview(HttpStatusCode status, string detail)
+        {
+            using BunitContext context = new();
+            List<(string Title, bool Error)> messages = [];
+            List<string> details = [];
+            IRenderedComponent<TestManagementResetZone> component = Render(context, Api(true),
+                new ResetMiddlewareClient(Objects(2)) { ExecuteStatus = status }, messages, details: details);
+            component.WaitForElement("[data-testid='test-management-reset']", kRenderTimeout);
+            Button(component, Icons.Display).Click();
+            component.WaitForAssertion(() => Assert.That(component.FindAll("#resetConfirmName"), Has.Count.EqualTo(1)), kRenderTimeout);
+            component.Find("#resetConfirmName").Input(kName);
+
+            Button(component, Icons.Delete).Click();
+            component.WaitForAssertion(() => Assert.That(messages, Is.EqualTo((List<(string, bool)>)[("E5135", true)])), kRenderTimeout);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(details, Is.EqualTo((List<string>)[detail]));
+                Assert.That(component.FindAll("#resetConfirmName"), Has.Count.EqualTo(1));
+            }
         }
     }
 }

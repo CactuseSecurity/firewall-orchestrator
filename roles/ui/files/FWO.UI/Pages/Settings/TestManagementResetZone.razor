@@ -3,6 +3,7 @@
 @using FWO.Middleware.Client
 @using FWO.Ui.Display
 @using RestSharp
+@using System.Net
 
 @inject ApiConnection apiConnection
 @inject MiddlewareClient middlewareClient
@@ -164,6 +165,12 @@
                 ObjectIds = [.. preview!.Select(item => item.Id)]
             };
             RestResponse<TestManagementResetResult> response = await middlewareClient.ExecuteTestManagementReset(parameters);
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                // the other conflict, no connection marker, already failed the preview
+                DisplayMessageInUi(null, userConfig.GetText("E5135"), userConfig.GetText("E5136"), true);
+                return;
+            }
             if (!response.IsSuccessful || response.Data == null)
             {
                 DisplayMessageInUi(null, userConfig.GetText("E5135"), $"{(int)response.StatusCode} {response.ErrorMessage}", true);

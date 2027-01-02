@@ -50,6 +50,14 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public const string kAppLabelKey = "app";
 
+        /// <summary>The key of the App labels on a PCE: the configured key, or else <see cref="kAppLabelKey"/>.</summary>
+        /// <param name="configuredKey">The configured App label key (appLabelKey); may be empty.</param>
+        public static string AppLabelKeyOrDefault(string? configuredKey)
+        {
+            string key = configuredKey?.Trim() ?? "";
+            return key.Length > 0 ? key : kAppLabelKey;
+        }
+
         /// <summary>
         /// Name the importer gives the rulebases of the allow rules, followed by the rule set (e.g. "3 Allow APP-1234"), see
         /// normalize_rule_set of the Illumio importer.

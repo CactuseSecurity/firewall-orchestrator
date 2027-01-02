@@ -13,8 +13,8 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// revert only changes workloads in <c>full</c>, the mode isolation sets: a mode such as <c>selective</c> set in the
     /// PCE stays. The modes are set by bulk update in calls of at most <see cref="kMaxBulkUpdateWorkloads"/> workloads.
     /// Workloads have no draft: the change applies at once. Only workloads carrying the label itself change; a workload
-    /// the PCE refuses to change (e.g. an unmanaged one) is named in the result. If a call fails, the workloads of the
-    /// calls before it stay changed and are counted as changed, the others as failed.
+    /// the PCE refuses to change is named in the result; it changes unmanaged workloads as well. If a call fails, the
+    /// workloads of the calls before it stay changed and are counted as changed, the others as failed.
     /// </summary>
     public partial class IllumioWriteClient : IWorkloadIsolationClient
     {
@@ -37,17 +37,19 @@ namespace FWO.ExternalSystems.FirewallWrite
         public async Task<WorkloadIsolationResult> SetIsolation(DynamicIpLabel appLabel, bool isolate)
         {
             ArgumentNullException.ThrowIfNull(appLabel);
+            // without a configured key the rule sets are scoped to the label of the default key, see LabelRuleStepPlannerIllumio
+            DynamicIpLabel label = appLabel with { Key = IllumioWriteDefaults.AppLabelKeyOrDefault(appLabel.Key) };
             string mode = isolate ? kIsolatedMode : kVisibilityOnlyMode;
             RenderedFirewallRequest request = new()
             {
-                Step = new FirewallWriteStep(FirewallWriteOperation.LabelWrite) { TargetName = $"enforcement mode {mode} of '{appLabel.Name}'" },
+                Step = new FirewallWriteStep(FirewallWriteOperation.LabelWrite) { TargetName = $"enforcement mode {mode} of '{label.Name}'" },
                 Method = "PUT",
                 Path = orgPath + IllumioWriteDefaults.kWorkloadsPath + kBulkUpdatePath
             };
-            string? labelHref = await FindLabelHref(request, appLabel);
+            string? labelHref = await FindLabelHref(request, label);
             if (labelHref == null)
             {
-                return IsolationResult(false, 0, 0, 0, $"The PCE has no label '{Shortened(appLabel.Name)}', so no workload carries it.");
+                return IsolationResult(false, 0, 0, 0, $"The PCE has no label '{Shortened(label.Name)}', so no workload carries it.");
             }
             List<JsonObject> carriers = await WorkloadsCarrying(request, labelHref);
             List<JsonObject> toChange = [.. carriers.Where(workload => NeedsChange(Text(workload[kEnforcementModeField]), isolate))];
@@ -55,7 +57,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             int failed = outcome.Refused.Count + outcome.NotWritten;
             int changed = toChange.Count - failed;
             int unchanged = carriers.Count - toChange.Count;
-            string message = $"{changed} workload(s) of '{Shortened(appLabel.Name)}' set to {mode}, {unchanged} left as they are." +
+            string message = $"{changed} workload(s) of '{Shortened(label.Name)}' set to {mode}, {unchanged} left as they are." +
                 (outcome.Refused.Count > 0 ? $" The PCE refused {outcome.Refused.Count}: {string.Join(", ", outcome.Refused.Take(kMaxNamesInMessage))}." : "") +
                 (outcome.Failure != null ? $" {outcome.Failure} {outcome.NotWritten} workload(s) were not written." : "");
             return IsolationResult(failed == 0, changed, unchanged, failed, message);

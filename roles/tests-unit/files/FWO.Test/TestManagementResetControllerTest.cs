@@ -42,11 +42,11 @@ namespace FWO.Test
             public string RuleSet { get; }
             public List<string> Rules { get; }
 
-            public Setup(bool resetAllowed = true)
+            public Setup(bool resetAllowed = true, int managementId = kManagementId)
             {
                 Api.Managements.Add(new Management
                 {
-                    Id = kManagementId,
+                    Id = managementId,
                     Name = kManagementName,
                     Hostname = "pce.example.test",
                     ConfigPath = "1",
@@ -55,7 +55,7 @@ namespace FWO.Test
                 });
                 Api.AddNode(1, DeviceSpecificScopeType.Global, "global");
                 Api.AddNode(2, DeviceSpecificScopeType.DeviceType, FirewallVendors.kIllumioManagement.ToString(), 1);
-                Api.AddNode(3, DeviceSpecificScopeType.Management, kManagementId.ToString(), 2);
+                Api.AddNode(3, DeviceSpecificScopeType.Management, managementId.ToString(), 2);
                 Api.SetValue(3, DeviceSpecificSettingKeys.TestManagementResetAllowed, resetAllowed);
                 RuleSet = Pce.AddRuleSet("App1", true);
                 Rules = [Pce.AddRule(RuleSet, "FWOC1", true), Pce.AddRule(RuleSet, "FWOC2", true)];
@@ -255,6 +255,49 @@ namespace FWO.Test
                 Assert.That(method.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo(ApiRateLimiting.kExpensivePolicy));
                 Assert.That(method.GetCustomAttribute<RequestSizeLimitAttribute>(), Is.Not.Null);
                 Assert.That(method.GetCustomAttribute<AggregatedValidationErrorsAttribute>(), Is.Not.Null);
+            }
+        }
+
+        /// <summary>
+        /// A second removal of the management is refused while one is running, without a call to it; a removal of another
+        /// management is not. Afterwards, also after a failed removal, the management is free again.
+        /// </summary>
+        [Test]
+        public async Task Execute_RunsOncePerManagementAtATime()
+        {
+            Setup setup = new();
+            Setup other = new(managementId: kManagementId + 1);
+            Func<RecordedFirewallRequest, RestSharp.RestResponse> answer = setup.Pce.Simulation.Handler;
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using ManualResetEventSlim goOn = new();
+            setup.Pce.Simulation.Handler = _ =>
+            {
+                started.TrySetResult();
+                goOn.Wait(TimeSpan.FromSeconds(30));
+                return FirewallWriteTestSupport.Response(System.Net.HttpStatusCode.ServiceUnavailable, "");
+            };
+            TestManagementResetExecuteRequest request = Execute(kManagementId, kManagementName, [.. setup.Rules, setup.RuleSet]);
+
+            Task<ActionResult<TestManagementResetResult>> running = Task.Run(() => setup.Controller().Execute(request));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            int requests = setup.Pce.Simulation.Requests.Count;
+            ActionResult<TestManagementResetResult> second = await setup.Controller().Execute(request);
+            int requestsAfterSecond = setup.Pce.Simulation.Requests.Count;
+            TestManagementResetResult otherResult = Ok(await other.Controller().Execute(Execute(kManagementId + 1, kManagementName, other.Rules)));
+            goOn.Set();
+            ActionResult<TestManagementResetResult> failed = await running;
+            setup.Pce.Simulation.Handler = answer;
+            TestManagementResetResult third = Ok(await setup.Controller().Execute(request));
+
+            ObjectResult conflict = (ObjectResult)second.Result!;
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(conflict.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
+                Assert.That(((ProblemDetails)conflict.Value!).Detail, Does.Contain("already running").And.Contain(kManagementName));
+                Assert.That(requestsAfterSecond, Is.EqualTo(requests), "the management is not contacted");
+                Assert.That(otherResult.Success, Is.True);
+                Assert.That(((ObjectResult)failed.Result!).StatusCode, Is.EqualTo(StatusCodes.Status502BadGateway));
+                Assert.That((third.Success, third.Deleted.Count), Is.EqualTo((true, 3)));
             }
         }
     }

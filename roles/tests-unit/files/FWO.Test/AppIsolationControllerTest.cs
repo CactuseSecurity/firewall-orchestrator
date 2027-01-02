@@ -61,7 +61,7 @@ namespace FWO.Test
                 Workload = Pce.AddWorkload("srv-1", ["10.0.0.1"], Pce.AddLabel("app", kAppId));
             }
 
-            public AppIsolationController Controller(ClaimsPrincipal user) => new(Api, new SimulatedGlobalConfig { AppLabelKey = "app" })
+            public AppIsolationController Controller(ClaimsPrincipal user, string appLabelKey = "app") => new(Api, new SimulatedGlobalConfig { AppLabelKey = appLabelKey })
             {
                 ClientFactory = new SimulatedFirewallWriteClientFactory(Pce.Simulation),
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = user } }
@@ -98,6 +98,23 @@ namespace FWO.Test
             using (Assert.EnterMultipleScope())
             {
                 Assert.That((isolation.Success, isolation.Changed), Is.EqualTo((true, 1)));
+                Assert.That(setup.Pce.EnforcementModeOf(setup.Workload), Is.EqualTo(IllumioWriteClient.kIsolatedMode));
+            }
+        }
+
+        /// <summary>Without a configured key FWO writes the App labels with the key "app", so the isolation finds them by it, too.</summary>
+        [TestCase("")]
+        [TestCase(" ")]
+        public async Task EmptyAppLabelKey_IsolatesTheWorkloadsOfTheDefaultKey(string appLabelKey)
+        {
+            Setup setup = new();
+
+            ActionResult<List<AppIsolationResult>> result = await setup.Controller(User([Roles.Admin]), appLabelKey).SetAppIsolation(Request(kOwnerId, true));
+
+            AppIsolationResult isolation = ((List<AppIsolationResult>)((OkObjectResult)result.Result!).Value!).Single();
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((isolation.Success, isolation.Changed), Is.EqualTo((true, 1)), isolation.Message);
                 Assert.That(setup.Pce.EnforcementModeOf(setup.Workload), Is.EqualTo(IllumioWriteClient.kIsolatedMode));
             }
         }

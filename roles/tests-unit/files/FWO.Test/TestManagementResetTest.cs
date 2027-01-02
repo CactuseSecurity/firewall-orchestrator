@@ -375,5 +375,192 @@ namespace FWO.Test
                 Assert.That(TestManagementReset.Supports(allowed.Api.Managements[1]), Is.False);
             }
         }
+
+        /// <summary>A workload carrying an App label of FWO (app: APP-4711) and a label of the PCE (env: prod).</summary>
+        private static (string AppLabel, string Workload) AddLabelledWorkload(Setup setup)
+        {
+            string appLabel = setup.Pce.AddFwoLabel("app", "APP-4711");
+            return (appLabel, setup.Pce.AddWorkload("srv-1", ["10.0.0.1"], appLabel, setup.Pce.AddLabel("env", "prod")));
+        }
+
+        private static void FailProvisioning(Setup setup)
+        {
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            setup.Pce.Simulation.Handler = request => request.Resource == kProvisionPath && request.Method == Method.Post
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, """{"error":"dependency"}""")
+                : answer(request);
+        }
+
+        /// <summary>The workload keeps all its labels and is reported as failed, as a remaining rule set or rule uses one.</summary>
+        private static void AssertLabelsKept(Setup setup, string workload, TestManagementResetResult result)
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(setup.Pce.LabelNamesOf(workload), Is.EqualTo((List<string>)["app: APP-4711", "env: prod"]));
+                Assert.That(result.Success, Is.False);
+                Assert.That(result.Failed.SingleOrDefault(failure => failure.Object.Id == workload)?.Reason, Does.Contain("uses a label of the workload"));
+                Assert.That(result.Deleted.Select(item => item.Id), Has.None.EqualTo(workload));
+            }
+        }
+
+        [Test]
+        public async Task RemoveAppLabels_TakesTheLabelOfARuleSetRemovedInTheSameRun()
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            setup.Pce.AddScope(setup.RuleSetA, appLabel);
+            await setup.Preview(true);
+
+            TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((result.Success, result.Failed.Count), Is.EqualTo((true, 0)));
+                Assert.That(setup.Pce.ActiveRuleSets.ContainsKey(setup.RuleSetA), Is.False);
+                Assert.That(setup.Pce.LabelNamesOf(workload), Is.EqualTo((List<string>)["env: prod"]));
+            }
+        }
+
+        /// <summary>Without the label, the rules that a failed provisioning left in force would no longer apply to the workload.</summary>
+        [Test]
+        public async Task RemoveAppLabels_KeepsTheLabelOfARuleSetLeftByAFailedProvisioning()
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            setup.Pce.AddScope(setup.RuleSetA, appLabel);
+            await setup.Preview(true);
+            FailProvisioning(setup);
+
+            TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
+
+            AssertLabelsKept(setup, workload, result);
+        }
+
+        [Test]
+        public async Task RemoveAppLabels_KeepsTheLabelOfARuleSetWithUnprovisionedChanges()
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            setup.Pce.AddScope(setup.RuleSetA, appLabel);
+            setup.Pce.AddRule(setup.RuleSetA, "FWOC9", false);
+            await setup.Preview(true);
+
+            TestManagementResetResult result = await setup.Execute(setup.PreviewedIds);
+
+            AssertLabelsKept(setup, workload, result);
+            Assert.That(setup.Provisions(), Has.Count.EqualTo(1), "the other rule set is changed");
+        }
+
+        /// <summary>A rule of any kind in a rule set of others uses the label, itself or within a nested label group.</summary>
+        [TestCase("rules", "consumers", false)]
+        [TestCase("rules", "providers", true)]
+        [TestCase("deny_rules", "providers", false)]
+        [TestCase("ip_tables_rules", "actors", true)]
+        public async Task RemoveAppLabels_KeepsTheLabelARemainingRuleUses(string collection, string field, bool withinGroup)
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            string outerGroup = setup.Pce.AddLabelGroup([], [setup.Pce.AddLabelGroup([appLabel], [])]);
+            setup.Pce.AddActorRule(setup.RuleSetC, collection, field, withinGroup ? "label_group" : "label", withinGroup ? outerGroup : appLabel);
+
+            AssertLabelsKept(setup, workload, await setup.Execute([workload]));
+        }
+
+        /// <summary>A disabled rule set can be enabled again, and one that excludes the label would apply to the workload without it.</summary>
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public async Task RemoveAppLabels_KeepsTheLabelADisabledOrExcludingScopeUses(bool enabled, bool exclusion)
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            setup.Pce.AddScope(setup.RuleSetC, appLabel, exclusion);
+            setup.Pce.DraftRuleSets[setup.RuleSetC]["enabled"] = enabled;
+            setup.Pce.ActiveRuleSets[setup.RuleSetC]["enabled"] = enabled;
+
+            AssertLabelsKept(setup, workload, await setup.Execute([workload]));
+        }
+
+        /// <summary>A rule set deleted in the draft only is still enforced, one created in the draft only will be.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task RemoveAppLabels_KeepsTheLabelARuleSetOfOnePolicyUses(bool active)
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            setup.Pce.AddScope(setup.RuleSetC, appLabel);
+            if (active)
+            {
+                setup.Pce.DraftRuleSets[setup.RuleSetC]["update_type"] = "delete";
+            }
+            else
+            {
+                setup.Pce.ActiveRuleSets.Remove(setup.RuleSetC);
+                setup.Pce.DraftRuleSets[setup.RuleSetC]["update_type"] = "create";
+            }
+
+            AssertLabelsKept(setup, workload, await setup.Execute([workload]));
+        }
+
+        /// <summary>Label groups nested in a cycle are read once each; a group or label the rules do not use keeps nothing.</summary>
+        [Test]
+        public async Task RemoveAppLabels_TakesTheLabelOnlyUnusedGroupsHold()
+        {
+            Setup setup = new();
+            (string appLabel, string workload) = AddLabelledWorkload(setup);
+            string other = setup.Pce.AddFwoLabel("app", "APP-0815");
+            string used = setup.Pce.AddLabelGroup([other], []);
+            string nested = setup.Pce.AddLabelGroup([], [used]);
+            ((JsonArray)setup.Pce.LabelGroups[used]["sub_groups"]!).Add(new JsonObject { ["href"] = nested });
+            setup.Pce.AddLabelGroup([appLabel], []);
+            setup.Pce.AddActorRule(setup.RuleSetC, "rules", "consumers", "label_group", used);
+
+            TestManagementResetResult result = await setup.Execute([workload]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.True, result.Message);
+                Assert.That(setup.Pce.LabelNamesOf(workload), Is.EqualTo((List<string>)["env: prod"]));
+            }
+        }
+
+        [Test]
+        public async Task RemoveAppLabels_ReportsAWorkloadThePceRefusesToChange()
+        {
+            Setup setup = new();
+            (string _, string workload) = AddLabelledWorkload(setup);
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            setup.Pce.Simulation.Handler = request => request.Resource == workload
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.NotAcceptable, "")
+                : answer(request);
+
+            TestManagementResetResult result = await setup.Execute([workload]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That((result.Success, result.Deleted.Count), Is.EqualTo((false, 0)));
+                Assert.That(result.Failed.Single().Reason, Does.Contain("Writing its labels failed").And.Contain("406"));
+            }
+        }
+
+        [Test]
+        public async Task RemoveAppLabels_KeepsAllLabelsIfTheirUseCannotBeRead()
+        {
+            Setup setup = new();
+            (string _, string workload) = AddLabelledWorkload(setup);
+            Func<RecordedFirewallRequest, RestResponse> answer = setup.Pce.Simulation.Handler;
+            setup.Pce.Simulation.Handler = request => request.Resource == SimulatedIllumio.kActiveRuleSetsPath
+                ? FirewallWriteTestSupport.Response(HttpStatusCode.ServiceUnavailable, "")
+                : answer(request);
+
+            TestManagementResetResult result = await setup.Execute([setup.Rule3, workload]);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(setup.Pce.LabelNamesOf(workload), Is.EqualTo((List<string>)["app: APP-4711", "env: prod"]));
+                Assert.That(result.Deleted.Select(item => item.Id), Is.EqualTo((List<string>)[setup.Rule3]), "what was removed before is reported");
+                Assert.That(result.Failed.Single().Object.Id, Is.EqualTo(workload));
+                Assert.That(result.Failed.Single().Reason, Does.Contain("could not be checked").And.Contain("503"));
+            }
+        }
     }
 }

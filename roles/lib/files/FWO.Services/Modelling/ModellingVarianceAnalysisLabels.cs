@@ -28,6 +28,8 @@ namespace FWO.Services.Modelling
         private readonly Dictionary<ModellingTypes.ModObjectType, HashSet<string>> currentIdStrings = [];
         // the label groups of a management by label key and the ids their values may stand for
         private readonly Dictionary<int, Dictionary<(string Key, string Id), List<ModellingAppRole>>> prodLabelsById = [];
+        // the imported groups that stand for an AND-group of labels; the groups themselves do not know their uid
+        private readonly HashSet<ModellingAppRole> prodAndGroups = new(ReferenceEqualityComparer.Instance);
         private LabelValueFormat? groupLabelFormat;
 
         /// <summary>The configured format of the values of app role, app zone and network area labels.</summary>
@@ -119,8 +121,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private ModellingAppRole? FindProdLabel(Management mgt, DynamicIpLabel label, string idString)
         {
-            List<ModellingAppRole> prodGroups = allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [];
-            return prodGroups.FirstOrDefault(group => group.Name == label.Name)
+            return ProdLabelGroups(mgt.Id).FirstOrDefault(group => group.Name == label.Name)
                 ?? ProdLabelsById(mgt.Id).GetValueOrDefault((label.Key, idString.Trim()))?.FirstOrDefault();
         }
 
@@ -130,12 +131,19 @@ namespace FWO.Services.Modelling
             return ProdLabelsById(mgt.Id).GetValueOrDefault((key, idString.Trim())) ?? [];
         }
 
+        /// <summary>
+        /// The imported groups of a management that can be labels. An AND-group of labels is none, but its name begins like
+        /// one: with a value format ending in the name (e.g. "{id} {name}") the rest of it reads as part of the name.
+        /// </summary>
+        private IEnumerable<ModellingAppRole> ProdLabelGroups(int mgtId) =>
+            (allProdAppRoles.GetValueOrDefault(mgtId) ?? []).Where(group => !prodAndGroups.Contains(group));
+
         private Dictionary<(string Key, string Id), List<ModellingAppRole>> ProdLabelsById(int mgtId)
         {
             if (!prodLabelsById.TryGetValue(mgtId, out Dictionary<(string Key, string Id), List<ModellingAppRole>>? labelsById))
             {
                 labelsById = [];
-                foreach (ModellingAppRole group in (allProdAppRoles.GetValueOrDefault(mgtId) ?? []).OrderBy(group => group.Name, StringComparer.Ordinal))
+                foreach (ModellingAppRole group in ProdLabelGroups(mgtId).OrderBy(group => group.Name, StringComparer.Ordinal))
                 {
                     DynamicIpLabel? label = DynamicIpLabel.FromName(group.Name);
                     if (label?.ObjectType == null)

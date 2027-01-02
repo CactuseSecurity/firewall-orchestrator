@@ -67,6 +67,14 @@
 - fix: reports show the labels of connections in the HTML and PDF export (#6170)
   - source and destination of the connection, recertification, recertification event and variance reports listed only objects, so a side with labels only was empty; labels are now shown in the notation of the UI, e.g. "(Stage: Prod AND OS: Linux) OR (Stage: Test)", also those taken over from a used interface
   - reports that were already created stay as they are
+- fix: danger zone, isolation and App labels on Illumio, and the priority filter of tickets (#6171)
+  - the danger zone takes an App label off the workloads only if no remaining rule set or rule uses it (also disabled ones, and as excluded label or within a label group), read from the PCE after the provisioning; before, a failed provisioning or a rule set that had to stay left rules that no longer applied to the workloads. Workloads that keep their labels are reported as failed with the reason
+  - only one removal runs on a management at a time (`POST api/TestManagementReset/Execute` answers 409 meanwhile), and the UI waits up to 4 hours (as the web servers do) for the result of a preview, a removal or an isolation instead of giving up after 100 seconds
+  - a rule written to an FWO rule set that is disabled in the PCE fails the task and names the rule set, as the rule would have no effect
+  - with a label value format ending in the name (e.g. `{id} {name}`) the variance analysis of Guardicore and Illumio took the AND-group of a rule side for a label of a former name and requested the label again and again; AND-groups are no labels now
+  - the isolation uses the label key `app` if no App label key is configured, as the firewall write does
+  - ticket overview: the filter "is empty" on the priority also finds tickets without priority
+  - help: the PCE also changes the enforcement mode of unmanaged workloads
 
 ## 10.3.5 - 02.01.2027
 - dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0

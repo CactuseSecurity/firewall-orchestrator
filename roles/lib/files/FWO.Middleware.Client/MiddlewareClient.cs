@@ -16,6 +16,10 @@ namespace FWO.Middleware.Client
         // pages read at most for one list, so a server that keeps answering with further pages cannot hold the client
         internal const int kMaxPagesPerList = 1000;
 
+        // Calls that change or read a whole management take minutes to hours. The server finishes them in any case, so the
+        // client waits as long as the web servers in front of it do (apache_mw_timeout), instead of losing the result.
+        private static readonly TimeSpan kLongRunningTimeout = TimeSpan.FromHours(4);
+
         private bool disposed = false;
 
         /// <summary>
@@ -335,7 +339,7 @@ namespace FWO.Middleware.Client
         /// <returns>The REST response with one result per management; empty if no management visible to the user allows isolation.</returns>
         public virtual async Task<RestResponse<List<AppIsolationResult>>> SetAppIsolation(int ownerId, bool isolate)
         {
-            RestRequest request = new("AppIsolation", Method.Post);
+            RestRequest request = new("AppIsolation", Method.Post) { Timeout = kLongRunningTimeout };
             request.AddJsonBody(new AppIsolationParameters { OwnerId = ownerId, Isolate = isolate });
             return await restClient.ExecuteAsync<List<AppIsolationResult>>(request);
         }
@@ -348,17 +352,20 @@ namespace FWO.Middleware.Client
         /// <returns>The REST response with the objects of the page.</returns>
         public virtual async Task<RestResponse<List<TestResetObject>>> PreviewTestManagementReset(TestManagementResetPreviewParameters parameters)
         {
-            RestRequest request = new("TestManagementReset/Preview", Method.Post);
+            RestRequest request = new("TestManagementReset/Preview", Method.Post) { Timeout = kLongRunningTimeout };
             request.AddJsonBody(parameters);
             return await restClient.ExecuteAsync<List<TestResetObject>>(request);
         }
 
-        /// <summary>Deletes the previewed objects that still are objects FWO wrote to a test management.</summary>
+        /// <summary>
+        /// Deletes the previewed objects that still are objects FWO wrote to a test management. Answers <c>409</c> while
+        /// another removal runs on the management.
+        /// </summary>
         /// <param name="parameters">Management, the name typed as confirmation, and the ids of the objects.</param>
         /// <returns>The REST response with the deleted, failed and skipped objects.</returns>
         public virtual async Task<RestResponse<TestManagementResetResult>> ExecuteTestManagementReset(TestManagementResetExecuteParameters parameters)
         {
-            RestRequest request = new("TestManagementReset/Execute", Method.Post);
+            RestRequest request = new("TestManagementReset/Execute", Method.Post) { Timeout = kLongRunningTimeout };
             request.AddJsonBody(parameters);
             return await restClient.ExecuteAsync<TestManagementResetResult>(request);
         }

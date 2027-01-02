@@ -230,6 +230,17 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// A ticket without priority, or with one that is not configured, is displayed without priority: "is empty" matches
+        /// both. Without "_is_null" the negated comparison with null would drop the tickets without priority.
+        /// </summary>
+        [TestCase(FancyColumnFilterOperator.IsEmpty, """{"_not":{"ticket_priority":{"_is_null":false,"_in":[1,2,3]}}}""")]
+        [TestCase(FancyColumnFilterOperator.IsNotEmpty, """{"ticket_priority":{"_is_null":false,"_in":[1,2,3]}}""")]
+        public void Build_EmptyPriority_MatchesTicketsWithoutOrWithAnUnknownPriority(FancyColumnFilterOperator filterOperator, string expected)
+        {
+            Assert.That(FilterCondition(new FancyColumnFilter(TicketOverviewQueryBuilder.kPriority, filterOperator, "", null)), Is.EqualTo(Normalize(expected)));
+        }
+
         [Test]
         public void Build_StateAndPriorityFilters_ResolveTheNamesToTheirNumbers()
         {

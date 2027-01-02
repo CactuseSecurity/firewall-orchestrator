@@ -918,6 +918,25 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>A rule in a disabled rule set has no effect: the task must not succeed, whether the rule already is there or not.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task DisabledRuleSet_FailsTheRule(bool ruleExists)
+        {
+            Pce pce = PceWithLists();
+            List<JsonObject> rules = ruleExists ? [WrittenRule(kRuleHref, kIpListsPath + "/18")] : [];
+            pce.AddRuleSet(kRuleSet, kRuleSetHref, "FWO", null, [.. rules])["enabled"] = false;
+
+            ModifyFirewallResult result = await Write(pce, AccessTask());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Success, Is.False);
+                Assert.That(Step(result, FirewallWriteOperation.RuleCreate).Message, Does.Contain($"The rule set '{kRuleSet}' is disabled in the draft policy").And.Contain("enable it in the PCE"));
+                Assert.That(Writes(pce).Exists(request => request.Resource.Contains("/sec_rules", StringComparison.Ordinal)), Is.False);
+            }
+        }
+
         /// <summary>An FWO rule set cannot be scoped to an App label the PCE does not have: the rule fails, and no label is created.</summary>
         [Test]
         public async Task RuleSetWhoseAppLabelIsMissing_FailsTheRule()

@@ -157,7 +157,7 @@ namespace FWO.Test
         public async Task RefusedWorkload_FailsTheResultAndIsNamed()
         {
             Setup setup = new();
-            string refusing = setup.Pce.AddWorkload("unmanaged-1", ["10.0.0.1"], setup.AppLabelHref);
+            string refusing = setup.Pce.AddWorkload("refusing-1", ["10.0.0.1"], setup.AppLabelHref);
             string accepting = setup.Pce.AddWorkload("srv-2", ["10.0.0.2"], setup.AppLabelHref);
             setup.Pce.RefusingWorkloads.Add(refusing);
 
@@ -166,7 +166,7 @@ namespace FWO.Test
             using (Assert.EnterMultipleScope())
             {
                 Assert.That((result.Success, result.Changed, result.Failed), Is.EqualTo((false, 1, 1)));
-                Assert.That(result.Message, Does.Contain("unmanaged-1"));
+                Assert.That(result.Message, Does.Contain("refusing-1"));
                 Assert.That(setup.Pce.EnforcementModeOf(accepting), Is.EqualTo(kFull));
             }
         }

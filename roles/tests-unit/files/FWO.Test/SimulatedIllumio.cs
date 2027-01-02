@@ -28,7 +28,9 @@ namespace FWO.Test
         private const string kMaxResultsParameter = "max_results";
         private const string kIpListsPath = kOrg + "/sec_policy/draft/ip_lists";
         private const string kRuleSetsPath = kOrg + "/sec_policy/draft/rule_sets";
-        private const string kActiveRuleSetsPath = kOrg + "/sec_policy/active/rule_sets";
+        public const string kActiveRuleSetsPath = kOrg + "/sec_policy/active/rule_sets";
+        private const string kLabelGroupsPath = kOrg + "/sec_policy/draft/label_groups";
+        private const string kActiveLabelGroupsPath = kOrg + "/sec_policy/active/label_groups";
         private const string kProvisionPath = kOrg + "/sec_policy";
         private const string kRevertPath = kOrg + "/sec_policy/delete";
         private const string kRulesSegment = "/sec_rules";
@@ -64,6 +66,9 @@ namespace FWO.Test
 
         /// <summary>Rule sets of the active policy by their draft href.</summary>
         public Dictionary<string, JsonObject> ActiveRuleSets { get; } = [];
+
+        /// <summary>Label groups by their draft href, the same in the draft and the active policy.</summary>
+        public Dictionary<string, JsonObject> LabelGroups { get; } = [];
 
         /// <summary>The change subsets provisioned, in order.</summary>
         public List<JsonObject> Provisions { get; } = [];
@@ -204,6 +209,49 @@ namespace FWO.Test
             return href;
         }
 
+        /// <summary>Scopes a provisioned rule set to a label, as FWO does with the App label; an excluded label is one the scope leaves out.</summary>
+        public void AddScope(string ruleSetHref, string labelHref, bool exclusion = false)
+        {
+            foreach (JsonObject ruleSet in new List<JsonObject> { DraftRuleSets[ruleSetHref], ActiveRuleSets[ruleSetHref] })
+            {
+                ((JsonArray)ruleSet["scopes"]!).Add(new JsonArray(new JsonObject { ["label"] = new JsonObject { ["href"] = labelHref }, ["exclusion"] = exclusion }));
+            }
+        }
+
+        /// <summary>
+        /// Adds a provisioned rule with one label or label group as actor: a rule of the collection (e.g. deny_rules) with the
+        /// actor in the field (e.g. providers), named by the kind (label or label_group).
+        /// </summary>
+        public void AddActorRule(string ruleSetHref, string collection, string field, string kind, string href)
+        {
+            JsonObject rule = new()
+            {
+                ["href"] = NewHref(ruleSetHref + (collection == "rules" ? kRulesSegment : "/" + collection)),
+                ["description"] = "manual",
+                ["enabled"] = true,
+                [field] = new JsonArray(new JsonObject { [kind] = new JsonObject { ["href"] = href } })
+            };
+            foreach (JsonObject ruleSet in new List<JsonObject> { DraftRuleSets[ruleSetHref], ActiveRuleSets[ruleSetHref] })
+            {
+                if (ruleSet[collection] is not JsonArray rules)
+                {
+                    rules = [];
+                    ruleSet[collection] = rules;
+                }
+                rules.Add(rule.DeepClone());
+            }
+        }
+
+        /// <summary>Adds a provisioned label group of labels and nested label groups.</summary>
+        public string AddLabelGroup(List<string> labelHrefs, List<string> subGroupHrefs)
+        {
+            string href = NewHref(kLabelGroupsPath);
+            LabelGroups[href] = new JsonObject { ["href"] = href, ["labels"] = References(labelHrefs), ["sub_groups"] = References(subGroupHrefs) };
+            return href;
+        }
+
+        private static JsonArray References(List<string> hrefs) => [.. hrefs.Select(href => (JsonNode)new JsonObject { ["href"] = href })];
+
         /// <summary>Changes an IP list in the draft only, as somebody in the PCE UI who does not provision.</summary>
         public void ChangeInDraft(string href, params string[] addresses)
         {
@@ -211,7 +259,7 @@ namespace FWO.Test
             DraftIpLists[href][kUpdateType] = kUpdate;
         }
 
-        /// <summary>Workloads (hrefs) whose enforcement mode the PCE refuses to change, e.g. unmanaged ones.</summary>
+        /// <summary>Workloads (hrefs) whose enforcement mode the PCE refuses to change.</summary>
         public HashSet<string> RefusingWorkloads { get; } = [];
 
         /// <summary>The enforcement mode of the workload of the given href.</summary>
@@ -309,8 +357,9 @@ namespace FWO.Test
                 _ when resource.StartsWith(kRuleSetsPath, StringComparison.Ordinal) => RuleSetCall(request),
                 _ when resource.StartsWith(kLabelsPath, StringComparison.Ordinal) || resource.StartsWith(kWorkloadsPath, StringComparison.Ordinal) =>
                     ObjectCall(request),
-                (Method.Get, kActiveRuleSetsPath) => FirewallWriteTestSupport.Ok(new JsonArray([.. ActiveRuleSets.Values.Select(ruleSet => (JsonNode)ruleSet.DeepClone())])
-                    .ToJsonString().Replace("/sec_policy/draft/", "/sec_policy/active/", StringComparison.Ordinal)),
+                (Method.Get, kActiveRuleSetsPath) => ActiveList(ActiveRuleSets.Values),
+                (Method.Get, kLabelGroupsPath) => List(LabelGroups.Values),
+                (Method.Get, kActiveLabelGroupsPath) => ActiveList(LabelGroups.Values),
                 (Method.Post, kProvisionPath) => Provision(request.Body),
                 (Method.Put, kRevertPath) => Revert(request.Body),
                 _ => Unexpected(request)
@@ -745,6 +794,10 @@ namespace FWO.Test
 
         private static RestResponse List(IEnumerable<JsonObject> objects) =>
             FirewallWriteTestSupport.Ok(new JsonArray([.. objects.Select(item => item.DeepClone())]).ToJsonString());
+
+        /// <summary>A list of the active policy, whose objects have active hrefs.</summary>
+        private static RestResponse ActiveList(IEnumerable<JsonObject> objects) =>
+            FirewallWriteTestSupport.Ok(ActiveHref(new JsonArray([.. objects.Select(item => item.DeepClone())]).ToJsonString()));
 
         private static RestResponse Created(string href) => FirewallWriteTestSupport.Response(HttpStatusCode.Created, new JsonObject { ["href"] = href }.ToJsonString());
 

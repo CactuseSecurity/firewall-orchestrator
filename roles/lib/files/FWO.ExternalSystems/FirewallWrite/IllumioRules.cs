@@ -23,7 +23,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public static bool BelongsTo(JsonNode? rule, string marker) => GuardicoreRules.HasMarker(Text(rule?[kDescription]), marker);
 
-        /// <summary>Whether a rule is enabled; a rule that does not name its state is.</summary>
+        /// <summary>Whether a rule or rule set is enabled; one that does not name its state is.</summary>
         public static bool IsEnabled(JsonNode? rule) =>
             rule?[kEnabled] is not JsonValue value || !value.TryGetValue(out bool enabled) || enabled;
 

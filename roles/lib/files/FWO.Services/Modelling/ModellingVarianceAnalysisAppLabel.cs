@@ -132,7 +132,7 @@ namespace FWO.Services.Modelling
             {
                 return null;
             }
-            return (allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [])
+            return ProdLabelGroups(mgt.Id)
                 .Where(group => group.Name != prodLabel.Name && group.AppServers.Count > 0
                     && DynamicIpLabel.FromName(group.Name) is DynamicIpLabel other && ownLabel.IsOwn(other))
                 .OrderBy(group => group.Name, StringComparer.Ordinal)
@@ -216,9 +216,9 @@ namespace FWO.Services.Modelling
         /// </summary>
         private ModellingAppRole? FindProdAppLabel(Management mgt, DynamicIpLabel label, LabelValueFormat valueFormat, string extAppId)
         {
-            List<ModellingAppRole> prodGroups = allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [];
-            return prodGroups.FirstOrDefault(group => group.Name == label.Name)
-                ?? prodGroups
+            List<ModellingAppRole> prodLabels = [.. ProdLabelGroups(mgt.Id)];
+            return prodLabels.FirstOrDefault(group => group.Name == label.Name)
+                ?? prodLabels
                     .Where(group => DynamicIpLabel.FromName(group.Name) is DynamicIpLabel existing && existing.Key == label.Key
                         && valueFormat.Matches(existing.Value, extAppId))
                     .OrderBy(group => group.Name, StringComparer.Ordinal)

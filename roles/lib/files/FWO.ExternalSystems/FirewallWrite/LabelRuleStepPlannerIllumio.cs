@@ -107,8 +107,7 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         private static DynamicIpLabel RulesetScope(FirewallWriteContext context)
         {
-            string configuredKey = context.AppLabelKey?.Trim() ?? "";
-            string key = configuredKey.Length > 0 ? configuredKey : IllumioWriteDefaults.kAppLabelKey;
+            string key = IllumioWriteDefaults.AppLabelKeyOrDefault(context.AppLabelKey);
             string value = new LabelValueFormat(context.AppLabelValueFormat).Value(context.AppName, context.ExtAppId?.Trim() ?? "");
             return new DynamicIpLabel(key, value);
         }

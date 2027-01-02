@@ -175,7 +175,8 @@ runs for pushes, so it never runs with pull request code.
 
 On a pull request, each install job first checks the version (see
 [Version check before the installs](#version-check-before-the-installs)). Then it replaces
-a slow apt mirror (see [Runners and queueing](#runners-and-queueing)) and runs, in order:
+a slow apt mirror (see [Runners and queueing](#runners-and-queueing)), limits Apache's port 443 to
+loopback (see [Port 443 on the runners](#port-443-on-the-runners)) and runs, in order:
 
 1. the installer environment setup, `source scripts/install-ansible-from-venv.sh`, as an
    installation does it (see [Operating systems, Python and Ansible](#operating-systems-python-and-ansible))
@@ -230,8 +231,8 @@ performed the rotation. It is also what exercises the force-regeneration paths i
 underneath it.
 
 Failures are followed by diagnostics steps: middleware after the JWT test, certificates after the CA
-rotation or the reset upgrade, and the UI log after any failure (a broken API websocket path only
-shows up as a 503 from Apache).
+rotation or the reset upgrade, and the listening ports with their processes and the UI log after any
+failure (a broken API websocket path only shows up as a 503 from Apache).
 
 Demo data is off by default since GHSA-3v53-q5h9-pvfh, but the tests rely on it, so every install
 requests it with `-e add_demo_data=yes`.
@@ -310,3 +311,19 @@ installer is not involved: it installs the same packages through apt as on any o
 No workflow uses a dependency cache: `sonarcloud-pr.yml` builds pull request code in the
 privileged `pull_request_target` context, and `scripts/ci/test_workflow_security_policy.py`
 forbids caches in every workflow while that is the case (GHSA-3cwm-h5cm-r3f8).
+
+### Port 443 on the runners
+
+On some GitHub-hosted runners a process of GitHub, `outbound-proxy`, listens on `127.0.0.2:443`
+([actions/runner-images#15496](https://github.com/actions/runner-images/issues/15496)). A listener
+on one address is enough to make a bind to that port on all addresses fail, so Apache could not
+start with its default `Listen 443`. Such an install failed in `api : reload apache`, although the
+port conflict already stopped Apache at the reload in the middleware role.
+
+Each install job therefore runs `scripts/ci/bind_apache_https_to_loopback.sh` before the install. It
+replaces `Listen 443` in the runner's `/etc/apache2/ports.conf` by `Listen 127.0.0.1:443` and
+`Listen [::1]:443`. The tests run on the runner itself and reach the UI through `localhost`, so they
+are not affected. They do not check that the UI is reachable from another machine.
+
+The installer is not involved: an installation keeps the default and listens on all addresses. Remove
+the script and its step once GitHub keeps port 443 of the runners free.

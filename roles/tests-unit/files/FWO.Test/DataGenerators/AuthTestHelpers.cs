@@ -11,6 +11,11 @@ namespace FWO.Test.DataGenerators
     public static class AuthTestHelpers
     {
         /// <summary>
+        /// Stands for the body of a successful answer in a description.
+        /// </summary>
+        public const string kBodyNotShown = "(body not shown)";
+
+        /// <summary>
         /// Creates invalid test credentials
         /// </summary>
         public static AuthenticationTokenGetParameters CreateInvalidCredentials()
@@ -29,6 +34,24 @@ namespace FWO.Test.DataGenerators
         {
             Assert.That(response.IsSuccessStatusCode, Is.True,
                 $"Expected success status code, got {response.StatusCode}. Content: {response.Content.ReadAsStringAsync().Result}");
+        }
+
+        /// <summary>
+        /// Describes a response for the message of an assertion: the status, and the body of an error answer.
+        /// The body of a successful answer is left out.
+        /// </summary>
+        /// <param name="response">Response to describe.</param>
+        /// <param name="cancellationToken">Cancels reading the body.</param>
+        /// <returns>Description that may be written to a test log.</returns>
+        public static async Task<string> DescribeResponse(HttpResponseMessage response, CancellationToken cancellationToken = default)
+        {
+            string status = $"{(int)response.StatusCode} {response.StatusCode}";
+            if (response.IsSuccessStatusCode)
+            {
+                return $"{status}: {kBodyNotShown}";
+            }
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            return $"{status}: {body.Trim()}";
         }
 
         /// <summary>
@@ -82,14 +105,16 @@ namespace FWO.Test.DataGenerators
         }
 
         /// <summary>
-        /// Validates that token rotation occurred (new tokens are different from old)
+        /// Validates that token rotation occurred (new tokens are different from old). Compares outside of the
+        /// assertion, so that a failure message names the token kind only.
         /// </summary>
         public static void AssertTokenRotation(TokenPair oldTokens, TokenPair newTokens)
         {
-            Assert.That(newTokens.AccessToken, Is.Not.EqualTo(oldTokens.AccessToken),
-                "New access token should be different from old token");
-            Assert.That(newTokens.RefreshToken, Is.Not.EqualTo(oldTokens.RefreshToken),
-                "New refresh token should be different from old token (token rotation)");
+            bool accessTokenRotated = newTokens.AccessToken != oldTokens.AccessToken;
+            bool refreshTokenRotated = newTokens.RefreshToken != oldTokens.RefreshToken;
+
+            Assert.That(accessTokenRotated, Is.True, "New access token should be different from old token");
+            Assert.That(refreshTokenRotated, Is.True, "New refresh token should be different from old token (token rotation)");
         }
 
         /// <summary>

@@ -9,6 +9,11 @@ from fwo_base import sort_and_join_refs
 from fwo_const import ANY_IP_END, ANY_IP_START, LIST_DELIMITER, NAT_POSTFIX
 from fwo_exceptions import FwoImporterErrorInconsistenciesError
 from fwo_log import FWOLogger
+from services.service_provider import ServiceProvider
+
+# vip types whose nat target is neither in mappedip nor in realservers (e.g. fqdn vips use mapped-addr)
+VIP_TYPES_WITH_OTHER_NAT_TARGET = frozenset({"fqdn", "access-proxy"})
+REAL_SERVER_STATUS_DISABLED = "disable"
 
 IPV6_OBJECT_TYPE_SUFFIXES = (
     "firewall/address6",
@@ -204,34 +209,143 @@ def normalize_vip_object(obj_orig: dict[str, Any], obj: dict[str, Any], nw_objec
 
     normalize_vip_object_nat_ip(obj_orig, obj, nat_obj)
 
-    if "obj_nat_ip" not in obj:
+    obj_zone = get_vip_zone(obj_orig)
+    if "obj_nat_ip" in obj:  # classic vip: a mapped ip was found
+        _finalize_vip_nat_object(obj, nat_obj, nw_objects, obj_zone)
         return
 
-    _finalize_vip_nat_object(obj_orig, obj, nat_obj, nw_objects)
+    # no mappedip: for virtual server (load balancer) vips the nat targets are in realservers instead
+    if normalize_vip_real_servers(obj_orig, obj, nw_objects, obj_zone):
+        return
+
+    report_vip_without_nat_target(obj_orig)
 
 
 def _finalize_vip_nat_object(
-    obj_orig: dict[str, Any], obj: dict[str, Any], nat_obj: dict[str, Any], nw_objects: list[dict[str, Any]]
+    obj: dict[str, Any], nat_obj: dict[str, Any], nw_objects: list[dict[str, Any]], obj_zone: str
 ) -> None:
     if "obj_ip_end" not in nat_obj:
         nat_obj.update({"obj_ip_end": str(obj["obj_nat_ip"])})
+    nat_obj.update({"obj_zone": obj_zone})
+    # rare case when a destination nat is down for two different orig ips to the same dest ip
+    append_nat_object_if_new(nat_obj, nw_objects)
 
-    obj_zone = "global"
+
+def append_nat_object_if_new(nat_obj: dict[str, Any], nw_objects: list[dict[str, Any]]) -> None:
+    """Appends an auto-generated nat object unless an object with the same uid was already created."""
+    nat_obj_uid = nat_obj["obj_uid"]
+    if any(nw_obj.get("obj_uid") == nat_obj_uid for nw_obj in nw_objects):
+        return
+    nw_objects.append(nat_obj)
+
+
+def get_vip_zone(obj_orig: dict[str, Any]) -> str:
     if (
         "associated-interface" in obj_orig and len(obj_orig["associated-interface"]) > 0
     ):  # and obj_orig['associated-interface'][0] != 'any':
-        obj_zone = obj_orig["associated-interface"][0]
-    nat_obj.update({"obj_zone": obj_zone})
-    if (
-        nat_obj not in nw_objects
-    ):  # rare case when a destination nat is down for two different orig ips to the same dest ip
-        nw_objects.append(nat_obj)
+        return str(obj_orig["associated-interface"][0])
+    return "global"
+
+
+def normalize_vip_real_servers(
+    obj_orig: dict[str, Any], obj: dict[str, Any], nw_objects: list[dict[str, Any]], obj_zone: str
+) -> bool:
+    """
+    Normalizes the realservers of a virtual server vip into one host object per real server.
+
+    Returns True if at least one real server could be normalized. The uids of the created objects
+    are kept on the vip object so the nat rule parser can use them as translated destinations.
+    """
+    real_server_ips = extract_real_server_ips(obj_orig)
+    if len(real_server_ips) == 0:
+        return False
+
+    real_server_refs: list[str] = []
+    for real_server_ip in real_server_ips:
+        real_server_obj: dict[str, Any] = {
+            "obj_typ": "host",
+            "obj_color": "black",
+            "obj_comment": "FWO-auto-generated nat object for VIP real server",
+            "obj_zone": obj_zone,
+        }
+        set_ip_in_obj(real_server_obj, real_server_ip)
+        if "obj_ip_end" not in real_server_obj:
+            real_server_obj.update({"obj_ip_end": str(real_server_obj["obj_ip"])})
+        real_server_obj.update({"obj_name": f"{real_server_obj['obj_ip']}{NAT_POSTFIX}"})
+        real_server_obj.update({"obj_uid": str(real_server_obj["obj_name"])})
+
+        if real_server_obj["obj_uid"] not in real_server_refs:
+            real_server_refs.append(str(real_server_obj["obj_uid"]))
+        # several vips may share the same real server, or a classic vip may map to the same ip
+        append_nat_object_if_new(real_server_obj, nw_objects)
+
+    # working-only key, dropped when the dict is validated into the NetworkObject model
+    obj.update({"obj_nat_real_server_refs": real_server_refs})
+    return True
+
+
+def extract_real_server_ips(obj_orig: dict[str, Any]) -> list[str]:
+    real_server_entries: list[Any] = obj_orig.get("realservers") or []
+    real_server_ips: list[str] = []
+    for real_server in real_server_entries:
+        real_server_ip = extract_real_server_ip(real_server, obj_orig["name"])
+        if real_server_ip is not None:
+            real_server_ips.append(real_server_ip)
+    return real_server_ips
+
+
+def extract_real_server_ip(real_server: Any, vip_name: str) -> str | None:
+    """
+    Returns the ip of a usable real server, or None for entries that cannot be a nat target.
+
+    Skipped are malformed entries, disabled real servers and entries without a valid ip. Real servers
+    of type address keep the placeholder ip 0.0.0.0, so unspecified addresses are skipped as well.
+    """
+    get_field = getattr(real_server, "get", None)  # tolerates entries that are not dicts
+    if not callable(get_field):
+        return None
+    if get_field("status") == REAL_SERVER_STATUS_DISABLED:
+        FWOLogger.debug(f"vip (realservers): skipping disabled real server of {vip_name}")
+        return None
+    real_server_ip = str(get_field("ip") or "").strip()
+    try:
+        parsed_ip = ipaddress.ip_address(real_server_ip)
+    except ValueError:
+        FWOLogger.debug(f"vip (realservers): skipping real server with invalid ip '{real_server_ip}' of {vip_name}")
+        return None
+    if parsed_ip.is_unspecified:
+        FWOLogger.debug(f"vip (realservers): skipping real server without ip (e.g. type address) of {vip_name}")
+        return None
+    return real_server_ip
+
+
+def has_other_nat_target(obj_orig: dict[str, Any]) -> bool:
+    """Returns True for vips whose nat target lives outside mappedip and realservers (e.g. fqdn vips)."""
+    return obj_orig.get("type") in VIP_TYPES_WITH_OTHER_NAT_TARGET or bool(obj_orig.get("mapped-addr"))
+
+
+def report_vip_without_nat_target(obj_orig: dict[str, Any]) -> None:
+    vip_name = obj_orig["name"]
+    if has_other_nat_target(obj_orig):
+        FWOLogger.debug(f"vip: {vip_name} has its nat target outside mappedip and realservers, not normalized")
+        return
+
+    description = f"vip: found no nat target (neither mappedip nor realservers) for {vip_name} - nat info is missing"
+    FWOLogger.warning(description)
+    import_state = ServiceProvider().get_global_state().import_state
+    import_state.api_call.create_data_issue(
+        obj_name=vip_name,
+        mgm_id=import_state.state.mgm_details.current_mgm_id,
+        import_id=import_state.state.import_id,
+        severity=1,
+        description=description,
+    )
 
 
 def normalize_vip_object_nat_ip(obj_orig: dict[str, Any], obj: dict[str, Any], nat_obj: dict[str, Any]) -> None:
     # now dealing with the nat ip obj (mappedip)
     if "mappedip" not in obj_orig or len(obj_orig["mappedip"]) == 0:
-        FWOLogger.warning("vip (mappedip): found empty mappedip field for " + obj_orig["name"])
+        FWOLogger.debug("vip (mappedip): found empty mappedip field for " + obj_orig["name"])
         return
 
     if len(obj_orig["mappedip"]) > 1:

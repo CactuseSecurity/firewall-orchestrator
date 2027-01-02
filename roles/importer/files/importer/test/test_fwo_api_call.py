@@ -407,6 +407,7 @@ class TestDataIssues:
             rule_uid="rule-uid",
             object_type="network",
             description="broken ref",
+            import_id=7,
         )
 
         assert _passed_variables(api) == {
@@ -414,6 +415,7 @@ class TestDataIssues:
             "severity": 2,
             "devId": 4,
             "mgmId": MGM_ID,
+            "importId": 7,
             "objectName": "obj",
             "objectType": "network",
             "ruleUid": "rule-uid",

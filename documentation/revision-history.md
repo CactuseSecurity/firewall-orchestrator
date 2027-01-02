@@ -1,14 +1,13 @@
 # Firewall Orchestrator Revision History
 
 
-## 10.3.5 - Unreleased
-- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
+## 10.3.6 - Unreleased
 - workflow: the approval and planning pages resolve the groups of a request task: groups ordered in the ticket and Flow catalog groups (e.g. app roles, network areas, read through the middleware) show their members in the list, card and resolved views and in the details popup of an element; network and service groups are resolved by the same rules, nested groups are expanded
 - workflow: the routing based path analysis analyzes the members of groups instead of finding no gateway for them; its popup lists the analyzed addresses per element
 - workflow: an open page shows a rule position that is recalculated after it was loaded (e.g. after a device change), and reads it again while the calculation is pending
 - workflow: the routing based path analysis of a request task checks at most a configurable number of source/destination address pairs (new setting "Max. paths per path analysis" in Settings > Workflow customizing, default 1000); groups count with all their members
   - with more pairs, e.g. between two large catalog groups, no path is analyzed and the user is told, instead of an incomplete gateway list or thousands of sequential database queries: the path analysis popup shows the message, and "create implementation tasks", "write to device list" and the check of the implementation tasks change nothing
-  - database: upgrade script 10.3.5 adds the config value `reqPathAnalysisMaxPaths`
+  - database: upgrade script 10.3.6 adds the config value `reqPathAnalysisMaxPaths`
 - workflow: the path analysis routes the effective members of a group ordered in the ticket, as rule positioning does: a member replaced or removed again by the group change gives no path
 - workflow: clean-zone bundling leaves out a task with a Flow catalog group whose members could not be read (failed request, also after other groups of the same task were read), instead of bundling it by the zones of the groups that were read
 - workflow approval and planning views: a group nested in a group of the ticket that the Flow catalog does not return is shown by its name instead of being left out; a catalog group returned without members still gives no row
@@ -21,6 +20,9 @@
 - workflow: if the routing based path analysis query of a path fails, the result is incomplete and the user is told how many paths failed: "write to device list" keeps the device list, "create implementation tasks" and the check of the implementation tasks change nothing, instead of taking the gateways of the other paths as the complete list (new text `path_analysis_paths_failed`)
 - workflow: the members of a group task are folded without comparing added members (create, addAfterCreation) to the members before them; a group of 1000 new members no longer needs about 500,000 comparisons
 - help: the workflow help (approval and planning phase) and the release highlights explain how groups are resolved, what "No address resolved" in the path analysis means, and that the routing based path analysis checks the first address of each displayed range
+
+## 10.3.5 - Unreleased
+- dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
 
 ## 10.3.4 - 30.12.2026
 - dependencies: update NuGet packages (AngleSharp to 1.11.3, Anthropic to 13.25.0, HtmlAgilityPack to 1.13.2, MailKit to 5.2.0, MimeKit to 5.2.0); MailKit and MimeKit contain security fixes for MIME parsing, S/MIME verification and NTLM authentication

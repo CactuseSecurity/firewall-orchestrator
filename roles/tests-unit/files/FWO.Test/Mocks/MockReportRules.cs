@@ -137,5 +137,35 @@ namespace FWO.Test.Mocks
             TryBuildRuleTree();
         }
 
+        /// <summary>
+        /// Management with one device: layer "Layer A" (rule 1), section "Section S" (rule 2, carrying inline layer
+        /// "Inline I" with rule 3), empty section "Empty Section", next ordered layer "Layer B" (rule 4).
+        /// </summary>
+        public static ManagementReport CreateStructuredManagementReport()
+        {
+            RulebaseReport layerA = CreateRulebaseReport("Layer A", 1);
+            RulebaseReport sectionS = CreateRulebaseReport("Section S", 1);
+            RulebaseReport inlineI = CreateRulebaseReport("Inline I", 1);
+            RulebaseReport emptySection = CreateRulebaseReport("Empty Section", 0);
+            RulebaseReport layerB = CreateRulebaseReport("Layer B", 1);
+
+            DeviceReport device = CreateDeviceReport(1, "Device1",
+            [
+                new RulebaseLink { GatewayId = 1, IsInitial = true, NextRulebaseId = layerA.Id, LinkType = RulebaseLinkTypes.Ordered },
+                new RulebaseLink { GatewayId = 1, FromRulebaseId = layerA.Id, NextRulebaseId = sectionS.Id, IsSection = true, LinkType = RulebaseLinkTypes.Concatenated },
+                new RulebaseLink { GatewayId = 1, FromRulebaseId = sectionS.Id, NextRulebaseId = emptySection.Id, IsSection = true, LinkType = RulebaseLinkTypes.Concatenated },
+                new RulebaseLink { GatewayId = 1, FromRuleId = sectionS.Rules[0].Id, FromRulebaseId = sectionS.Id, NextRulebaseId = inlineI.Id, LinkType = RulebaseLinkTypes.Inline },
+                new RulebaseLink { GatewayId = 1, FromRulebaseId = layerA.Id, NextRulebaseId = layerB.Id, LinkType = RulebaseLinkTypes.Ordered }
+            ]);
+
+            return new ManagementReport
+            {
+                Id = 1,
+                Name = "Mgmt",
+                Devices = [device],
+                Rulebases = [layerA, sectionS, inlineI, emptySection, layerB]
+            };
+        }
+
     }
 }

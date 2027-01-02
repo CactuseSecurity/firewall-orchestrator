@@ -539,6 +539,48 @@ namespace FWO.Test
                 ?? throw new MissingFieldException(typeof(WfHandler).FullName, modeName);
             return (bool)(field.GetValue(handler) ?? throw new AssertionException($"Handler field '{modeName}' was null."));
         }
+        /// <summary>
+        /// With more paths than configured (reqPathAnalysisMaxPaths), the check of the implementation tasks tells the user
+        /// instead of listing the gateways of some paths only as those to have implementation tasks.
+        /// </summary>
+        [Test]
+        public async Task DisplayImplTaskTable_CheckImplTasksWithTooManyPaths_TellsTheUserInsteadOfListingSomeGateways()
+        {
+            DisplayImplTaskTable component = new();
+            WfReqTask reqTask = new()
+            {
+                Id = 20,
+                TaskType = WfTaskType.access.ToString(),
+                Elements =
+                [
+                    .. Enumerable.Range(0, 3).Select(index => new WfReqElement
+                    {
+                        Field = ElemFieldType.source.ToString(),
+                        Cidr = new Cidr($"10.0.{index / 254}.{index % 254 + 1}/32")
+                    }),
+                    new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.9.0.1/32") }
+                ]
+            };
+            WfHandler handler = new() { ActReqTask = reqTask, ActTicket = new WfTicket { Id = 10, Tasks = [reqTask] } };
+            UiRequestCoverageTest.PathAnalysisApiConnection apiConnection = new();
+            List<string> messages = [];
+            SetMember(component, nameof(DisplayImplTaskTable.WfHandler), handler);
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = CreateUserConfig(Roles.Implementer);
+            userConfig.ReqPathAnalysisMaxPaths = 2;
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, "apiConnection", apiConnection);
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, text, _) => messages.Add(text)));
+
+            await InvokePrivateTask(component, "CheckImplTasks");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "DisplayInfo"), Is.False);
+                Assert.That(apiConnection.Queries, Is.Empty);
+                Assert.That(messages, Has.Count.EqualTo(1));
+            });
+        }
+
         [Test]
         public async Task DisplayImplTaskTable_ResolvesTicketsDevicesAndPopupActions()
         {

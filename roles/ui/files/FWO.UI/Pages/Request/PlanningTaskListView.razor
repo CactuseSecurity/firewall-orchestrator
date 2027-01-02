@@ -62,7 +62,7 @@
     private PlanningImplTaskEditor? editor;
 
     private PlanningImplTaskDisplayLogic ImplLogic => new(WfHandler, userConfig, ruleActions, trackings, ipProtocols,
-        Context.DisplayLogic.DisplayMode);
+        Context.DisplayLogic.DisplayMode, Context.DisplayLogic.ZoneLookup);
 
     /// <summary>Editor of management, device, free text and name of implementation tasks, opened by a click on their cell.</summary>
     private PlanningImplTaskEditor Editor => editor ??= new(new PlanningImplTaskEditorCallbacks

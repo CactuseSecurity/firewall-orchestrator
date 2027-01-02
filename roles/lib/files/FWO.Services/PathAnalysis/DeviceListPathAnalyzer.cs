@@ -13,6 +13,9 @@ namespace FWO.Services.PathAnalysis
     /// </summary>
     public sealed class DeviceListPathAnalyzer(ApiConnection apiConnection, bool onlyFirstDevice) : IPathAnalyzer
     {
+        /// <summary>The devices are selected without a path, so the addresses are not needed.</summary>
+        public bool UsesAddresses => false;
+
         /// <summary>
         /// Returns every gateway of the requested managements, or of all managements, in the order of the device query,
         /// or only the first one. Empty when no such gateway exists.

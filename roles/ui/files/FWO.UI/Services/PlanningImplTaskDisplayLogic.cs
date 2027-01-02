@@ -28,6 +28,7 @@ namespace FWO.Ui.Services
         private readonly List<IpProtocol> ipProtocols;
         private string? timeObjectPrecision;
         private ApprovalTaskDisplayLogic? requestDisplayLogic;
+        private readonly ApprovalTaskZoneLookup groupLookup;
 
         /// <summary>Initializes the display logic.</summary>
         /// <param name="wfHandler">The workflow handler holding the ticket, managements and devices.</param>
@@ -36,10 +37,14 @@ namespace FWO.Ui.Services
         /// <param name="trackings">The available trackings.</param>
         /// <param name="ipProtocols">The protocols used to display services.</param>
         /// <param name="displayMode">How the sources, destinations and services are displayed, as toggled in the task views.</param>
+        /// <param name="groupLookup">The resolved Flow catalog group members of the ticket, which the resolved and technical
+        /// mode show instead of the group; without it such groups are shown by their name.</param>
         public PlanningImplTaskDisplayLogic(WfHandler wfHandler, UserConfig userConfig, List<RuleAction> ruleActions,
             List<Tracking> trackings, List<IpProtocol> ipProtocols,
-            ApprovalTaskElementDisplayMode displayMode = ApprovalTaskElementDisplayMode.Resolved)
+            ApprovalTaskElementDisplayMode displayMode = ApprovalTaskElementDisplayMode.Resolved,
+            ApprovalTaskZoneLookup? groupLookup = null)
         {
+            this.groupLookup = groupLookup ?? new();
             this.wfHandler = wfHandler;
             this.userConfig = userConfig;
             this.ruleActions = ruleActions;
@@ -271,11 +276,11 @@ namespace FWO.Ui.Services
 
         /// <summary>
         /// The display logic of the request tasks, which also displays the sources, destinations and services of the
-        /// implementation tasks, so that both show objects and groups in the same way. Zones are not displayed for
-        /// implementation tasks, so none are looked up.
+        /// implementation tasks, so that both show objects and groups in the same way, including the resolved members of
+        /// Flow catalog groups. Zones are not displayed for implementation tasks.
         /// </summary>
         private ApprovalTaskDisplayLogic RequestDisplayLogic => requestDisplayLogic ??= new(wfHandler, userConfig,
-            ruleActions, trackings, ipProtocols, new ApprovalTaskZoneLookup(), DisplayMode);
+            ruleActions, trackings, ipProtocols, groupLookup, DisplayMode);
 
         /// <summary>Converts an implementation element to a request element for the display logic of the request tasks.</summary>
         /// <param name="element">The implementation element.</param>

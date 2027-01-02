@@ -52,15 +52,29 @@ internal sealed class ApprovalTaskDetailsLookupService
     }
 
     /// <summary>
-    /// Resolves the zones of the designated zone matrix for the address ranges of the ticket that are not known yet.
-    /// The middleware resolves them, as the workflow roles may not read the zone matrix. Without a designated zone
-    /// matrix, without a middleware client, or for a user who may not resolve zones (e.g. a requester only, see
-    /// <see cref="Roles.ZoneResolutionRolesList"/>) no zones are shown.
+    /// Resolves the members of the Flow catalog groups of the ticket not known yet, so that the resolved views show
+    /// them, and the zones of the designated zone matrix for the address ranges of the ticket that are not known yet.
+    /// The middleware resolves both, as the workflow roles may not read the Flow catalog groups' members or the zone
+    /// matrix. Without a middleware client nothing is resolved; without a designated zone matrix, or for a user who may
+    /// not resolve zones (e.g. a requester only, see <see cref="Roles.ZoneResolutionRolesList"/>) no zones are shown.
     /// </summary>
     internal async Task ResolveMissingZonesAsync()
     {
         MiddlewareClient? middlewareClient = context.WfHandler.MiddlewareClient;
-        if (context.UserConfig.DesignatedZoneMatrixId <= 0 || middlewareClient == null
+        if (middlewareClient == null)
+        {
+            return;
+        }
+        try
+        {
+            await state.ZoneLookup.ResolveCatalogGroupMembersAsync(middlewareClient, context.WfHandler.ActTicket.Tasks);
+        }
+        catch (Exception exception)
+        {
+            // The groups are then shown by their name; the ticket stays usable.
+            Log.WriteError("Group Resolution", "The members of the ticket's catalog groups could not be resolved.", exception);
+        }
+        if (context.UserConfig.DesignatedZoneMatrixId <= 0
             || !context.UserConfig.CanUseAnyRole(ZoneMatrixHint.kZoneResolutionRoles))
         {
             return;

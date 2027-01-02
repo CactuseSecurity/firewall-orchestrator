@@ -1,0 +1,81 @@
+@inject UserConfig userConfig
+
+<label for="taskService" class="col-sm-12 col-form-label col-form-label-sm">@(userConfig.GetText("service"))*:</label>
+@if (CanEdit && ShowManual)
+{
+    <ServiceSelector Services="Elements" ServicesToAdd="ElementsToAdd" ServicesToAddChanged="ElementsToAddChanged"
+        ServicesToDelete="ElementsToDelete" ServicesToDeleteChanged="ElementsToDeleteChanged" IpProtos="SelectableIpProtos" TaskId="TaskId" WithLabel="false"/>
+}
+else if (CanEdit && ShowFlow)
+{
+    <EditList ElementType="NwServiceElement" Elements="Elements.ToArray()" ElementsToAdd="ElementsToAdd" ElementsToDelete="ElementsToDelete" StdLayout="false">
+        <Display>
+            <div class="border bg-transparent">@Logic.DisplayServiceElementForCatalog(context)</div>
+        </Display>
+    </EditList>
+}
+else
+{
+    <div class="list-group">
+        @foreach (NwServiceElement service in Elements.Where(AccessElementDisplayLogic.HasServiceObjectReference))
+        {
+            <div class="list-group-item border bg-secondary d-flex align-items-center">
+                <span class="flex-grow-1">@Logic.DisplayNetworkService(service) <small class="text-muted" title="@(userConfig.GetText("element_origin"))">(@Logic.ElementOrigin(service))</small></span>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => OnShowDetails.InvokeAsync(service)">@(DisplayService.DisplayButton(userConfig, "details", Icons.Display))</button>
+            </div>
+        }
+        @foreach (NwServiceElement service in Elements.Where(service => !AccessElementDisplayLogic.HasServiceObjectReference(service)))
+        {
+            <div class="list-group-item border bg-secondary">
+                <div class="d-flex align-items-center">
+                    <span class="flex-grow-1">@Logic.DisplayServiceElement(service) <small class="text-muted" title="@(userConfig.GetText("element_origin"))">(@Logic.ElementOrigin(service))</small></span>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OnShowDetails.InvokeAsync(service)">@(DisplayService.DisplayButton(userConfig, "details", Icons.Display))</button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code
+{
+    [Parameter]
+    public List<NwServiceElement> Elements { get; set; } = [];
+
+    [Parameter]
+    public List<NwServiceElement> ElementsToAdd { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<List<NwServiceElement>> ElementsToAddChanged { get; set; }
+
+    [Parameter]
+    public List<NwServiceElement> ElementsToDelete { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<List<NwServiceElement>> ElementsToDeleteChanged { get; set; }
+
+    /// <summary>The protocols that may be selected for a new service.</summary>
+    [Parameter]
+    public List<IpProtocol> SelectableIpProtos { get; set; } = [];
+
+    [Parameter]
+    public long TaskId { get; set; }
+
+    /// <summary>Whether the services may be changed.</summary>
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    /// <summary>Whether services are entered manually.</summary>
+    [Parameter]
+    public bool ShowManual { get; set; }
+
+    /// <summary>Whether services are selected from the Flow catalog.</summary>
+    [Parameter]
+    public bool ShowFlow { get; set; }
+
+    [Parameter, EditorRequired]
+    public AccessElementDisplayLogic Logic { get; set; } = default!;
+
+    /// <summary>Shows the details of a service.</summary>
+    [Parameter]
+    public EventCallback<NwServiceElement> OnShowDetails { get; set; }
+}

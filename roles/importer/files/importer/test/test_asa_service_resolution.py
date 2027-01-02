@@ -8,6 +8,7 @@ policy more permissive than the real one (GHSA-p8qh-59qx-rjj4).
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -33,6 +34,9 @@ if TYPE_CHECKING:
     ServiceTuple = tuple[int | None, int | None, int | None]
 
 FIXTURE_CONFIG = Path(__file__).resolve().parents[1] / "fw_modules" / "ciscoasa9" / "test_asa.conf"
+ASA_MGM_DETAILS = SimpleNamespace(
+    uid="asa", name="asa", is_super_manager=False, sub_manager_ids=[], domain_name="", domain_uid=""
+)
 TCP = 6
 UDP = 17
 ICMP6 = 58
@@ -51,7 +55,7 @@ def normalize_with(acl_lines: str) -> FwConfigNormalized:
         FIXTURE_CONFIG.read_text().rstrip("\n") + "\n" + EXTRA_GROUPS + acl_lines
     ).model_dump()
     import_state = MagicMock()
-    import_state.mgm_details.uid = "asa"
+    import_state.mgm_details = ASA_MGM_DETAILS
     return normalize_config(config_in, import_state).ManagerSet[0].configs[0]
 
 

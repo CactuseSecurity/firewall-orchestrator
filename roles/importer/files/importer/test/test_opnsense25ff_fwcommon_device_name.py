@@ -99,7 +99,6 @@ def test_get_config_adds_manager_set_for_native_file_configs(
     import_state_controller: ImportStateController,
 ) -> None:
     config = FwConfigManagerListController.generate_empty_config()
-    config.ManagerSet = []
     config.native_config = {"opnsense": {"system": {"hostname": "fw"}}}
     mocker.patch.object(fwcommon, "remove_opnsense_sensitive_data", return_value=config.native_config)
     mocker.patch.object(fwcommon, "normalize_opnsense_config", return_value=config)
@@ -149,3 +148,21 @@ def test_get_config_logs_unexpected_processing_errors_with_traceback(
         "[-] get_config: failed to process OPNsense configuration",
         exc_info=True,
     )
+
+
+def test_get_config_from_api_adds_manager_with_management_details(
+    mocker: MockerFixture,
+    import_state_controller: ImportStateController,
+) -> None:
+    config = FwConfigManagerListController.generate_empty_config()
+    mocker.patch.object(fwcommon, "fetch_native_config", return_value={"opnsense": {"system": {}}})
+    mocker.patch.object(fwcommon, "remove_opnsense_sensitive_data", return_value={"opnsense": {"system": {}}})
+    mocker.patch.object(fwcommon, "normalize_opnsense_config", return_value=config)
+
+    fwcommon.get_config(config, import_state_controller)
+
+    [manager] = config.ManagerSet
+    assert manager.manager_uid == "mock-uid"
+    assert manager.manager_name == "Mock Management"
+    assert manager.domain_name == "mock-domain"
+    assert manager.domain_uid == "mock-domain-uid"

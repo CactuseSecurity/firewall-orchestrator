@@ -794,7 +794,8 @@ def normalize_opnsense_config(
         gateways=[os_gateway],
     )
 
-    config_in.ManagerSet[0].manager_uid = import_state.state.mgm_details.uid
-    config_in.ManagerSet[0].configs = [normalized_config]
+    manager = config_in.ensure_manager(import_state.state.mgm_details)
+    manager.manager_uid = import_state.state.mgm_details.uid
+    manager.configs = [normalized_config]
 
     return config_in

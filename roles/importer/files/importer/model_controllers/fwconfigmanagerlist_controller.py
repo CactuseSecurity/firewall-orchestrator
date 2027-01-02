@@ -2,6 +2,7 @@ import json
 import time
 import traceback
 from copy import deepcopy
+from typing import TYPE_CHECKING
 
 from fwo_const import IMPORT_TMP_PATH
 from fwo_enums import ConfFormat
@@ -10,6 +11,9 @@ from models.fwconfigmanager import FwConfigManager
 from models.fwconfigmanagerlist import FwConfigManagerList
 from models.import_state import ImportState
 from utils.fwconfig_json_encoder import FwConfigJsonEncoder
+
+if TYPE_CHECKING:
+    from model_controllers.management_controller import ManagementController
 
 """
     a list of normalized configuratons of a firewall management to import
@@ -32,24 +36,36 @@ class FwConfigManagerListController(FwConfigManagerList):
             self.ManagerSet.extend(conf2.ManagerSet)
 
     @staticmethod
-    def generate_empty_config(is_super_manager: bool = False) -> "FwConfigManagerListController":
+    def generate_empty_config() -> "FwConfigManagerListController":
         """
-        Generates an empty FwConfigManagerListController with a single empty FwConfigManager.
+        Generates an empty FwConfigManagerListController without any manager.
+
+        The importer modules add the managers when they normalize the config (see ensure_manager).
         """
         empty_config = FwConfigManagerListController()
         empty_config.ConfigFormat = ConfFormat.NORMALIZED
-        empty_manager = FwConfigManager(
-            manager_uid="",
-            is_super_manager=is_super_manager,
-            sub_manager_ids=[],
-            configs=[],
-            domain_name="",
-            domain_uid="",
-            manager_name="",
-        )
-        empty_config.add_manager(empty_manager)
+        empty_config.ManagerSet = []
         empty_config.native_config = {}
         return empty_config
+
+    def ensure_manager(self, mgm_details: "ManagementController") -> FwConfigManager:
+        """
+        Returns the first manager, after adding one built from the management details if the set is empty.
+        Configs read from file or fetched from the API carry no manager yet.
+        """
+        if len(self.ManagerSet) == 0:
+            self.add_manager(
+                FwConfigManager(
+                    manager_uid=mgm_details.uid,
+                    manager_name=mgm_details.name,
+                    is_super_manager=mgm_details.is_super_manager,
+                    sub_manager_ids=mgm_details.sub_manager_ids,
+                    domain_name=mgm_details.domain_name,
+                    domain_uid=mgm_details.domain_uid,
+                    configs=[],
+                )
+            )
+        return self.ManagerSet[0]
 
     def get_all_zone_names(self, mgr_uid: str) -> set[str]:
         """
@@ -145,15 +161,13 @@ class FwConfigManagerListController(FwConfigManagerList):
         return self.native_config is not None and self.native_config != {}
 
     def contains_only_native(self) -> bool:
-        return self.is_native() and (
-            len(self.ManagerSet) == 0 or (len(self.ManagerSet) == 1 and len(self.ManagerSet[0].configs) == 0)
-        )
+        return self.is_native() and self.normalized_config_is_empty()
 
     def native_config_is_empty(self) -> bool:
         return self.native_config is None or self.native_config == {}
 
     def normalized_config_is_empty(self) -> bool:
-        return len(self.ManagerSet) == 1 and len(self.ManagerSet[0].configs) == 0
+        return len(self.ManagerSet) == 0 or (len(self.ManagerSet) == 1 and len(self.ManagerSet[0].configs) == 0)
 
     def is_normalized(self) -> bool:
         return not self.is_native()

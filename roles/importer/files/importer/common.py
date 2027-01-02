@@ -388,9 +388,7 @@ def get_config_from_api(
         # get config from product-specific FW API
         _, native_config = fw_module.get_config(config_in, import_state)
     else:
-        native_config = FwConfigManagerListController.generate_empty_config(
-            import_state.state.mgm_details.is_super_manager
-        )
+        native_config = FwConfigManagerListController.generate_empty_config()
     if config_in.native_config is None:
         raise FwoImporterError("import_management: get_config returned no config")
 

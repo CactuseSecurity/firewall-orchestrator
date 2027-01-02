@@ -6,6 +6,7 @@ from fw_modules.generic.fwcommon import GenericFirewallCommon
 from model_controllers.fwconfigmanagerlist_controller import FwConfigManagerListController
 from models.fw_common import FwCommon
 from models.fwconfig_normalized import FwConfigNormalized
+from models.fwconfigmanager import FwConfigManager
 
 if TYPE_CHECKING:
     from model_controllers.import_state_controller import ImportStateController
@@ -42,9 +43,17 @@ def assert_get_config_rejected(
 def test_get_config_accepts_normalized_config() -> None:
     for fw_common, _, _ in NORMALIZED_ONLY_IMPORTERS:
         config = FwConfigManagerListController.generate_empty_config()
-        manager = config.get_first_manager()
-        assert manager is not None
-        manager.configs.append(FwConfigNormalized())
+        config.add_manager(
+            FwConfigManager(
+                manager_uid="mgm-uid",
+                manager_name="mgm",
+                is_super_manager=False,
+                sub_manager_ids=[],
+                domain_name="",
+                domain_uid="",
+                configs=[FwConfigNormalized()],
+            )
+        )
 
         status, result = fw_common.get_config(config, IMPORT_STATE)
 

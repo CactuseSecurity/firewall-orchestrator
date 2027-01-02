@@ -207,7 +207,7 @@ def normalize_config(
     )
 
     # Update the configuration input with normalized data
-    config_in.ManagerSet[0].configs = [normalized_config]
-    config_in.ManagerSet[0].manager_uid = import_state.mgm_details.uid
-
+    manager = config_in.ensure_manager(import_state.mgm_details)
+    manager.configs = [normalized_config]
+    manager.manager_uid = import_state.mgm_details.uid
     return config_in

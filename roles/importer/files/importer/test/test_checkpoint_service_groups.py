@@ -108,6 +108,29 @@ def native_domain(name: str, is_super_manager: bool, objects: list[dict[str, Any
     }
 
 
+def normalize_multi_domain(
+    mds_objects: list[dict[str, Any]], domain_objects: list[dict[str, Any]]
+) -> FwConfigManagerListController:
+    """Normalize a native MDS config with the global domain and domain-a, as the import from the API does."""
+    config_in = FwConfigManagerListController.generate_empty_config()
+    config_in.native_config = {
+        "domains": [native_domain("", True, mds_objects), native_domain("domain-a", False, domain_objects)]
+    }
+    mgm_details = SimpleNamespace(mgm_id=1, management_time_zone="UTC")
+    import_state = cast("ImportState", SimpleNamespace(import_id=1, mgm_details=mgm_details))
+
+    def no_rulebases(*args: Any) -> None:
+        normalized_config: dict[str, Any] = args[3]
+        normalized_config["policies"] = []
+
+    with (
+        patch.object(cp_gateway, "normalize_gateways"),
+        patch.object(cp_rule, "normalize_rulebases", side_effect=no_rulebases),
+        patch.object(cp_nat, "normalize_nat_rules"),
+    ):
+        return fwcommon.normalize_config(import_state, config_in)
+
+
 class TestMultiDomainNormalization:
     def test_domain_groups_resolve_members_of_the_super_manager(self) -> None:
         mds_objects = object_tables([service("nbdatagram-uid", "nbdatagram", PREDEFINED_DOMAIN)], [])
@@ -115,24 +138,16 @@ class TestMultiDomainNormalization:
             [service("udp-1", "udp-one", LOCAL_DOMAIN)],
             [service_group("grp-1", "Drop_nologServices", ["udp-1", "nbdatagram-uid"], LOCAL_DOMAIN)],
         )
-        config_in = FwConfigManagerListController.generate_empty_config(is_super_manager=True)
-        config_in.native_config = {
-            "domains": [native_domain("", True, mds_objects), native_domain("domain-a", False, domain_objects)]
-        }
-        mgm_details = SimpleNamespace(mgm_id=1, management_time_zone="UTC")
-        import_state = cast("ImportState", SimpleNamespace(import_id=1, mgm_details=mgm_details))
 
-        def no_rulebases(*args: Any) -> None:
-            normalized_config: dict[str, Any] = args[3]
-            normalized_config["policies"] = []
-
-        with (
-            patch.object(cp_gateway, "normalize_gateways"),
-            patch.object(cp_rule, "normalize_rulebases", side_effect=no_rulebases),
-            patch.object(cp_nat, "normalize_nat_rules"),
-        ):
-            normalized = fwcommon.normalize_config(import_state, config_in)
+        normalized = normalize_multi_domain(mds_objects, domain_objects)
 
         domain_manager = next(manager for manager in normalized.ManagerSet if manager.domain_name == "domain-a")
         group = domain_manager.configs[0].service_objects["grp-1"]
         assert group.svc_member_names == LIST_DELIMITER.join(["udp-one", "nbdatagram"])
+
+    def test_normalized_config_contains_only_the_real_managers(self) -> None:
+        normalized = normalize_multi_domain(object_tables([], []), object_tables([], []))
+
+        manager_uids = [manager.manager_uid for manager in normalized.ManagerSet]
+        assert manager_uids == ["mds-mgm-uid", "domain-a-mgm-uid"]
+        assert all(len(manager.configs) == 1 for manager in normalized.ManagerSet)

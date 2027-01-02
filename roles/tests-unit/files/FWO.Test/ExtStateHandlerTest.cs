@@ -79,10 +79,11 @@ namespace FWO.Test
             Assert.That(new ExtStateHandler(new ExtStateSuccessApiConn()).IsInProgress(stateId), Is.EqualTo(expected));
         }
 
-        [Test]
-        public void IsInProgress_WithoutMappedEndStates_HoldsForHighStateIds()
+        [TestCase(1200)]
+        [TestCase(int.MaxValue)]
+        public void IsInProgress_WithoutMappedEndStates_HoldsForHighStateIds(int stateId)
         {
-            Assert.That(new ExtStateHandler(new ExtStateEmptyApiConn()).IsInProgress(1200), Is.True);
+            Assert.That(new ExtStateHandler(new ExtStateEmptyApiConn()).IsInProgress(stateId), Is.True);
         }
 
         [Test]

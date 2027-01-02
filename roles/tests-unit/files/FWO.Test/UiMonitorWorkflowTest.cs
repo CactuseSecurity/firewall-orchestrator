@@ -468,6 +468,23 @@ namespace FWO.Test
         }
 
         [Test]
+        public async Task Initialization_LoadsTheStateMatricesOnce()
+        {
+            MonitorWorkflowApiConn apiConn = new() { Tickets = CreateTickets(1), AnswerAllTaskTypesQuery = true };
+            await using BunitContext context = CreatePageContext(apiConn);
+
+            IRenderedComponent<CascadingAuthenticationState> root = context.Render<CascadingAuthenticationState>(parameters => parameters
+                .AddChildContent<MonitorWorkflow>());
+
+            IRenderedComponent<MonitorWorkflowTicketTable> table = root.WaitForComponent<MonitorWorkflowTicketTable>();
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.ConfigurationQueries, Is.EqualTo(new[] { RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes }));
+                Assert.That(table.Instance.StateIcons.Resolve(2), Is.EqualTo(WfStateIconType.Draft));
+            });
+        }
+
+        [Test]
         public async Task DropdownChange_RefreshesFromFirstPage()
         {
             MonitorWorkflowApiConn apiConn = new() { Tickets = CreateTickets(kPageSize + 5) };
@@ -911,6 +928,8 @@ namespace FWO.Test
         public List<Device> Devices { get; set; } = [];
         public List<FwoOwner> Owners { get; set; } = [];
         public bool ThrowOnTicketQuery { get; set; }
+        public bool AnswerAllTaskTypesQuery { get; set; }
+        public List<string> ConfigurationQueries { get; } = [];
         public bool ThrowOnStateQuery { get; set; }
         public TaskCompletionSource<List<WfState>>? PendingStates { get; set; }
 
@@ -933,7 +952,12 @@ namespace FWO.Test
                 }
                 return Task.FromResult((QueryResponseType)(object)States);
             }
-            if (typeof(QueryResponseType) == typeof(List<WorkflowConfiguration>) && query == RequestQueries.getActiveStateMatrixConfiguration)
+            if (typeof(QueryResponseType) == typeof(List<WorkflowConfiguration>))
+            {
+                ConfigurationQueries.Add(query);
+            }
+            if (typeof(QueryResponseType) == typeof(List<WorkflowConfiguration>) && (query == RequestQueries.getActiveStateMatrixConfiguration
+                || AnswerAllTaskTypesQuery && query == RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes))
             {
                 return Task.FromResult((QueryResponseType)(object)StateMatrixConfigurationTestHelper.FromLegacyJson(stateMatrix));
             }

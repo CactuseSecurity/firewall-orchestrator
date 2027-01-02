@@ -40,15 +40,16 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Loads the external states and the state matrices of all task types. The icons are only decoration: what cannot be
-        /// loaded is logged and left out, so the page still shows its tickets.
+        /// Loads the external states for a resolver. The icons are only decoration: if the external states cannot be loaded,
+        /// this is logged and they are left out, so the page still shows its tickets.
         /// </summary>
-        /// <param name="apiConnection">Connection to load the configuration with.</param>
+        /// <param name="apiConnection">Connection to load the external states with.</param>
         /// <param name="states">The workflow states, already loaded.</param>
-        public static async Task<WfStateIconResolver> Load(ApiConnection apiConnection, IEnumerable<WfState> states)
+        /// <param name="matrices">The matrices of all phases by task type, already loaded (see <see cref="WfHandler.PhaseMatrices"/>).</param>
+        public static async Task<WfStateIconResolver> Load(ApiConnection apiConnection, IEnumerable<WfState> states,
+            IReadOnlyDictionary<string, Dictionary<WorkflowPhases, StateMatrix>> matrices)
         {
             List<WfExtState> extStates = [];
-            Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> matrices = [];
             try
             {
                 extStates = await apiConnection.SendQueryAsync<List<WfExtState>>(RequestQueries.getExtStates) ?? [];
@@ -56,22 +57,6 @@ namespace FWO.Services.Workflow
             catch (Exception exception)
             {
                 Log.WriteWarning("Workflow state icons", $"External states could not be loaded: {exception.Message}");
-            }
-            try
-            {
-                // one query for the configuration of all task types instead of one per task type
-                StateMatrixConfigurationBatch configurationBatch = new();
-                foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
-                {
-                    GlobalStateMatrix globalMatrix = GlobalStateMatrix.Create();
-                    globalMatrix.ConfigurationBatch = configurationBatch;
-                    await globalMatrix.Init(apiConnection, taskType);
-                    matrices[taskType.ToString()] = globalMatrix.GlobalMatrix;
-                }
-            }
-            catch (Exception exception)
-            {
-                Log.WriteWarning("Workflow state icons", $"State matrices could not be loaded: {exception.Message}");
             }
             return new WfStateIconResolver(states, extStates, matrices);
         }
@@ -120,18 +105,19 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Derives the icon from the lowest started and end states of the active phases.
+        /// Derives the icon from the lowest input, started and end states of the active phases. A state below the input of the
+        /// first active phase belongs to no phase and has no icon.
         /// </summary>
         private static WfStateIconType DeriveFromMatrix(int stateId, Dictionary<WorkflowPhases, StateMatrix> phaseMatrices)
         {
             List<KeyValuePair<WorkflowPhases, StateMatrix>> activePhases = [.. phaseMatrices.Where(entry => entry.Value.Active).OrderBy(entry => entry.Key)];
-            if (activePhases.Count == 0)
+            if (activePhases.Count == 0 || stateId < activePhases[0].Value.LowestInputState)
             {
                 return WfStateIconType.Automatic;
             }
             if (stateId >= activePhases[^1].Value.LowestEndState)
             {
-                return DeriveClosedState(stateId, phaseMatrices, activePhases);
+                return DeriveClosedState(stateId, phaseMatrices);
             }
             if (activePhases[0].Key == WorkflowPhases.request && stateId < activePhases[0].Value.LowestEndState)
             {
@@ -154,19 +140,12 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Derives the icon of a state from the end of the last active phase on. Above the end states of all phases a state lies
-        /// outside the regular workflow: it is a rejection if a phase before the last one can lead to it. Any other such state
-        /// stays without icon, as the matrix does not tell a success from a rejection.
+        /// outside the regular workflow and stays without icon: the matrix does not tell whether it is a success, a rejection or
+        /// a discard, also not by the phases leading to it.
         /// </summary>
-        private static WfStateIconType DeriveClosedState(int stateId, Dictionary<WorkflowPhases, StateMatrix> phaseMatrices,
-            List<KeyValuePair<WorkflowPhases, StateMatrix>> activePhases)
+        private static WfStateIconType DeriveClosedState(int stateId, Dictionary<WorkflowPhases, StateMatrix> phaseMatrices)
         {
-            if (stateId <= phaseMatrices.Values.Max(matrix => matrix.LowestEndState))
-            {
-                return WfStateIconType.Done;
-            }
-            bool leavesWorkflowEarly = activePhases.SkipLast(1)
-                .Any(entry => entry.Value.Matrix.Values.Any(targetStates => targetStates.Contains(stateId)));
-            return leavesWorkflowEarly ? WfStateIconType.Rejected : WfStateIconType.Automatic;
+            return stateId <= phaseMatrices.Values.Max(matrix => matrix.LowestEndState) ? WfStateIconType.Done : WfStateIconType.Automatic;
         }
     }
 }

@@ -2,7 +2,6 @@ using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 
 namespace FWO.Services.Workflow
 {
@@ -62,11 +61,15 @@ namespace FWO.Services.Workflow
             return matches.FirstOrDefault()?.Name;
         }
 
+        /// <summary>
+        /// Whether a state lies before the states mapped to a done and to a rejected external request. An external state without
+        /// mapping ends nothing.
+        /// </summary>
         public bool IsInProgress(int stateId)
         {
-            int doneStateId = GetInternalStateId(ExtStates.ExtReqDone) ?? GlobalConst.kStateIdUpperLimit;
-            int rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected) ?? GlobalConst.kStateIdUpperLimit;
-            return stateId < doneStateId && stateId < rejectedStateId;
+            int? doneStateId = GetInternalStateId(ExtStates.ExtReqDone);
+            int? rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected);
+            return (doneStateId == null || stateId < doneStateId) && (rejectedStateId == null || stateId < rejectedStateId);
         }
 
         public bool IsDone(int stateId)

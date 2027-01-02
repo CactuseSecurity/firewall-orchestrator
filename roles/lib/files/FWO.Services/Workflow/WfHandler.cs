@@ -95,6 +95,12 @@ namespace FWO.Services.Workflow
         public readonly IRequestedRulePolicyChecker? RequestedRulePolicyChecker;
         public readonly IWorkflowRecipientResolver? WorkflowRecipientResolver = null;
         private readonly StateMatrixDict stateMatrixDict = new();
+
+        /// <summary>
+        /// The state matrices of all phases by task type, loaded by the last initialization; empty before. Read only.
+        /// </summary>
+        public IReadOnlyDictionary<string, Dictionary<WorkflowPhases, StateMatrix>> PhaseMatrices => stateMatrixDict.PhaseMatrices;
+
         private WfDbAccess? dbAcc;
 
         private ObjAction contOption = ObjAction.display;

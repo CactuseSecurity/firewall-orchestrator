@@ -64,7 +64,7 @@ else
                 return;
             }
             states.Init(wfHandler.States);
-            stateIcons = await WfStateIconResolver.Load(apiConnection, wfHandler.States);
+            stateIcons = await WfStateIconResolver.Load(apiConnection, wfHandler.States, wfHandler.PhaseMatrices);
 
             // the ticket list loads the tickets page by page itself
             InitComplete = true;

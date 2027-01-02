@@ -4,7 +4,6 @@ using FWO.Data.Modelling;
 using FWO.Config.Api;
 using FWO.Api.Client;
 using FWO.Api.Client.Queries;
-using FWO.Basics;
 using FWO.Logging;
 
 namespace FWO.Services.Workflow
@@ -39,8 +38,10 @@ namespace FWO.Services.Workflow
             List<WfTicket> tickets;
             try
             {
-                int fromState = allStates ? 0 : stateMatrix.LowestInputState;
-                int toState = allStates ? GlobalConst.kStateIdUpperLimit : stateMatrix.LowestEndState;
+                // all states have no upper bound, as the state ids can be chosen freely
+                object stateRange = allStates
+                    ? new { _gte = 0 }
+                    : new { _gte = stateMatrix.LowestInputState, _lt = stateMatrix.LowestEndState };
                 string ticketQuery;
                 if (fullTickets)
                 {
@@ -68,7 +69,7 @@ namespace FWO.Services.Workflow
 
                 tickets = await ApiConnection.SendQueryAsync<List<WfTicket>>(
                     ticketQuery,
-                    new { fromState, toState });
+                    new { stateRange });
                 if (UserConfig.ReqOwnerBased && !AsAdmin)
                 {
                     tickets = await FilterWrongOwnersOut(tickets, ownerIds, ownerTicketIds);

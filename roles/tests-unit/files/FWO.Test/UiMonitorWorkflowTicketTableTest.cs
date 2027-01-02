@@ -70,6 +70,32 @@ namespace FWO.Test
         }
 
         [Test]
+        public void Render_ImplementationTask_UsesTheMatrixOfItsOwnTaskType()
+        {
+            WfTicket ticket = CreateTicket();
+            ticket.Tasks[0].ImplementationTasks[0].TaskType = nameof(WfTaskType.rule_delete);
+            // both tasks are in state 3: in progress for the request task, finished for the implementation task
+            WfStateIconResolver stateIcons = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>
+            {
+                [nameof(WfTaskType.access)] = ImplementationPhase(started: 2, end: 10),
+                [nameof(WfTaskType.rule_delete)] = ImplementationPhase(started: 1, end: 3)
+            });
+            IRenderedComponent<MonitorWorkflowTicketTable> component = RenderTable([ticket], parameters => parameters.Add(p => p.StateIcons, stateIcons));
+
+            component.Find(kExpandAllButton).Click();
+
+            IElement reqTaskRow = component.FindAll("tbody tr").Single(row => row.TextContent.Contains("Request task"));
+            IElement implTaskRow = component.FindAll("tbody tr").Single(row => row.TextContent.Contains("Implementation task"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTaskRow.QuerySelectorAll("i.text-primary"), Has.Length.EqualTo(1));
+                Assert.That(reqTaskRow.QuerySelectorAll("i.text-success"), Is.Empty);
+                Assert.That(implTaskRow.QuerySelectorAll("i.text-success"), Has.Length.EqualTo(1));
+                Assert.That(implTaskRow.QuerySelectorAll("i.text-primary"), Is.Empty);
+            });
+        }
+
+        [Test]
         public void FirstRender_RequestsPage1WithDefaultPageSize()
         {
             RenderTable([CreateTicket()]);
@@ -322,6 +348,11 @@ namespace FWO.Test
                 parameters.Add(p => p.LoadTickets, loadTickets).Add(p => p.StateNames, kStateNames);
                 addParameters?.Invoke(parameters);
             });
+        }
+
+        private static Dictionary<WorkflowPhases, StateMatrix> ImplementationPhase(int started, int end)
+        {
+            return new() { [WorkflowPhases.implementation] = new() { LowestInputState = 0, LowestStartedState = started, LowestEndState = end, Active = true } };
         }
 
         private static WfTicket CreateTicket()

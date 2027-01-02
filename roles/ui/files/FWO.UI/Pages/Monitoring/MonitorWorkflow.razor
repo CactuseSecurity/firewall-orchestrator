@@ -121,11 +121,11 @@ else
             SelectedTaskTypesForUi = [];
             allStates = await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates);
             StateNames = allStates.ToDictionary(state => state.Id, state => state.Name);
-            stateIcons = await WfStateIconResolver.Load(apiConnection, allStates);
             availableTargetStateIds = [.. allStates.Select(state => state.Id)];
             availableStateIds = [null, .. availableTargetStateIds.Cast<int?>()];
 
             await InitWorkflowHandler();
+            stateIcons = await WfStateIconResolver.Load(apiConnection, allStates, wfHandler.PhaseMatrices);
             InitComplete = true;
         }
         catch (Exception exception)

@@ -24,7 +24,8 @@ namespace FWO.Test
         [TestCase(210, WfStateIconType.InProgress)]
         [TestCase(249, WfStateIconType.Done)]
         [TestCase(299, WfStateIconType.Done)]
-        [TestCase(610, WfStateIconType.Rejected)]
+        [TestCase(610, WfStateIconType.Automatic)]
+        [TestCase(620, WfStateIconType.Automatic)]
         [TestCase(600, WfStateIconType.Automatic)]
         public void Resolve_DefaultMatrix_DerivesIcon(int stateId, WfStateIconType expected)
         {
@@ -56,6 +57,20 @@ namespace FWO.Test
             WfStateIconResolver resolver = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> { [kMaster] = phases });
 
             Assert.That(resolver.Resolve(2), Is.EqualTo(WfStateIconType.Waiting));
+        }
+
+        [TestCase(WorkflowPhases.request, 50, WfStateIconType.Automatic)]
+        [TestCase(WorkflowPhases.request, 99, WfStateIconType.Automatic)]
+        [TestCase(WorkflowPhases.request, 100, WfStateIconType.Draft)]
+        [TestCase(WorkflowPhases.implementation, 50, WfStateIconType.Automatic)]
+        [TestCase(WorkflowPhases.implementation, 99, WfStateIconType.Automatic)]
+        [TestCase(WorkflowPhases.implementation, 100, WfStateIconType.Waiting)]
+        public void Resolve_BelowInputOfFirstActivePhase_FindsNoIcon(WorkflowPhases phase, int stateId, WfStateIconType expected)
+        {
+            Dictionary<WorkflowPhases, StateMatrix> phases = new() { [phase] = Phase(100, 110, 120) };
+            WfStateIconResolver resolver = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> { [kMaster] = phases });
+
+            Assert.That(resolver.Resolve(stateId), Is.EqualTo(expected));
         }
 
         [Test]
@@ -100,6 +115,19 @@ namespace FWO.Test
         }
 
         [Test]
+        public void Resolve_DiscardTransitionNextToMappedRejection_OnlyRejectionGetsIcon()
+        {
+            // the default matrix leaves the workflow early both to Discarded (0 and 49 -> 620) and to Rejected (60 -> 610)
+            WfStateIconResolver resolver = CreateResolver([], [new() { Name = nameof(ExtStates.Rejected), StateId = 610 }]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(resolver.Resolve(620), Is.EqualTo(WfStateIconType.Automatic));
+                Assert.That(resolver.Resolve(610), Is.EqualTo(WfStateIconType.Rejected));
+            });
+        }
+
+        [Test]
         public void Resolve_ChosenIcon_OverridesExternalStateAndMatrix()
         {
             List<WfState> states =
@@ -132,10 +160,10 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Load_FailingQueries_KeepsChosenIcons()
+        public async Task Load_FailingQuery_KeepsChosenIcons()
         {
             WfStateIconResolver resolver = await WfStateIconResolver.Load(new IconApiConnection(fail: true),
-                [new WfState { Id = 1, IconType = nameof(WfStateIconType.Trouble) }]);
+                [new WfState { Id = 1, IconType = nameof(WfStateIconType.Trouble) }], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>());
 
             Assert.Multiple(() =>
             {
@@ -145,11 +173,16 @@ namespace FWO.Test
         }
 
         [Test]
-        public async Task Load_ReadsExternalStates()
+        public async Task Load_ReadsExternalStatesAndUsesTheGivenMatrices()
         {
-            WfStateIconResolver resolver = await WfStateIconResolver.Load(new IconApiConnection(fail: false), []);
+            WfStateIconResolver resolver = await WfStateIconResolver.Load(new IconApiConnection(fail: false), [],
+                new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> { [kMaster] = DefaultPhases() });
 
-            Assert.That(resolver.Resolve(7), Is.EqualTo(WfStateIconType.Done));
+            Assert.Multiple(() =>
+            {
+                Assert.That(resolver.Resolve(7), Is.EqualTo(WfStateIconType.Done));
+                Assert.That(resolver.Resolve(60), Is.EqualTo(WfStateIconType.InProgress));
+            });
         }
 
         private static WfStateIconResolver CreateResolver(List<WfState> states, List<WfExtState> extStates)
@@ -159,11 +192,13 @@ namespace FWO.Test
 
         private static Dictionary<WorkflowPhases, StateMatrix> DefaultPhases()
         {
+            StateMatrix request = Phase(0, 49, 49);
+            request.Matrix = new() { [0] = [0, 49, 620], [49] = [49, 620], [620] = [620] };
             StateMatrix approval = Phase(49, 60, 99);
-            approval.Matrix = new() { [49] = [60], [60] = [60, 99, 610] };
+            approval.Matrix = new() { [49] = [60], [60] = [60, 99, 610], [99] = [99], [610] = [610] };
             return new()
             {
-                [WorkflowPhases.request] = Phase(0, 49, 49),
+                [WorkflowPhases.request] = request,
                 [WorkflowPhases.approval] = approval,
                 [WorkflowPhases.planning] = Phase(99, 110, 149, active: false),
                 [WorkflowPhases.implementation] = Phase(99, 210, 249),

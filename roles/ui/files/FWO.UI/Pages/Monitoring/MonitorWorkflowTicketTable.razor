@@ -57,7 +57,7 @@
 
     private RenderFragment<WorkflowTreeRow> StateCellTemplate => row =>
     @<text>
-        @if (WorkflowStateIcons.Get(StateIcons.Resolve(row.StateId, row.ReqTask?.TaskType)) is WorkflowStateIcon stateIcon)
+        @if (WorkflowStateIcons.Get(StateIcons.Resolve(row.StateId, row.ImplTask?.TaskType ?? row.ReqTask?.TaskType)) is WorkflowStateIcon stateIcon)
         {
             <i class="@stateIcon.CssClass me-1"></i>
         }

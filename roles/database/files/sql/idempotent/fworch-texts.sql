@@ -721,6 +721,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Audit-Log: &Auml;nderungen von Administratoren an den Einstellungen werden im Audit-Log protokolliert, mit Loginname und DN des Benutzers. Globale Einstellungen zeigen den alten und neuen Wert; Passw&ouml;rter und andere vertrauliche Werte werden nicht protokolliert.</li>
     <li>Workflow: Ticket-IDs werden mit einem einstellbaren Pr&auml;fix angezeigt (Einstellungen - Anpassungen, Standard &quot;FWOT&quot;, z.B. FWOT123), auch in E-Mails und in an Firewalls oder externe Ticketsysteme &uuml;bergebenen Texten. Suche und Aufruf eines Tickets akzeptieren die ID mit und ohne Pr&auml;fix.</li>
     <li>Workflow-Planung: Beim Anlegen der Implementierungs-Auftr&auml;ge k&ouml;nnen mehrere Gateways gleichzeitig gew&auml;hlt werden (ein Auftrag je Gateway). Unter Einstellungen &gt; Gateways kann einem Gateway sein Cluster zugeordnet werden; Cluster-Mitglieder werden in Workflows nicht mehr als Gateway angeboten. Ein Hinweis zeigt an, wenn keine Zonen-Matrix f&uuml;r die Zonenspalten festgelegt ist.</li>
+    <li>Workflow: Die Status-Icons in den Ticketlisten richten sich nach der Konfiguration des Workflows und passen damit auch zu eigenen Status. Administratoren w&auml;hlen das Icon eines Status unter Einstellungen &gt; Statusdefinitionen; &quot;Automatisch&quot; leitet es ab.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -754,6 +755,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Audit log: Changes that administrators make to the settings are written to the audit log, with login name and DN of the user. Global settings show the old and the new value; passwords and other confidential values are not logged.</li>
     <li>Workflow: ticket ids are shown with a configurable prefix (Settings - Customizing, default &quot;FWOT&quot;, e.g. FWOT123), also in emails and in texts handed to firewalls or external ticket systems. Searching and opening a ticket accept the id with and without the prefix.</li>
     <li>Workflow planning: several gateways can be selected at once when creating implementation tasks (one task per gateway). Under Settings &gt; Gateways a gateway can be assigned to its cluster; cluster members are no longer offered as gateways in workflows. A hint shows when no zone matrix is set for the zone columns.</li>
+    <li>Workflow: the state icons in the ticket lists follow the workflow configuration, so they also fit customized states. Administrators choose the icon of a state under Settings &gt; State Definitions; &quot;Automatic&quot; derives it.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');

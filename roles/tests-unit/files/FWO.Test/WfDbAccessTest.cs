@@ -15,6 +15,7 @@ using FWO.Test.Mocks;
 using GraphQL;
 using GraphQL.Client.Serializer.Newtonsoft;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using System.Reflection;
 
@@ -104,6 +105,17 @@ namespace FWO.Test
             public string? LastHistoryQuery { get; private set; }
             public string? LastTicketQuery { get; private set; }
             public object? LastTicketQueryVariables { get; private set; }
+
+            /// <summary>Returns only the tickets in the state range of the query, as the database does.</summary>
+            public bool FilterTicketsByStateRange { get; init; }
+
+            private List<WfTicket> TicketsInStateRange(object? variables)
+            {
+                JToken stateRange = JObject.FromObject(variables!)["stateRange"]!;
+                int? lowerBound = (int?)stateRange["_gte"];
+                int? upperBound = (int?)stateRange["_lt"];
+                return [.. Tickets.Where(ticket => (lowerBound == null || ticket.StateId >= lowerBound) && (upperBound == null || ticket.StateId < upperBound))];
+            }
             public long NewApprovalId { get; set; } = 301;
             public int GetTicketByIdCallCount { get; private set; }
             public bool ThrowOnGetTicketById { get; set; }
@@ -347,7 +359,7 @@ namespace FWO.Test
                 {
                     LastTicketQuery = query;
                     LastTicketQueryVariables = variables;
-                    return Task.FromResult((T)(object)Tickets);
+                    return Task.FromResult((T)(object)(FilterTicketsByStateRange ? TicketsInStateRange(variables) : Tickets));
                 }
                 if (query == ConfigQueries.getConfigItemsByUser)
                 {
@@ -372,23 +384,21 @@ namespace FWO.Test
             }
         }
 
-        [Test]
-        public async Task FetchTickets_AllStates_HasNoUpperStateLimit()
+        [TestCase(PhaseVisibilityMode.TicketState, true)]
+        [TestCase(PhaseVisibilityMode.TicketState, false)]
+        [TestCase(PhaseVisibilityMode.AnyTask, true)]
+        public async Task FetchTickets_StateRange_IsOnlyLimitedWithoutAllStates(PhaseVisibilityMode visibilityMode, bool allStates)
         {
-            WfDbAccessTestApiConn apiConn = new();
+            WfDbAccessTestApiConn apiConn = new() { FilterTicketsByStateRange = true };
+            apiConn.Tickets.AddRange([new WfTicket { Id = 1, StateId = 5 }, new WfTicket { Id = 2, StateId = int.MaxValue }]);
             UserConfig userConfig = new();
             await userConfig.InitWithUserId(apiConn, 100, false);
             WfDbAccess dbAccess = new(DefaultInit.DoNothing, userConfig, apiConn, new ActionHandler(apiConn, new WfHandler()), false, WorkflowPhases.request);
-            StateMatrix matrix = new() { LowestInputState = 1, LowestEndState = 10, VisibilityMode = PhaseVisibilityMode.TicketState };
+            StateMatrix matrix = new() { LowestInputState = 1, LowestEndState = 10, VisibilityMode = visibilityMode };
 
-            await dbAccess.FetchTickets(matrix, allStates: true);
+            List<WfTicket> tickets = await dbAccess.FetchTickets(matrix, allStates: allStates);
 
-            object variables = apiConn.LastTicketQueryVariables!;
-            Assert.Multiple(() =>
-            {
-                Assert.That(variables.GetType().GetProperty("fromState")!.GetValue(variables), Is.Zero);
-                Assert.That(variables.GetType().GetProperty("toState")!.GetValue(variables), Is.EqualTo(int.MaxValue));
-            });
+            Assert.That(tickets.ConvertAll(ticket => ticket.Id), Is.EqualTo(allStates ? new List<long> { 1, 2 } : [1]));
         }
 
         [Test]
@@ -408,8 +418,7 @@ namespace FWO.Test
             {
                 Assert.That(apiConn.LastTicketQuery, Is.EqualTo(RequestQueries.getTicketsByTicketState));
                 Assert.That(apiConn.LastTicketQueryVariables, Is.Not.Null);
-                Assert.That(apiConn.LastTicketQueryVariables!.GetType().GetProperty("fromState")!.GetValue(apiConn.LastTicketQueryVariables), Is.EqualTo(1));
-                Assert.That(apiConn.LastTicketQueryVariables.GetType().GetProperty("toState")!.GetValue(apiConn.LastTicketQueryVariables), Is.EqualTo(10));
+                Assert.That(JsonConvert.SerializeObject(apiConn.LastTicketQueryVariables), Is.EqualTo("{\"stateRange\":{\"_gte\":1,\"_lt\":10}}"));
             });
         }
 

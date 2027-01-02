@@ -26,21 +26,16 @@ namespace FWO.Ui.Services
         private const string kTroubleIcon = Icons.Warning;
         private const string kRejectedIcon = "bi bi-x-circle-fill";
         private const string kDiscardedIcon = Icons.Delete;
-        private const string kTextSecondary = "text-secondary";
-        private const string kTextPrimary = "text-primary";
-        private const string kTextSuccess = "text-success";
-        private const string kTextWarning = "text-warning";
-        private const string kTextDanger = "text-danger";
 
-        private static readonly WorkflowStateIcon kDraft = new(Icons.Edit, kTextSecondary);
-        private static readonly WorkflowStateIcon kWaiting = new(kWaitingIcon, kTextSecondary);
-        private static readonly WorkflowStateIcon kInProgress = new(kInProgressIcon, kTextPrimary);
-        private static readonly WorkflowStateIcon kPhaseDone = new(kPhaseDoneIcon, kTextSuccess);
-        private static readonly WorkflowStateIcon kRework = new(kReworkIcon, kTextWarning);
-        private static readonly WorkflowStateIcon kTrouble = new(kTroubleIcon, kTextWarning);
-        private static readonly WorkflowStateIcon kRejected = new(kRejectedIcon, kTextDanger);
-        private static readonly WorkflowStateIcon kDone = new(Icons.Check, kTextSuccess);
-        private static readonly WorkflowStateIcon kDiscarded = new(kDiscardedIcon, kTextSecondary);
+        private static readonly WorkflowStateIcon kDraft = new(Icons.Edit, TextColors.Secondary);
+        private static readonly WorkflowStateIcon kWaiting = new(kWaitingIcon, TextColors.Secondary);
+        private static readonly WorkflowStateIcon kInProgress = new(kInProgressIcon, TextColors.Primary);
+        private static readonly WorkflowStateIcon kPhaseDone = new(kPhaseDoneIcon, TextColors.Success);
+        private static readonly WorkflowStateIcon kRework = new(kReworkIcon, TextColors.Warning);
+        private static readonly WorkflowStateIcon kTrouble = new(kTroubleIcon, TextColors.Warning);
+        private static readonly WorkflowStateIcon kRejected = new(kRejectedIcon, TextColors.Danger);
+        private static readonly WorkflowStateIcon kDone = new(Icons.Check, TextColors.Success);
+        private static readonly WorkflowStateIcon kDiscarded = new(kDiscardedIcon, TextColors.Secondary);
 
         /// <summary>
         /// Returns the icon of an icon type, or null for <see cref="WfStateIconType.Automatic"/>, i.e. if no icon could be derived.

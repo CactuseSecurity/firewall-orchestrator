@@ -480,7 +480,7 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(apiConn.ConfigurationQueries, Is.EqualTo(new[] { RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes }));
-                Assert.That(table.Instance.StateIcons.Resolve(2), Is.EqualTo(WfStateIconType.Draft));
+                Assert.That(table.Instance.StateIcons.Resolve(2), Is.EqualTo(WfStateIconType.InProgress));
             });
         }
 

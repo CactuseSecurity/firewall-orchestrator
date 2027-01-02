@@ -10,6 +10,7 @@ namespace FWO.Data.Workflow
         Draft = 1,
         Waiting = 2,
         InProgress = 3,
+        /// <summary>A phase before the last one is completed. Only chosen, never derived: such a state waits for the next phase.</summary>
         PhaseDone = 4,
         Rework = 5,
         Trouble = 6,

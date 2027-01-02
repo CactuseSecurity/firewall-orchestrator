@@ -3,9 +3,9 @@
 
 ## 10.3.6 - Unreleased
 - workflow state icons: the icons in the ticket lists are no longer tied to fixed state ids, so they also fit customized states and matrices
-  - they are derived from the external states `Done` and `Rejected`, otherwise from the lowest input, started and end states of the active phases in the state matrix of the task type (tickets: master matrix); a state whose meaning cannot be derived has no icon
+  - they are derived from the external states `Done` and `Rejected`, otherwise from the lowest input, started and end states of the active phases in the state matrix of the task type (tickets: master matrix); a state from the started up to the end state of an active phase is in progress, a state between two phases is waiting, every state from the end of the last active phase on is done
   - new column `request.state.icon_type` (default `Automatic`), set in Settings > State definitions, overrides the derived icon; workflow configuration packages contain it as optional `icon_type`
-  - all states start with `Automatic`, in new installations as well as after an upgrade; choose icons for states whose meaning cannot be derived, e.g. rework, rejected (unless mapped to the external state `Rejected`) or discarded
+  - all states start with `Automatic`, in new installations as well as after an upgrade; choose icons for states with a special meaning, e.g. rework, discarded or rejected (unless mapped to the external state `Rejected`); otherwise discarded and rejected states are shown as done
 - workflow states: state ids are no longer limited to 998. Before, tickets in a state from 999 on were missing where the tickets of all states are loaded, a ticket or task whose parts were all finished in such states got the state 999, and without mapped external states such a state counted as no longer in progress
   - new states with a negative id are refused in Settings > State definitions, as these ids stand for special targets of actions such as "Automatic"
 

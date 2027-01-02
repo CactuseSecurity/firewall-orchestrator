@@ -105,47 +105,39 @@ namespace FWO.Services.Workflow
         }
 
         /// <summary>
-        /// Derives the icon from the lowest input, started and end states of the active phases. A state below the input of the
-        /// first active phase belongs to no phase and has no icon.
+        /// Derives the icon from the lowest input, started and end states of the active phases:
+        /// <list type="bullet">
+        /// <item>from the started up to the end state of any active phase the object is in progress;</item>
+        /// <item>from the end of the last active phase on it is done, also above the end states of all phases: the matrix does not
+        /// tell a success from a rejection or a discard, so these need an external state or a chosen icon;</item>
+        /// <item>a state below the input of the first active phase belongs to no phase and has no icon;</item>
+        /// <item>before the start of an active request phase it is a draft;</item>
+        /// <item>otherwise it waits for the next phase, also in the end state of a phase before the last one.</item>
+        /// </list>
         /// </summary>
         private static WfStateIconType DeriveFromMatrix(int stateId, Dictionary<WorkflowPhases, StateMatrix> phaseMatrices)
         {
             List<KeyValuePair<WorkflowPhases, StateMatrix>> activePhases = [.. phaseMatrices.Where(entry => entry.Value.Active).OrderBy(entry => entry.Key)];
-            if (activePhases.Count == 0 || stateId < activePhases[0].Value.LowestInputState)
+            if (activePhases.Count == 0)
             {
                 return WfStateIconType.Automatic;
             }
-            if (stateId >= activePhases[^1].Value.LowestEndState)
-            {
-                return DeriveClosedState(stateId, phaseMatrices);
-            }
-            if (activePhases[0].Key == WorkflowPhases.request && stateId < activePhases[0].Value.LowestEndState)
-            {
-                return WfStateIconType.Draft;
-            }
-            (WorkflowPhases startedPhase, StateMatrix? startedMatrix) = activePhases.LastOrDefault(entry => entry.Value.LowestStartedState <= stateId);
-            if (startedMatrix == null)
-            {
-                return WfStateIconType.Waiting;
-            }
-            if (stateId < startedMatrix.LowestEndState)
+            if (activePhases.Any(entry => entry.Value.LowestStartedState <= stateId && stateId < entry.Value.LowestEndState))
             {
                 return WfStateIconType.InProgress;
             }
-            // a submitted request only waits for the next phase, while the end of any other phase is a result
-            return stateId == startedMatrix.LowestEndState && startedPhase != WorkflowPhases.request
-                ? WfStateIconType.PhaseDone
+            if (stateId >= activePhases[^1].Value.LowestEndState)
+            {
+                return WfStateIconType.Done;
+            }
+            (WorkflowPhases firstPhase, StateMatrix firstMatrix) = activePhases[0];
+            if (stateId < firstMatrix.LowestInputState)
+            {
+                return WfStateIconType.Automatic;
+            }
+            return firstPhase == WorkflowPhases.request && stateId < firstMatrix.LowestEndState
+                ? WfStateIconType.Draft
                 : WfStateIconType.Waiting;
-        }
-
-        /// <summary>
-        /// Derives the icon of a state from the end of the last active phase on. Above the end states of all phases a state lies
-        /// outside the regular workflow and stays without icon: the matrix does not tell whether it is a success, a rejection or
-        /// a discard, also not by the phases leading to it.
-        /// </summary>
-        private static WfStateIconType DeriveClosedState(int stateId, Dictionary<WorkflowPhases, StateMatrix> phaseMatrices)
-        {
-            return stateId <= phaseMatrices.Values.Max(matrix => matrix.LowestEndState) ? WfStateIconType.Done : WfStateIconType.Automatic;
         }
     }
 }

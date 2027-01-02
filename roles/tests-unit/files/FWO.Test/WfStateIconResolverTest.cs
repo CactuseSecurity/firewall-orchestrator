@@ -19,14 +19,15 @@ namespace FWO.Test
         [TestCase(49, WfStateIconType.Waiting)]
         [TestCase(50, WfStateIconType.Waiting)]
         [TestCase(60, WfStateIconType.InProgress)]
-        [TestCase(99, WfStateIconType.PhaseDone)]
+        [TestCase(99, WfStateIconType.Waiting)]
         [TestCase(200, WfStateIconType.Waiting)]
         [TestCase(210, WfStateIconType.InProgress)]
         [TestCase(249, WfStateIconType.Done)]
         [TestCase(299, WfStateIconType.Done)]
-        [TestCase(610, WfStateIconType.Automatic)]
-        [TestCase(620, WfStateIconType.Automatic)]
-        [TestCase(600, WfStateIconType.Automatic)]
+        [TestCase(610, WfStateIconType.Done)]
+        [TestCase(620, WfStateIconType.Done)]
+        [TestCase(600, WfStateIconType.Done)]
+        [TestCase(int.MaxValue, WfStateIconType.Done)]
         public void Resolve_DefaultMatrix_DerivesIcon(int stateId, WfStateIconType expected)
         {
             Assert.That(CreateResolver([], []).Resolve(stateId), Is.EqualTo(expected));
@@ -43,9 +44,9 @@ namespace FWO.Test
             };
             WfStateIconResolver resolver = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> { [kMaster] = phases });
 
-            Assert.That(new List<int> { 2, 3, 5, 7, 8, 9 }.ConvertAll(stateId => resolver.Resolve(stateId)), Is.EqualTo(new List<WfStateIconType>
+            Assert.That(new List<int> { 1, 2, 3, 5, 7, 8, 9 }.ConvertAll(stateId => resolver.Resolve(stateId)), Is.EqualTo(new List<WfStateIconType>
             {
-                WfStateIconType.Draft, WfStateIconType.Waiting, WfStateIconType.InProgress, WfStateIconType.PhaseDone,
+                WfStateIconType.Draft, WfStateIconType.InProgress, WfStateIconType.Waiting, WfStateIconType.InProgress, WfStateIconType.Waiting,
                 WfStateIconType.InProgress, WfStateIconType.Done
             }));
         }
@@ -73,6 +74,25 @@ namespace FWO.Test
             Assert.That(resolver.Resolve(stateId), Is.EqualTo(expected));
         }
 
+        [TestCase(WorkflowPhases.request, 110)]
+        [TestCase(WorkflowPhases.request, 119)]
+        [TestCase(WorkflowPhases.approval, 110)]
+        [TestCase(WorkflowPhases.approval, 119)]
+        [TestCase(WorkflowPhases.implementation, 110)]
+        [TestCase(WorkflowPhases.implementation, 119)]
+        public void Resolve_BetweenStartedAndEndState_IsInProgress(WorkflowPhases phase, int stateId)
+        {
+            // the last phase lies below the tested one, so neither its start nor its end may hide the running phase
+            Dictionary<WorkflowPhases, StateMatrix> phases = new()
+            {
+                [phase] = Phase(100, 110, 120),
+                [WorkflowPhases.recertification] = Phase(10, 20, 30)
+            };
+            WfStateIconResolver resolver = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> { [kMaster] = phases });
+
+            Assert.That(resolver.Resolve(stateId), Is.EqualTo(WfStateIconType.InProgress));
+        }
+
         [Test]
         public void Resolve_UsesMatrixOfTaskType_AndMasterForUnknownTypes()
         {
@@ -86,8 +106,8 @@ namespace FWO.Test
             Assert.Multiple(() =>
             {
                 Assert.That(resolver.Resolve(99, kAccess), Is.EqualTo(WfStateIconType.InProgress));
-                Assert.That(resolver.Resolve(99), Is.EqualTo(WfStateIconType.PhaseDone));
-                Assert.That(resolver.Resolve(99, "unknown"), Is.EqualTo(WfStateIconType.PhaseDone));
+                Assert.That(resolver.Resolve(99), Is.EqualTo(WfStateIconType.Waiting));
+                Assert.That(resolver.Resolve(99, "unknown"), Is.EqualTo(WfStateIconType.Waiting));
             });
         }
 
@@ -115,14 +135,14 @@ namespace FWO.Test
         }
 
         [Test]
-        public void Resolve_DiscardTransitionNextToMappedRejection_OnlyRejectionGetsIcon()
+        public void Resolve_DiscardTransitionNextToMappedRejection_OnlyMappedStateIsRejected()
         {
             // the default matrix leaves the workflow early both to Discarded (0 and 49 -> 620) and to Rejected (60 -> 610)
             WfStateIconResolver resolver = CreateResolver([], [new() { Name = nameof(ExtStates.Rejected), StateId = 610 }]);
 
             Assert.Multiple(() =>
             {
-                Assert.That(resolver.Resolve(620), Is.EqualTo(WfStateIconType.Automatic));
+                Assert.That(resolver.Resolve(620), Is.EqualTo(WfStateIconType.Done));
                 Assert.That(resolver.Resolve(610), Is.EqualTo(WfStateIconType.Rejected));
             });
         }
@@ -132,6 +152,7 @@ namespace FWO.Test
         {
             List<WfState> states =
             [
+                new() { Id = 99, IconType = nameof(WfStateIconType.PhaseDone) },
                 new() { Id = 210, IconType = nameof(WfStateIconType.Rework) },
                 new() { Id = 600, IconType = nameof(WfStateIconType.Discarded) },
                 new() { Id = 60, IconType = "NotAnIcon" }
@@ -140,6 +161,7 @@ namespace FWO.Test
 
             Assert.Multiple(() =>
             {
+                Assert.That(resolver.Resolve(99), Is.EqualTo(WfStateIconType.PhaseDone));
                 Assert.That(resolver.Resolve(210), Is.EqualTo(WfStateIconType.Rework));
                 Assert.That(resolver.Resolve(600), Is.EqualTo(WfStateIconType.Discarded));
                 Assert.That(resolver.Resolve(60), Is.EqualTo(WfStateIconType.InProgress));

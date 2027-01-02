@@ -17,8 +17,6 @@ namespace FWO.Test
     [UseSystemTimeZone] // X509Chain.Build needs it to set its verification time
     internal class LdapTlsCertificateTest
     {
-        private static readonly string kCertificateAuthorityPath = Path.Combine(Path.GetTempPath(), "fwo_ldap_ca_test.crt");
-
         /// <summary>
         /// Anchor for every certificate validity window in this fixture. Reading DateTimeOffset.UtcNow
         /// once per certificate made the windows drift apart: X509 validity has one second granularity,
@@ -48,24 +46,30 @@ namespace FWO.Test
         private static readonly int kSerialNumberBytes = 16;
 
         private object? originalConfigFileData;
+        private string tempFolder = "";
+        private string certificateAuthorityPath = "";
 
         /// <summary>
-        /// Preserves the process-wide configuration before each test changes its CA path.
+        /// Preserves the process-wide configuration before each test changes its CA path. Each test
+        /// gets a temp folder of its own, so that test processes running at the same time do not
+        /// overwrite each other's files.
         /// </summary>
         [SetUp]
         public void SaveConfiguration()
         {
             originalConfigFileData = GetConfigFileDataProperty().GetValue(null);
+            tempFolder = Directory.CreateTempSubdirectory("fwo-ldap-tls-test-").FullName;
+            certificateAuthorityPath = Path.Combine(tempFolder, "ldap-ca.crt");
         }
 
         /// <summary>
-        /// Restores process-wide configuration and removes the temporary certificate.
+        /// Restores process-wide configuration and removes the temp folder of the test.
         /// </summary>
         [TearDown]
         public void RestoreConfiguration()
         {
             GetConfigFileDataProperty().SetValue(null, originalConfigFileData);
-            File.Delete(kCertificateAuthorityPath);
+            Directory.Delete(tempFolder, recursive: true);
         }
 
         /// <summary>
@@ -122,8 +126,8 @@ namespace FWO.Test
                 "CN=fwo-ldap-leaf-test",
                 leafKey,
                 signingIntermediate);
-            File.WriteAllText(kCertificateAuthorityPath, root.ExportCertificatePem());
-            SetCertificateAuthorityPath(kCertificateAuthorityPath);
+            File.WriteAllText(certificateAuthorityPath, root.ExportCertificatePem());
+            SetCertificateAuthorityPath(certificateAuthorityPath);
 
             using X509Chain peerChain = BuildPeerChain(leaf, intermediate, root);
             bool accepted = ValidateCertificate(
@@ -143,8 +147,8 @@ namespace FWO.Test
             using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using X509Certificate2 root = CreateCertificateAuthority("CN=fwo-ldap-root-test", rootKey);
             using X509Certificate2 untrustedCertificate = CreateSelfSignedCertificate("CN=untrusted-ldap-test");
-            File.WriteAllText(kCertificateAuthorityPath, root.ExportCertificatePem());
-            SetCertificateAuthorityPath(kCertificateAuthorityPath);
+            File.WriteAllText(certificateAuthorityPath, root.ExportCertificatePem());
+            SetCertificateAuthorityPath(certificateAuthorityPath);
 
             bool accepted = ValidateCertificate(
                 untrustedCertificate,
@@ -161,7 +165,7 @@ namespace FWO.Test
         public void ValidateCertificate_RejectsUnreadableCertificateAuthority()
         {
             using X509Certificate2 certificate = CreateSelfSignedCertificate("CN=ldap-missing-ca-test");
-            SetCertificateAuthorityPath(kCertificateAuthorityPath);
+            SetCertificateAuthorityPath(certificateAuthorityPath);
 
             bool accepted = ValidateCertificate(
                 certificate,

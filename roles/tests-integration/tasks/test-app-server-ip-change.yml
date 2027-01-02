@@ -12,6 +12,9 @@
 #   as unsuccessful. The rule owner mapping only takes up successful owner imports, so it never sees the test app.
 # - the reverse lookups of the test ips are answered by the harness itself (injected into AppDataImport), so
 #   neither a test name server nor any change of the resolver configuration is needed.
+# - the variance analysis of the harness only sees the test firewall, with the default device specific settings
+#   (files/app_server_ip_change/TestFirewallApiConnection.cs). The other firewalls of the installation and settings
+#   stored globally or for the device type (e.g. ignoreInWorkflows) have no influence on the result.
 # Everything the test creates is named with test_postfix and removed in the always section.
 
 - name: set the names of the app server ip change test

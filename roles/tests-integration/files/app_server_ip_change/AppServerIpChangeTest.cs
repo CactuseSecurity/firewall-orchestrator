@@ -60,9 +60,10 @@ namespace FWO.Test.AppServerIpChange
 
             ModellingAppServer activeAppServer = appServers.First(appServer => !appServer.IsDeleted);
             List<ModellingConnection> connections = BuildModelledConnections(owner, activeAppServer, settings.AppRoleName);
-            using UserConfig userConfig = CreateVarianceUserConfig(globalConfig, apiConnection);
-            await AssertVarianceDetectsChangedIp(apiConnection, userConfig, owner, connections, settings);
-            await AssertRequestUsesIpSuffixedName(apiConnection, userConfig, owner, connections, settings);
+            using ApiConnection varianceConnection = CreateVarianceConnection(settings);
+            using UserConfig userConfig = CreateVarianceUserConfig(globalConfig, varianceConnection);
+            await AssertVarianceDetectsChangedIp(varianceConnection, userConfig, owner, connections, settings);
+            await AssertRequestUsesIpSuffixedName(varianceConnection, userConfig, owner, connections, settings);
         }
 
         /// <summary>
@@ -81,9 +82,21 @@ namespace FWO.Test.AppServerIpChange
 
         private static GraphQlApiConnection CreateMiddlewareConnection()
         {
+            return new GraphQlApiConnection(ConfigFile.ApiServerUri, CreateMiddlewareJwt());
+        }
+
+        /// <summary>
+        /// Connection of the variance analysis, which sees only the test firewall, see <see cref="TestFirewallApiConnection"/>.
+        /// </summary>
+        private static TestFirewallApiConnection CreateVarianceConnection(AppServerIpChangeSettings settings)
+        {
+            return new TestFirewallApiConnection(ConfigFile.ApiServerUri, CreateMiddlewareJwt(), settings.ManagementId);
+        }
+
+        private static string CreateMiddlewareJwt()
+        {
             JwtWriter jwtWriter = new(ConfigFile.JwtPrivateKey);
-            string jwt = jwtWriter.CreateJWTMiddlewareServer(TimeSpan.FromMinutes(kJwtLifetimeMinutes));
-            return new GraphQlApiConnection(ConfigFile.ApiServerUri, jwt);
+            return jwtWriter.CreateJWTMiddlewareServer(TimeSpan.FromMinutes(kJwtLifetimeMinutes));
         }
 
         /// <summary>

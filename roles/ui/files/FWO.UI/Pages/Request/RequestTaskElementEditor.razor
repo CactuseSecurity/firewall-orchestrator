@@ -13,7 +13,8 @@
         IpProtos="DisplayIpProtos" SelectableIpProtos="SelectableIpProtos" TaskId="WfHandler.ActReqTask.Id" TicketTasks="WfHandler.ActTicket.Tasks" EditMode="@(IsEditable() && !ReadOnlyDisplay)"
         EditSources="CanEditBundledField(WorkflowEditableFieldKeys.Source)"
         EditDestinations="CanEditBundledField(WorkflowEditableFieldKeys.Destination)"
-        EditServices="CanEditBundledField(WorkflowEditableFieldKeys.Services)" />
+        EditServices="CanEditBundledField(WorkflowEditableFieldKeys.Services)"
+        ResolveCatalogGroups="WfHandler.ResolveFlowGroupMembers" />
 }
 else if (TaskType == WfTaskType.rule_delete)
 {

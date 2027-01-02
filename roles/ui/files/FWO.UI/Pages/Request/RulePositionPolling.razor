@@ -1,0 +1,113 @@
+@using FWO.Data.Workflow
+@using FWO.Logging
+@using FWO.Services.Workflow
+@using FWO.Ui.Services
+@using Microsoft.Extensions.DependencyInjection
+
+@implements IAsyncDisposable
+
+@inject ApiConnection apiConnection
+@inject IServiceProvider services
+
+@code
+{
+    /// <summary>Time between two reads of the stored rule positions.</summary>
+    internal static readonly TimeSpan kPollInterval = TimeSpan.FromSeconds(10);
+
+    private const string kLogTitle = "Rule position polling";
+
+    /// <summary>Whether the page showing the tasks is open; nothing is read while it is closed.</summary>
+    [Parameter] public bool Active { get; set; }
+
+    /// <summary>The implementation tasks shown, as loaded with their ticket.</summary>
+    [Parameter] public IEnumerable<WfImplTask> ImplementationTasks { get; set; } = [];
+
+    /// <summary>Called after a rule position or the state of its calculation changed, to show it.</summary>
+    [Parameter] public Func<Task> Changed { get; set; } = DefaultInit.DoNothing;
+
+    private IPeriodicTaskRunner? runner;
+    private bool disposed;
+
+    /// <summary>
+    /// Reads the stored rule positions periodically while the page is open and a shown task awaits the calculation of
+    /// its position, e.g. one the middleware retries after a timeout; stops when none does any more.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (Active && PendingTasks().Count > 0)
+        {
+            Start();
+        }
+        else
+        {
+            Stop();
+        }
+    }
+
+    /// <summary>Reads the stored rule positions of the tasks awaiting a calculation and shows the changed ones.</summary>
+    internal async Task Poll()
+    {
+        List<WfImplTask> pendingTasks = PendingTasks();
+        if (disposed || !Active || pendingTasks.Count == 0)
+        {
+            return;
+        }
+        try
+        {
+            if (await StoredRulePositioningReader.Refresh(apiConnection, pendingTasks) > 0)
+            {
+                await Changed();
+            }
+        }
+        catch (Exception exception)
+        {
+            // tried again with the next poll; the position is shown at the latest when the ticket is loaded again
+            Log.WriteWarning(kLogTitle, $"The rule positions could not be read: {exception.Message}");
+        }
+    }
+
+    /// <summary>Whether the stored rule positions are read periodically.</summary>
+    internal bool IsPolling => runner != null;
+
+    /// <summary>Stops reading the stored rule positions.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        IPeriodicTaskRunner? runnerToStop = runner;
+        runner = null;
+        if (runnerToStop != null)
+        {
+            await runnerToStop.DisposeAsync();
+        }
+    }
+
+    /// <summary>The shown tasks whose rule position is still to be calculated.</summary>
+    private List<WfImplTask> PendingTasks() => [.. ImplementationTasks.Where(task => task.AwaitsRulePositionCalculation())];
+
+    /// <summary>Starts reading the stored rule positions, if not yet done.</summary>
+    private void Start()
+    {
+        if (disposed || runner != null)
+        {
+            return;
+        }
+        // the factory registered by the application; pages rendered without one, e.g. in tests, use the default runner
+        IPeriodicTaskRunnerFactory runnerFactory = services.GetService<IPeriodicTaskRunnerFactory>() ?? new PeriodicTaskRunnerFactory();
+        runner = runnerFactory.Create(() => InvokeAsync(Poll), kPollInterval, kLogTitle);
+        runner.Start();
+    }
+
+    /// <summary>
+    /// Stops reading the stored rule positions without waiting for the end of a running read: the stop may be requested by
+    /// the render that this very read caused, so waiting for it would never end.
+    /// </summary>
+    private void Stop()
+    {
+        IPeriodicTaskRunner? runnerToStop = runner;
+        runner = null;
+        if (runnerToStop != null)
+        {
+            _ = runnerToStop.DisposeAsync().AsTask();
+        }
+    }
+}

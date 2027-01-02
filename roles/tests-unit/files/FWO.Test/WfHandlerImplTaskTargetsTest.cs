@@ -673,6 +673,193 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// With more paths than configured (reqPathAnalysisMaxPaths), the path analysis tool creates no implementation task:
+        /// the devices of some paths only are not taken for the gateway list. No path is queried and the user is told.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_PathAnalysisToolWithTooManyPaths_CreatesNoTaskAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfHandler handler = new(new SimulatedUserConfig { ReqPathAnalysisMaxPaths = kMaxPaths }, api, WorkflowPhases.planning, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices()
+            };
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(TooManyPathElements());
+
+            await handler.CreateAccessImplTasksFromPathAnalysis(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(api.Queries, Is.Empty);
+                Assert.That(messages, Is.EqualTo(new List<string>
+                {
+                    $"Too many paths: {kMaxPaths + 1}, at most {kMaxPaths}"
+                }));
+            });
+        }
+
+        /// <summary>
+        /// With more paths than configured, the path analysis action "write to device list" keeps the device list instead
+        /// of overwriting it with the devices of some paths only.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithTooManyPaths_KeepsTheDeviceListAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(TooManyPathElements());
+            reqTask.SetDeviceList([new Device { Id = 77 }]);
+            WfHandler handler = new(new SimulatedUserConfig { ReqPathAnalysisMaxPaths = kMaxPaths }, api, WorkflowPhases.request, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(new List<int> { 77 }));
+                Assert.That(api.Queries, Is.Empty);
+                Assert.That(messages, Has.Count.EqualTo(1));
+            });
+        }
+
+        /// <summary>
+        /// If the query of one path fails, the path analysis action "write to device list" keeps the device list instead
+        /// of overwriting it with the devices of the other paths, and tells the user how many paths failed.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithAFailingPathQuery_KeepsTheDeviceListAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices()) { FailingSource = kFailingSource };
+            List<string> messages = [];
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(OneFailingPathElements());
+            reqTask.SetDeviceList([new Device { Id = 77 }]);
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(new List<int> { 77 }));
+                Assert.That(api.Queries.Count(query => query == FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis), Is.EqualTo(2));
+                Assert.That(messages, Is.EqualTo(new List<string> { "Failed paths: 1 of 2" }));
+            });
+        }
+
+        /// <summary>
+        /// If the query of one path fails, the path analysis tool creates no implementation task from the devices of the
+        /// other paths, and tells the user.
+        /// </summary>
+        [Test]
+        public async Task AccessTask_PathAnalysisToolWithAFailingPathQuery_CreatesNoTaskAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices()) { FailingSource = kFailingSource };
+            List<string> messages = [];
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.planning, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices()
+            };
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.AddRange(OneFailingPathElements());
+
+            await handler.CreateAccessImplTasksFromPathAnalysis(reqTask);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.ImplementationTasks, Is.Empty);
+                Assert.That(messages, Is.EqualTo(new List<string> { "Failed paths: 1 of 2" }));
+            });
+        }
+
+        /// <summary>
+        /// If the members of the only source, a Flow catalog group, cannot be read because the group resolver fails, the
+        /// path analysis action "write to device list" keeps the device list instead of writing the empty result of no
+        /// path, sends no path query, and tells the user.
+        /// </summary>
+        [Test]
+        public async Task PathAnalysisAction_WriteToDeviceList_WithAFailingGroupLookup_KeepsTheDeviceListAndTellsTheUser()
+        {
+            PathAnalysisApiConnection api = new(CreateDevices());
+            List<string> messages = [];
+            WfReqTask reqTask = CreateAccessTask(null);
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "AR-Web", GroupName = "AR-Web" });
+            reqTask.Elements.Add(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") });
+            reqTask.SetDeviceList([new Device { Id = 77 }]);
+            WfHandler handler = new(new SimulatedUserConfig(), api, WorkflowPhases.request, null,
+                displayMessage: (_, _, text, _) => messages.Add(text))
+            {
+                Devices = CreateDevices(),
+                ActReqTask = reqTask,
+                PathAnalysisFlowGroupResolver = new FailingFlowGroupResolver()
+            };
+            string extParams = System.Text.Json.JsonSerializer.Serialize(new PathAnalysisActionParams { Option = PathAnalysisOptions.WriteToDeviceList });
+
+            await handler.HandlePathAnalysisAction(extParams);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTask.GetDeviceList(), Is.EqualTo(new List<int> { 77 }));
+                Assert.That(api.Queries, Has.None.EqualTo(FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis));
+                Assert.That(messages, Is.EqualTo(new List<string> { "Groups unresolved" }));
+            });
+        }
+
+        private sealed class FailingFlowGroupResolver : IFlowGroupResolver
+        {
+            public Task<FlowGroupResolutionResult> ResolveFlowGroupMembersAsync(FlowGroupResolutionParameters parameters,
+                CancellationToken cancellationToken = default)
+            {
+                throw new InvalidOperationException("simulated group lookup failure");
+            }
+        }
+
+        /// <summary>The source whose path analysis query fails in the tests with a failing path.</summary>
+        private const string kFailingSource = "10.0.0.2";
+
+        /// <summary>Two paths, one from <see cref="kFailingSource"/>.</summary>
+        private static IEnumerable<WfReqElement> OneFailingPathElements()
+        {
+            return
+            [
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr("10.0.0.1/32") },
+                new WfReqElement { Field = ElemFieldType.source.ToString(), Cidr = new Cidr($"{kFailingSource}/32") },
+                new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.0.1.1/32") }
+            ];
+        }
+
+        /// <summary>The most paths configured for the path analysis in the tests with too many paths.</summary>
+        private const int kMaxPaths = 2;
+
+        /// <summary>One distinct path more than <see cref="kMaxPaths"/>.</summary>
+        private static IEnumerable<WfReqElement> TooManyPathElements()
+        {
+            return Enumerable.Range(0, kMaxPaths + 1)
+                .Select(index => new WfReqElement
+                {
+                    Field = ElemFieldType.source.ToString(),
+                    Cidr = new Cidr($"10.0.{index / 254}.{index % 254 + 1}/32")
+                })
+                .Append(new WfReqElement { Field = ElemFieldType.destination.ToString(), Cidr = new Cidr("10.9.0.1/32") });
+        }
+
         [Test]
         public async Task PathAnalysisAction_WriteToDeviceList_WithoutRequestManagement_KeepsAllFoundGateways()
         {
@@ -752,12 +939,19 @@ namespace FWO.Test
             /// <summary>Every query sent, e.g. to tell whether an alert was written.</summary>
             public List<string> Queries { get; } = [];
 
+            /// <summary>The source address whose path analysis query fails; null if none fails.</summary>
+            public string? FailingSource { get; init; }
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null,
                 FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
                 Queries.Add(query);
                 if (query == FWO.Api.Client.Queries.PathAnalysisQueries.pathAnalysis)
                 {
+                    if (FailingSource != null && variables?.GetType().GetProperty("src")?.GetValue(variables)?.ToString() == FailingSource)
+                    {
+                        throw new InvalidOperationException("simulated path analysis failure");
+                    }
                     return Task.FromResult((QueryResponseType)(object)foundDevices);
                 }
                 throw new NotImplementedException();

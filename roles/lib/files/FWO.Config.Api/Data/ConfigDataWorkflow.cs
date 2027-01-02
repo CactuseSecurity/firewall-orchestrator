@@ -80,6 +80,14 @@ namespace FWO.Config.Api.Data
         [JsonProperty("reqActivatePathAnalysis"), JsonPropertyName("reqActivatePathAnalysis")]
         public bool ReqActivatePathAnalysis { get; set; } = true;
 
+        /// <summary>
+        /// The most distinct pairs of a source and a destination address the routing based path analysis analyzes for
+        /// one request task, each one database query; with more, e.g. between two large groups, it analyzes none and
+        /// says so. At least 1.
+        /// </summary>
+        [JsonProperty("reqPathAnalysisMaxPaths"), JsonPropertyName("reqPathAnalysisMaxPaths")]
+        public int ReqPathAnalysisMaxPaths { get; set; } = GlobalConst.kDefaultPathAnalysisMaxPaths;
+
         [JsonProperty("reqShowCompliance"), JsonPropertyName("reqShowCompliance")]
         public bool ReqShowCompliance { get; set; } = false;
 

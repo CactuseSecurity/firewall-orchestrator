@@ -1,0 +1,81 @@
+@using FWO.Ui.Display
+
+@inject UserConfig userConfig
+
+<label for="@LabelFor" class="col-sm-12 col-form-label col-form-label-sm">@(userConfig.GetText(LabelKey))*:</label>
+@if (CanEdit && ShowManual)
+{
+    <IpSelector IpAddresses="Elements" IpsToAdd="ElementsToAdd" IpsToAddChanged="ElementsToAddChanged"
+        IpsToDelete="ElementsToDelete" IpsToDeleteChanged="ElementsToDeleteChanged" WithLabel="false"/>
+}
+else if (CanEdit && ShowFlow)
+{
+    <EditList ElementType="NwObjectElement" Elements="Elements.ToArray()" ElementsToAdd="ElementsToAdd" ElementsToDelete="ElementsToDelete" StdLayout="false">
+        <Display>
+            <div class="row">
+                <div class="mh-13 col-sm-12 border bg-transparent">@Logic.DisplayNetworkElementForCatalog(context)</div>
+            </div>
+        </Display>
+    </EditList>
+}
+else
+{
+    <div class="list-group">
+        @* elements referring to an object first *@
+        @foreach (NwObjectElement element in Elements.Where(AccessElementDisplayLogic.HasNetworkObjectReference)
+            .Concat(Elements.Where(element => !AccessElementDisplayLogic.HasNetworkObjectReference(element))))
+        {
+            <div class="list-group-item border bg-secondary">
+                <div class="d-flex align-items-center">
+                    <span class="flex-grow-1">@Logic.DisplayNetworkElementForCatalog(element) <small class="text-muted" title="@(userConfig.GetText("element_origin"))">(@Logic.ElementOrigin(element))</small></span>
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => OnShowDetails.InvokeAsync(element)">@(DisplayService.DisplayButton(userConfig, "details", Icons.Display))</button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code
+{
+    /// <summary>Text key of the column label.</summary>
+    [Parameter]
+    public string LabelKey { get; set; } = "";
+
+    /// <summary>Id of the input the label belongs to, if any.</summary>
+    [Parameter]
+    public string? LabelFor { get; set; }
+
+    [Parameter]
+    public List<NwObjectElement> Elements { get; set; } = [];
+
+    [Parameter]
+    public List<NwObjectElement> ElementsToAdd { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<List<NwObjectElement>> ElementsToAddChanged { get; set; }
+
+    [Parameter]
+    public List<NwObjectElement> ElementsToDelete { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<List<NwObjectElement>> ElementsToDeleteChanged { get; set; }
+
+    /// <summary>Whether the elements may be changed.</summary>
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    /// <summary>Whether elements are entered manually.</summary>
+    [Parameter]
+    public bool ShowManual { get; set; }
+
+    /// <summary>Whether elements are selected from the Flow catalog.</summary>
+    [Parameter]
+    public bool ShowFlow { get; set; }
+
+    [Parameter, EditorRequired]
+    public AccessElementDisplayLogic Logic { get; set; } = default!;
+
+    /// <summary>Shows the details of an element.</summary>
+    [Parameter]
+    public EventCallback<NwObjectElement> OnShowDetails { get; set; }
+}

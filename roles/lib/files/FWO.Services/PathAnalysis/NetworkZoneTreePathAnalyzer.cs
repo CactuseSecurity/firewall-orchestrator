@@ -16,6 +16,9 @@ namespace FWO.Services.PathAnalysis
     /// </summary>
     public sealed class NetworkZoneTreePathAnalyzer(ApiConnection apiConnection, GlobalConfig globalConfig) : IPathAnalyzer
     {
+        /// <summary>The zones of the sources and destinations define the paths.</summary>
+        public bool UsesAddresses => true;
+
         /// <summary>
         /// Finds devices in the input paths with a lowest common ancestor algorithm.
         /// </summary>

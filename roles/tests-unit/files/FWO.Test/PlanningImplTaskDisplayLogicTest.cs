@@ -180,6 +180,30 @@ internal sealed class PlanningImplTaskDisplayLogicTest
     }
 
     [Test]
+    public void NetworkDisplayRows_ExpandCatalogGroupsWithTheResolvedMembersOfTheTicket()
+    {
+        WfHandler handler = new() { ActTicket = new WfTicket { Tasks = [] } };
+        ApprovalTaskZoneLookup lookup = new();
+        lookup.SetCatalogGroupMembers("name:AR-DB",
+            [new WfReqElement { Field = ElemFieldType.source.ToString(), Name = "db-1", IpString = "10.0.1.1", IpEnd = "10.0.1.1" }]);
+        WfImplTask accessTask = new()
+        {
+            TaskType = WfTaskType.access.ToString(),
+            ImplElements = [new WfImplElement { Field = ElemFieldType.destination.ToString(), Name = "AR-Db", GroupName = "AR-Db" }]
+        };
+
+        List<PlanningImplElementRow> withLookup = new PlanningImplTaskDisplayLogic(handler, new SimulatedUserConfig(), [], [], [],
+            ApprovalTaskElementDisplayMode.Resolved, lookup).NetworkDisplayRows(accessTask, ElemFieldType.destination);
+        List<PlanningImplElementRow> withoutLookup = CreateLogic(handler).NetworkDisplayRows(accessTask, ElemFieldType.destination);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(withLookup.Select(row => $"{row.Name}|{row.Content}"), Is.EqualTo(new List<string> { "db-1|10.0.1.1" }));
+            Assert.That(withoutLookup.Select(row => row.Name), Is.EqualTo(new List<string> { "AR-Db" }));
+        });
+    }
+
+    [Test]
     public void NetworkDisplayRows_ResolveGroupReferencedByObjectTaskAndLeaveOutRemovedMembers()
     {
         WfReqTask groupRequestTask = new()

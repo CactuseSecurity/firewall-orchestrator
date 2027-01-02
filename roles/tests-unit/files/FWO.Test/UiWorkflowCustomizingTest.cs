@@ -296,6 +296,65 @@ namespace FWO.Test
             });
         }
 
+        [TestCase(250, true)]
+        [TestCase(1, true)]
+        [TestCase(0, false)]
+        [TestCase(-3, false)]
+        public async Task Save_ChecksTheMaximumPathsPerPathAnalysis(int maxPaths, bool saved)
+        {
+            SettingsCustomizing component = new();
+            WorkflowCustomizingApiConn apiConnection = new() { States = [new() { Id = 0, Name = "draft" }] };
+            SimulatedGlobalConfig globalConfig = new() { ReqAvailableTaskTypes = "[]", ReqPriorities = "[]" };
+            ConfigData editableConfig = await globalConfig.GetEditableConfig();
+            editableConfig.ReqPathAnalysisMaxPaths = maxPaths;
+            List<string> messages = [];
+
+            SetMember(component, "apiConnection", apiConnection);
+            SetMember(component, "globalConfig", globalConfig);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetMember(component, "configData", editableConfig);
+            SetMember(component, "taskTypesActiveDict", Enum.GetValues<WfTaskType>().ToDictionary(type => type, _ => false));
+            SetMember(component, "prioList", new List<WfPriority>());
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, message, _) => messages.Add(message)));
+
+            await (Task)GetPrivateMethod(typeof(SettingsCustomizing), "Save").Invoke(component, [])!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConnection.UpsertConfigCallCount, Is.EqualTo(saved ? 1 : 0));
+                if (saved)
+                {
+                    Assert.That(FindConfigItem(apiConnection.LastConfigItems, "reqPathAnalysisMaxPaths").Value, Is.EqualTo(maxPaths.ToString()));
+                }
+                else
+                {
+                    Assert.That(messages, Is.EqualTo(new List<string> { new SimulatedUserConfig().GetText("E5510") }));
+                }
+            });
+        }
+
+        [Test]
+        public async Task SettingsCustomizing_RendersTheMaximumPathsPerPathAnalysis()
+        {
+            await using BunitContext context = new();
+            SimulatedGlobalConfig globalConfig = new() { ReqAvailableTaskTypes = "[]", ReqPriorities = "[]", ReqPathAnalysisMaxPaths = 250 };
+            IRenderedComponent<CascadingAuthenticationState> wrapper = RenderCustomizing(context, globalConfig);
+
+            wrapper.WaitForAssertion(() =>
+            {
+                IElement input = wrapper.Find("#num_path_analysis_max_paths");
+                Assert.That(input.GetAttribute("value"), Is.EqualTo("250"));
+                Assert.That(input.GetAttribute("min"), Is.EqualTo("1"));
+                Assert.That(wrapper.Find("label[for='num_path_analysis_max_paths']").TextContent, Does.Contain("reqPathAnalysisMaxPaths"));
+            });
+        }
+
+        [Test]
+        public void ReqPathAnalysisMaxPaths_DefaultsTo1000()
+        {
+            Assert.That(new ConfigData().ReqPathAnalysisMaxPaths, Is.EqualTo(GlobalConst.kDefaultPathAnalysisMaxPaths).And.EqualTo(1000));
+        }
+
         [Test]
         public async Task SettingsCustomizing_RendersPathAnalysisAlgorithmOptions()
         {

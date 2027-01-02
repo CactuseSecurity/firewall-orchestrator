@@ -6,15 +6,19 @@ using NetTools;
 namespace FWO.Services.Workflow
 {
     /// <summary>
-    /// Determines the address ranges behind the source and destination elements of request tasks, as the zone display
-    /// and clean-zone bundling need them. An element without an address of its own is resolved like rule positioning
-    /// does: a reference to an object or group task of the ticket gives the requested object or the group members, a
-    /// group requested by name in the ticket gives its members, and any other group (e.g. an app role or network area
-    /// that already exists on the firewall) gives the members of the Flow catalog group of that id or name.
+    /// Determines the addresses behind the source and destination elements of request tasks, for the path analysis, the
+    /// zone display, the expanded group views and clean-zone bundling. An element without an address of its own is
+    /// resolved as follows: a reference to an object or group task of the ticket gives the requested object or the group
+    /// members, a group ordered in the ticket under the element's group name (or, without one, its name) gives its
+    /// members, and any other group (e.g. an app role or network area that already exists on the firewall) gives the
+    /// members of the Flow catalog group of that id or name. Nested groups are expanded and members superseded or removed
+    /// by a group change are left out, as in rule positioning (see <see cref="RequestGroupMembership"/>); what cannot be
+    /// resolved gives nothing.
+    /// Rule positioning resolves strictly instead (see CreationRuleNetworkInputResolver): it fails rather than leave out
+    /// what it cannot resolve, and it applies a group change to the catalog's current members.
     /// </summary>
     public static class RequestElementRanges
     {
-        private const int kMaxGroupDepth = 100;
         private const string kIdKeyPrefix = "id:";
         private const string kNameKeyPrefix = "name:";
 
@@ -30,7 +34,17 @@ namespace FWO.Services.Workflow
                 && element.ObjectTaskId is not > 0
                 && element.GetIpRange() == null
                 && (element.FlowNetworkGroupId is > 0 || IsNamedCatalogGroup(element))
-                && FindTicketGroupTasks(element, ticketTasks).Count == 0;
+                && TicketGroupTasks(element, ticketTasks).Count == 0;
+        }
+
+        /// <summary>
+        /// Whether the element stands for a network group ordered in the ticket, see <see cref="TicketGroupTasks"/>.
+        /// </summary>
+        /// <param name="element">A source or destination element, or a member of a group task.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        public static bool IsTicketGroupReference(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks)
+        {
+            return TicketGroupTasks(element, ticketTasks).Count > 0;
         }
 
         /// <summary>
@@ -68,23 +82,49 @@ namespace FWO.Services.Workflow
             IEnumerable<WfReqElement> groupElements,
             Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>> resolve)
         {
+            return CatalogGroupRanges(await ResolveCatalogGroupMembersAsync(groupElements, resolve));
+        }
+
+        /// <summary>
+        /// Resolves the members of catalog group elements like <see cref="ResolveCatalogGroupsAsync"/>, keeping the name
+        /// and Flow object id of each member with a usable address, so that they can be displayed.
+        /// </summary>
+        /// <param name="groupElements">Catalog group elements, see <see cref="CatalogGroupReferences"/>.</param>
+        /// <param name="resolve">Resolves one request of Flow groups.</param>
+        /// <returns>The members per <see cref="CatalogGroupKey"/>, as source elements with their address.</returns>
+        public static async Task<Dictionary<string, List<WfReqElement>>> ResolveCatalogGroupMembersAsync(
+            IEnumerable<WfReqElement> groupElements,
+            Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>> resolve)
+        {
             List<WfReqElement> elements = [.. groupElements];
             List<long> ids = [.. elements.Where(element => element.FlowNetworkGroupId is > 0)
                 .Select(element => element.FlowNetworkGroupId!.Value).Distinct()];
             List<string> names = [.. elements.Where(element => element.FlowNetworkGroupId is not > 0)
                 .Select(element => element.GroupName!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
-            Dictionary<string, List<IPAddressRange>> rangesByKey = [];
+            Dictionary<string, List<WfReqElement>> membersByKey = [];
             foreach (long[] chunk in ids.Chunk(FlowGroupResolutionParameters.MaxSelectors))
             {
                 FlowGroupResolutionResult? result = await resolve(new FlowGroupResolutionParameters { NetworkGroupIds = [.. chunk] });
-                AddGroups(rangesByKey, result, group => $"{kIdKeyPrefix}{group.Id}");
+                AddGroups(membersByKey, result, group => $"{kIdKeyPrefix}{group.Id}");
             }
             foreach (string[] chunk in names.Chunk(FlowGroupResolutionParameters.MaxSelectors))
             {
                 FlowGroupResolutionResult? result = await resolve(new FlowGroupResolutionParameters { NetworkGroupNames = [.. chunk] });
-                AddGroups(rangesByKey, result, group => NameKey(group.Name));
+                AddGroups(membersByKey, result, group => NameKey(group.Name));
             }
-            return rangesByKey;
+            return membersByKey;
+        }
+
+        /// <summary>
+        /// Returns the address ranges of resolved catalog group members, see <see cref="ResolveCatalogGroupMembersAsync"/>.
+        /// </summary>
+        /// <param name="catalogGroupMembers">The members per <see cref="CatalogGroupKey"/>.</param>
+        /// <returns>The member ranges per <see cref="CatalogGroupKey"/>.</returns>
+        public static Dictionary<string, List<IPAddressRange>> CatalogGroupRanges(
+            IReadOnlyDictionary<string, List<WfReqElement>> catalogGroupMembers)
+        {
+            return catalogGroupMembers.ToDictionary(group => group.Key,
+                group => group.Value.Select(member => member.GetIpRange()).OfType<IPAddressRange>().ToList());
         }
 
         /// <summary>
@@ -97,9 +137,30 @@ namespace FWO.Services.Workflow
         public static List<IPAddressRange> SideRanges(WfReqTask task, ElemFieldType field, IReadOnlyCollection<WfReqTask> ticketTasks,
             IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges)
         {
-            return [.. task.Elements
+            return SideRanges(task, field, ticketTasks, catalogGroupRanges, out _);
+        }
+
+        /// <summary>
+        /// Returns the address ranges of the elements of one side of a request task like
+        /// <see cref="SideRanges(WfReqTask, ElemFieldType, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// and whether they are complete: a catalog group behind an element, also nested in a group of the ticket, whose
+        /// members are not in <paramref name="catalogGroupRanges"/> (e.g. because its request failed or the catalog does
+        /// not know it) makes them incomplete. A catalog group known to have no members does not.
+        /// </summary>
+        /// <param name="task">The request task.</param>
+        /// <param name="field">Source or destination.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups, see <see cref="ResolveCatalogGroupsAsync"/>.</param>
+        /// <param name="complete">Whether the members of every catalog group behind the side are known.</param>
+        public static List<IPAddressRange> SideRanges(WfReqTask task, ElemFieldType field, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, out bool complete)
+        {
+            bool allCatalogGroupsKnown = true;
+            List<IPAddressRange> ranges = [.. task.Elements
                 .Where(element => element.Field == field.ToString())
-                .SelectMany(element => ElementRanges(element, ticketTasks, catalogGroupRanges))];
+                .SelectMany(element => ElementRanges(element, ticketTasks, catalogGroupRanges, () => allCatalogGroupsKnown = false))];
+            complete = allCatalogGroupsKnown;
+            return ranges;
         }
 
         /// <summary>
@@ -112,53 +173,97 @@ namespace FWO.Services.Workflow
         public static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
             IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges)
         {
-            List<IPAddressRange> ranges = [];
-            AddElementRanges(element, ticketTasks, catalogGroupRanges, [], ranges);
-            return ranges;
-        }
-
-        private static void AddElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
-            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, HashSet<long> groupPath, List<IPAddressRange> ranges)
-        {
-            WfReqElement resolved = WfObjectTaskHelper.ResolveReferencedElement(element, ticketTasks);
-            IPAddressRange? ownRange = resolved.GetIpRange();
-            if (ownRange != null)
-            {
-                ranges.Add(ownRange);
-                return;
-            }
-
-            List<WfReqTask> groupTasks = FindTicketGroupTasks(element, ticketTasks);
-            if (groupTasks.Count > 0)
-            {
-                AddGroupMemberRanges(groupTasks, ticketTasks, catalogGroupRanges, groupPath, ranges);
-            }
-            else if (IsNetworkField(element.Field)
-                && catalogGroupRanges.TryGetValue(CatalogGroupKey(element), out List<IPAddressRange>? memberRanges))
-            {
-                ranges.AddRange(memberRanges);
-            }
-        }
-
-        private static void AddGroupMemberRanges(List<WfReqTask> groupTasks, IReadOnlyCollection<WfReqTask> ticketTasks,
-            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, HashSet<long> groupPath, List<IPAddressRange> ranges)
-        {
-            foreach (WfReqTask groupTask in groupTasks.Where(task => groupPath.Count < kMaxGroupDepth && !groupPath.Contains(task.Id)))
-            {
-                groupPath.Add(groupTask.Id);
-                foreach (WfReqElement member in GroupMembers(groupTask))
-                {
-                    AddElementRanges(member, ticketTasks, catalogGroupRanges, groupPath, ranges);
-                }
-                groupPath.Remove(groupTask.Id);
-            }
+            return ElementRanges(element, ticketTasks, catalogGroupRanges, () => { });
         }
 
         /// <summary>
-        /// Finds the group tasks of the ticket an element stands for: the referenced one, or those ordering a group of the
-        /// element's group name.
+        /// Returns the address ranges behind one element like <see cref="ElementRanges(WfReqElement, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// and whether they are complete: a catalog group behind the element, also nested in a group of the ticket, whose
+        /// members are not in <paramref name="catalogGroupRanges"/> (e.g. because its request failed or the catalog does
+        /// not know it) makes them incomplete. A catalog group known to have no members does not.
         /// </summary>
-        private static List<WfReqTask> FindTicketGroupTasks(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks)
+        /// <param name="element">A source or destination element.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups, see <see cref="ResolveCatalogGroupsAsync"/>.</param>
+        /// <param name="complete">Whether the members of every catalog group behind the element are known.</param>
+        public static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, out bool complete)
+        {
+            bool allCatalogGroupsKnown = true;
+            List<IPAddressRange> ranges = ElementRanges(element, ticketTasks, catalogGroupRanges, () => allCatalogGroupsKnown = false);
+            complete = allCatalogGroupsKnown;
+            return ranges;
+        }
+
+        /// <summary>
+        /// Returns the address ranges behind one element like <see cref="ElementRanges(WfReqElement, IReadOnlyCollection{WfReqTask}, IReadOnlyDictionary{string, List{IPAddressRange}})"/>,
+        /// reporting each catalog group whose members are not known.
+        /// </summary>
+        /// <param name="element">A source or destination element.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupRanges">Member ranges of catalog groups.</param>
+        /// <param name="catalogGroupUnknown">Called for a catalog group whose members are not in catalogGroupRanges.</param>
+        private static List<IPAddressRange> ElementRanges(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<IPAddressRange>> catalogGroupRanges, Action catalogGroupUnknown)
+        {
+            List<IPAddressRange> ranges = [];
+            RequestElementGroupWalker.AddLeaves(element, ticketTasks, kNetworkGroups, new RequestElementLeafSelectors<IPAddressRange>(
+                resolved => resolved.GetIpRange(),
+                groupElement =>
+                {
+                    if (catalogGroupRanges.TryGetValue(CatalogGroupKey(groupElement), out List<IPAddressRange>? memberRanges))
+                    {
+                        return memberRanges;
+                    }
+                    if (IsCatalogGroupSelector(groupElement))
+                    {
+                        catalogGroupUnknown();
+                    }
+                    return null;
+                }),
+                [], ranges);
+            return ranges;
+        }
+
+        /// <summary>
+        /// Returns the elements with an address behind one element, resolved in the same way as
+        /// <see cref="ElementRanges"/>: the element itself (or the object it refers to) if it has an address, otherwise
+        /// the members of the ticket group or catalog group it stands for, nested groups expanded and members removed by a
+        /// group change left out. Members of a catalog group get the field, task and request action of the element.
+        /// </summary>
+        /// <param name="element">A source or destination element.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <param name="catalogGroupMembers">Members of catalog groups, see <see cref="ResolveCatalogGroupMembersAsync"/>.</param>
+        /// <param name="keepUnresolved">Whether an element without address that is neither a ticket group nor a catalog
+        /// group with resolved members is kept as it is (e.g. to display it by name), instead of being left out.</param>
+        /// <returns>The elements; empty if the element cannot be resolved (and is not kept).</returns>
+        public static List<WfReqElement> ElementMembers(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks,
+            IReadOnlyDictionary<string, List<WfReqElement>> catalogGroupMembers, bool keepUnresolved = false)
+        {
+            List<WfReqElement> members = [];
+            RequestElementGroupWalker.AddLeaves(element, ticketTasks, kNetworkGroups, new RequestElementLeafSelectors<WfReqElement>(
+                resolved => resolved.GetIpRange() != null ? resolved : null,
+                groupElement => catalogGroupMembers.TryGetValue(CatalogGroupKey(groupElement), out List<WfReqElement>? groupMembers)
+                    ? groupMembers.Select(member => RequestElementGroupWalker.AsMemberOf(member, groupElement))
+                    : null,
+                keepUnresolved ? resolved => resolved : null),
+                [], members);
+            return members;
+        }
+
+        private static readonly RequestElementGroupKind kNetworkGroups = new(TicketGroupTasks, GroupMembers,
+            element => IsNetworkField(element.Field));
+
+        /// <summary>
+        /// Returns the network group tasks of the ticket an element stands for: the referenced one, those ordering the
+        /// Flow group of the element's id, or (only if there is none, among the tasks that record no group id) those
+        /// ordering a group of the element's group name, see <see cref="RequestElementGroupWalker.SelectGroupTasks"/>.
+        /// An element without group name, address or object id stands for a group ordered under its name.
+        /// </summary>
+        /// <param name="element">A source or destination element, or a member of a group task.</param>
+        /// <param name="ticketTasks">All tasks of the ticket.</param>
+        /// <returns>The group tasks; empty if the element stands for no group ordered in the ticket.</returns>
+        public static List<WfReqTask> TicketGroupTasks(WfReqElement element, IReadOnlyCollection<WfReqTask> ticketTasks)
         {
             if (!IsNetworkField(element.Field))
             {
@@ -168,30 +273,44 @@ namespace FWO.Services.Workflow
             {
                 return [.. ticketTasks.Where(task => task.Id == element.ObjectTaskId && IsNetworkGroupTask(task))];
             }
-            string groupName = element.GroupName?.Trim() ?? "";
-            if (groupName.Length == 0)
+            string groupName = TicketGroupName(element);
+            if (groupName.Length == 0 && element.FlowNetworkGroupId is not > 0)
             {
                 return [];
             }
-            return [.. ticketTasks.Where(task => IsNetworkGroupTask(task) && OrdersGroup(task, groupName))];
+            return RequestElementGroupWalker.SelectGroupTasks(ticketTasks.Where(task => IsNetworkGroupTask(task)
+                && !RequestElementGroupWalker.IsNestedCatalogGroupOf(element, element.FlowNetworkGroupId, task)),
+                element.FlowNetworkGroupId, groupName, kMemberField);
         }
 
-        private static bool OrdersGroup(WfReqTask groupTask, string groupName)
+        private static string TicketGroupName(WfReqElement element)
         {
-            return string.Equals(groupTask.GetAddInfoValue(AdditionalInfoKeys.GrpName).Trim(), groupName, StringComparison.OrdinalIgnoreCase)
-                || GroupMembers(groupTask).Any(member => string.Equals(member.GroupName?.Trim(), groupName, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(element.GroupName))
+            {
+                return element.GroupName.Trim();
+            }
+            bool isConcreteObject = element.GetIpRange() != null
+                || element.NetworkId is > 0
+                || element.FlowNetworkObjectId is > 0
+                || element.FlowNetworkGroupId is > 0;
+            return isConcreteObject ? "" : element.Name?.Trim() ?? "";
         }
 
-        private static IEnumerable<WfReqElement> GroupMembers(WfReqTask groupTask)
+        /// <summary>Group tasks store their network members in the source field, whatever side the group is used on.</summary>
+        private const string kMemberField = nameof(ElemFieldType.source);
+
+        /// <summary>
+        /// The members of a group task in effect after its change, as rule positioning folds them (see
+        /// <see cref="RequestGroupMembership"/>): a superseded or removed member is left out.
+        /// </summary>
+        private static List<WfReqElement> GroupMembers(WfReqTask groupTask)
         {
-            return groupTask.Elements.Where(member => member.Field == ElemFieldType.source.ToString()
-                && member.RequestAction != RequestAction.delete.ToString());
+            return RequestGroupMembership.EffectiveMembers(groupTask.Elements.Where(member => member.Field == kMemberField));
         }
 
         private static bool IsNetworkGroupTask(WfReqTask task)
         {
-            return (task.TaskType == WfTaskType.group_create.ToString() || task.TaskType == WfTaskType.group_modify.ToString())
-                && task.Elements.Any(member => member.Field == ElemFieldType.source.ToString());
+            return RequestElementGroupWalker.IsGroupTask(task) && task.Elements.Any(member => member.Field == kMemberField);
         }
 
         private static bool IsNetworkField(string field)
@@ -199,32 +318,46 @@ namespace FWO.Services.Workflow
             return field == ElemFieldType.source.ToString() || field == ElemFieldType.destination.ToString();
         }
 
+        /// <summary>
+        /// Whether a group element the walker reaches selects a catalog group, i.e. its members are asked for, see
+        /// <see cref="IsCatalogGroupReference"/>.
+        /// </summary>
+        private static bool IsCatalogGroupSelector(WfReqElement element)
+        {
+            return element.ObjectTaskId is not > 0 && (element.FlowNetworkGroupId is > 0 || IsNamedCatalogGroup(element));
+        }
+
         /// <summary>A group name is used as catalog selector only for elements that stand for the group itself.</summary>
         private static bool IsNamedCatalogGroup(WfReqElement element)
         {
             return element.FlowNetworkObjectId is not > 0
                 && element.NetworkId is not > 0
-                && !string.IsNullOrWhiteSpace(element.GroupName)
-                && (string.IsNullOrWhiteSpace(element.Name)
-                    || string.Equals(element.Name.Trim(), element.GroupName.Trim(), StringComparison.OrdinalIgnoreCase));
+                && RequestElementGroupWalker.NamesTheGroupItself(element);
         }
 
-        private static void AddGroups(Dictionary<string, List<IPAddressRange>> rangesByKey, FlowGroupResolutionResult? result,
+        private static void AddGroups(Dictionary<string, List<WfReqElement>> membersByKey, FlowGroupResolutionResult? result,
             Func<FlowNetworkGroupResolution, string> keyOf)
         {
             foreach (FlowNetworkGroupResolution group in result?.NetworkGroups ?? [])
             {
                 string key = keyOf(group);
-                if (!rangesByKey.TryGetValue(key, out List<IPAddressRange>? ranges))
+                if (!membersByKey.TryGetValue(key, out List<WfReqElement>? members))
                 {
-                    ranges = [];
-                    rangesByKey[key] = ranges;
+                    members = [];
+                    membersByKey[key] = members;
                 }
                 foreach (FlowNetworkMemberResolution member in group.Members)
                 {
                     if (IpOperations.TryParseIPRange(member.IpStart, member.IpEnd, out IPAddressRange? range) && range != null)
                     {
-                        ranges.Add(range);
+                        members.Add(new WfReqElement
+                        {
+                            Field = ElemFieldType.source.ToString(),
+                            Name = member.Name,
+                            IpString = member.IpStart,
+                            IpEnd = member.IpEnd,
+                            FlowNetworkObjectId = member.Id > 0 ? member.Id : null
+                        });
                     }
                 }
             }

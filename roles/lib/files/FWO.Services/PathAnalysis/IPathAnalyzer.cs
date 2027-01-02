@@ -9,6 +9,13 @@ namespace FWO.Services.PathAnalysis
     /// </summary>
     public interface IPathAnalyzer
     {
+        /// <summary>
+        /// Whether the result depends on the sources and destinations of the request. If not, e.g. for the algorithms
+        /// that select devices without a path, callers need not resolve the addresses of a request task, which may ask
+        /// the middleware for the members of Flow catalog groups.
+        /// </summary>
+        bool UsesAddresses { get; }
+
         /// <summary>Resolves the firewall devices between every source and every destination of the request.</summary>
         Task<PathAnalysisResult> AnalyzeAsync(PathAnalysisRequest request);
     }

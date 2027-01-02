@@ -122,7 +122,8 @@ namespace FWO.Services.Workflow
 
         /// <summary>
         /// Calculates the rule position of a saved implementation task anew. A failure is displayed, but does not stop
-        /// the rest of the save, as the task itself is stored.
+        /// the rest of the save, as the task itself is stored. The new position is then read back into the task, so that
+        /// the page or popup showing it displays the position of the new gateway, or the state of its calculation.
         /// </summary>
         /// <param name="impltask">Saved implementation task.</param>
         /// <param name="ticketId">Ticket of the implementation task.</param>
@@ -137,6 +138,25 @@ namespace FWO.Services.Workflow
             catch (Exception exception)
             {
                 DisplayMessageInUi(exception, UserConfig.GetText("save_task"), "", true);
+            }
+            // also after a failed request: the database marked the task for a new calculation, which the retry job does
+            await LoadStoredRulePositioning(impltask);
+        }
+
+        /// <summary>
+        /// Takes the stored rule position of an implementation task with the state of its calculation over into the task.
+        /// A failed read is only logged: the position is stored all the same and shown when the ticket is loaded again.
+        /// </summary>
+        /// <param name="impltask">Implementation task to update.</param>
+        private async Task LoadStoredRulePositioning(WfImplTask impltask)
+        {
+            try
+            {
+                await StoredRulePositioningReader.Refresh(ApiConnection, [impltask]);
+            }
+            catch (Exception exception)
+            {
+                Log.WriteWarning("Rule positioning", $"The new rule position of implementation task {impltask.Id} could not be read: {exception.Message}");
             }
         }
 

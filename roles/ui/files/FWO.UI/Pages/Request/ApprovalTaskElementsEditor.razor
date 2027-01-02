@@ -385,31 +385,62 @@
             : $"{element.Name} ({details})";
     }
 
+    /// <summary>
+    /// Returns the members of the group ordered in the ticket an element stands for, as the path analysis resolves them
+    /// (see <see cref="RequestElementRanges.ElementMembers"/>): nested groups ordered in the ticket expanded, removed
+    /// members left out, other nested groups kept by name. Empty if the element stands for no group ordered in the ticket.
+    /// </summary>
     private IEnumerable<NwObjectElement> GetTicketNetworkGroupMembers(NwObjectElement element)
     {
-        string groupName = FirstNonEmpty(element.GroupName, element.Name);
-        return TicketTasks
-            .Where(task => task.TaskType is nameof(WfTaskType.group_create) or nameof(WfTaskType.group_modify))
-            .Where(task => string.Equals(task.GetAddInfoValue(AdditionalInfoKeys.GrpName).Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                || task.Elements.Any(candidate => string.Equals(candidate.GroupName?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(candidate.Name?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)))
-            .SelectMany(task => task.GetNwObjectElements(ElemFieldType.source))
-            .Where(member => !string.Equals(member.Name?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                || !string.IsNullOrWhiteSpace(member.IpString))
+        WfReqElement groupElement = element.ToReqElement(ElemFieldType.source);
+        if (!RequestElementRanges.IsTicketGroupReference(groupElement, TicketTasks))
+        {
+            return [];
+        }
+        return RequestElementRanges.ElementMembers(groupElement, TicketTasks, new Dictionary<string, List<WfReqElement>>(), keepUnresolved: true)
+            .Select(ToNetworkMember)
             .DistinctBy(ElementKey);
     }
 
+    private static NwObjectElement ToNetworkMember(WfReqElement member)
+    {
+        NwObjectElement networkMember = new()
+        {
+            TaskId = member.TaskId,
+            NetworkId = member.NetworkId,
+            FlowNetworkObjectId = member.FlowNetworkObjectId,
+            FlowNetworkGroupId = member.FlowNetworkGroupId,
+            ObjectTaskId = member.ObjectTaskId,
+            RequestAction = member.RequestAction,
+            Name = member.Name,
+            GroupName = member.GroupName ?? ""
+        };
+        string ip = !string.IsNullOrWhiteSpace(member.IpString) ? member.IpString : member.Cidr?.CidrString ?? "";
+        string ipEnd = !string.IsNullOrWhiteSpace(member.IpEnd) ? member.IpEnd : member.CidrEnd?.CidrString ?? "";
+        if (!string.IsNullOrWhiteSpace(ip))
+        {
+            networkMember.IpString = ip;
+        }
+        if (!string.IsNullOrWhiteSpace(ipEnd))
+        {
+            networkMember.IpEndString = ipEnd;
+        }
+        return networkMember;
+    }
+
+    /// <summary>
+    /// Returns the members of the service group ordered in the ticket an element stands for, resolved like the network
+    /// groups (see <see cref="RequestElementServices.ElementMembers"/>). Empty if the element stands for no such group.
+    /// </summary>
     private IEnumerable<NwServiceElement> GetTicketServiceGroupMembers(NwServiceElement element)
     {
-        string groupName = FirstNonEmpty(element.GroupName, element.Name);
-        return TicketTasks
-            .Where(task => task.TaskType is nameof(WfTaskType.group_create) or nameof(WfTaskType.group_modify))
-            .Where(task => string.Equals(task.GetAddInfoValue(AdditionalInfoKeys.GrpName).Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                || task.Elements.Any(candidate => string.Equals(candidate.GroupName?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(candidate.Name?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)))
-            .SelectMany(task => task.GetServiceElements())
-            .Where(member => !string.Equals(member.Name?.Trim(), groupName.Trim(), StringComparison.OrdinalIgnoreCase)
-                || member.Port.HasValue || member.PortEnd.HasValue || member.ProtoId != 0)
+        WfReqElement groupElement = element.ToReqElement();
+        if (!RequestElementServices.IsTicketGroupReference(groupElement, TicketTasks))
+        {
+            return [];
+        }
+        return RequestElementServices.ElementMembers(groupElement, TicketTasks, new Dictionary<string, List<WfReqElement>>(), keepUnresolved: true)
+            .Select(NwServiceElement.FromReqElement)
             .DistinctBy(ElementKey);
     }
 

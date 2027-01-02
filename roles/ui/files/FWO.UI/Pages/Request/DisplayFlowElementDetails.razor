@@ -99,11 +99,21 @@
     [Parameter] public List<FlowNwObject> NetworkObjects { get; set; } = [];
     [Parameter] public List<NwObjectElement> NetworkFallback { get; set; } = [];
     [Parameter] public bool NetworkGroupMode { get; set; }
+    /// <summary>
+    /// The displayed members of the network group as the path analysis resolves them; if set, they are shown instead of
+    /// the members known to the Flow group and the fallback elements.
+    /// </summary>
+    [Parameter] public List<string>? ResolvedNetworkMembers { get; set; }
     [Parameter] public FlowSvcObject? ServiceObject { get; set; }
     [Parameter] public FlowSvcGroup? ServiceGroup { get; set; }
     [Parameter] public List<FlowSvcObject> ServiceObjects { get; set; } = [];
     [Parameter] public bool ServiceGroupMode { get; set; }
     [Parameter] public List<NwServiceElement> ServiceFallback { get; set; } = [];
+    /// <summary>
+    /// The members of the service group as the shared resolver resolves them; if set, they are shown instead of the
+    /// members known to the Flow group and the fallback elements.
+    /// </summary>
+    [Parameter] public List<NwServiceElement>? ResolvedServiceMembers { get; set; }
     [Parameter] public List<IpProtocol> IpProtocols { get; set; } = [];
 
     private void Close()
@@ -157,6 +167,10 @@
 
     private IEnumerable<string> NetworkGroupMemberDisplays()
     {
+        if (ResolvedNetworkMembers != null)
+        {
+            return ResolvedMemberDisplays();
+        }
         List<string> flowMembers = NetworkGroup!.NwGroupMembers
             .Select(NetworkMemberDisplay)
             .Concat(NetworkGroup.Objects?.Select(NetworkMemberDisplay) ?? [])
@@ -171,6 +185,10 @@
 
     private IEnumerable<string> NetworkFallbackMemberDisplays()
     {
+        if (ResolvedNetworkMembers != null)
+        {
+            return ResolvedMemberDisplays();
+        }
         return NetworkFallback
             .Where(HasNetworkFallbackDetails)
             .Where(element => !IsGroupPlaceholder(element))
@@ -179,8 +197,17 @@
             .Distinct(StringComparer.Ordinal);
     }
 
+    private IEnumerable<string> ResolvedMemberDisplays()
+    {
+        return ResolvedNetworkMembers is { Count: > 0 } members ? members : [userConfig.GetText("no_address_resolved")];
+    }
+
     private IEnumerable<string> ServiceGroupMemberDisplays()
     {
+        if (ResolvedServiceMembers != null)
+        {
+            return ResolvedServiceMemberDisplays();
+        }
         return ServiceGroup!.SvcGroupMembers
             .Where(member => !IsServiceGroupPlaceholder(member))
             .Select(ServiceMemberDisplay)
@@ -196,8 +223,29 @@
         return DisplayServiceMember(serviceObject.Name, serviceObject.PortStart, serviceObject.PortEnd, serviceObject.ProtoId);
     }
 
+    private IEnumerable<string> ResolvedServiceMemberDisplays()
+    {
+        List<string> members = [.. ResolvedServiceMembers!
+            .Select(element => HasServiceDetails(element)
+                ? DisplayServiceMember(element.Name, element.Port, element.PortEnd, element.ProtoId)
+                : FirstNonBlank(element.Name, element.GroupName))
+            .Where(member => !string.IsNullOrWhiteSpace(member))
+            .Distinct(StringComparer.Ordinal)];
+        return members.Count > 0 ? members : [userConfig.GetText("no_service_resolved")];
+    }
+
+    private static bool HasServiceDetails(NwServiceElement element) =>
+        element.Port.HasValue || element.PortEnd.HasValue || (element.HasProtocol && element.ProtoId > 0);
+
+    private static string FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
+
     private IEnumerable<string> ServiceFallbackMemberDisplays()
     {
+        if (ResolvedServiceMembers != null)
+        {
+            return ResolvedServiceMemberDisplays();
+        }
         return ServiceFallback
             .Where(element => !IsServiceGroupPlaceholder(element))
             .Select(element => DisplayServiceMember(element.Name, element.Port, element.PortEnd, element.ProtoId))

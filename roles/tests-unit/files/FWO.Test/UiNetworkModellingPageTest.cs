@@ -540,6 +540,7 @@ namespace FWO.Test
                     [StmQueries.getRuleActions] = _ => new List<RuleAction>(),
                     [StmQueries.getTracking] = _ => new List<Tracking>(),
                     [DeviceQueries.getDeviceDetails] = _ => new List<Device>(),
+                    [DeviceQueries.getManagementNames] = _ => new List<Management>(),
                     [OwnerQueries.getOwnersWithConn] = _ => Owners.Select(owner => new FwoOwner(owner)).ToList(),
                     [OwnerQueries.getActiveOwnersWithIps] = _ => Owners.Select(owner => new FwoOwner(owner)).ToList(),
                     [OwnerQueries.getEditableOwnersWithConn] = variables => AnswerEditableOwners(variables),

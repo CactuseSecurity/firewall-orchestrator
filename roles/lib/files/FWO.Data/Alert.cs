@@ -35,6 +35,7 @@ namespace FWO.Data
         RuleOwnerMapping = 52,
 
         ExternalRequest = 61,
+        TestManagementReset = 62,
 
         VarianceAnalysis = 71,
 

@@ -138,7 +138,9 @@ with all its steps, including the member objects created for it. A group without
 type (e.g. a service group from the createTicket API) is never left out. The roles that run the variance analysis (modeller,
 recertifier, reporter, reporter-viewall) may read only this key, the modelling keys
 `modellingCreateAppZones` and `modellingImplementNetworkAreaObjects`, `resolveServiceGroups`, and `fwWriteDeleteObjects`,
-which decides whether obsolete labels are requested for deletion.
+which decides whether obsolete labels are requested for deletion. The modeller may also read
+`ownerIsolation`, which decides whether the modelling page offers the isolation of an app; the page
+reads it with the role `modeller`, and Hasura leaves out a setting the role may not read without an error.
 
 `resolveServiceGroups` decides whether the variance analysis requests the services of a service
 group directly in the access request of a connection instead of the group (until 10.0.0 the

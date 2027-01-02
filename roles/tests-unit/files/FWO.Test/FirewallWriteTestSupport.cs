@@ -112,6 +112,22 @@ namespace FWO.Test
         protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
     }
 
+    internal sealed class SimulatedIllumioWriteClient(Management management, FirewallSimulation simulation) : IllumioWriteClient(management, true)
+    {
+        /// <summary>How often the client logged out.</summary>
+        public int Logouts { get; private set; }
+
+        public override Task Logout()
+        {
+            Logouts++;
+            return base.Logout();
+        }
+
+        protected override Task<RestResponse> Send(RestRequest request) => Task.FromResult(simulation.Answer(request));
+
+        protected override Task WaitBeforeNextPoll() => Task.CompletedTask;
+    }
+
     internal sealed class SimulatedFirewallWriteClientFactory(FirewallSimulation simulation) : IFirewallWriteClientFactory
     {
         public int CreatedClients { get; private set; }
@@ -127,6 +143,10 @@ namespace FWO.Test
                 FirewallVendor.OpnSense => new SimulatedOpnSenseWriteClient(context.Management, simulation),
                 FirewallVendor.Azure => new SimulatedAzureWriteClient(context.Management, simulation),
                 FirewallVendor.Guardicore => new SimulatedGuardicoreWriteClient(context.Management, simulation)
+                {
+                    KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
+                },
+                FirewallVendor.Illumio => new SimulatedIllumioWriteClient(context.Management, simulation)
                 {
                     KeepsRuleEnabledState = context.Settings.ProvisionNewRulesDisabled
                 },

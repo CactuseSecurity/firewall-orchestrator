@@ -243,6 +243,8 @@ internal sealed class InMemoryDeviceSpecificSettingsApiConnection : SimulatedApi
             _ when query == DeviceQueries.getManagementHierarchy => Managements,
             _ when query == DeviceQueries.getDeviceDetails => Gateways,
             _ when query == DeviceQueries.getManagementById => ManagementsById(variables),
+            _ when query == DeviceQueries.getManagementNames => Managements,
+            _ when query == OwnerQueries.getOwnerById => Owners.Find(owner => owner.Id == RequiredProperty<int>(RequiredVariables(variables), "id")),
             _ when query == DeviceQueries.getImplementationTaskGatewayTarget => ImplementationTaskGatewaysById(variables),
             _ when query == DeviceQueries.getGatewayRulebaseLinks => GatewaysById(variables),
             _ when query == RuleQueries.getRuleLayers => RuleLayers.Rules,

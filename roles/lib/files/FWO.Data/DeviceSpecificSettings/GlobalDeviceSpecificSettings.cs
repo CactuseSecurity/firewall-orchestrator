@@ -207,6 +207,18 @@ public class GlobalDeviceSpecificSettings
     /// </summary>
     public bool ResolveServiceGroups { get; set; } = true;
 
+    /// <summary>
+    /// Whether the modellers of an app may isolate it on a management that enforces its policy on the workloads, see
+    /// <see cref="DeviceSpecificSettingKeys.OwnerIsolation"/>. Off by default.
+    /// </summary>
+    public bool OwnerIsolation { get; set; } = false;
+
+    /// <summary>
+    /// Whether the management is a test management from which admins may remove the objects FWO wrote (danger zone).
+    /// Set per management only.
+    /// </summary>
+    public bool TestManagementResetAllowed { get; set; } = false;
+
     public string Templates { get; set; } = "{}";
 
     /// <summary>

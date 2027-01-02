@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Basics;
 using FWO.Config.Api;
 using FWO.Data;
+using FWO.Data.Labelling;
 using FWO.Data.Modelling;
 using FWO.Data.Report;
 using FWO.Encoders;
@@ -284,6 +285,7 @@ namespace FWO.Report
             names.AddRange(ModellingNwGroupWrapper.Resolve(conn.SourceOtherGroups).ToList().ConvertAll(s => s.Display()));
             names.AddRange(ModellingAppRoleWrapper.Resolve(conn.SourceAppRoles).ToList().ConvertAll(s => s.Display()));
             names.AddRange(ModellingAppServerWrapper.Resolve(conn.SourceAppServers).ToList().ConvertAll(s => s.Display()));
+            names.AddRange(GetPlainLabelNames(conn.SourceLabels));
             return names;
         }
 
@@ -293,6 +295,7 @@ namespace FWO.Report
             names.AddRange(ModellingNwGroupWrapper.Resolve(conn.DestinationOtherGroups).ToList().ConvertAll(s => s.Display()));
             names.AddRange(ModellingAppRoleWrapper.Resolve(conn.DestinationAppRoles).ToList().ConvertAll(s => s.Display()));
             names.AddRange(ModellingAppServerWrapper.Resolve(conn.DestinationAppServers).ToList().ConvertAll(s => s.Display()));
+            names.AddRange(GetPlainLabelNames(conn.DestinationLabels));
             return names;
         }
 
@@ -309,6 +312,7 @@ namespace FWO.Report
             names.AddRange(ModellingNwGroupWrapper.Resolve(conn.SourceOtherGroups).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, true))));
             names.AddRange(ModellingAppRoleWrapper.Resolve(conn.SourceAppRoles).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, true))));
             names.AddRange(ModellingAppServerWrapper.Resolve(conn.SourceAppServers).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, true))));
+            names.AddRange(GetPlainLabelNames(conn.SourceLabels).Select(labels => ConstructUnlinkedOutput(labels, GetStyle(conn, true))));
             return names;
         }
 
@@ -318,6 +322,7 @@ namespace FWO.Report
             names.AddRange(ModellingNwGroupWrapper.Resolve(conn.DestinationOtherGroups).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, false))));
             names.AddRange(ModellingAppRoleWrapper.Resolve(conn.DestinationAppRoles).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, false))));
             names.AddRange(ModellingAppServerWrapper.Resolve(conn.DestinationAppServers).ToList().ConvertAll(s => ConstructOutput(s, ObjCatString.NwObj, chapterNumber, connReport.ResolveObjId(s), GetStyle(conn, false))));
+            names.AddRange(GetPlainLabelNames(conn.DestinationLabels).Select(labels => ConstructUnlinkedOutput(labels, GetStyle(conn, false))));
             return names;
         }
 
@@ -328,10 +333,28 @@ namespace FWO.Report
             return names;
         }
 
+        /// <summary>
+        /// The labels of a connection side as one entry, in the notation of the connection table in the UI, e.g.
+        /// "(Stage: Prod AND OS: Linux) OR (Stage: Test)". Not encoded; empty for a side without labels.
+        /// </summary>
+        private static List<string> GetPlainLabelNames(List<ConnectionLabel> labels)
+        {
+            return labels.Count > 0 ? [ConnectionLabelFormatter.Format(labels)] : [];
+        }
+
         private static string ConstructOutput(ModellingObject inputObj, string type, int chapterNumber, long objId, string style)
         {
             string linkAddress = GetLinkAddress(OutputLocation.export, $"a{inputObj.AppId}", type, chapterNumber, objId);
             return ConstructLink("", inputObj.Display(), style, linkAddress);
+        }
+
+        /// <summary>
+        /// Builds an entry without link for a name that has no entry in the object lists of the report, indented and
+        /// styled like the linked entries of <see cref="ConstructOutput"/>.
+        /// </summary>
+        private static string ConstructUnlinkedOutput(string name, string style)
+        {
+            return $"<span>&nbsp;</span><span style=\"{HtmlOutputEncoder.EncodeAttribute(style)}\">{HtmlOutputEncoder.EncodeText(name)}</span>";
         }
 
         private static string GetStyle(ModellingConnection connection, bool? source = null)

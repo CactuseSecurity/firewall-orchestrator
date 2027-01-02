@@ -46,6 +46,31 @@ namespace FWO.Test
             }
         }
 
+        /// <summary>
+        /// Calls that change or read a whole management can take longer than the default timeout of 100 seconds: the client
+        /// waits as long as the web servers in front of the middleware do, so that the result is not lost.
+        /// </summary>
+        [Test]
+        public async Task LongRunningCallsWaitAsLongAsTheWebServers()
+        {
+            TimeSpan webServerTimeout = TimeSpan.FromSeconds(14400);
+            await using LocalMiddlewareServer server = new();
+            using MiddlewareClient client = new(server.BaseUrl);
+            server.EnqueueResponse("[]");
+            server.EnqueueResponse("[]");
+
+            RestResponse isolation = await client.SetAppIsolation(1, true);
+            RestResponse preview = await client.PreviewTestManagementReset(new());
+            RestResponse execution = await client.ExecuteTestManagementReset(new());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(isolation.Request.Timeout, Is.EqualTo(webServerTimeout));
+                Assert.That(preview.Request.Timeout, Is.EqualTo(webServerTimeout));
+                Assert.That(execution.Request.Timeout, Is.EqualTo(webServerTimeout));
+            }
+        }
+
         [Test]
         public async Task GetGroupMembersReadsEveryPageWhileFurtherItemsFollow()
         {

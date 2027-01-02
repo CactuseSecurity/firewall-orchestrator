@@ -108,11 +108,16 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// </summary>
         public const string kAllowRulebaseName = "04 Allow";
 
-        /// <summary>Whether an imported rulebase holds rules of the Allow section.</summary>
-        public static bool IsAllowRulebase(string rulebaseName)
+        /// <summary>
+        /// Whether an imported rulebase holds allow rules: its name is the allow rulebase name of the vendor (Guardicore
+        /// "04 Allow" by default, Illumio "3 Allow", see <see cref="FirewallVendorProfile.AllowRulebaseName"/>), optionally
+        /// followed by the ruleset.
+        /// </summary>
+        public static bool IsAllowRulebase(string rulebaseName, string allowRulebaseName = kAllowRulebaseName)
         {
             ArgumentNullException.ThrowIfNull(rulebaseName);
-            return rulebaseName == kAllowRulebaseName || rulebaseName.StartsWith(kAllowRulebaseName + " ", StringComparison.Ordinal);
+            ArgumentNullException.ThrowIfNull(allowRulebaseName);
+            return rulebaseName == allowRulebaseName || rulebaseName.StartsWith(allowRulebaseName + " ", StringComparison.Ordinal);
         }
 
         private const string kLabelCreateBody = """[{"key":"@@LABEL_KEY@@","value":"@@LABEL_VALUE@@","criteria":@@LABEL_CRITERIA@@}]""";

@@ -1,0 +1,679 @@
+{
+  "org_id": 1,
+  "product_version": {
+    "version": "26.2.20",
+    "build": 3028,
+    "product_name": "core",
+    "long_display": "26.2.20-3028"
+  },
+  "active_policy_version": 4,
+  "pending_changes": {
+    "ip_lists": [
+      {
+        "href": "/orgs/1/sec_policy/draft/ip_lists/2",
+        "update_type": "update"
+      }
+    ],
+    "rule_sets": [
+      {
+        "href": "/orgs/1/sec_policy/draft/rule_sets/9",
+        "name": "RS-New",
+        "update_type": "create"
+      }
+    ]
+  },
+  "label_dimensions": [
+    {
+      "href": "/orgs/1/label_dimensions/role",
+      "key": "role",
+      "display_name": "Role",
+      "deleted": false
+    },
+    {
+      "href": "/orgs/1/label_dimensions/app",
+      "key": "app",
+      "display_name": "Application",
+      "deleted": false
+    },
+    {
+      "href": "/orgs/1/label_dimensions/env",
+      "key": "env",
+      "display_name": "Environment",
+      "deleted": false
+    },
+    {
+      "href": "/orgs/1/label_dimensions/loc",
+      "key": "loc",
+      "display_name": "Location",
+      "deleted": false
+    },
+    {
+      "href": "/orgs/1/label_dimensions/tier",
+      "key": "tier",
+      "display_name": "Tier",
+      "deleted": true
+    }
+  ],
+  "labels": [
+    {
+      "href": "/orgs/1/labels/1",
+      "key": "role",
+      "value": "Web"
+    },
+    {
+      "href": "/orgs/1/labels/2",
+      "key": "role",
+      "value": "Database"
+    },
+    {
+      "href": "/orgs/1/labels/3",
+      "key": "env",
+      "value": "Production"
+    },
+    {
+      "href": "/orgs/1/labels/4",
+      "key": "app",
+      "value": "Billing (APP-4711)"
+    },
+    {
+      "href": "/orgs/1/labels/5",
+      "key": "loc",
+      "value": "DC1"
+    },
+    {
+      "href": "/orgs/1/labels/6",
+      "key": "tier",
+      "value": "Old"
+    },
+    {
+      "href": "/orgs/1/labels/7",
+      "key": "env",
+      "value": "Retired",
+      "deleted": true
+    },
+    {
+      "href": "/orgs/1/labels/8",
+      "key": "role",
+      "value": "API"
+    }
+  ],
+  "label_groups": [
+    {
+      "href": "/orgs/1/sec_policy/active/label_groups/a1",
+      "name": "LG-Frontend",
+      "key": "role",
+      "description": "web and api",
+      "labels": [
+        {
+          "href": "/orgs/1/labels/1"
+        },
+        {
+          "href": "/orgs/1/labels/8"
+        },
+        {
+          "href": "/orgs/1/labels/99"
+        }
+      ],
+      "sub_groups": []
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/label_groups/a2",
+      "name": "LG-All-Roles",
+      "key": "role",
+      "labels": [
+        {
+          "href": "/orgs/1/labels/2"
+        }
+      ],
+      "sub_groups": [
+        {
+          "href": "/orgs/1/sec_policy/active/label_groups/a1",
+          "name": "LG-Frontend"
+        }
+      ]
+    }
+  ],
+  "ip_lists": [
+    {
+      "href": "/orgs/1/sec_policy/active/ip_lists/1",
+      "name": "Any (0.0.0.0/0 and ::/0)",
+      "ip_ranges": [
+        {
+          "from_ip": "0.0.0.0/0",
+          "exclusion": false
+        },
+        {
+          "from_ip": "::/0",
+          "exclusion": false
+        }
+      ],
+      "fqdns": []
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/ip_lists/2",
+      "name": "IPL-Internal",
+      "description": "corporate networks",
+      "ip_ranges": [
+        {
+          "from_ip": "10.0.0.0/8",
+          "exclusion": false
+        },
+        {
+          "from_ip": "10.1.0.0/16",
+          "exclusion": true
+        },
+        {
+          "from_ip": "192.168.1.10",
+          "to_ip": "192.168.1.20",
+          "exclusion": false
+        },
+        {
+          "from_ip": "172.16.0.5",
+          "exclusion": false
+        },
+        {
+          "from_ip": "not-an-ip",
+          "exclusion": false
+        }
+      ],
+      "fqdns": [
+        {
+          "fqdn": "api.example.com",
+          "description": "partner api"
+        },
+        {
+          "fqdn": "api.example.com"
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/ip_lists/3",
+      "name": "IPL-Host",
+      "ip_ranges": [
+        {
+          "from_ip": "172.16.0.5",
+          "exclusion": false
+        }
+      ],
+      "fqdns": []
+    }
+  ],
+  "services": [
+    {
+      "href": "/orgs/1/sec_policy/active/services/1",
+      "name": "All Services",
+      "service_ports": [
+        {
+          "proto": -1
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/2",
+      "name": "S-HTTP",
+      "service_ports": [
+        {
+          "proto": 6,
+          "port": 80
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/3",
+      "name": "S-App",
+      "description": "application ports",
+      "service_ports": [
+        {
+          "proto": 6,
+          "port": 8000,
+          "to_port": 8100
+        },
+        {
+          "proto": 17,
+          "port": 53
+        },
+        {
+          "proto": 6,
+          "port": 80
+        },
+        {
+          "proto": 6
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/4",
+      "name": "S-ICMP",
+      "service_ports": [
+        {
+          "proto": 1,
+          "icmp_type": null,
+          "icmp_code": null
+        },
+        {
+          "proto": 58
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/5",
+      "name": "S-Ping",
+      "service_ports": [
+        {
+          "proto": 1,
+          "icmp_type": 8,
+          "icmp_code": 0
+        },
+        {
+          "proto": 1,
+          "icmp_type": 3
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/6",
+      "name": "S-GRE",
+      "service_ports": [
+        {
+          "proto": 47
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/7",
+      "name": "S-Windows",
+      "service_ports": [],
+      "windows_services": [
+        {
+          "service_name": "LanmanServer",
+          "proto": 6,
+          "port": 445
+        },
+        {
+          "process_name": "svchost.exe"
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/services/8",
+      "name": "S-Java",
+      "process_name": "java",
+      "service_ports": [
+        {
+          "proto": 6,
+          "port": 8080
+        }
+      ]
+    }
+  ],
+  "workloads": [
+    {
+      "href": "/orgs/1/workloads/w-web01",
+      "name": "web01",
+      "hostname": "web01.example.com",
+      "ven": {
+        "href": "/orgs/1/vens/v1",
+        "status": "active"
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "address": "10.0.0.5",
+          "cidr_block": 24
+        },
+        {
+          "name": "eth1",
+          "address": "2001:db8::5",
+          "cidr_block": 64
+        },
+        {
+          "name": "eth0:1",
+          "address": "10.0.0.5"
+        }
+      ],
+      "labels": [
+        {
+          "href": "/orgs/1/labels/1"
+        },
+        {
+          "href": "/orgs/1/labels/3"
+        },
+        {
+          "href": "/orgs/1/labels/4"
+        }
+      ],
+      "enforcement_mode": "full",
+      "online": true
+    },
+    {
+      "href": "/orgs/1/workloads/w-db01",
+      "hostname": "db01.example.com",
+      "ven": null,
+      "interfaces": [
+        {
+          "name": "eth0",
+          "address": "10.0.1.7"
+        },
+        {
+          "name": "eth1",
+          "address": "bad-address"
+        }
+      ],
+      "labels": [
+        {
+          "href": "/orgs/1/labels/2"
+        },
+        {
+          "href": "/orgs/1/labels/3"
+        },
+        {
+          "href": "/orgs/1/labels/99"
+        }
+      ],
+      "enforcement_mode": "idle"
+    },
+    {
+      "href": "/orgs/1/workloads/w-api01",
+      "name": "api01",
+      "ven": {
+        "href": "/orgs/1/vens/v3",
+        "status": "suspended"
+      },
+      "interfaces": [
+        {
+          "name": "eth0",
+          "address": "10.0.0.5"
+        }
+      ],
+      "labels": [
+        {
+          "href": "/orgs/1/labels/8"
+        },
+        {
+          "href": "/orgs/1/labels/3"
+        }
+      ],
+      "enforcement_mode": "visibility_only",
+      "online": false
+    },
+    {
+      "href": "/orgs/1/workloads/w-old01",
+      "name": "old01",
+      "interfaces": [
+        {
+          "name": "eth0",
+          "address": "10.0.9.9"
+        }
+      ],
+      "labels": [
+        {
+          "href": "/orgs/1/labels/1"
+        }
+      ],
+      "deleted": true
+    },
+    {
+      "href": "/orgs/1/workloads/w-bare",
+      "interfaces": [],
+      "labels": []
+    }
+  ],
+  "rule_sets": [
+    {
+      "href": "/orgs/1/sec_policy/active/rule_sets/1",
+      "name": "RS-Billing",
+      "description": "billing app",
+      "enabled": true,
+      "scopes": [
+        [
+          {
+            "label": {
+              "href": "/orgs/1/labels/4"
+            },
+            "exclusion": false
+          },
+          {
+            "label": {
+              "href": "/orgs/1/labels/3"
+            },
+            "exclusion": false
+          }
+        ]
+      ],
+      "rules": [
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/sec_rules/10",
+          "enabled": false,
+          "consumers": [
+            {
+              "actors": "ams"
+            }
+          ],
+          "providers": [
+            {
+              "workload": {
+                "href": "/orgs/1/workloads/w-db01"
+              }
+            }
+          ],
+          "ingress_services": [],
+          "stateless": true
+        },
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/sec_rules/1",
+          "description": "web to db",
+          "consumers": [
+            {
+              "label": {
+                "href": "/orgs/1/labels/1"
+              },
+              "exclusion": false
+            }
+          ],
+          "providers": [
+            {
+              "label": {
+                "href": "/orgs/1/labels/2"
+              },
+              "exclusion": false
+            }
+          ],
+          "ingress_services": [
+            {
+              "href": "/orgs/1/sec_policy/active/services/2"
+            }
+          ],
+          "unscoped_consumers": false,
+          "network_type": "brn",
+          "resolve_labels_as": {
+            "consumers": [
+              "workloads"
+            ],
+            "providers": [
+              "workloads"
+            ]
+          }
+        },
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/sec_rules/2",
+          "description": "internal to frontend",
+          "consumers": [
+            {
+              "ip_list": {
+                "href": "/orgs/1/sec_policy/active/ip_lists/2"
+              }
+            }
+          ],
+          "providers": [
+            {
+              "label_group": {
+                "href": "/orgs/1/sec_policy/active/label_groups/a1"
+              }
+            }
+          ],
+          "ingress_services": [
+            {
+              "proto": 6,
+              "port": 443
+            },
+            {
+              "href": "/orgs/1/sec_policy/active/services/3"
+            }
+          ],
+          "unscoped_consumers": true,
+          "sec_connect": true,
+          "egress_services": [
+            {
+              "proto": 6,
+              "port": 53
+            }
+          ]
+        }
+      ],
+      "deny_rules": [
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/deny_rules/1",
+          "override": true,
+          "consumers": [
+            {
+              "ip_list": {
+                "href": "/orgs/1/sec_policy/active/ip_lists/3"
+              }
+            }
+          ],
+          "providers": [
+            {
+              "actors": "ams"
+            }
+          ],
+          "ingress_services": [
+            {
+              "href": "/orgs/1/sec_policy/active/services/1"
+            }
+          ]
+        },
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/deny_rules/2",
+          "override": false,
+          "consumers": [
+            {
+              "virtual_service": {
+                "href": "/orgs/1/sec_policy/active/virtual_services/vs1"
+              }
+            }
+          ],
+          "providers": [
+            {
+              "label": {
+                "href": "/orgs/1/labels/8"
+              }
+            }
+          ],
+          "ingress_services": [
+            {
+              "href": "/orgs/1/sec_policy/active/services/99"
+            }
+          ],
+          "network_type": "non_brn"
+        }
+      ],
+      "ip_tables_rules": [
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/1/ip_tables_rules/1"
+        }
+      ]
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/rule_sets/2",
+      "name": "Default",
+      "enabled": true,
+      "scopes": [
+        []
+      ],
+      "rules": [
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/2/sec_rules/1",
+          "consumers": [
+            {
+              "actors": "ams"
+            }
+          ],
+          "providers": [
+            {
+              "ip_list": {
+                "href": "/orgs/1/sec_policy/active/ip_lists/1"
+              }
+            }
+          ],
+          "ingress_services": [
+            {
+              "href": "/orgs/1/sec_policy/active/services/1"
+            }
+          ]
+        }
+      ],
+      "deny_rules": [],
+      "ip_tables_rules": []
+    },
+    {
+      "href": "/orgs/1/sec_policy/active/rule_sets/3",
+      "name": "RS-Multi",
+      "enabled": false,
+      "scopes": [
+        [
+          {
+            "label": {
+              "href": "/orgs/1/labels/5"
+            }
+          }
+        ],
+        [
+          {
+            "label": {
+              "href": "/orgs/1/labels/3"
+            }
+          }
+        ]
+      ],
+      "rules": [
+        {
+          "href": "/orgs/1/sec_policy/active/rule_sets/3/sec_rules/1",
+          "consumers": [
+            {
+              "label": {
+                "href": "/orgs/1/labels/1"
+              }
+            },
+            {
+              "label": {
+                "href": "/orgs/1/labels/2"
+              }
+            }
+          ],
+          "providers": [
+            {
+              "label_group": {
+                "href": "/orgs/1/sec_policy/active/label_groups/a2"
+              }
+            }
+          ],
+          "ingress_services": [],
+          "resolve_labels_as": {
+            "consumers": [
+              "workloads"
+            ],
+            "providers": [
+              "virtual_services"
+            ]
+          },
+          "machine_auth": true,
+          "use_workload_subnets": [
+            "providers"
+          ]
+        }
+      ],
+      "deny_rules": [],
+      "ip_tables_rules": []
+    }
+  ]
+}

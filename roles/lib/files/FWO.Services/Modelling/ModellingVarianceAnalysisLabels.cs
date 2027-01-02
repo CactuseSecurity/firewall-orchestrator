@@ -13,9 +13,9 @@ using System.Text.Json;
 namespace FWO.Services.Modelling
 {
     /// <summary>
-    /// Variance analysis of managements that segment by labels (Guardicore) and the device specific settings of the
-    /// managements. App roles, app zones and network areas are written there as dynamic IP labels, which the import shows
-    /// as groups named "key: value" with one member per CIDR block; they are compared by their addresses instead of their
+    /// Variance analysis of host-based managements (Guardicore, Illumio) and the device specific settings of the
+    /// managements. App roles, app zones and network areas are written there as dynamic IP labels (Guardicore) or IP lists
+    /// (Illumio), both called labels here, which the import shows as groups named "key: value" with their addresses as members; they are compared by their addresses instead of their
     /// members. Object types the settings exclude are left out of the analysis. The label values have the configured
     /// format (see <see cref="LabelValueFormat"/>); an existing label is found by the id in its value, so that a label of a
     /// renamed group or of a former format is renamed instead of created again.
@@ -28,6 +28,8 @@ namespace FWO.Services.Modelling
         private readonly Dictionary<ModellingTypes.ModObjectType, HashSet<string>> currentIdStrings = [];
         // the label groups of a management by label key and the ids their values may stand for
         private readonly Dictionary<int, Dictionary<(string Key, string Id), List<ModellingAppRole>>> prodLabelsById = [];
+        // the imported groups that stand for an AND-group of labels; the groups themselves do not know their uid
+        private readonly HashSet<ModellingAppRole> prodAndGroups = new(ReferenceEqualityComparer.Instance);
         private LabelValueFormat? groupLabelFormat;
 
         /// <summary>The configured format of the values of app role, app zone and network area labels.</summary>
@@ -64,19 +66,28 @@ namespace FWO.Services.Modelling
         /// <summary>Whether the device specific settings of a management exclude an object type from the analysis.</summary>
         private bool IsExcluded(Management mgt, ModellingTypes.ModObjectType objectType) => SettingsOf(mgt).IsExcludedFromProvisioning(objectType);
 
-        /// <summary>Whether groups are written as labels to the management.</summary>
-        private static bool WritesLabels(Management mgt) => FirewallVendors.WritesLabels(mgt.DeviceType.Id);
+        /// <summary>
+        /// Whether the management enforces on the hosts and gets groups as named address sets (Guardicore labels, Illumio IP
+        /// lists), see <see cref="FirewallVendorProfile.IsHostBased"/>.
+        /// </summary>
+        private static bool IsHostBased(Management mgt) => FirewallVendors.IsHostBased(mgt.DeviceType.Id);
+
+        /// <summary>Whether rules with labels as sides are written to the management, see <see cref="FirewallVendorProfile.WritesLabelRules"/>.</summary>
+        private static bool WritesLabelRules(Management mgt) => FirewallVendors.WritesLabelRules(mgt.DeviceType.Id);
+
+        /// <summary>Whether the App label of an app is assigned to its hosts on the management, see <see cref="FirewallVendorProfile.AssignsAppLabels"/>.</summary>
+        private static bool AssignsAppLabels(Management mgt) => FirewallVendors.AssignsAppLabels(mgt.DeviceType.Id);
 
         /// <summary>
         /// Whether the services of service groups are requested for the management instead of the groups: as the device
         /// specific setting resolveServiceGroups says, and always for managements that write labels, which know no service groups.
         /// </summary>
-        private bool ResolvesServiceGroups(Management mgt) => WritesLabels(mgt) || SettingsOf(mgt).ResolveServiceGroups;
+        private bool ResolvesServiceGroups(Management mgt) => IsHostBased(mgt) || SettingsOf(mgt).ResolveServiceGroups;
 
         /// <summary>Name of the production group of a modelled app role or app zone: its id string, or its label name.</summary>
         private string ProdGroupName(ModellingAppRole appRole, Management mgt)
         {
-            return WritesLabels(mgt) ? AppRoleLabel(appRole).Name : appRole.IdString;
+            return IsHostBased(mgt) ? AppRoleLabel(appRole).Name : appRole.IdString;
         }
 
         /// <summary>The label of a modelled app role or app zone, with the value in the configured format.</summary>
@@ -110,8 +121,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private ModellingAppRole? FindProdLabel(Management mgt, DynamicIpLabel label, string idString)
         {
-            List<ModellingAppRole> prodGroups = allProdAppRoles.GetValueOrDefault(mgt.Id) ?? [];
-            return prodGroups.FirstOrDefault(group => group.Name == label.Name)
+            return ProdLabelGroups(mgt.Id).FirstOrDefault(group => group.Name == label.Name)
                 ?? ProdLabelsById(mgt.Id).GetValueOrDefault((label.Key, idString.Trim()))?.FirstOrDefault();
         }
 
@@ -121,12 +131,19 @@ namespace FWO.Services.Modelling
             return ProdLabelsById(mgt.Id).GetValueOrDefault((key, idString.Trim())) ?? [];
         }
 
+        /// <summary>
+        /// The imported groups of a management that can be labels. An AND-group of labels is none, but its name begins like
+        /// one: with a value format ending in the name (e.g. "{id} {name}") the rest of it reads as part of the name.
+        /// </summary>
+        private IEnumerable<ModellingAppRole> ProdLabelGroups(int mgtId) =>
+            (allProdAppRoles.GetValueOrDefault(mgtId) ?? []).Where(group => !prodAndGroups.Contains(group));
+
         private Dictionary<(string Key, string Id), List<ModellingAppRole>> ProdLabelsById(int mgtId)
         {
             if (!prodLabelsById.TryGetValue(mgtId, out Dictionary<(string Key, string Id), List<ModellingAppRole>>? labelsById))
             {
                 labelsById = [];
-                foreach (ModellingAppRole group in (allProdAppRoles.GetValueOrDefault(mgtId) ?? []).OrderBy(group => group.Name, StringComparer.Ordinal))
+                foreach (ModellingAppRole group in ProdLabelGroups(mgtId).OrderBy(group => group.Name, StringComparer.Ordinal))
                 {
                     DynamicIpLabel? label = DynamicIpLabel.FromName(group.Name);
                     if (label?.ObjectType == null)
@@ -247,7 +264,7 @@ namespace FWO.Services.Modelling
         private IpAddressSet AddressesOfModelledAssets(IpAddressSet modelledAddresses, ModellingAppRole prodGroup, Management mgt)
         {
             IpAddressSet ofModelledAssets = new();
-            if (modelledAddresses.IsEmpty || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
+            if (modelledAddresses.IsEmpty || !IsHeldByHosts(prodGroup, mgt) || !prodAssets.TryGetValue(mgt.Id, out List<LabelAsset>? assets))
             {
                 return ofModelledAssets;
             }
@@ -260,6 +277,21 @@ namespace FWO.Services.Modelling
             }
             ofModelledAssets.Remove(ofOtherAssets);
             return ofModelledAssets;
+        }
+
+        /// <summary>
+        /// Whether hosts carry the group with all their addresses: every label on Guardicore (labels may be assigned to
+        /// assets), only the App label where groups hold only their own addresses (Illumio IP lists, see
+        /// <see cref="FirewallVendorProfile.GroupsHoldOnlyTheirAddresses"/>).
+        /// </summary>
+        private bool IsHeldByHosts(ModellingAppRole prodGroup, Management mgt)
+        {
+            if (!FirewallVendors.GroupsHoldOnlyTheirAddresses(mgt.DeviceType.Id))
+            {
+                return true;
+            }
+            string appLabelKey = userConfig.AppLabelKey?.Trim() ?? "";
+            return appLabelKey.Length > 0 && DynamicIpLabel.FromName(prodGroup.Name)?.Key == appLabelKey;
         }
 
         /// <summary>
@@ -333,7 +365,7 @@ namespace FWO.Services.Modelling
         /// </summary>
         private void AnalyseNetworkAreaLabelsForRequest(Management mgt, IEnumerable<ModellingConnection> connections)
         {
-            if (!WritesLabels(mgt) || !SettingsOf(mgt).ModellingImplementNetworkAreaObjects || IsExcluded(mgt, ModellingTypes.ModObjectType.NetworkArea))
+            if (!IsHostBased(mgt) || !SettingsOf(mgt).ModellingImplementNetworkAreaObjects || IsExcluded(mgt, ModellingTypes.ModObjectType.NetworkArea))
             {
                 return;
             }
@@ -460,7 +492,7 @@ namespace FWO.Services.Modelling
         {
             List<ModellingTypes.ModObjectType> labelTypes = [];
             GlobalDeviceSpecificSettings settings = SettingsOf(mgt);
-            if (!WritesLabels(mgt) || !settings.FwWriteDeleteObjects)
+            if (!IsHostBased(mgt) || !settings.FwWriteDeleteObjects)
             {
                 return labelTypes;
             }

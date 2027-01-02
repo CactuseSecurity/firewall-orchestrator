@@ -82,6 +82,7 @@ namespace FWO.Basics
         public const string kExternalRequest = "externalRequest";
         public const string kComplianceCheck = "complianceCheck";
         public const string kFlowSync = "flowSync";
+        public const string kTestManagementReset = "testManagementReset";
         public const long kPathAnalysisAlgorithmNone = 1;
         public const long kPathAnalysisAlgorithmNetworkZoneTree = 2;
         public const long kPathAnalysisAlgorithmForEachDevice = 3;

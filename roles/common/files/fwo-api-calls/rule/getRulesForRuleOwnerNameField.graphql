@@ -2,6 +2,11 @@ query getRulesForRuleOwnerNameField {
   firewall_rule(where: { removed: { _is_null: true  } access_rule: { _eq: true }}) {
     rule_id
     rule_name
+    rule_comment
+    mgm_id
+    rulebase {
+      name
+    }
     removed
     rule_uid
     rule_metadatum {

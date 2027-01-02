@@ -39,7 +39,7 @@ namespace FWO.Services.Modelling
             {
                 IEnumerable<Rule> differingRules = varianceResult.RuleDifferences[0].ImplementedRules.Where(r => r.MgmtId == mgt.Id);
                 // a management that writes labels writes all rules of the connection with one task, see LabelRuleStepPlanner
-                foreach (var rule in WritesLabels(mgt) ? differingRules.Take(1) : differingRules)
+                foreach (var rule in WritesLabelRules(mgt) ? differingRules.Take(1) : differingRules)
                 {
                     List<WfReqElement> ruleElements = DistinctServiceElements(KeepRuleServiceNames([.. ReqElements, .. RuleTimeElements(rule, conn, mgt)], rule, mgt, conn));
                     RequestMissingServiceObjects(conn, mgt, ruleElements);
@@ -56,7 +56,7 @@ namespace FWO.Services.Modelling
             foreach (var rule in allModelledRules[mgt.Id].Where(r => !r.ModellFound))
             {
                 if (int.TryParse(FindConnectionMarker(rule, mgt.Id), out int connId) && RegardedDeletedConnectionIds.Contains(connId)
-                    && (!WritesLabels(mgt) || requestedConnIds.Add(connId)))
+                    && (!WritesLabelRules(mgt) || requestedConnIds.Add(connId)))
                 {
                     ModellingConnection deletedConn = RegardedAsDeletedConns.FirstOrDefault(c => c.Id == connId) ?? throw new KeyNotFoundException("Connection not found.");
                     DeleteAccessTaskList.Add(ConstructRuleTask(mgt, rule, deletedConn, true, GetElementsFromRule(rule, deletedConn)));
@@ -241,7 +241,7 @@ namespace FWO.Services.Modelling
             {
                 RequestAction = RequestAction.create.ToString(),
                 Field = isSource ? ElemFieldType.source.ToString() : ElemFieldType.destination.ToString(),
-                GroupName = WritesLabels(mgt) ? RuleLabelName(appRole, mgt, requestsAppRole) : appRole.IdString
+                GroupName = IsHostBased(mgt) ? RuleLabelName(appRole, mgt, requestsAppRole) : appRole.IdString
             });
         }
 
@@ -267,7 +267,7 @@ namespace FWO.Services.Modelling
                     RequestUpdateAppRole(appRole, mgt);
                 }
             }
-            else if (WritesLabels(mgt) && IsRenamed(existingAppRole, AppRoleLabel(appRole)))
+            else if (IsHostBased(mgt) && IsRenamed(existingAppRole, AppRoleLabel(appRole)))
             {
                 RequestLabelRename(AppRoleLabel(appRole), existingAppRole!, mgt, appRole.AppServers, AppRoleAddInfo(appRole, mgt));
             }
@@ -288,7 +288,7 @@ namespace FWO.Services.Modelling
             {
                 return;
             }
-            if (WritesLabels(mgt))
+            if (IsHostBased(mgt))
             {
                 AnalyseAppZoneLabelForRequest(PlannedAppZoneDbUpdate, mgt);
                 return;
@@ -321,7 +321,7 @@ namespace FWO.Services.Modelling
             string prodName = ProdGroupName(appRole, mgt);
             string sanitizedARName = appRole.IdString.SanitizeJsonFieldMand(ref shortened);
             existingAppRole = null;
-            if (WritesLabels(mgt))
+            if (IsHostBased(mgt))
             {
                 // a label of another name or format stands for the app role as well, it is renamed
                 existingAppRole = FindProdLabel(mgt, AppRoleLabel(appRole), appRole.IdString);
@@ -394,7 +394,7 @@ namespace FWO.Services.Modelling
             {
                 return false;
             }
-            if (WritesLabels(mgt))
+            if (IsHostBased(mgt))
             {
                 return LabelMembersChanged(appRole.AppServers, existingAppRole, mgt);
             }
@@ -506,7 +506,7 @@ namespace FWO.Services.Modelling
                 { AdditionalInfoKeys.GrpType, objectType.ToString() },
                 { AdditionalInfoKeys.AppRoleId, appRole.Id.ToString() }
             };
-            if (WritesLabels(mgt))
+            if (IsHostBased(mgt))
             {
                 AddLabelInfo(addInfo, AppRoleLabel(appRole), existingAppRole);
             }

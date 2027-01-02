@@ -247,7 +247,7 @@ namespace FWO.Ui.Services
                 kTitle or kPreWorkflowReference => Field(filter.Key, TextComparison(positiveOperator, value)),
                 kRequester => TicketRequesterFilter.Condition(positiveOperator, value, taskScope.ComparedTasks(filter.Operator)),
                 kState => Field(kStateIdField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.StateNames))),
-                kPriority => Field(kPriorityField, Comparison(kIn, MatchingKeys(positiveOperator, value, settings.PriorityNames))),
+                kPriority => Field(kPriorityField, PriorityComparison(positiveOperator, value, settings.PriorityNames)),
                 kCreated => DateCondition(kCreatedField, positiveOperator, value, filter.ValueTo, settings.DisplayZone),
                 kDeadline => DateCondition(kDeadlineField, positiveOperator, value, filter.ValueTo, null),
                 kClosed => DateCondition(kClosedField, positiveOperator, value, filter.ValueTo, settings.DisplayZone),
@@ -256,6 +256,18 @@ namespace FWO.Ui.Services
             return kNullableFields.TryGetValue(filter.Key, out string? nullableField)
                 ? ApplyNegationKeepingNulls(filter.Operator, positiveCondition, nullableField)
                 : ApplyNegation(filter.Operator, positiveCondition);
+        }
+
+        /// <summary>
+        /// Compares the priority by its name. "Is not empty" also requires a priority: a comparison with null is null in SQL,
+        /// and so is its negation, so "is empty" would not match the tickets without priority otherwise. It matches those
+        /// whose priority has no name as well, as they are displayed without one.
+        /// </summary>
+        private static Dictionary<string, object> PriorityComparison(FancyColumnFilterOperator positiveOperator, string value, IReadOnlyDictionary<int, string> names)
+        {
+            Dictionary<string, object> comparison = positiveOperator == FancyColumnFilterOperator.IsNotEmpty ? NotNull() : [];
+            comparison[kIn] = MatchingKeys(positiveOperator, value, names);
+            return comparison;
         }
 
         /// <summary>

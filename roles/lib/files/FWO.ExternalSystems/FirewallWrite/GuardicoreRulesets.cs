@@ -45,17 +45,18 @@ namespace FWO.ExternalSystems.FirewallWrite
             string.Equals(ruleset?.Trim(), otherRuleset?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The ruleset of an imported rule of the Allow section from the name of its rulebase ("04 Allow &lt;ruleset&gt;"),
-        /// empty for a rule without ruleset; null for a rulebase of another section or without name.
+        /// The ruleset of an imported allow rule from the name of its rulebase (Guardicore "04 Allow &lt;ruleset&gt;", Illumio
+        /// "3 Allow &lt;rule set&gt;", see <see cref="FirewallVendorProfile.AllowRulebaseName"/>), empty for a rule without
+        /// ruleset; null for a rulebase of another section or without name.
         /// </summary>
-        public static string? RulesetOfRulebase(string? rulebaseName)
+        public static string? RulesetOfRulebase(string? rulebaseName, string allowRulebaseName = GuardicoreWriteDefaults.kAllowRulebaseName)
         {
             string name = rulebaseName ?? "";
-            if (!GuardicoreWriteDefaults.IsAllowRulebase(name))
+            if (!GuardicoreWriteDefaults.IsAllowRulebase(name, allowRulebaseName))
             {
                 return null;
             }
-            return name.Length > GuardicoreWriteDefaults.kAllowRulebaseName.Length ? name[(GuardicoreWriteDefaults.kAllowRulebaseName.Length + 1)..] : "";
+            return name.Length > allowRulebaseName.Length ? name[(allowRulebaseName.Length + 1)..] : "";
         }
     }
 

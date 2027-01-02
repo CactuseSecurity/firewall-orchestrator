@@ -4,6 +4,7 @@ fragment networkObjectDetailsForVariance on firewall_nw_object {
   obj_name
   obj_ip
   obj_ip_end
+  obj_member_refs
   objgrp_flats(where: {
     active: { _eq: $active }
     _or: [

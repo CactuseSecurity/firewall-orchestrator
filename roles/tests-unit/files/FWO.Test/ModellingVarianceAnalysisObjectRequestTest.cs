@@ -387,7 +387,7 @@ namespace FWO.Test
                 Services = [new() { Content = new NetworkService { Name = ruleServiceName, ProtoId = 6, DestinationPort = 8080, Type = new() { Name = ServiceType.SimpleService } } }]
             };
 
-            bool isImpl = Invoke<bool>(analysis, "IsSvcPartImplementation", new List<Rule> { rule }, connection, true, generatedNames);
+            bool isImpl = Invoke<bool>(analysis, "IsSvcPartImplementation", new List<Rule> { rule }, connection, true, generatedNames, false);
 
             Assert.That(isImpl, Is.EqualTo(expected));
         }

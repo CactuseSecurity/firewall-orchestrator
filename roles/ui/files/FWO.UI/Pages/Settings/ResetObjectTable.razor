@@ -1,0 +1,38 @@
+@using FWO.Data.Middleware
+
+@inject UserConfig userConfig
+
+<Table TableClass="table table-sm table-bordered th-bg-secondary table-responsive overflow-auto sticky-header" TableItem="TestResetObject"
+       Items="Objects" PageSize="kPageSize">
+    <Column TableItem="TestResetObject" Title="@(userConfig.GetText("type"))" Field="@(item => item.Kind)" Sortable="true">
+        <Template>
+            @(TestManagementResetDisplay.KindName(context.Kind, userConfig))
+        </Template>
+    </Column>
+    <Column TableItem="TestResetObject" Title="@(userConfig.GetText("name"))" Field="@(item => item.Name)" Sortable="true" Filterable="true" />
+    <Column TableItem="TestResetObject" Title="@(userConfig.GetText("reset_container"))" Field="@(item => item.Container)" Sortable="true" Filterable="true" />
+    @if (Reasons != null)
+    {
+        <Column TableItem="TestResetObject" Title="@(userConfig.GetText("reason"))" Field="@(item => item.Id)" Sortable="false">
+            <Template>
+                @(ReasonOf(context))
+            </Template>
+        </Column>
+    }
+    <Pager ShowPageNumber="true" ShowTotalCount="true" />
+</Table>
+
+@code
+{
+    private const int kPageSize = 10;
+
+    /// <summary>The objects shown.</summary>
+    [Parameter]
+    public List<TestResetObject> Objects { get; set; } = [];
+
+    /// <summary>The failures of the objects, to show the reason of each; null shows no reason column.</summary>
+    [Parameter]
+    public List<TestResetFailure>? Reasons { get; set; }
+
+    private string ReasonOf(TestResetObject item) => Reasons?.FirstOrDefault(failure => failure.Object == item)?.Reason ?? "";
+}

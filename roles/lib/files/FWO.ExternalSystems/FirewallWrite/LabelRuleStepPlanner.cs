@@ -10,8 +10,8 @@ using FWO.Data.Workflow;
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
-    /// Plans the rule steps of vendors that write labels (Guardicore). All ports of a Guardicore rule apply to all its
-    /// protocols, so a modelled connection is written as one rule per protocol, each with only the ports of that protocol,
+    /// Plans the rule steps of vendors that write labels: Illumio (one rule per combination of source and destination actor
+    /// set, see PlanIllumioRules) and Guardicore. All ports of a Guardicore rule apply to all its protocols, so a modelled connection is written as one rule per protocol, each with only the ports of that protocol,
     /// in the Allow section. The rules of a connection are found again by its marker in the rule comment:
     /// <list type="bullet">
     /// <item>access and rule_modify tasks get one <see cref="FirewallWriteOperation.RuleCreate"/> step per protocol of their
@@ -23,7 +23,7 @@ namespace FWO.ExternalSystems.FirewallWrite
     /// Sources and destinations name labels by "key: value" (the client replaces them by the label ids) and addresses as
     /// CIDR subnets; a side with neither fails instead of being widened to any.
     /// </summary>
-    public static class LabelRuleStepPlanner
+    public static partial class LabelRuleStepPlanner
     {
         private const int kMaxPrefixBits = 128;
         private const int kIpv4Bits = 32;
@@ -48,6 +48,10 @@ namespace FWO.ExternalSystems.FirewallWrite
             ArgumentNullException.ThrowIfNull(profile);
             string marker = context.ConnectionMarker ?? throw new FirewallWriteException(FirewallWriteErrorKind.InvalidTaskData,
                 $"Implementation task {implTask.Id}: rules are only written for modelled connections, but its request task names no connection marker.");
+            if (profile.WritesAllProtocolsInOneRule)
+            {
+                return PlanIllumioRules(implTask, context, profile, marker);
+            }
             List<FirewallWriteStep> steps = [];
             if (implTask.TaskType != nameof(WfTaskType.rule_delete))
             {
@@ -123,6 +127,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 if (IpAddressSet.TryParseInterval(element.IpString, element.IpEnd, out IpInterval interval))
                 {
+                    side.Intervals.Add(interval);
                     side.Subnets.AddRange(CidrBlocks(interval));
                 }
                 else if (element.GroupName?.Contains(DynamicIpLabel.kKeyValueSeparator, StringComparison.Ordinal) == true)
@@ -206,6 +211,9 @@ namespace FWO.ExternalSystems.FirewallWrite
             public Dictionary<string, List<string>> LabelGroups { get; } = [];
             public List<string> GroupOrder { get; } = [];
             public List<string> Subnets { get; } = [];
+
+            /// <summary>The addresses of the side as intervals, as Illumio IP lists hold them.</summary>
+            public List<IpInterval> Intervals { get; } = [];
 
             /// <summary>The labels of each AND-group in group order.</summary>
             public IEnumerable<List<string>> GroupLabels => GroupOrder.Select(group => LabelsOfGroup(group, LabelGroups[group]));

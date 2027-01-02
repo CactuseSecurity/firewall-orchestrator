@@ -8,15 +8,17 @@ using FWO.Data.Workflow;
 namespace FWO.ExternalSystems.FirewallWrite
 {
     /// <summary>
-    /// Plans the steps of vendors that write groups as labels with IP criteria (Guardicore). A group task writes the label
-    /// its request names (<see cref="FirewallWriteContext.LabelName"/>, renaming the label of a former name if it names one),
+    /// Plans the steps of host-based vendors, which write groups as named address sets (see
+    /// <see cref="FirewallVendorProfile.IsHostBased"/>): dynamic IP labels with IP criteria (Guardicore) or IP lists
+    /// (Illumio), both called labels here and named "key: value". A group task writes the label its request names (<see cref="FirewallWriteContext.LabelName"/>, renaming the label of a former name if it names one),
     /// else the label its group stands for (see <see cref="DynamicIpLabel.FromGroupName"/>): a new group gets exactly its members as IP
     /// criteria, a changed group gets its members to remove taken out and its other members added, and a deleted group
     /// deletes the label value. Network objects exist only as criteria of labels, so object tasks write nothing. These vendors
     /// know no service groups either: the services are part of the rules, so service group tasks write nothing.
     /// The App label of an app is not written with IP criteria: its task assigns it to the assets of the app servers of the
     /// app (see <see cref="FirewallWriteContext.AppLabelAppServers"/>), and a plain group task cannot write a label of the
-    /// App key.
+    /// App key. Rule tasks and App label tasks are refused for vendors that do not write label rules
+    /// (<see cref="FirewallVendorProfile.WritesLabelRules"/>) or assign App labels (<see cref="FirewallVendorProfile.AssignsAppLabels"/>).
     /// </summary>
     public static class LabelStepPlanner
     {
@@ -45,9 +47,12 @@ namespace FWO.ExternalSystems.FirewallWrite
         {
             ArgumentNullException.ThrowIfNull(implTask);
             ArgumentNullException.ThrowIfNull(context);
+            FirewallVendorProfile profile = FirewallVendorProfile.For(context.Vendor);
             if (context.AppLabelAppServers is List<IpInterval> appServers)
             {
-                return PlanAppLabel(implTask, context, appServers);
+                return profile.AssignsAppLabels
+                    ? PlanAppLabel(implTask, context, appServers)
+                    : throw Unsupported(context, $"App labels cannot be assigned to the hosts of {context.Vendor} yet.");
             }
             if (IsServiceGroupTask(implTask, context))
             {
@@ -59,23 +64,38 @@ namespace FWO.ExternalSystems.FirewallWrite
                 nameof(WfTaskType.group_create) => [LabelWriteStep(implTask, context, true)],
                 nameof(WfTaskType.group_modify) => [LabelWriteStep(implTask, context, false)],
                 nameof(WfTaskType.group_delete) => [LabelDeleteStep(implTask, context)],
-                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) => PlanRule(implTask, context),
+                nameof(WfTaskType.access) or nameof(WfTaskType.rule_modify) or nameof(WfTaskType.rule_delete) => PlanRule(implTask, context, profile),
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"Task type '{implTask.TaskType}' cannot be written to a firewall that segments by labels.")
             };
         }
 
+        private static FirewallWriteException Unsupported(FirewallWriteContext context, string message) =>
+            new(FirewallWriteErrorKind.Unsupported, $"Management '{context.Management.Name}': {message}");
+
         /// <summary>
-        /// Plans a rule task. Rules of these vendors have no time objects, so a rule that is to be restricted in time is
-        /// refused instead of being written without its restriction; a rule to delete may name any time.
+        /// The address entries of a new label as the vendor writes them: Guardicore IP criteria or Illumio IP list ranges.
         /// </summary>
-        private static List<FirewallWriteStep> PlanRule(WfImplTask implTask, FirewallWriteContext context)
+        internal static string EntriesJson(FirewallVendor vendor, IEnumerable<IpInterval> members) => vendor == FirewallVendor.Illumio
+            ? IllumioIpRanges.CreationJson(members)
+            : GuardicoreLabelCriteria.CreationJson(members);
+
+        /// <summary>
+        /// Plans a rule task. Vendors that write no label rules yet refuse it. Rules of these vendors have no time objects,
+        /// so a rule that is to be restricted in time is refused instead of being written without its restriction; a rule
+        /// to delete may name any time.
+        /// </summary>
+        private static List<FirewallWriteStep> PlanRule(WfImplTask implTask, FirewallWriteContext context, FirewallVendorProfile profile)
         {
+            if (!profile.WritesLabelRules)
+            {
+                throw Unsupported(context, $"Rules cannot be written to {context.Vendor} yet; implement task {implTask.Id} manually.");
+            }
             if (implTask.TaskType != nameof(WfTaskType.rule_delete))
             {
                 FirewallTimeValues.EnsureNoRuleTime(implTask, "a firewall that segments by labels");
             }
-            return LabelRuleStepPlanner.Plan(implTask, context, FirewallVendorProfile.For(context.Vendor));
+            return LabelRuleStepPlanner.Plan(implTask, context, profile);
         }
 
         /// <summary>
@@ -110,7 +130,9 @@ namespace FWO.ExternalSystems.FirewallWrite
         /// <summary>
         /// Plans the task writing the App label of an app (see <see cref="FirewallWriteContext.AppLabelAppServers"/>): the label
         /// is assigned to exactly the assets of the app servers, which the writer reads from the firewall, and renamed from
-        /// a former name if the task names one; a group delete task deletes the label value.
+        /// a former name if the task names one; a group delete task deletes the label value (its step names no app server
+        /// addresses, so that a writer that keeps App labels, see <see cref="FirewallVendorProfile.AppLabelScopesRuleSets"/>,
+        /// takes the label from all hosts instead).
         /// </summary>
         private static List<FirewallWriteStep> PlanAppLabel(WfImplTask implTask, FirewallWriteContext context, List<IpInterval> appServers)
         {
@@ -120,7 +142,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             {
                 nameof(WfTaskType.group_create) or nameof(WfTaskType.group_modify) => [AppLabelWriteStep(implTask, context, label, appServers)],
                 nameof(WfTaskType.group_delete) =>
-                    [SetLabel(new FirewallWriteStep(FirewallWriteOperation.LabelDelete) { TargetName = label.Name }, label, implTask)],
+                    [SetLabel(new FirewallWriteStep(FirewallWriteOperation.LabelDelete) { TargetName = label.Name, AssetAddresses = [] }, label, implTask)],
                 _ => throw new FirewallWriteException(FirewallWriteErrorKind.Unsupported,
                     $"Task type '{implTask.TaskType}' cannot write the App label '{label.Name}'.")
             };
@@ -183,7 +205,7 @@ namespace FWO.ExternalSystems.FirewallWrite
             step.MembersToAdd.AddRange(keep.Select(IpAddressSet.Format));
             step.MembersToRemove.AddRange(remove.Select(IpAddressSet.Format));
             return SetLabel(step, label, implTask)
-                .SetJson(FirewallWritePlaceholders.LabelCriteria, GuardicoreLabelCriteria.CreationJson(keep));
+                .SetJson(FirewallWritePlaceholders.LabelCriteria, EntriesJson(context.Vendor, keep));
         }
 
         private static FirewallWriteStep LabelDeleteStep(WfImplTask implTask, FirewallWriteContext context)

@@ -1,7 +1,15 @@
 # Firewall Orchestrator Revision History
 
 
-## 10.3.5 - Unreleased
+## 10.3.6 - Unreleased
+- workflow state icons: the icons in the ticket lists are no longer tied to fixed state ids, so they also fit customized states and matrices
+  - they are derived from the external states `Done` and `Rejected`, otherwise from the lowest input, started and end states of the active phases in the state matrix of the task type (tickets: master matrix); a state whose meaning cannot be derived has no icon
+  - new column `request.state.icon_type` (default `Automatic`), set in Settings > State definitions, overrides the derived icon; workflow configuration packages contain it as optional `icon_type`
+  - all states start with `Automatic`, in new installations as well as after an upgrade; choose icons for states whose meaning cannot be derived, e.g. rework or discarded
+- workflow states: state ids are no longer limited to 998. Before, tickets in a state from 999 on were missing where the tickets of all states are loaded, a ticket or task whose parts were all finished in such states got the state 999, and without mapped external states such a state counted as no longer in progress
+  - new states with a negative id are refused in Settings > State definitions, as these ids stand for special targets of actions such as "Automatic"
+
+## 10.3.5 - 02.01.2027
 - dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
 
 ## 10.3.4 - 30.12.2026
@@ -22,12 +30,6 @@
   - the criterion and policy editors save only once at a time; a double click on Save created several active versions of a criterion
   - upgrade: links to deleted criteria and duplicate links are marked as removed
 - installer: the Ansible collections are installed from GitHub at pinned commits instead of from galaxy.ansible.com, which has been offline since a security incident in December 2026. The collection versions are unchanged. The installing host needs `git` and access to github.com; galaxy.ansible.com is no longer used
-- workflow state icons: the icons in the ticket lists are no longer tied to fixed state ids, so they also fit customized states and matrices
-  - they are derived from the external states `Done` and `Rejected`, otherwise from the lowest input, started and end states of the active phases in the state matrix of the task type (tickets: master matrix); a state whose meaning cannot be derived has no icon
-  - new column `request.state.icon_type` (default `Automatic`), set in Settings > State definitions, overrides the derived icon; workflow configuration packages contain it as optional `icon_type`
-  - all states start with `Automatic`, in new installations as well as after an upgrade; choose icons for states whose meaning cannot be derived, e.g. rework or discarded
-- workflow states: state ids are no longer limited to 998. Before, tickets in a state from 999 on were missing where the tickets of all states are loaded, a ticket or task whose parts were all finished in such states got the state 999, and without mapped external states such a state counted as no longer in progress
-  - new states with a negative id are refused in Settings > State definitions, as these ids stand for special targets of actions such as "Automatic"
 
 ## 10.3.3 - 23.12.2026
 - middleware: the path analysis algorithm, the designated zone matrix and the request settings apply to `resolvePathDevices`, `createTicket`, `getTicket`, `getTicketStatus` and the zone calls of the designated zone matrix without a restart of the middleware (#6129)

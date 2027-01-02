@@ -72,7 +72,3 @@ FROM (
 WHERE pc.ctid = links.link_row AND links.link_number > 1;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_policy_criterion_active ON compliance.policy_criterion (policy_id, criterion_id) WHERE removed IS NULL;
-
--- icon of a workflow state: 'Automatic' derives it from the external states and the state matrix; any other
--- value is the icon chosen in the state definitions
-ALTER TABLE request.state ADD COLUMN IF NOT EXISTS icon_type VARCHAR NOT NULL DEFAULT 'Automatic';

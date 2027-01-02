@@ -133,8 +133,8 @@ else
                         <input type="text" class="form-control form-control-sm" @bind="EditFlowNwGroup.Name" />
                     </div>
                 </div>
-                <div class="form-check form-check-inline mt-3">
-                    <input class="form-check-input" id="flowNwGroupShowInRequestModule" type="checkbox" @bind="EditFlowNwGroup.ShowInRequestModule">
+                <div class="form-check form-switch form-check-inline mt-3">
+                    <input class="form-check-input" id="flowNwGroupShowInRequestModule" type="checkbox" role="switch" @bind="EditFlowNwGroup.ShowInRequestModule">
                     <label class="form-check-label" for="flowNwGroupShowInRequestModule"><small>@(userConfig.GetText("show_in_request_module"))</small></label>
                 </div>
             </form>

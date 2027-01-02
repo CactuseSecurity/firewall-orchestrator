@@ -24,8 +24,8 @@
 <h5>@(userConfig.GetText("object_users"))</h5>
 <div class="m-2">
     <div class="form-group row">
-        <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("owner")):</label>
-        <div class="col-sm-3">
+        <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("owner")):</label>
+        <div class="col-8 col-xl-3">
             <Dropdown ElementType="FwoOwner" ElementToString="@(o => o.Display(userConfig.GetText("common_service")))" Nullable="false" 
                     SelectedElement="SelectedOwner" SelectedElementChanged="OwnerChanged" Elements="Owners">
                 <ElementTemplate Context="owner">
@@ -33,9 +33,11 @@
                 </ElementTemplate>
             </Dropdown>
         </div>
-        <div class="col-sm-3">
-            <input id="cbx_orphaned" class="form-check-input" type="checkbox" @bind="orphanedView" @bind:after="OnOrphanedViewChanged">
-            <label for="cbx_orphaned" class="form-check-label" title="@(userConfig.GetText("C9029"))">@(userConfig.GetText("orphaned_view"))</label>
+        <div class="col-12 col-xl mt-2 mt-xl-0 d-flex flex-wrap align-items-center">
+            <div class="form-check form-switch mb-0">
+                <input id="cbx_orphaned" class="form-check-input" type="checkbox" role="switch" @bind="orphanedView" @bind:after="OnOrphanedViewChanged">
+                <label for="cbx_orphaned" class="form-check-label" title="@(userConfig.GetText("C9029"))">@(userConfig.GetText("orphaned_view"))</label>
+            </div>
             @if (orphanedView)
             {
                 <button type="button" class="btn btn-sm btn-danger ms-2" @onclick="RequestRemoveAllOrphans">
@@ -50,8 +52,8 @@
         @if (!orphanedView)
         {
             <div class="form-group row">
-                <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("app_role")):</label>
-                <div class="col-sm-3">
+                <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("app_role")):</label>
+                <div class="col-8 col-xl-3">
                     <Dropdown ElementType="ModellingAppRole" ElementToString="@(s => s.Display())" Nullable="true"
                             SelectedElement="@SelectedAppRole" SelectedElementChanged="ARChanged" Elements="AppRoles">
                         <ElementTemplate Context="appRole">
@@ -72,8 +74,8 @@
         @if (!orphanedView)
         {
             <div class="form-group row">
-                <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("app_server")):</label>
-                <div class="col-sm-3">
+                <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("app_server")):</label>
+                <div class="col-8 col-xl-3">
                     <Dropdown ElementType="ModellingAppServer" ElementToString="@(s => s.Display())" Nullable="true"
                               SelectedElement="@SelectedAppServer" SelectedElementChanged="AppServerChanged" Elements="AppServers">
                         <ElementTemplate Context="appServer">
@@ -94,8 +96,8 @@
         @if (!orphanedView)
         {
             <div class="form-group row">
-                <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("network_area")):</label>
-                <div class="col-sm-3">
+                <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("network_area")):</label>
+                <div class="col-8 col-xl-3">
                     <Dropdown ElementType="ModellingNetworkArea" ElementToString="@(a => a.Display())" Nullable="true"
                               SelectedElement="@SelectedNetworkArea" SelectedElementChanged="NetworkAreaChanged" Elements="NetworkAreas">
                         <ElementTemplate Context="networkArea">
@@ -116,8 +118,8 @@
         @if (!orphanedView)
         {
             <div class="form-group row">
-                <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("service_group")):</label>
-                <div class="col-sm-3">
+                <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("service_group")):</label>
+                <div class="col-8 col-xl-3">
                     <Dropdown ElementType="ModellingServiceGroup" ElementToString="@(s => s.Display())" Nullable="true"
                               SelectedElement="@SelectedServiceGroup" SelectedElementChanged="ServiceGroupChanged" Elements="ServiceGroups">
                         <ElementTemplate Context="serviceGroup">
@@ -138,8 +140,8 @@
         @if (!orphanedView)
         {
             <div class="form-group row">
-                <label class="col-sm-1 col-form-label col-form-label-sm">@(userConfig.GetText("service")):</label>
-                <div class="col-sm-3">
+                <label class="col-4 col-xl-1 col-form-label col-form-label-sm">@(userConfig.GetText("service")):</label>
+                <div class="col-8 col-xl-3">
                     <Dropdown ElementType="ModellingService" ElementToString="@(s => s.Display())" Nullable="true"
                               SelectedElement="@SelectedService" SelectedElementChanged="ServiceChanged" Elements="Services">
                         <ElementTemplate Context="service">

@@ -43,15 +43,15 @@ else if (entries.Count > 0)
     <div class="d-flex flex-wrap gap-3 mb-2">
         @if (notMappableCount > 0)
         {
-            <div class="form-check">
-                <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
+            <div class="form-check form-switch">
+                <input class="form-check-input" id="flowSyncHideNotMappable@(Kind)" type="checkbox" role="switch" @bind="hideNotMappable" @bind:after="UpdateShownEntries">
                 <label class="form-check-label" for="flowSyncHideNotMappable@(Kind)"><small>@($"{userConfig.GetText("hide_not_mappable")} ({notMappableCount})")</small></label>
             </div>
         }
         @if (blockingCount > 0 && blockingCount < entries.Count)
         {
-            <div class="form-check">
-                <input class="form-check-input" id="flowSyncOnlyBlocking@(Kind)" type="checkbox" @bind="onlyBlocking" @bind:after="UpdateShownEntries">
+            <div class="form-check form-switch">
+                <input class="form-check-input" id="flowSyncOnlyBlocking@(Kind)" type="checkbox" role="switch" @bind="onlyBlocking" @bind:after="UpdateShownEntries">
                 <label class="form-check-label" for="flowSyncOnlyBlocking@(Kind)"><small>@($"{userConfig.GetText("only_blocking_objects")} ({blockingCount})")</small></label>
             </div>
         }

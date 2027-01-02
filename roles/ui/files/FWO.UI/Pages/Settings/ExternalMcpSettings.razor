@@ -21,8 +21,10 @@
                 <Template>
                     <ExecutionModeAuthorizeView Roles="@Roles.Admin" Context="execution">
                         <Authorized Context="authorized">
-                            <input type="checkbox" class="form-check-input" checked="@context.Enabled" disabled="@(busy || (!context.Enabled && !context.IsValid()))"
-                                   aria-label="@(userConfig.GetText("active"))" @onchange="() => ToggleAsync(context)" />
+                            <div class="form-check form-switch mb-0">
+                                <input type="checkbox" role="switch" class="form-check-input" checked="@context.Enabled" disabled="@(busy || (!context.Enabled && !context.IsValid()))"
+                                       aria-label="@(userConfig.GetText("active"))" @onchange="() => ToggleAsync(context)" />
+                            </div>
                         </Authorized>
                         <NotAuthorized Context="unauthorized">
                             @(userConfig.GetText(context.Enabled ? "yes" : "no"))
@@ -68,8 +70,8 @@
                     <input id="externalMcpEndpoint" type="url" class="form-control form-control-sm"
                            maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.Endpoint" />
                 </div>
-                <div class="form-check mb-2">
-                    <input id="externalMcpActive" type="checkbox" class="form-check-input" @bind="server.Enabled" />
+                <div class="form-check form-switch mb-2">
+                    <input id="externalMcpActive" type="checkbox" role="switch" class="form-check-input" @bind="server.Enabled" />
                     <label for="externalMcpActive" class="form-check-label">@(userConfig.GetText("active"))</label>
                 </div>
                 <div class="mb-2">
@@ -103,8 +105,8 @@
                             <input id="externalMcpTokenEndpoint" type="url" class="form-control form-control-sm"
                                    maxlength="@ExternalMcpServerSettings.kMaxUrlLength" @bind="server.TokenEndpoint" />
                         </div>
-                        <div class="form-check mb-2">
-                            <input id="externalMcpOAuthBasic" type="checkbox" class="form-check-input" @bind="server.OAuthUseBasic" />
+                        <div class="form-check form-switch mb-2">
+                            <input id="externalMcpOAuthBasic" type="checkbox" role="switch" class="form-check-input" @bind="server.OAuthUseBasic" />
                             <label for="externalMcpOAuthBasic" class="form-check-label">@(userConfig.GetText("ai_external_mcp_oauth_basic"))</label>
                         </div>
                     }

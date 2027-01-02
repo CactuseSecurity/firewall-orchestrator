@@ -235,12 +235,12 @@
                     </div>
                 </div>
 
-                <div class="form-check form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5122"))">
-                    <input class="form-check-input" id="managementImportDisabled" type="checkbox" @bind="actManagement.ImportDisabled">
+                <div class="form-check form-switch form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5122"))">
+                    <input class="form-check-input" id="managementImportDisabled" type="checkbox" role="switch" @bind="actManagement.ImportDisabled">
                     <label class="form-check-label" for="managementImportDisabled"><small>@(userConfig.GetText("import_disabled"))</small></label>
                 </div>
-                <div class="form-check form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5123"))">
-                    <input class="form-check-input" id="managementHideInUi" type="checkbox" @bind="actManagement.HideInUi">
+                <div class="form-check form-switch form-check-inline mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5123"))">
+                    <input class="form-check-input" id="managementHideInUi" type="checkbox" role="switch" @bind="actManagement.HideInUi">
                     <label class="form-check-label" for="managementHideInUi"><small>@(userConfig.GetText("hide_in_ui"))</small></label>
                 </div>
             </form>

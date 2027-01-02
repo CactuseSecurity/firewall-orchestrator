@@ -65,8 +65,10 @@
                                 <input id="startTime" type="time" step="60" class="form-control form-control-sm" @bind="actStartTime" @bind:format="HH:mm" />
                             </div>
                             <div class="col-sm-3">
-                                <input class="form-check-input" id="openStart" type="checkbox" @bind="ActTimeFilter.OpenStart" >
-                                <label class="col-form-label col-form-label-sm" for="openStart">@(userConfig.GetText("open"))</label>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" id="openStart" type="checkbox" role="switch" @bind="ActTimeFilter.OpenStart" >
+                                    <label class="form-check-label" for="openStart">@(userConfig.GetText("open"))</label>
+                                </div>
                             </div>
                         </div>
                         <div class="form-group row">
@@ -78,8 +80,10 @@
                                 <input id="endTime" type="time" step="60" class="form-control form-control-sm" @bind="actEndTime" @bind:format="HH:mm" />
                             </div>
                             <div class="col-sm-3">
-                                <input class="form-check-input" id="openEnd" type="checkbox" @bind="ActTimeFilter.OpenEnd" >
-                                <label class="col-form-label col-form-label-sm" for="openEnd">@(userConfig.GetText("open"))</label>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" id="openEnd" type="checkbox" role="switch" @bind="ActTimeFilter.OpenEnd" >
+                                    <label class="form-check-label" for="openEnd">@(userConfig.GetText("open"))</label>
+                                </div>
                             </div>
                         </div>
                     </div>

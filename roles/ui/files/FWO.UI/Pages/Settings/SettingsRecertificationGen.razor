@@ -154,12 +154,12 @@
             </SettingsRow>
             <hr />
             <SettingsRow LabelKey="recalc_recerts" TooltipKey="H5440">
-                <div class="form-check">
-                    <input id="cbx_rec_refresh_startup" type="checkbox" class="form-check-input" @bind="configData!.RecRefreshStartup" />
+                <div class="form-check form-switch">
+                    <input id="cbx_rec_refresh_startup" type="checkbox" role="switch" class="form-check-input" @bind="configData!.RecRefreshStartup" />
                     <label for="cbx_rec_refresh_startup" class="form-check-label">@(userConfig.GetText("at_startup"))</label>
                 </div>
-                <div class="form-check">
-                    <input id="cbx_rec_refresh_daily" type="checkbox" class="form-check-input" @bind="configData!.RecRefreshDaily" />
+                <div class="form-check form-switch">
+                    <input id="cbx_rec_refresh_daily" type="checkbox" role="switch" class="form-check-input" @bind="configData!.RecRefreshDaily" />
                     <label for="cbx_rec_refresh_daily" class="form-check-label">@(userConfig.GetText("daily"))</label>
                 </div>
                 <ExecutionModeAuthorizeView Roles="@Roles.Admin">

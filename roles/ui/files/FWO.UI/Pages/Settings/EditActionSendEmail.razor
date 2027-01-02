@@ -20,16 +20,16 @@
     </Dropdown>
 </div>
 <div class="col-sm-6 mb-2 d-flex align-items-end" data-toggle="tooltip" title="@(userConfig.PureLine("H5530"))">
-    <div class="form-check mb-1">
-        <input id="confirmSentMail" class="form-check-input" type="checkbox" checked="@actConfirmSentMail" @onchange="OnConfirmSentMailChanged" />
+    <div class="form-check form-switch mb-1">
+        <input id="confirmSentMail" class="form-check-input" type="checkbox" role="switch" checked="@actConfirmSentMail" @onchange="OnConfirmSentMailChanged" />
         <label class="form-check-label small" for="confirmSentMail">@(userConfig.GetText("confirm_sent_mail"))</label>
     </div>
 </div>
 @if (ActAction.Scope == WfObjectScopes.RequestTask.ToString())
 {
     <div class="col-sm-6 mb-2 d-flex align-items-end" data-toggle="tooltip" title="@(userConfig.PureLine("H5539"))">
-        <div class="form-check mb-1">
-            <input id="bundleRequestTasksByType" class="form-check-input" type="checkbox" checked="@actBundleRequestTasksByType" @onchange="OnBundleRequestTasksByTypeChanged" />
+        <div class="form-check form-switch mb-1">
+            <input id="bundleRequestTasksByType" class="form-check-input" type="checkbox" role="switch" checked="@actBundleRequestTasksByType" @onchange="OnBundleRequestTasksByTypeChanged" />
             <label class="form-check-label small" for="bundleRequestTasksByType">@(userConfig.GetText("bundle_request_tasks_by_type"))</label>
         </div>
     </div>

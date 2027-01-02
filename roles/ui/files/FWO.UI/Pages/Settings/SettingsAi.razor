@@ -135,12 +135,14 @@
     <h5>@(userConfig.GetText("ai_functions"))</h5>
     <div class="form-group row mt-2">
         <label for="aiChat" class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H5385"))">@(userConfig.GetText("ai_chat")):</label>
-        <div class="col-sm-1 d-flex align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5385"))">
-            <input id="aiChat" type="checkbox" class="w-100" @bind="aiSettings.ChatEnabled" />
+        <div class="col-sm-9 col-md-2 d-flex align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5385"))">
+            <div class="form-check form-switch mb-0">
+                <input id="aiChat" type="checkbox" role="switch" class="form-check-input" @bind="aiSettings.ChatEnabled" />
+            </div>
         </div>
-        <label for="@($"dropdown-input-{kChatRolesDropdownId}")" class="col-sm-1 col-form-label col-form-label-sm"
+        <label for="@($"dropdown-input-{kChatRolesDropdownId}")" class="col-sm-3 col-md-2 mt-1 mt-md-0 col-form-label col-form-label-sm"
                data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">@(userConfig.GetText("roles")):</label>
-        <fieldset class="col-sm-6" disabled="@(!aiSettings.ChatEnabled)" data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">
+        <fieldset class="col-sm-8 col-md-4 mt-1 mt-md-0" disabled="@(!aiSettings.ChatEnabled)" data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">
             @if (rolesLoaded)
             {
                 <Dropdown Id="@kChatRolesDropdownId" ElementType="string" Elements="offeredRoles"
@@ -155,12 +157,14 @@
     </div>
     <div class="form-group row mt-2">
         <label for="aiReasonCheck" class="col-sm-3 col-form-label col-form-label-sm" data-toggle="tooltip" title="@(userConfig.PureLine("H5386"))">@(userConfig.GetText("ai_reason_check")):</label>
-        <div class="col-sm-1 d-flex align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5386"))">
-            <input id="aiReasonCheck" type="checkbox" class="w-100" @bind="aiSettings.ReasonCheckEnabled" />
+        <div class="col-sm-9 col-md-2 d-flex align-items-center" data-toggle="tooltip" title="@(userConfig.PureLine("H5386"))">
+            <div class="form-check form-switch mb-0">
+                <input id="aiReasonCheck" type="checkbox" role="switch" class="form-check-input" @bind="aiSettings.ReasonCheckEnabled" />
+            </div>
         </div>
-        <label for="@($"dropdown-input-{kReasonCheckRolesDropdownId}")" class="col-sm-1 col-form-label col-form-label-sm"
+        <label for="@($"dropdown-input-{kReasonCheckRolesDropdownId}")" class="col-sm-3 col-md-2 mt-1 mt-md-0 col-form-label col-form-label-sm"
                data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">@(userConfig.GetText("roles")):</label>
-        <fieldset class="col-sm-6" disabled="@(!aiSettings.ReasonCheckEnabled)" data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">
+        <fieldset class="col-sm-8 col-md-4 mt-1 mt-md-0" disabled="@(!aiSettings.ReasonCheckEnabled)" data-toggle="tooltip" title="@(userConfig.PureLine("H5387"))">
             @if (rolesLoaded)
             {
                 <Dropdown Id="@kReasonCheckRolesDropdownId" ElementType="string" Elements="offeredRoles"

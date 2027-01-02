@@ -19,8 +19,8 @@
     </div>
     @if (Coverage != null && !string.IsNullOrEmpty(GapFilterLabel))
     {
-        <div class="form-check">
-            <input class="form-check-input" id="@gapFilterId" type="checkbox" @bind="onlyGaps" @bind:after="UpdateShownItems">
+        <div class="form-check form-switch">
+            <input class="form-check-input" id="@gapFilterId" type="checkbox" role="switch" @bind="onlyGaps" @bind:after="UpdateShownItems">
             <label class="form-check-label" for="@gapFilterId"><small>@($"{GapFilterLabel} ({gapCount})")</small></label>
         </div>
     }

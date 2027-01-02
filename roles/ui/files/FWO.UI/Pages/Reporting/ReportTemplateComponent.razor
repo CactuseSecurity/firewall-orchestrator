@@ -114,7 +114,9 @@
                 <div class="form-group row mt-2">
                     <label for="saveShowNonImpactRules" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("show_non_impact_rules"))</label>
                     <div class="col-sm-1">
-                        <input id="saveShowNonImpactRules" type="checkbox" @bind="reportTemplateInEdit.ReportParams.ComplianceFilter.ShowNonImpactRules">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" id="saveShowNonImpactRules" type="checkbox" role="switch" @bind="reportTemplateInEdit.ReportParams.ComplianceFilter.ShowNonImpactRules">
+                        </div>
                     </div>
                 </div>
 
@@ -196,10 +198,12 @@
             @if (reportTypeInEdit.IsChangeReport())
             {
                 <div class="form-group row mt-2">
-                    <label for="saveTemplateIncludeObjectChanges" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("U1004"))</label>
+                    <label for="saveTemplateIncludeObjectChanges" class="col-sm-3 col-form-label col-form-label-sm text-break">@(userConfig.GetText("U1004"))</label>
                     <div class="col-sm-1">
-                        <input id="saveTemplateIncludeObjectChanges" type="checkbox"
-                               @bind="reportTemplateInEdit.ReportParams.IncludeObjects">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" id="saveTemplateIncludeObjectChanges" type="checkbox" role="switch"
+                                   @bind="reportTemplateInEdit.ReportParams.IncludeObjects">
+                        </div>
                     </div>
                 </div>
             }

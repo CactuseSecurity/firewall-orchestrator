@@ -248,14 +248,6 @@ h5 {
     z-index: 16;
 }
 
-.checkbox-cell {
-    padding-top: calc(0.25rem + 1px);
-}
-
-.checkbox-compact {
-    max-height: 22px;
-}
-
 .btn.three-state-button {
     height: 2rem;
 }

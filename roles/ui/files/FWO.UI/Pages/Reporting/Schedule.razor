@@ -165,12 +165,12 @@
                 <label for="scheduleOutputFormat" class="col-sm-3 col-form-label col-form-label-sm">Operation: </label>
                 <div class="col-sm-8">
                     <div class="d-flex flex-wrap gap-3">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="operationEmail" @bind="scheduleToEmail">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="operationEmail" @bind="scheduleToEmail">
                             <label class="form-check-label" for="operationEmail">Email</label>
                         </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="operationArchive" @bind="reportScheduleInEdit.Archive">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="operationArchive" @bind="reportScheduleInEdit.Archive">
                             <label class="form-check-label" for="operationArchive">Archive</label>
                         </div>
                     </div>
@@ -200,8 +200,10 @@
 
             <div class="form-group row mt-2">
                 <label for="scheduleActive" class="col-sm-3 col-form-label col-form-label-sm">@(userConfig.GetText("active")):</label>
-                <div class="col-sm-8 checkbox-cell">
-                    <input id="scheduleActive" type="checkbox" class="checkbox-compact" @bind="reportScheduleInEdit.Active" />
+                <div class="col-sm-8 d-flex align-items-center">
+                    <div class="form-check form-switch mb-0">
+                        <input id="scheduleActive" type="checkbox" role="switch" class="form-check-input" @bind="reportScheduleInEdit.Active" />
+                    </div>
                 </div>
             </div>
         </div>

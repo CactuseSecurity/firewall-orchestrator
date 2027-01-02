@@ -196,8 +196,8 @@ else
         <div class="@BooleanFieldContainerClass" data-toggle="tooltip" title="@(userConfig.PureLine("H1524"))">
             <label class="@BooleanFieldLabelClass" for="@DetailedViewCheckboxId">@(userConfig.GetText("detailed_view")):</label>
             <div class="@BooleanFieldContentClass">
-                <div class="form-check mt-1">
-                    <input class="form-check-input" id="@DetailedViewCheckboxId" type="checkbox" @bind="WorkflowFilter.DetailedView" />
+                <div class="form-check form-switch mt-1">
+                    <input class="form-check-input" id="@DetailedViewCheckboxId" type="checkbox" role="switch" @bind="WorkflowFilter.DetailedView" />
                     <label class="@ShowFullTicketLabelClass" for="@DetailedViewCheckboxId"></label>
                 </div>
             </div>
@@ -207,8 +207,8 @@ else
             <div class="@BooleanFieldContainerClass" data-toggle="tooltip" title="@(userConfig.PureLine("H1520"))">
                 <label class="@BooleanFieldLabelClass" for="@ShowFullTicketCheckboxId">@(userConfig.GetText("show_full_ticket")):</label>
                 <div class="@BooleanFieldContentClass">
-                    <div class="form-check mt-1">
-                        <input class="form-check-input" id="@ShowFullTicketCheckboxId" type="checkbox" @bind="WorkflowFilter.ShowFullTicket" />
+                    <div class="form-check form-switch mt-1">
+                        <input class="form-check-input" id="@ShowFullTicketCheckboxId" type="checkbox" role="switch" @bind="WorkflowFilter.ShowFullTicket" />
                         <label class="@ShowFullTicketLabelClass" for="@ShowFullTicketCheckboxId"></label>
                     </div>
                 </div>

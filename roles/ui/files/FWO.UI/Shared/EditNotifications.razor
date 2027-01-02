@@ -60,8 +60,8 @@
                 <div class="col-sm-7">
                     <input type="text" class="form-control form-control-sm w-100" @bind="actNotification.Name" />
                 </div>
-                <div class="col-sm-2 form-check">
-                    <input id="notification-active" type="checkbox" class="form-check-input" @bind="actNotification.Active" />
+                <div class="col-sm-2 form-check form-switch">
+                    <input id="notification-active" type="checkbox" role="switch" class="form-check-input" @bind="actNotification.Active" />
                     <label for="notification-active" class="form-check-label">@(userConfig.GetText("active"))</label>
                 </div>
             </div>

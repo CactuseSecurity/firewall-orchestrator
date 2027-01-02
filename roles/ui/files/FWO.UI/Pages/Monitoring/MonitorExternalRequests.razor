@@ -23,8 +23,10 @@
         <div class="form-group row">
             <button type="button" class="btn btn-info col-sm-2" @onclick="FetchData">@(DisplayService.DisplayButton(userConfig, "refresh", Icons.Refresh))</button>
             <div class="col-sm-2">
-                <input id="cbx_show_all" class="form-check-input" type="checkbox" value="displayAll" @onchange="@ChangeDisplay">
-                <label for="cbx_show_all" class="form-check-label">@(userConfig.GetText("show_all"))</label>
+                <div class="form-check form-switch">
+                    <input id="cbx_show_all" class="form-check-input" type="checkbox" role="switch" value="displayAll" @onchange="@ChangeDisplay">
+                    <label for="cbx_show_all" class="form-check-label">@(userConfig.GetText("show_all"))</label>
+                </div>
             </div>
         </div>
         <PageSizeComponent PageSize="20" PageSizeCallback="UpdatePageSize"></PageSizeComponent>

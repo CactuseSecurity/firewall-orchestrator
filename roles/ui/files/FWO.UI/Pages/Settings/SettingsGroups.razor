@@ -78,11 +78,13 @@
                     </div>
                 </div>
                 <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5315"))">
-                    <label for="cbx_owner_group" class="col-sm-4 col-form-label col-form-label-sm">@(userConfig.GetText("owner_group")):</label>
+                    <label for="cbx_owner_group" class="col-sm-6 col-form-label col-form-label-sm">@(userConfig.GetText("owner_group")):</label>
                     <div class="col-sm-2">
                         @if (AddGroupMode)
                         {
-                            <input id="cbx_owner_group" type="checkbox" @bind="actGroup.OwnerGroup">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" id="cbx_owner_group" type="checkbox" role="switch" @bind="actGroup.OwnerGroup">
+                            </div>
                         }
                         else
                         {

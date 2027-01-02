@@ -6,6 +6,8 @@ using FWO.Config.Api;
 using FWO.Data;
 using FWO.Data.Workflow;
 using FWO.Ui.Pages.Settings;
+using FWO.Ui.Services;
+using FWO.Ui.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -988,6 +990,7 @@ namespace FWO.Test
                 Id = 3,
                 Name = "Review",
                 AutomaticOnly = true,
+                IconType = nameof(WfStateIconType.Trouble),
                 Actions =
                 [
                     StateAction(20, 50),
@@ -1020,10 +1023,34 @@ namespace FWO.Test
                 Assert.That(GetVariable<int>(apiConn.Variables[0], "id"), Is.EqualTo(3));
                 Assert.That(GetVariable<string>(apiConn.Variables[0], "name"), Is.EqualTo("Review"));
                 Assert.That(GetVariable<bool>(apiConn.Variables[0], "automaticOnly"), Is.True);
+                Assert.That(GetVariable<string>(apiConn.Variables[0], "iconType"), Is.EqualTo(nameof(WfStateIconType.Trouble)));
                 Assert.That(GetVariable<int>(apiConn.Variables[1], "actionId"), Is.EqualTo(20));
                 Assert.That(GetVariable<int>(apiConn.Variables[1], "sortOrder"), Is.EqualTo(1));
                 Assert.That(GetVariable<int>(apiConn.Variables[2], "actionId"), Is.EqualTo(10));
                 Assert.That(GetVariable<int>(apiConn.Variables[2], "sortOrder"), Is.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task SaveState_InAddMode_RejectsNegativeStateId()
+        {
+            SettingsStates component = new();
+            SettingsStatesTestApiConn apiConn = new();
+            List<bool> errors = [];
+            SetInjectedApiConnection(component, apiConn);
+            SetMember(component, "userConfig", new SimulatedUserConfig());
+            SetMember(component, "DisplayMessageInUi", (Action<Exception?, string, string, bool>)((_, _, _, isError) => errors.Add(isError)));
+            SetPrivateField(component, "actState", new WfState { Id = WfStateAction.AutomaticStateId, Name = "Negative" });
+            SetPrivateField(component, "AddStateMode", true);
+            SetPrivateField(component, "EditStateMode", true);
+
+            await (Task)GetPrivateMethod("SaveState").Invoke(component, null)!;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(apiConn.Queries, Is.Empty);
+                Assert.That(errors, Is.EqualTo(new List<bool> { true }));
+                Assert.That(GetPrivateField<bool>(component, "EditStateMode"), Is.True);
             });
         }
 
@@ -1266,6 +1293,7 @@ namespace FWO.Test
         public async Task EditState_ExtRequestsBeforeImplTasks_WarnsInTheDialog()
         {
             await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, [StateWithProvisioningActions(2, 1)]));
+            context.Services.AddSingleton<DomEventService>();
             IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
             component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
 
@@ -1273,6 +1301,28 @@ namespace FWO.Test
             component.Render();
 
             component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("U5333")));
+        }
+
+        [Test]
+        public async Task EditState_ChosenIcon_IsTakenOverIntoTheEditedState()
+        {
+            WfState state = new() { Id = 1, Name = "Open", IconType = nameof(WfStateIconType.Trouble) };
+            await using BunitContext context = CreateRenderContext(new SettingsStatesRenderApiConn(kTestActions, [state]));
+            context.Services.AddSingleton<DomEventService>();
+            IRenderedComponent<SettingsStates> component = RenderAuthorized<SettingsStates>(context);
+            component.WaitForAssertion(() => Assert.That(component.Markup, Does.Contain("available_states")));
+            await component.InvokeAsync(() => GetPrivateMethod("EditState").Invoke(component.Instance, [state]));
+            component.Render();
+
+            IRenderedComponent<Dropdown<WfStateIconType>> iconDropdown = component.FindComponent<Dropdown<WfStateIconType>>();
+            Assert.That(iconDropdown.Instance.SelectedElement, Is.EqualTo(WfStateIconType.Trouble));
+            await component.InvokeAsync(() => iconDropdown.Instance.SelectedElementChanged.InvokeAsync(WfStateIconType.Done));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetPrivateField<WfState>(component.Instance, "actState").IconType, Is.EqualTo(nameof(WfStateIconType.Done)));
+                Assert.That(state.IconType, Is.EqualTo(nameof(WfStateIconType.Trouble)));
+            });
         }
 
         [Test]
@@ -1732,6 +1782,7 @@ namespace FWO.Test
                 Id = state.Id,
                 Name = state.Name,
                 AutomaticOnly = state.AutomaticOnly,
+                IconType = state.IconType,
                 Actions = state.Actions.Select(action => new WfStateActionDataHelper
                 {
                     SortOrder = action.SortOrder,

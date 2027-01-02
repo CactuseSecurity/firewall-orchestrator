@@ -89,7 +89,8 @@ namespace FWO.Services.Workflow
         /// <param name="preloadedStates">The workflow states.</param>
         /// <param name="taskType">The task type.</param>
         /// <param name="configurationBatch">Loads the configuration of all task types at once; null to load only this task type.</param>
-        public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates, WfTaskType taskType = WfTaskType.master,
+        /// <returns>The loaded matrices of all phases of the task type.</returns>
+        public async Task<Dictionary<WorkflowPhases, StateMatrix>> Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates, WfTaskType taskType = WfTaskType.master,
             StateMatrixConfigurationBatch? configurationBatch = null)
         {
             GlobalStateMatrix glbStateMatrix = GlobalStateMatrix.Create();
@@ -132,6 +133,7 @@ namespace FWO.Services.Workflow
                 ? planningMatrix.LowestEndState
                 : null;
             ImplementationReadyState = GetImplementationReadyState(glbStateMatrix.GlobalMatrix, MinImplTasksNeeded);
+            return glbStateMatrix.GlobalMatrix;
         }
 
         /// <summary>
@@ -275,7 +277,7 @@ namespace FWO.Services.Workflow
                 return 0;
             }
             int stateOut;
-            DerivedStateTracking tracking = new(LowestInputState, 0, LowestEndState, 999);
+            DerivedStateTracking tracking = new(LowestInputState, 0, LowestEndState, int.MaxValue);
             TaskCounters counters = new();
             foreach (int state in statesIn)
             {
@@ -483,6 +485,13 @@ namespace FWO.Services.Workflow
     {
         public Dictionary<string, StateMatrix> Matrices { get; set; } = [];
 
+        /// <summary>
+        /// The matrices of all phases by task type, as loaded by the last initialization. Read only: they share their values
+        /// with <see cref="Matrices"/>.
+        /// </summary>
+        public IReadOnlyDictionary<string, Dictionary<WorkflowPhases, StateMatrix>> PhaseMatrices { get; private set; } =
+            new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>();
+
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection)
         {
             await Init(phase, apiConnection, await apiConnection.SendQueryAsync<List<WfState>>(RequestQueries.getStates));
@@ -494,15 +503,17 @@ namespace FWO.Services.Workflow
         public async Task Init(WorkflowPhases phase, ApiConnection apiConnection, List<WfState> preloadedStates)
         {
             Dictionary<string, StateMatrix> matrices = [];
+            Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>> phaseMatrices = [];
             // one query for the configuration of all task types instead of one per task type
             StateMatrixConfigurationBatch configurationBatch = new();
             foreach (WfTaskType taskType in Enum.GetValues<WfTaskType>())
             {
                 StateMatrix stateMatrix = new();
                 matrices.Add(taskType.ToString(), stateMatrix);
-                await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType, configurationBatch);
+                phaseMatrices.Add(taskType.ToString(), await stateMatrix.Init(phase, apiConnection, preloadedStates, taskType, configurationBatch));
             }
             Matrices = matrices;
+            PhaseMatrices = phaseMatrices;
         }
 
         /// <summary>

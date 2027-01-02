@@ -2,6 +2,14 @@
 
 
 ## 10.3.6 - Unreleased
+- workflow state icons: the icons in the ticket lists are no longer tied to fixed state ids, so they also fit customized states and matrices
+  - they are derived from the external states `Done` and `Rejected`, otherwise from the lowest input, started and end states of the active phases in the state matrix of the task type (tickets: master matrix); a state from the started up to the end state of an active phase is in progress, a state between two phases is waiting, every state from the end of the last active phase on is done
+  - new column `request.state.icon_type` (default `Automatic`), set in Settings > State definitions, overrides the derived icon; workflow configuration packages contain it as optional `icon_type`
+  - all states start with `Automatic`, in new installations as well as after an upgrade; choose icons for states with a special meaning, e.g. rework, discarded or rejected (unless mapped to the external state `Rejected`); otherwise discarded and rejected states are shown as done
+- workflow states: state ids are no longer limited to 998. Before, tickets in a state from 999 on were missing where the tickets of all states are loaded, a ticket or task whose parts were all finished in such states got the state 999, and without mapped external states such a state counted as no longer in progress
+  - new states with a negative id are refused in Settings > State definitions, as these ids stand for special targets of actions such as "Automatic"
+
+## 10.3.5 - 02.01.2027
 - workflow: the approval and planning pages resolve the groups of a request task: groups ordered in the ticket and Flow catalog groups (e.g. app roles, network areas, read through the middleware) show their members in the list, card and resolved views and in the details popup of an element; network and service groups are resolved by the same rules, nested groups are expanded
 - workflow: the routing based path analysis analyzes the members of groups instead of finding no gateway for them; its popup lists the analyzed addresses per element
 - workflow: an open page shows a rule position that is recalculated after it was loaded (e.g. after a device change), and reads it again while the calculation is pending

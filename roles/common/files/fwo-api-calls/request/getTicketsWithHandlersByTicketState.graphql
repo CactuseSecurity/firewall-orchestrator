@@ -1,5 +1,5 @@
-query getTicketsWithHandlersByTicketState($fromState: Int!, $toState: Int!) {
-  request_ticket(where: {state_id: {_gte: $fromState, _lt: $toState}}, order_by: {id: desc}) {
+query getTicketsWithHandlersByTicketState($stateRange: Int_comparison_exp!) {
+  request_ticket(where: {state_id: $stateRange}, order_by: {id: desc}) {
     ...ticketDetailsReqTaskOverviewWithHandlers
   }
 }

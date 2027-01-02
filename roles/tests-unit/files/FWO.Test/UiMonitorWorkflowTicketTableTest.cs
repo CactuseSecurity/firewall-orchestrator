@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using FWO.Config.Api;
 using FWO.Data.Workflow;
+using FWO.Services.Workflow;
 using FWO.Ui.Pages.Monitoring;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -45,6 +46,52 @@ namespace FWO.Test
             {
                 Assert.That(component.FindAll("tbody tr"), Is.Empty);
                 Assert.That(component.Find(".fancy-pagination-summary").TextContent, Does.Contain(new MonitorWorkflowUserConfig().GetText("no_rows")));
+            });
+        }
+
+        [Test]
+        public void Render_ShowsIconOfTheTicketState()
+        {
+            WfTicket ticket = CreateTicket();
+            Func<FancyItemsRequest, CancellationToken, Task<FancyItemsResult<WfTicket>>> loadTickets = (_, _) =>
+                Task.FromResult(new FancyItemsResult<WfTicket>([ticket], false));
+            WfStateIconResolver stateIcons = new([new WfState { Id = ticket.StateId, IconType = nameof(WfStateIconType.Rejected) }], [],
+                new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>());
+
+            IRenderedComponent<MonitorWorkflowTicketTable> withIcon = context.Render<MonitorWorkflowTicketTable>(parameters =>
+                parameters.Add(p => p.LoadTickets, loadTickets).Add(p => p.StateNames, kStateNames).Add(p => p.StateIcons, stateIcons));
+            IRenderedComponent<MonitorWorkflowTicketTable> withoutIcon = RenderTable([ticket]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(withIcon.FindAll("tbody i.text-danger"), Has.Count.EqualTo(1));
+                Assert.That(withoutIcon.FindAll("tbody i.text-danger"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Render_ImplementationTask_UsesTheMatrixOfItsOwnTaskType()
+        {
+            WfTicket ticket = CreateTicket();
+            ticket.Tasks[0].ImplementationTasks[0].TaskType = nameof(WfTaskType.rule_delete);
+            // both tasks are in state 3: in progress for the request task, finished for the implementation task
+            WfStateIconResolver stateIcons = new([], [], new Dictionary<string, Dictionary<WorkflowPhases, StateMatrix>>
+            {
+                [nameof(WfTaskType.access)] = ImplementationPhase(started: 2, end: 10),
+                [nameof(WfTaskType.rule_delete)] = ImplementationPhase(started: 1, end: 3)
+            });
+            IRenderedComponent<MonitorWorkflowTicketTable> component = RenderTable([ticket], parameters => parameters.Add(p => p.StateIcons, stateIcons));
+
+            component.Find(kExpandAllButton).Click();
+
+            IElement reqTaskRow = component.FindAll("tbody tr").Single(row => row.TextContent.Contains("Request task"));
+            IElement implTaskRow = component.FindAll("tbody tr").Single(row => row.TextContent.Contains("Implementation task"));
+            Assert.Multiple(() =>
+            {
+                Assert.That(reqTaskRow.QuerySelectorAll("i.text-primary"), Has.Length.EqualTo(1));
+                Assert.That(reqTaskRow.QuerySelectorAll("i.text-success"), Is.Empty);
+                Assert.That(implTaskRow.QuerySelectorAll("i.text-success"), Has.Length.EqualTo(1));
+                Assert.That(implTaskRow.QuerySelectorAll("i.text-primary"), Is.Empty);
             });
         }
 
@@ -301,6 +348,11 @@ namespace FWO.Test
                 parameters.Add(p => p.LoadTickets, loadTickets).Add(p => p.StateNames, kStateNames);
                 addParameters?.Invoke(parameters);
             });
+        }
+
+        private static Dictionary<WorkflowPhases, StateMatrix> ImplementationPhase(int started, int end)
+        {
+            return new() { [WorkflowPhases.implementation] = new() { LowestInputState = 0, LowestStartedState = started, LowestEndState = end, Active = true } };
         }
 
         private static WfTicket CreateTicket()

@@ -61,11 +61,15 @@ namespace FWO.Services.Workflow
             return matches.FirstOrDefault()?.Name;
         }
 
+        /// <summary>
+        /// Whether a state lies before the states mapped to a done and to a rejected external request. An external state without
+        /// mapping ends nothing.
+        /// </summary>
         public bool IsInProgress(int stateId)
         {
-            int doneStateId = GetInternalStateId(ExtStates.ExtReqDone) ?? 999;
-            int rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected) ?? 999;
-            return stateId < doneStateId && stateId < rejectedStateId;
+            int? doneStateId = GetInternalStateId(ExtStates.ExtReqDone);
+            int? rejectedStateId = GetInternalStateId(ExtStates.ExtReqRejected);
+            return (doneStateId == null || stateId < doneStateId) && (rejectedStateId == null || stateId < rejectedStateId);
         }
 
         public bool IsDone(int stateId)

@@ -47,6 +47,10 @@ namespace FWO.Data.Workflow
 
         [JsonPropertyName("automatic_only")]
         public bool AutomaticOnly { get; set; }
+
+        /// <summary>Name of the chosen <see cref="WfStateIconType"/>; null (not written) if the icon is derived automatically.</summary>
+        [JsonPropertyName("icon_type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? IconType { get; set; }
     }
 
     public class WorkflowConfigurationTransferData

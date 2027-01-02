@@ -81,6 +81,29 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task RequestTicketsOverview_Initialization_LoadsTheStateMatricesOnce()
+        {
+            UiRequestCoverageTest.RequestCoverageUserConfig userConfig = UiRequestCoverageTest.CreateUserConfig(Roles.Admin);
+            userConfig.ReqPriorities = "[]";
+            InitializationApiConnection apiConnection = new();
+            RequestTicketsOverview component = new();
+            SetMember(component, "userConfig", userConfig);
+            SetMember(component, "apiConnection", apiConnection);
+            SetMember(component, "middlewareClient", new MiddlewareClient("http://localhost/"));
+            SetMember(component, "authenticationStateTask", Task.FromResult(new AuthenticationState(
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Admin)], "Test")))));
+
+            await UiRequestCoverageTest.InvokePrivateTask(typeof(RequestTicketsOverview), component, "OnInitializedAsync");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(GetMember<bool>(component, "InitComplete"), Is.True);
+                Assert.That(apiConnection.ConfigurationQueries, Is.EqualTo(new[] { RequestQueries.getActiveStateMatrixConfigurationAllTaskTypes }));
+                Assert.That(GetMember<WfStateIconResolver>(component, "stateIcons").Resolve(InitializationApiConnection.kStartedState), Is.EqualTo(WfStateIconType.InProgress));
+            });
+        }
+
         [TestCase(typeof(RequestPlannings))]
         [TestCase(typeof(RequestImplementations))]
         [TestCase(typeof(RequestApprovals))]
@@ -445,8 +468,26 @@ namespace FWO.Test
 
         private sealed class InitializationApiConnection : SimulatedApiConnection
         {
+            public const int kStartedState = 5;
+
+            public List<string> ConfigurationQueries { get; } = [];
+
             public override Task<QueryResponseType> SendQueryAsync<QueryResponseType>(string query, object? variables = null, string? operationName = null, FWO.Api.Client.QueryChunkingOptions? chunkingOptions = null)
             {
+                if (typeof(QueryResponseType) == typeof(List<WorkflowConfiguration>))
+                {
+                    ConfigurationQueries.Add(query);
+                    GlobalStateMatrix matrix = new()
+                    {
+                        GlobalMatrix = Enum.GetValues<WorkflowPhases>().ToDictionary(phase => phase, phase => new StateMatrix
+                        {
+                            Active = phase == WorkflowPhases.implementation,
+                            LowestStartedState = kStartedState,
+                            LowestEndState = kStartedState + 1
+                        })
+                    };
+                    return Task.FromResult((QueryResponseType)(object)StateMatrixConfigurationTestHelper.FromGlobalMatrix(matrix, WfTaskType.master));
+                }
                 object response = typeof(QueryResponseType) == typeof(List<WfState>)
                     ? new List<WfState>()
                     : typeof(QueryResponseType) == typeof(List<Device>)

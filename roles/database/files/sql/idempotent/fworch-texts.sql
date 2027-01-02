@@ -723,6 +723,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Audit-Log: &Auml;nderungen von Administratoren an den Einstellungen werden im Audit-Log protokolliert, mit Loginname und DN des Benutzers. Globale Einstellungen zeigen den alten und neuen Wert; Passw&ouml;rter und andere vertrauliche Werte werden nicht protokolliert.</li>
     <li>Workflow: Ticket-IDs werden mit einem einstellbaren Pr&auml;fix angezeigt (Einstellungen - Anpassungen, Standard &quot;FWOT&quot;, z.B. FWOT123), auch in E-Mails und in an Firewalls oder externe Ticketsysteme &uuml;bergebenen Texten. Suche und Aufruf eines Tickets akzeptieren die ID mit und ohne Pr&auml;fix.</li>
     <li>Workflow-Planung: Beim Anlegen der Implementierungs-Auftr&auml;ge k&ouml;nnen mehrere Gateways gleichzeitig gew&auml;hlt werden (ein Auftrag je Gateway). Unter Einstellungen &gt; Gateways kann einem Gateway sein Cluster zugeordnet werden; Cluster-Mitglieder werden in Workflows nicht mehr als Gateway angeboten. Ein Hinweis zeigt an, wenn keine Zonen-Matrix f&uuml;r die Zonenspalten festgelegt ist.</li>
+    <li>Workflow: Die Status-Icons in den Ticketlisten richten sich nach der Konfiguration des Workflows und passen damit auch zu eigenen Status. Administratoren w&auml;hlen das Icon eines Status unter Einstellungen &gt; Statusdefinitionen; &quot;Automatisch&quot; leitet es ab.</li>
     <li>Workflow: Gruppen werden in der Pfadanalyse und in den Ansichten von Genehmigung und Planung einheitlich aufgel&ouml;st, auch vorhandene Gruppen aus dem Flow-Katalog, verschachtelte Gruppen und im Ticket ge&auml;nderte Gruppen mit ihren Mitgliedern nach der &Auml;nderung. Das Fenster der Pfadanalyse zeigt die analysierten Adressen je Quelle und Ziel und markiert Elemente, f&uuml;r die keine Adresse aufgel&ouml;st wurde. Die neue Einstellung &quot;Max. Pfade je Pfadanalyse&quot; (Vorgabe 1000) begrenzt die gepr&uuml;ften Adresspaare.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
@@ -757,6 +758,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Audit log: Changes that administrators make to the settings are written to the audit log, with login name and DN of the user. Global settings show the old and the new value; passwords and other confidential values are not logged.</li>
     <li>Workflow: ticket ids are shown with a configurable prefix (Settings - Customizing, default &quot;FWOT&quot;, e.g. FWOT123), also in emails and in texts handed to firewalls or external ticket systems. Searching and opening a ticket accept the id with and without the prefix.</li>
     <li>Workflow planning: several gateways can be selected at once when creating implementation tasks (one task per gateway). Under Settings &gt; Gateways a gateway can be assigned to its cluster; cluster members are no longer offered as gateways in workflows. A hint shows when no zone matrix is set for the zone columns.</li>
+    <li>Workflow: the state icons in the ticket lists follow the workflow configuration, so they also fit customized states. Administrators choose the icon of a state under Settings &gt; State Definitions; &quot;Automatic&quot; derives it.</li>
     <li>Workflow: groups are resolved in the same way in the path analysis and in the approval and planning views, also existing groups from the Flow catalog, nested groups and groups changed in the ticket with their members after the change. The path analysis window shows the analyzed addresses per source and destination and marks elements for which no address was resolved. The new setting &quot;Max. paths per path analysis&quot; (default 1000) limits the address pairs checked.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
@@ -3529,6 +3531,30 @@ INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'German', 'E
 INSERT INTO txt VALUES ('static_external_state_one_internal_state', 'English', 'A static external state can be assigned to at most one internal state.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'German', 'Ein Workflow-Status mit dieser ID existiert bereits.');
 INSERT INTO txt VALUES ('duplicate_state_id', 'English', 'A workflow state with this id already exists.');
+INSERT INTO txt VALUES ('negative_state_id', 'German', 'Die ID eines Workflow-Status darf nicht negativ sein.');
+INSERT INTO txt VALUES ('negative_state_id', 'English', 'The id of a workflow state must not be negative.');
+INSERT INTO txt VALUES ('state_icon', 'German', 'Icon');
+INSERT INTO txt VALUES ('state_icon', 'English', 'Icon');
+INSERT INTO txt VALUES ('state_icon_Automatic', 'German', 'Automatisch');
+INSERT INTO txt VALUES ('state_icon_Automatic', 'English', 'Automatic');
+INSERT INTO txt VALUES ('state_icon_Draft', 'German', 'Entwurf');
+INSERT INTO txt VALUES ('state_icon_Draft', 'English', 'Draft');
+INSERT INTO txt VALUES ('state_icon_Waiting', 'German', 'Wartend');
+INSERT INTO txt VALUES ('state_icon_Waiting', 'English', 'Waiting');
+INSERT INTO txt VALUES ('state_icon_InProgress', 'German', 'In Bearbeitung');
+INSERT INTO txt VALUES ('state_icon_InProgress', 'English', 'In progress');
+INSERT INTO txt VALUES ('state_icon_PhaseDone', 'German', 'Phase abgeschlossen');
+INSERT INTO txt VALUES ('state_icon_PhaseDone', 'English', 'Phase completed');
+INSERT INTO txt VALUES ('state_icon_Rework', 'German', 'Nacharbeit');
+INSERT INTO txt VALUES ('state_icon_Rework', 'English', 'Rework');
+INSERT INTO txt VALUES ('state_icon_Trouble', 'German', 'Problem');
+INSERT INTO txt VALUES ('state_icon_Trouble', 'English', 'Trouble');
+INSERT INTO txt VALUES ('state_icon_Done', 'German', 'Erledigt');
+INSERT INTO txt VALUES ('state_icon_Done', 'English', 'Done');
+INSERT INTO txt VALUES ('state_icon_Rejected', 'German', 'Abgelehnt');
+INSERT INTO txt VALUES ('state_icon_Rejected', 'English', 'Rejected');
+INSERT INTO txt VALUES ('state_icon_Discarded', 'German', 'Verworfen');
+INSERT INTO txt VALUES ('state_icon_Discarded', 'English', 'Discarded');
 INSERT INTO txt VALUES ('save_ext_states',      'German',   'Externe Status speichern');
 INSERT INTO txt VALUES ('save_ext_states',      'English',  'Save external states');
 INSERT INTO txt VALUES ('internal_state_name',  'German', 	'Interner Status-Name');
@@ -8995,6 +9021,8 @@ INSERT INTO txt VALUES ('H5533a', 'German', 'Ein statischer externer Status kann
 INSERT INTO txt VALUES ('H5533a', 'English', 'A static external state can be assigned to at most one internal state, as the middleware translates it into exactly this state. A manual external state can be assigned to several internal states; it only names these states externally, e.g. in the state of a ticket through the REST API.');
 INSERT INTO txt VALUES ('H5533b', 'German',  'Reihenfolge der Aktionen: Die Aktionen eines Status laufen in der angezeigten Reihenfolge (Sortierung). &quot;Implementierungs-Auftr&auml;ge erzeugen&quot; muss vor &quot;Externe Anfragen erzeugen&quot; stehen, sonst findet diese noch keine Implementierungs-Auftr&auml;ge und schreibt nichts auf die Firewall. Ein Status mit falscher Reihenfolge wird oben auf der Seite und im Bearbeitungsdialog mit einer Warnung angezeigt. Im Bearbeitungsdialog wird die Reihenfolge ge&auml;ndert, indem eine Aktion per Drag and Drop an die gew&uuml;nschte Position gezogen wird.');
 INSERT INTO txt VALUES ('H5533b', 'English', 'Order of actions: the actions of a state run in the order shown (sort order). &quot;Create implementation tasks&quot; has to come before &quot;Create external requests&quot;, otherwise the latter finds no implementation tasks yet and writes nothing to the firewall. A state with the wrong order is shown with a warning at the top of the page and in the edit dialog. To change the order in the edit dialog, drag an action to the desired position.');
+INSERT INTO txt VALUES ('H5533c', 'German',  'Icon: Das Icon, das in den Ticketlisten vor dem Status-Namen steht. &quot;Automatisch&quot; leitet es ab: zuerst aus den externen Status &quot;Done&quot; und &quot;Rejected&quot;, denen der Status zugeordnet ist, sonst aus der Status-Matrix des Auftrags-Typs (bei Tickets aus der Master-Matrix) anhand der Bereiche Eingang, Bearbeitung und Ausgang der aktiven Phasen. Ein Status zwischen zwei Phasen gilt als wartend. Ab dem Ausgang der letzten aktiven Phase gilt jeder Status als erledigt, auch ein abgelehnter oder verworfener, wenn er nicht zugeordnet ist. Ein hier gew&auml;hltes Icon hat immer Vorrang, z.B. f&uuml;r abgeschlossene Phasen, Nacharbeit, Probleme oder verworfene Auftr&auml;ge.');
+INSERT INTO txt VALUES ('H5533c', 'English', 'Icon: the icon shown in front of the state name in the ticket lists. &quot;Automatic&quot; derives it: first from the external states &quot;Done&quot; and &quot;Rejected&quot; the state is assigned to, otherwise from the state matrix of the task type (for tickets from the master matrix), using the ranges Input, Started and Exit of the active phases. A state between two phases counts as waiting. From the exit of the last active phase on, every state counts as done, even a rejected or discarded one if it is not assigned. An icon chosen here always takes precedence, e.g. for completed phases, rework, trouble or discarded requests.');
 INSERT INTO txt VALUES ('H5534', 'German',  'Aktualisierung per UI-Meldung best&auml;tigen: Nach erfolgreicher Aktualisierung zeigt die Aktion eine UI-Meldung mit der Anzahl aktualisierter Modellierungsobjekte an.');
 INSERT INTO txt VALUES ('H5534', 'English', 'Confirm modelling update via UI message: After a successful update, the action shows a UI message with the number of updated modelling objects.');
 INSERT INTO txt VALUES ('H5535', 'German',  'Aufgaben b&uuml;ndeln: Der Typ "2 von 3" vergleicht die drei Teile eines Zugriffs-Auftrags: Quellen, Ziele und Dienste. Stimmen zwei dieser drei Teile bei mehreren fachlichen Auftr&auml;gen &uuml;berein, erhalten diese Auftr&auml;ge dieselbe B&uuml;ndel-ID in den AdditionalInfo und k&ouml;nnen anschliessend gemeinsam verarbeitet werden.');

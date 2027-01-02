@@ -51,6 +51,11 @@
                     @(context.AutomaticOnly.ShowAsHtml())
                 </Template>
             </Column>
+            <Column TableItem="WfState" Title="@(userConfig.GetText("state_icon"))" Field="@(x => x.IconType)" Sortable="true" Filterable="false">
+                <Template>
+                    @(IconTypeDisplay(WfState.ParseIconType(context.IconType)))
+                </Template>
+            </Column>
             <Column TableItem="WfState" Title="@(userConfig.GetText("state_actions"))" Field="@(x => x.Actions)" Sortable="false">
                 <Template>
                     @(context.ActionList())
@@ -67,7 +72,7 @@
                     <div class="col-sm-2">
                         @if(AddStateMode && !NewStatePersisted)
                         {
-                            <input type="number" class="form-control form-control-sm" @bind="actState.Id" />
+                            <input type="number" min="0" class="form-control form-control-sm" @bind="actState.Id" />
                         }
                         else
                         {
@@ -82,6 +87,18 @@
                             <input id="stateAutomatic" type="checkbox" class="form-check-input" @bind="actState.AutomaticOnly" />
                             <label class="form-check-label" for="stateAutomatic">@(userConfig.GetText("automatic"))</label>
                         </div>
+                    </div>
+                </div>
+                <div class="form-group row mt-2" data-toggle="tooltip" title="@(userConfig.PureLine("H5533c"))">
+                    <label class="col-sm-2 col-form-label col-form-label-sm">@(userConfig.GetText("state_icon"))</label>
+                    <div class="col-sm-6">
+                        <Dropdown ElementType="WfStateIconType" ElementToString="@(iconType => IconTypeName(iconType))" Elements="kIconTypes"
+                                  SelectedElement="WfState.ParseIconType(actState.IconType)"
+                                  SelectedElementChanged="@((WfStateIconType iconType) => actState.IconType = iconType.ToString())">
+                            <ElementTemplate Context="iconType">
+                                <span>@(IconTypeDisplay(iconType))</span>
+                            </ElementTemplate>
+                        </Dropdown>
                     </div>
                 </div>
                 <br><br>
@@ -182,6 +199,7 @@ else
 @code
 {
     private const string kAuditTitle = "Workflow State Settings";
+    private static readonly IReadOnlyList<WfStateIconType> kIconTypes = Enum.GetValues<WfStateIconType>();
 
     [CascadingParameter]
     Action<Exception?, string, string, bool> DisplayMessageInUi { get; set; } = DefaultInit.DoNothing;
@@ -355,6 +373,26 @@ else
         EditStateMode = true;
     }
 
+    /// <summary>
+    /// Returns the localized name of an icon type.
+    /// </summary>
+    private string IconTypeName(WfStateIconType iconType)
+    {
+        return userConfig.GetText($"state_icon_{iconType}");
+    }
+
+    /// <summary>
+    /// Shows an icon type as its icon, if it has one, and its name.
+    /// </summary>
+    private RenderFragment IconTypeDisplay(WfStateIconType iconType) =>
+        @<text>
+            @if (WorkflowStateIcons.Get(iconType) is WorkflowStateIcon stateIcon)
+            {
+                <i class="@stateIcon.CssClass me-1"></i>
+            }
+            @(IconTypeName(iconType))
+        </text>;
+
     private static WfState CloneState(WfState state)
     {
         return new WfState
@@ -362,6 +400,7 @@ else
             Id = state.Id,
             Name = state.Name,
             AutomaticOnly = state.AutomaticOnly,
+            IconType = state.IconType,
             Actions = [.. state.Actions.Select(action => new WfStateActionDataHelper
             {
                 SortOrder = action.SortOrder,
@@ -402,6 +441,13 @@ else
         saveInProgress = true;
         try
         {
+            // negative ids stand for pseudo states of the actions, e.g. WfStateAction.AutomaticStateId
+            if (AddStateMode && !NewStatePersisted && actState.Id < 0)
+            {
+                DisplayMessageInUi(null, userConfig.GetText("edit_state"), userConfig.GetText("negative_state_id"), true);
+                return;
+            }
+
             if (AddStateMode && !NewStatePersisted && states.Any(state => state.Id == actState.Id))
             {
                 DisplayMessageInUi(null, userConfig.GetText("edit_state"), userConfig.GetText("duplicate_state_id"), true);
@@ -440,13 +486,13 @@ else
     {
         if (!NewStatePersisted)
         {
-            ReturnId createResult = await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.createState, new { id = actState.Id, name = actState.Name, automaticOnly = actState.AutomaticOnly });
+            ReturnId createResult = await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.createState, new { id = actState.Id, name = actState.Name, automaticOnly = actState.AutomaticOnly, iconType = actState.IconType });
             if (createResult.AffectedRows != 1)
             {
                 throw new InvalidOperationException($"Could not create workflow state with id {actState.Id}.");
             }
             NewStatePersisted = true;
-            Log.WriteAudit(kAuditTitle, $"Added state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly})", userConfig.User.Name, userConfig.User.Dn);
+            Log.WriteAudit(kAuditTitle, $"Added state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly}, icon={actState.IconType})", userConfig.User.Name, userConfig.User.Dn);
             states.Add(actState);
             states = states.OrderBy(x => x.Id).ToList();
             persistedNewState = CloneState(actState);
@@ -469,12 +515,12 @@ else
 
     private async Task UpdateStateAsync()
     {
-        ReturnId updateResult = await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateState, new { id = actState.Id, name = actState.Name, automaticOnly = actState.AutomaticOnly });
+        ReturnId updateResult = await apiConnection.SendQueryAsync<ReturnId>(RequestQueries.updateState, new { id = actState.Id, name = actState.Name, automaticOnly = actState.AutomaticOnly, iconType = actState.IconType });
         if (updateResult.AffectedRows != 1)
         {
             throw new InvalidOperationException($"Workflow state with id {actState.Id} no longer exists.");
         }
-        Log.WriteAudit(kAuditTitle, $"Updated state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly})", userConfig.User.Name, userConfig.User.Dn);
+        Log.WriteAudit(kAuditTitle, $"Updated state: {actState.Name} (id={actState.Id}, automatic only={actState.AutomaticOnly}, icon={actState.IconType})", userConfig.User.Name, userConfig.User.Dn);
 
         int stateIndex = states.FindIndex(x => x.Id == actState.Id);
         if (stateIndex < 0)
@@ -531,6 +577,7 @@ else
         actState.Id = persistedNewState.Id;
         actState.Name = persistedNewState.Name;
         actState.AutomaticOnly = persistedNewState.AutomaticOnly;
+        actState.IconType = persistedNewState.IconType;
     }
 
     private void RequestDeleteState(WfState state)

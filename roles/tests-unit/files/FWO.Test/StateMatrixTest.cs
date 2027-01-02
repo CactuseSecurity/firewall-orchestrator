@@ -569,6 +569,14 @@ namespace FWO.Test
         }
 
         [Test]
+        public void GetDerivedStateFromSubStates_UsesMinFinishedState_ForHighStateIds()
+        {
+            StateMatrix matrix = new() { LowestInputState = 10, LowestStartedState = 20, LowestEndState = 30 };
+
+            Assert.That(matrix.getDerivedStateFromSubStates([1300, 1200]), Is.EqualTo(1200));
+        }
+
+        [Test]
         public void GetDerivedStateFromSubStates_UsesInitState_WhenAllOpen()
         {
             StateMatrix matrix = new()

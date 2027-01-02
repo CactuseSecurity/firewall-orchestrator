@@ -44,6 +44,10 @@
     [Parameter]
     public WfStateDict States { get; set; } = new();
 
+    /// <summary>Finds the icons of the states.</summary>
+    [Parameter]
+    public WfStateIconResolver StateIcons { get; set; } = new();
+
     /// <summary>Reinitializes the workflow handler, e.g. after a ticket was changed in the details.</summary>
     [Parameter]
     public Func<Task> ResetParent { get; set; } = DefaultInit.DoNothing;
@@ -225,7 +229,7 @@
 
     private RenderFragment<WfTicket> StateCell => ticket =>
         @<text>
-            @if (WorkflowStateIcons.Get(ticket.StateId) is WorkflowStateIcon stateIcon)
+            @if (WorkflowStateIcons.Get(StateIcons.Resolve(ticket.StateId)) is WorkflowStateIcon stateIcon)
             {
                 <i class="@stateIcon.CssClass me-1"></i>
             }

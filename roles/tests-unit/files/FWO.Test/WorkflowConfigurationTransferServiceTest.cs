@@ -49,6 +49,7 @@ namespace FWO.Test
                 Assert.That(package.Configuration.Phases[0].TransitionGroups, Is.EqualTo(kExpectedPhaseTransitionGroups));
                 Assert.That(package.States.Single(state => state.Id == 2).Name, Is.EqualTo("Automatic approval"));
                 Assert.That(package.States.Single(state => state.Id == 2).AutomaticOnly, Is.True);
+                Assert.That(package.States.Single(state => state.Id == 1).IconType, Is.Null);
                 Assert.That(package.TransitionGroups[0].VisibilityGroup, Is.EqualTo(includeVisibilityGroups ? "Operators" : null));
                 Assert.That(package.TransitionGroups[0].Exclusive, Is.EqualTo(includeVisibilityGroups));
                 Assert.That(package.VisibilityGroups?.Single().Members, Is.EqualTo(includeVisibilityGroups ? kExpectedVisibilityGroupMembers : null));
@@ -183,7 +184,7 @@ namespace FWO.Test
             api.Respond(RequestQueries.createWorkflowConfiguration, new ReturnId { NewId = 40 });
             WorkflowConfigurationTransferPackage package = Package();
             package.Configuration.Phases[0].LowestEndState = 999;
-            package.States.Add(new WorkflowStateTransferData { Id = 999, Name = "Automatic approval", AutomaticOnly = true });
+            package.States.Add(new WorkflowStateTransferData { Id = 999, Name = "Automatic approval", AutomaticOnly = true, IconType = nameof(WfStateIconType.Rework) });
             WorkflowConfigurationTransferService service = new(api);
 
             await service.Import(package, "Imported");
@@ -194,6 +195,7 @@ namespace FWO.Test
                 Assert.That((int?)stateVariables["id"], Is.EqualTo(999));
                 Assert.That((string?)stateVariables["name"], Is.EqualTo("Automatic approval"));
                 Assert.That((bool?)stateVariables["automaticOnly"], Is.True);
+                Assert.That((string?)stateVariables["iconType"], Is.EqualTo(nameof(WfStateIconType.Rework)));
             });
         }
 

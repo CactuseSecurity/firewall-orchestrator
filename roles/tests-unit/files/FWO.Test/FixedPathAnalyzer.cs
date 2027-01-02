@@ -6,8 +6,10 @@ namespace FWO.Test
     /// <summary>
     /// Path analyzer returning fixed gateways, or failing, and recording the requests it got.
     /// </summary>
-    internal sealed class FixedPathAnalyzer(List<int> deviceIds, bool fail = false) : IPathAnalyzer
+    internal sealed class FixedPathAnalyzer(List<int> deviceIds, bool fail = false, bool usesAddresses = true) : IPathAnalyzer
     {
+        public bool UsesAddresses => usesAddresses;
+
         public List<PathAnalysisRequest> Requests { get; } = [];
 
         public Task<PathAnalysisResult> AnalyzeAsync(PathAnalysisRequest request)

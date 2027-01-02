@@ -1,5 +1,7 @@
+@using FWO.Data.Middleware
 @using FWO.Services.PathAnalysis
 @using FWO.Services.Workflow
+@using NetTools
 
 @attribute [Authorize(Roles = $"{Roles.Admin}, {Roles.WorkflowRolesList}, {Roles.Auditor}")]
 
@@ -11,9 +13,44 @@
     <Body>
         @if (Display)
         {
-            @if(deviceList.Count == 0)
+            <div class="m-2">
+                <h6>@(userConfig.GetText("analyzed_addresses"))</h6>
+                <div class="row">
+                    @foreach ((string label, List<PathAnalysisElement> elements) in AnalyzedSides)
+                    {
+                        <div class="col-sm-6">
+                            <label class="fw-bold">@label:</label>
+                            <ul class="list-unstyled mb-0">
+                                @foreach (PathAnalysisElement element in elements)
+                                {
+                                    <li>
+                                        @if (element.Name != "")
+                                        {
+                                            <span class="fw-bold">@element.Name</span>@(": ")
+                                        }
+                                        @if (element.Ranges.Count == 0)
+                                        {
+                                            <span class="text-danger">@(userConfig.GetText("no_address_resolved"))</span>
+                                        }
+                                        else
+                                        {
+                                            @(string.Join(", ", element.Ranges.Select(DisplayRange)))
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </div>
+            </div>
+            <hr />
+            @if (incompleteMessage != "")
             {
-                @(userConfig.GetText("no_gws_found"))
+                <div class="m-2 text-danger">@incompleteMessage</div>
+            }
+            else if(deviceList.Count == 0)
+            {
+                <div class="m-2">@(userConfig.GetText("no_gws_found"))</div>
             }
             else
             {
@@ -49,12 +86,33 @@
     [Parameter]
     public WfReqTask ReqTask { get; set; } = new ();
 
+    /// <summary>Tasks of the ticket of the request task, which may order the objects and groups it refers to.</summary>
+    [Parameter]
+    public List<WfReqTask> TicketTasks { get; set; } = [];
+
+    /// <summary>Resolves the members of Flow catalog groups; null if none can be resolved.</summary>
+    [Parameter]
+    public Func<FlowGroupResolutionParameters, Task<FlowGroupResolutionResult?>>? ResolveCatalogGroups { get; set; }
+
     /// <summary>Gateways ignored in workflows, which are left out of the result.</summary>
     [Parameter]
     public WorkflowIgnoreList IgnoredInWorkflows { get; set; } = WorkflowIgnoreList.None;
 
     private List<Device> deviceList = new ();
     private List<string> ignoredDeviceNames = [];
+    private string incompleteMessage = "";
+    private PathAnalysisRanges pathRanges = new();
+
+    private List<(string Label, List<PathAnalysisElement> Elements)> AnalyzedSides =>
+    [
+        (userConfig.GetText("source"), pathRanges.SourceElements),
+        (userConfig.GetText("destination"), pathRanges.DestinationElements)
+    ];
+
+    private static string DisplayRange(IPAddressRange range)
+    {
+        return DisplayBase.DisplayIp(range.Begin.ToString(), range.End.ToString());
+    }
 
 
     protected override async Task OnParametersSetAsync()
@@ -63,7 +121,11 @@
         {
             if (Display)
             {
-                List<Device> foundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(ReqTask.Elements, apiConnection);
+                pathRanges = new();
+                pathRanges = await PathAnalysisRanges.Resolve(ReqTask, TicketTasks, ResolveCatalogGroups);
+                RoutingPathAnalysisResult result = await RoutingBasedPathAnalyzer.GetAllDevices(pathRanges, apiConnection, userConfig.ReqPathAnalysisMaxPaths);
+                incompleteMessage = result.IncompleteMessage(userConfig);
+                List<Device> foundDevices = result.Devices;
                 deviceList = IgnoredInWorkflows.WithoutIgnoredGateways(foundDevices);
                 ignoredDeviceNames = [.. foundDevices.Except(deviceList).Select(device => device.Name ?? device.Id.ToString())];
             }

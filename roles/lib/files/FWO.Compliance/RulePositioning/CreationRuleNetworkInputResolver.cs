@@ -62,6 +62,7 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
                 CreationRuleNetworkResolutionFailureCategory.UnexpectedFailure);
         }
     }
+
     /// <summary>Rejects task shapes outside new access-rule creation.</summary>
     private static void ValidateAccessTask(WfReqTask task)
     {
@@ -75,6 +76,7 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
             throw Failure(CreationRuleNetworkResolutionFailureCategory.UnsupportedTask);
         }
     }
+
     /// <summary>Returns active elements for one side and rejects unknown actions.</summary>
     private static List<WfReqElement> ActiveSide(WfReqTask task, ElemFieldType field)
     {
@@ -354,11 +356,7 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
 
     /// <summary>Rejects addressless object snapshots as catalog-group selectors.</summary>
     private static bool CanRepresentCatalogGroup(WfReqElement element) =>
-        element.FlowNetworkGroupId is > 0 ||
-        element.FlowNetworkObjectId is not > 0 &&
-        element.NetworkId is not > 0 &&
-        !string.IsNullOrWhiteSpace(element.GroupName) &&
-        (string.IsNullOrWhiteSpace(element.Name) || SameName(element.GroupName, element.Name));
+        RequestGroupMembership.CanRepresentCatalogGroup(element);
 
     /// <summary>Loads and validates one bounded catalog selector chunk.</summary>
     private async Task<List<FlowNetworkGroupResolution>> LoadCatalogChunkAsync(
@@ -757,111 +755,26 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
         identity.FlowId is > 0
             ? queryState.QueriedIds.Contains(identity.FlowId.Value)
             : identity.Name.Length > 0 && queryState.QueriedNames.Contains(identity.Name);
-    /// <summary>Applies supported group member actions with identity-based replacement/removal.</summary>
+
+    /// <summary>Applies the member actions of a group task, see <see cref="RequestGroupMembership.ApplyStrictly"/>.</summary>
     private static void ApplyMemberActions(List<WfReqElement> members, IEnumerable<WfReqElement> changes)
     {
-        foreach (WfReqElement change in changes)
+        GroupMemberChangeFailure failure = RequestGroupMembership.ApplyStrictly(members, changes, HasSameAddress);
+        if (failure != GroupMemberChangeFailure.None)
         {
-            if (!Enum.TryParse(change.RequestAction, false, out RequestAction action))
+            throw Failure(failure switch
             {
-                throw Failure(CreationRuleNetworkResolutionFailureCategory.InvalidInput);
-            }
-            List<int> matches = MemberMatchIndexes(members, change, action);
-            if (matches.Count > 1 && action is RequestAction.modify or RequestAction.delete)
-            {
-                throw Failure(CreationRuleNetworkResolutionFailureCategory.GroupAmbiguous);
-            }
-            ApplyMemberAction(members, change, action, matches);
+                GroupMemberChangeFailure.Ambiguous => CreationRuleNetworkResolutionFailureCategory.GroupAmbiguous,
+                GroupMemberChangeFailure.NoMatch => CreationRuleNetworkResolutionFailureCategory.GroupUnresolved,
+                _ => CreationRuleNetworkResolutionFailureCategory.InvalidInput
+            });
+        }
+        for (int index = 0; index < members.Count; index++)
+        {
+            members[index] = Clone(members[index]);
         }
     }
-    /// <summary>Finds members matching the strongest identity supplied by one member change.</summary>
-    private static List<int> MemberMatchIndexes(
-        List<WfReqElement> members,
-        WfReqElement change,
-        RequestAction action)
-    {
-        List<int> matches = Enumerable.Range(0, members.Count).Where(index =>
-            MatchesMemberChange(change, members[index])).ToList();
-        if (matches.Count == 0 &&
-            action == RequestAction.modify &&
-            !HasStableMemberIdentity(change) &&
-            !string.IsNullOrWhiteSpace(change.Name))
-        {
-            matches = Enumerable.Range(0, members.Count).Where(index =>
-                SameName(change.Name, members[index].Name)).ToList();
-        }
-        return matches;
-    }
-    /// <summary>Matches one member action without treating a parent group name as object identity.</summary>
-    private static bool MatchesMemberChange(WfReqElement change, WfReqElement member)
-    {
-        if (change.FlowNetworkObjectId is > 0)
-        {
-            return change.FlowNetworkObjectId == member.FlowNetworkObjectId;
-        }
-        if (change.FlowNetworkGroupId is > 0)
-        {
-            return change.FlowNetworkGroupId == member.FlowNetworkGroupId;
-        }
-        if (change.NetworkId is > 0)
-        {
-            return change.NetworkId == member.NetworkId;
-        }
-        if (change.ObjectTaskId is > 0 &&
-            !HasAddress(change) &&
-            string.IsNullOrWhiteSpace(change.Name))
-        {
-            return change.ObjectTaskId == member.ObjectTaskId;
-        }
-        if (HasAddress(change))
-        {
-            return HasSameAddress(change, member);
-        }
-        if (CanRepresentCatalogGroup(change))
-        {
-            return SameName(change.GroupName, member.GroupName);
-        }
-        if (!string.IsNullOrWhiteSpace(change.Name))
-        {
-            return SameName(change.Name, member.Name);
-        }
-        return false;
-    }
-    /// <summary>Applies one validated group member action.</summary>
-    private static void ApplyMemberAction(
-        List<WfReqElement> members,
-        WfReqElement change,
-        RequestAction action,
-        List<int> matches)
-    {
-        switch (action)
-        {
-            case RequestAction.create:
-            case RequestAction.addAfterCreation:
-                members.Add(Clone(change));
-                return;
-            case RequestAction.unchanged:
-                return;
-            case RequestAction.modify:
-                RequireSingleMemberMatch(matches);
-                members[matches[0]] = Clone(change);
-                return;
-            case RequestAction.delete:
-                RequireSingleMemberMatch(matches);
-                members.RemoveAt(matches[0]);
-                return;
-            default:
-                throw Failure(CreationRuleNetworkResolutionFailureCategory.InvalidInput);
-        }
-    }
-    /// <summary>Rejects a group member change without exactly one existing match.</summary>
-    private static void RequireSingleMemberMatch(List<int> matches)
-    {
-        if (matches.Count != 1)
-        {
-            throw Failure(CreationRuleNetworkResolutionFailureCategory.GroupUnresolved);
-        }
-    }
+
     /// <summary>Normalizes the flattened address members of one catalog group.</summary>
     private static List<IPAddressRange> ResolveCatalogMembers(
         FlowNetworkGroupResolution group,
@@ -887,6 +800,7 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
         }
         return ranges;
     }
+
     /// <summary>Projects flattened catalog members into the common ticket-member shape.</summary>
     private static IEnumerable<WfReqElement> CatalogMembersAsElements(FlowNetworkGroupResolution group) =>
         group.Members.Select(member => new WfReqElement
@@ -898,69 +812,78 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
             Field = ElemFieldType.source.ToString(),
             RequestAction = RequestAction.unchanged.ToString()
         });
+
     /// <summary>Identifies network group tasks while excluding service-only groups.</summary>
     private static bool IsNetworkGroupTask(WfReqTask task) =>
         (task.TaskType == WfTaskType.group_create.ToString() ||
          task.TaskType == WfTaskType.group_modify.ToString() ||
          task.TaskType == WfTaskType.group_delete.ToString()) &&
         !WfObjectTaskHelper.OrdersServiceObject(task);
+
     /// <summary>Identifies network object tasks while excluding service objects.</summary>
     private static bool IsNetworkObjectTask(WfReqTask task) =>
         WfObjectTaskHelper.IsObjectTask(task.TaskType) &&
         !WfObjectTaskHelper.OrdersServiceObject(task);
-    /// <summary>Checks whether a group member carries an authoritative persisted identity.</summary>
-    private static bool HasStableMemberIdentity(WfReqElement element) => element.FlowNetworkObjectId is > 0 || element.FlowNetworkGroupId is > 0 || element.NetworkId is > 0;
+
     /// <summary>Checks whether a workflow element carries concrete address data.</summary>
-    private static bool HasAddress(WfReqElement element) =>
-        !string.IsNullOrWhiteSpace(element.IpString) || element.Cidr?.Valid == true;
+    private static bool HasAddress(WfReqElement element) => RequestGroupMembership.HasAddress(element);
+
     /// <summary>Selects the typed unresolved category implied by one persisted access element.</summary>
     private static CreationRuleNetworkResolutionFailureCategory ReferenceFailureCategory(
         WfReqElement element) =>
         !HasAddress(element) && GroupIdentityForElement(element).IsUsable
             ? CreationRuleNetworkResolutionFailureCategory.GroupUnresolved
             : CreationRuleNetworkResolutionFailureCategory.ObjectUnresolved;
+
     /// <summary>Extracts the prioritized identity of a ticket group task.</summary>
     private static GroupIdentity GroupIdentityForTask(WfReqTask task) => new(
         task.GetAddInfoLongValue(AdditionalInfoKeys.GroupId),
         task.NetworkGroupId,
         FirstName(task.GetAddInfoValue(AdditionalInfoKeys.GrpName), task.Title));
+
     /// <summary>Extracts the prioritized group identity of a workflow element.</summary>
     private static GroupIdentity GroupIdentityForElement(WfReqElement element) => new(
         element.FlowNetworkGroupId,
         element.NetworkId,
         FirstName(element.GroupName, element.Name));
+
     /// <summary>Returns the first normalized nonblank identity name.</summary>
     private static string FirstName(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) ? first.Trim() : second?.Trim() ?? string.Empty;
+
     /// <summary>Compares two nonblank names without case sensitivity.</summary>
-    private static bool SameName(string? left, string? right) =>
-        !string.IsNullOrWhiteSpace(left) &&
-        !string.IsNullOrWhiteSpace(right) &&
-        string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static bool SameName(string? left, string? right) => RequestGroupMembership.SameName(left, right);
+
     /// <summary>Copies a workflow element before retaining it in projected state.</summary>
     private static WfReqElement Clone(WfReqElement element) => new(element);
+
     /// <summary>Creates an internal typed control-flow failure.</summary>
     private static NetworkResolutionException Failure(CreationRuleNetworkResolutionFailureCategory category) => new(category);
+
     /// <summary>Immutable state shared while resolving exact references and catalog groups.</summary>
     private sealed record ResolutionContext(
         TicketObjectReferenceIndex ReferenceIndex,
         CatalogIndex Catalog,
         Dictionary<long, GroupExpansionResult> WholeGroupCache,
         CancellationToken CancellationToken);
+
     /// <summary>One resolved group plus the descendants needed to validate safe cache reuse.</summary>
     private sealed record GroupExpansionResult(
         List<IPAddressRange> Ranges,
         HashSet<long> TraversedTaskIds,
         int MaximumRelativeDepth);
+
     /// <summary>Ticket-group descendants and maximum depth discovered during catalog preloading.</summary>
     private sealed record GroupTraversalSummary(
         HashSet<long> TraversedTaskIds,
         int MaximumRelativeDepth);
+
     /// <summary>Catalog snapshot and selectors already queried during iterative discovery.</summary>
     private sealed record CatalogQueryState(
         CatalogIndex Catalog,
         HashSet<long> QueriedIds,
         HashSet<string> QueriedNames);
+
     /// <summary>Mutable request-local state used while discovering catalog group dependencies.</summary>
     private sealed record CatalogTraversalContext(
         TicketObjectReferenceIndex ReferenceIndex,
@@ -969,12 +892,14 @@ public sealed class CreationRuleNetworkInputResolver(IFlowGroupResolver flowGrou
         HashSet<long> GroupPath,
         Dictionary<long, GroupTraversalSummary> CompletedWholeGroups,
         CancellationToken CancellationToken);
+
     /// <summary>Prioritized identities used to match one network group.</summary>
     private sealed record GroupIdentity(long? FlowId, long? NormalizedId, string Name)
     {
         /// <summary>Gets whether at least one stable group identity is available.</summary>
         internal bool IsUsable => FlowId is > 0 || NormalizedId is > 0 || Name.Length > 0;
     }
+
     /// <summary>Lookup index for catalog groups loaded by identifier or name.</summary>
     private sealed class CatalogIndex(IReadOnlyCollection<FlowNetworkGroupResolution> groups)
     {

@@ -433,6 +433,8 @@ INSERT INTO txt VALUES ('delete', 				'German',	'L&ouml;schen');
 INSERT INTO txt VALUES ('delete', 				'English',	'Delete');
 INSERT INTO txt VALUES ('remove', 				'German',	'Entfernen');
 INSERT INTO txt VALUES ('remove', 				'English',	'Remove');
+INSERT INTO txt VALUES ('undo', 				'German',	'R&uuml;ckg&auml;ngig');
+INSERT INTO txt VALUES ('undo', 				'English',	'Undo');
 INSERT INTO txt VALUES ('clone', 				'German',	'Klonen');
 INSERT INTO txt VALUES ('clone', 				'English',	'Clone');
 INSERT INTO txt VALUES ('edit', 				'German',	'Bearbeiten');
@@ -721,6 +723,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'German', '
     <li>Audit-Log: &Auml;nderungen von Administratoren an den Einstellungen werden im Audit-Log protokolliert, mit Loginname und DN des Benutzers. Globale Einstellungen zeigen den alten und neuen Wert; Passw&ouml;rter und andere vertrauliche Werte werden nicht protokolliert.</li>
     <li>Workflow: Ticket-IDs werden mit einem einstellbaren Pr&auml;fix angezeigt (Einstellungen - Anpassungen, Standard &quot;FWOT&quot;, z.B. FWOT123), auch in E-Mails und in an Firewalls oder externe Ticketsysteme &uuml;bergebenen Texten. Suche und Aufruf eines Tickets akzeptieren die ID mit und ohne Pr&auml;fix.</li>
     <li>Workflow-Planung: Beim Anlegen der Implementierungs-Auftr&auml;ge k&ouml;nnen mehrere Gateways gleichzeitig gew&auml;hlt werden (ein Auftrag je Gateway). Unter Einstellungen &gt; Gateways kann einem Gateway sein Cluster zugeordnet werden; Cluster-Mitglieder werden in Workflows nicht mehr als Gateway angeboten. Ein Hinweis zeigt an, wenn keine Zonen-Matrix f&uuml;r die Zonenspalten festgelegt ist.</li>
+    <li>Workflow: Gruppen werden in der Pfadanalyse und in den Ansichten von Genehmigung und Planung einheitlich aufgel&ouml;st, auch vorhandene Gruppen aus dem Flow-Katalog, verschachtelte Gruppen und im Ticket ge&auml;nderte Gruppen mit ihren Mitgliedern nach der &Auml;nderung. Das Fenster der Pfadanalyse zeigt die analysierten Adressen je Quelle und Ziel und markiert Elemente, f&uuml;r die keine Adresse aufgel&ouml;st wurde. Die neue Einstellung &quot;Max. Pfade je Pfadanalyse&quot; (Vorgabe 1000) begrenzt die gepr&uuml;ften Adresspaare.</li>
     <li>Details: siehe <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">Release Notes.</a></li>
 </ul>
 ');
@@ -754,6 +757,7 @@ INSERT INTO txt VALUES ('whats_new_facts', 'English', '
     <li>Audit log: Changes that administrators make to the settings are written to the audit log, with login name and DN of the user. Global settings show the old and the new value; passwords and other confidential values are not logged.</li>
     <li>Workflow: ticket ids are shown with a configurable prefix (Settings - Customizing, default &quot;FWOT&quot;, e.g. FWOT123), also in emails and in texts handed to firewalls or external ticket systems. Searching and opening a ticket accept the id with and without the prefix.</li>
     <li>Workflow planning: several gateways can be selected at once when creating implementation tasks (one task per gateway). Under Settings &gt; Gateways a gateway can be assigned to its cluster; cluster members are no longer offered as gateways in workflows. A hint shows when no zone matrix is set for the zone columns.</li>
+    <li>Workflow: groups are resolved in the same way in the path analysis and in the approval and planning views, also existing groups from the Flow catalog, nested groups and groups changed in the ticket with their members after the change. The path analysis window shows the analyzed addresses per source and destination and marks elements for which no address was resolved. The new setting &quot;Max. paths per path analysis&quot; (default 1000) limits the address pairs checked.</li>
     <li>Details: see <a target="_blank" href="https://github.com/CactuseSecurity/firewall-orchestrator/releases">release notes.</a></li>
 </ul>
 ');
@@ -890,6 +894,8 @@ INSERT INTO txt VALUES ('check_times', 			'German',	'Pr&uuml;fung Datumswerte');
 INSERT INTO txt VALUES ('check_times', 			'English',	'Check time values');
 INSERT INTO txt VALUES ('select_device',		'German', 	'Device(s) ausw&auml;hlen');
 INSERT INTO txt VALUES ('select_device',		'English', 	'Select device(s)');
+INSERT INTO txt VALUES ('device_select_error',	'German', 	'Fehler bei der Device-Auswahl');
+INSERT INTO txt VALUES ('device_select_error',	'English', 	'Device selection error');
 INSERT INTO txt VALUES ('select_management',	'German', 	'Management(s) ausw&auml;hlen');
 INSERT INTO txt VALUES ('select_management',	'English', 	'Select management(s)');
 INSERT INTO txt VALUES ('tenant_vis_devices',   'German', 	'Mandanten-Firewalls');
@@ -1654,8 +1660,22 @@ INSERT INTO txt VALUES ('gws_found',		    'German', 	'Gateways im Pfad');
 INSERT INTO txt VALUES ('gws_found',		    'English', 	'Gateways in path');
 INSERT INTO txt VALUES ('no_gws_found',		    'German', 	'Keine Gateways im Pfad gefunden');
 INSERT INTO txt VALUES ('no_gws_found',		    'English', 	'No gateways found');
+INSERT INTO txt VALUES ('path_analysis_too_many_paths', 'German', 'Zu viele Pfade: {0} Paare aus Quell- und Zieladresse, die Pfadanalyse unterst&uuml;tzt h&ouml;chstens {1}. Es wurden keine Gateways ermittelt.');
+INSERT INTO txt VALUES ('path_analysis_too_many_paths', 'English', 'Too many paths: {0} pairs of source and destination address, the path analysis supports at most {1}. No gateways were determined.');
+INSERT INTO txt VALUES ('path_analysis_paths_failed', 'German', 'Die Pfadanalyse ist f&uuml;r {0} von {1} Pfaden fehlgeschlagen, siehe Log. Die gefundenen Gateways sind daher unvollst&auml;ndig und werden nicht verwendet.');
+INSERT INTO txt VALUES ('path_analysis_paths_failed', 'English', 'The path analysis failed for {0} of {1} paths, see the log. The gateways found are therefore incomplete and are not used.');
+INSERT INTO txt VALUES ('path_analysis_groups_unresolved', 'German', 'Die Mitglieder einer Gruppe konnten nicht aus dem Flow-Katalog gelesen werden, siehe Log. Die Pfadanalyse wurde daher nicht ausgef&uuml;hrt, es wurden keine Gateways ermittelt.');
+INSERT INTO txt VALUES ('path_analysis_groups_unresolved', 'English', 'The members of a group could not be read from the Flow catalog, see the log. The path analysis was therefore not run and no gateways were determined.');
+INSERT INTO txt VALUES ('auto_plan_groups_unresolved', 'German', 'F&uuml;r den Auftrag &quot;{0}&quot; wurden keine Implementierungsauftr&auml;ge angelegt: die Mitglieder einer Gruppe konnten nicht aus dem Flow-Katalog gelesen werden, siehe Log. Die Gateways sind daher nicht vollst&auml;ndig bekannt.');
+INSERT INTO txt VALUES ('auto_plan_groups_unresolved', 'English', 'No implementation tasks were created for the request task &quot;{0}&quot;: the members of a group could not be read from the Flow catalog, see the log. Its gateways are therefore not known completely.');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'German', 'Nicht im Ergebnis, da in Workflows ignoriert');
 INSERT INTO txt VALUES ('gws_ignored_in_workflows', 'English', 'Left out, as ignored in workflows');
+INSERT INTO txt VALUES ('analyzed_addresses',	'German', 	'Analysierte Adressen');
+INSERT INTO txt VALUES ('analyzed_addresses',	'English', 	'Analyzed addresses');
+INSERT INTO txt VALUES ('no_address_resolved',	'German', 	'Keine Adresse aufgel&ouml;st');
+INSERT INTO txt VALUES ('no_address_resolved',	'English', 	'No address resolved');
+INSERT INTO txt VALUES ('no_service_resolved',	'German', 	'Kein Dienst aufgel&ouml;st');
+INSERT INTO txt VALUES ('no_service_resolved',	'English', 	'No service resolved');
 INSERT INTO txt VALUES ('search_route',		    'German', 	'Gateways im Pfad suchen');
 INSERT INTO txt VALUES ('search_route',		    'English', 	'Search gateways in path');
 INSERT INTO txt VALUES ('clear_input',		    'German', 	'Eingabe l&ouml;schen');
@@ -2983,6 +3003,8 @@ INSERT INTO txt VALUES ('test_connection',      'German', 	'Verbindung testen');
 INSERT INTO txt VALUES ('test_connection',      'English', 	'Test connection');
 INSERT INTO txt VALUES ('test_email_connection','German', 	'Email-Verbindung testen');
 INSERT INTO txt VALUES ('test_email_connection','English', 	'Test email connection');
+INSERT INTO txt VALUES ('save_email_conn',		'German', 	'Email-Verbindung speichern');
+INSERT INTO txt VALUES ('save_email_conn',		'English', 	'Save email connection');
 INSERT INTO txt VALUES ('address',              'German', 	'Adresse');
 INSERT INTO txt VALUES ('address',              'English', 	'Address');
 INSERT INTO txt VALUES ('tenant_level',         'German', 	'Mandantenebene');
@@ -3287,6 +3309,8 @@ INSERT INTO txt VALUES ('reqCreateObjectsSeparately', 'German',  'Objekte separa
 INSERT INTO txt VALUES ('reqCreateObjectsSeparately', 'English', 'Create objects separately (planned)');
 INSERT INTO txt VALUES ('reqActivatePathAnalysis','German', 'Pfadanalyse aktivieren');
 INSERT INTO txt VALUES ('reqActivatePathAnalysis','English','Activate Path Analysis');
+INSERT INTO txt VALUES ('reqPathAnalysisMaxPaths','German', 'Max. Pfade je Pfadanalyse');
+INSERT INTO txt VALUES ('reqPathAnalysisMaxPaths','English','Max. paths per path analysis');
 INSERT INTO txt VALUES ('reqShowCompliance',    'German',   'Compliance-Modul anzeigen');
 INSERT INTO txt VALUES ('reqShowCompliance',    'English',  'Show Compliance Module');
 INSERT INTO txt VALUES ('reqAllowedChangesByApprover','German', 'Erlaubte &Auml;nderungen durch Genehmiger');
@@ -6096,6 +6120,8 @@ INSERT INTO txt VALUES ('E5508', 'German',  'Der Status f&uuml;r Antrags-Auftr&a
 INSERT INTO txt VALUES ('E5508', 'English', 'The state for request tasks of an external ticket system must exist and must neither be below the lowest input state of the implementation nor below the end state of an active planning or verification phase. Lowest allowed state: ');
 INSERT INTO txt VALUES ('E5509', 'German',  'Das Ticket-Pr&auml;fix darf h&ouml;chstens 16 Zeichen lang sein, nur Buchstaben, Ziffern, - und _ enthalten und nicht nur aus Ziffern bestehen.');
 INSERT INTO txt VALUES ('E5509', 'English', 'The ticket prefix may be at most 16 characters long, may only contain letters, digits, - and _, and may not consist of digits only.');
+INSERT INTO txt VALUES ('E5510', 'German',  'Die maximale Anzahl Pfade je Pfadanalyse muss mindestens 1 sein.');
+INSERT INTO txt VALUES ('E5510', 'English', 'The maximum number of paths per path analysis must be at least 1.');
 INSERT INTO txt VALUES ('E5601', 'German',   'Die L&auml;nge des fixen Teils muss gr&ouml;sser als die L&auml;nge des Netzwerkarea-Musters sein.');
 INSERT INTO txt VALUES ('E5601', 'English',  'The fixed part length must be greater than the length of the network area pattern.');
 INSERT INTO txt VALUES ('E5602', 'German',   'Das Muster App Rolle muss genauso lang wie das Muster Netzwerkarea sein.');
@@ -9095,6 +9121,8 @@ INSERT INTO txt VALUES ('H5566a', 'German',  'Ger&auml;te im Antrag: Legt fest, 
 INSERT INTO txt VALUES ('H5566a', 'English', 'Devices in request: Defines whether the requester already enters the affected devices of an access task in the request. When the implementation tasks are created automatically, entered devices take precedence over the path analysis algorithm; whether they are created automatically is defined by the device specific settings &quot;Auto plan implementation&quot;. For an access task with a management, e.g. from the modelling, only the gateways of that management and its super- and sub-managements are taken from the selection of &quot;all&quot; devices and from the path analysis algorithm; if none is left, one implementation task without gateway is created. The following options can be selected:');
 INSERT INTO txt VALUES ('H5567', 'German',  'Pfadanalyse aktivieren: Dem Planer werden Werkzeuge zur automatischen Pfadanalyse (Pr&uuml;fung, Erzeugen von Implementierungsauftr&auml;gen, Bereinigung) zur Verf&uuml;gung gestellt. Beim Erzeugen von Implementierungsauftr&auml;gen f&uuml;r einen Antrags-Auftrag mit Management werden nur gefundene Gateways dieses Managements und seiner Super- und Sub-Managements &uuml;bernommen, die &uuml;brigen ohne Alarm &uuml;bergangen.');
 INSERT INTO txt VALUES ('H5567', 'English', 'Activate Path Analysis: The planner gets access to tools for automatic path analysis (check, creation of implementation tasks, cleanup). When implementation tasks are created for a request task with a management, only the found gateways of that management and its super- and sub-managements are taken, the others are skipped without alert.');
+INSERT INTO txt VALUES ('H5567a', 'German',  'Max. Pfade je Pfadanalyse: Die routingbasierte Pfadanalyse eines Antrags-Auftrags pr&uuml;ft jedes Paar aus Quell- und Zieladresse mit einer eigenen Datenbankabfrage; Gruppen z&auml;hlen mit allen Mitgliedern. Gibt es mehr Paare als hier eingestellt, z.B. zwischen zwei gro&szlig;en Gruppen, wird keines gepr&uuml;ft: Statt einer unvollst&auml;ndigen Gateway-Liste erscheint ein Hinweis, und es werden keine Implementierungsauftr&auml;ge erzeugt und keine Ger&auml;teliste geschrieben. Ein h&ouml;herer Wert erlaubt gr&ouml;&szlig;ere Antr&auml;ge, macht deren Pfadanalyse aber langsamer. Vorgabe: 1000.');
+INSERT INTO txt VALUES ('H5567a', 'English', 'Max. paths per path analysis: The routing based path analysis of a request task checks every pair of a source and a destination address with a database query of its own; groups count with all their members. If there are more pairs than set here, e.g. between two large groups, none is checked: instead of an incomplete gateway list a message is shown, and no implementation tasks are created and no device list is written. A higher value allows larger requests but makes their path analysis slower. Default: 1000.');
 INSERT INTO txt VALUES ('H5568', 'German',  'Eigent&uuml;merbasiert: Darstellung der Antr&auml;ge erfolgt nach Eigent&uuml;mern. Diese k&ouml;nnen gegenseitig zugewiesen werden.');
 INSERT INTO txt VALUES ('H5568', 'English', 'Owner based: Display of tickets by owner. They can be assigned to each other.');
 INSERT INTO txt VALUES ('H5569', 'German',  'Compliance-Modul anzeigen: Das Compliance-Modul wird auch f&uuml;r Nutzer in den Workflow-Rollen (requester, approver, planner, implementer, reviewer) dargestellt.');
@@ -10867,6 +10895,7 @@ INSERT INTO txt VALUES ('H8313', 'German',  'Genehmigungen (Rolle: approver), vo
     Konfigurierbar &uuml;ber <a href="/help/workflow/actions">Aktionen</a> k&ouml;nnen in beliebigen Phasen weitere Genehmigungen angefordert werden.
     Der Genehmiger kann das Ticket und die Auftr&auml;ge nicht mehr inhaltlich ver&auml;ndern, lediglich einen neuen Status setzen und Kommentare hinzuf&uuml;gen; ausgenommen sind die unter <a href="/help/settings/workflowcustomizing">Erlaubte &Auml;nderungen durch Genehmiger</a> freigegebenen Felder. Freigegebene Ticketfelder speichert er im klassischen Modus mit &quot;Speichern + Status &auml;ndern&quot;, sonst schaltet er das Ticket mit &quot;Status &auml;ndern&quot; weiter.
     Hinzu kommen gegebenenfalls weitere vorkonfigurierte eingeblendete Aktionen.
+    Quellen, Ziele und Services lassen sich aufgel&ouml;st, technisch oder mit nicht aufgel&ouml;sten Gruppen darstellen. Aufgel&ouml;st erscheint eine Gruppe mit einer Zeile je Mitglied: eine im Ticket beantragte oder ge&auml;nderte Gruppe mit den Mitgliedern, die sie nach der &Auml;nderung hat (durch die &Auml;nderung entfernte oder ersetzte Mitglieder entfallen), verschachtelte Gruppen aufgel&ouml;st, eine vorhandene Gruppe (z.B. App-Rolle oder Netzbereich) mit ihren Mitgliedern aus dem Flow-Katalog. Eine Gruppe, deren Mitglieder sich nicht ermitteln lassen, z.B. weil der Flow-Katalog sie nicht kennt, erscheint mit ihrem Namen ohne Adresse. Die Details eines Elements (Klick auf das Element) zeigen die Mitglieder ebenso.
     Ein Auftrag gilt dann als genehmigt, wenn alle einzelnen Genehmigungen den entsprechenden Status erreicht haben. Danach kann der Genehmiger keine &Auml;nderungen mehr vornehmen.
 ');
 INSERT INTO txt VALUES ('H8313', 'English', 'Approvals (Role: approver), preselected:
@@ -10875,6 +10904,7 @@ INSERT INTO txt VALUES ('H8313', 'English', 'Approvals (Role: approver), presele
     Configurable in <a href="/help/workflow/actions">Actions</a>, further approvals can be requested in arbitrary phases.
     The approver is not allowed to make changes on the content of ticket and tasks, only set a new state or add comments, except for the fields enabled under <a href="/help/settings/workflowcustomizing">Allowed changes by approver</a>. In classic mode, enabled ticket fields are saved with &quot;Save + Promote&quot;, otherwise the ticket is promoted with &quot;Change state&quot;.
     Additionally there may be further preconfigured shown actions.
+    Sources, destinations and services can be displayed resolved, technically or with groups left unresolved. Resolved, a group is shown with one row per member: a group ordered or changed in the ticket with the members it has after the change (members removed or replaced by the change are left out), nested groups expanded, an existing group (e.g. an app role or network area) with its members from the Flow catalog. A group whose members cannot be determined, e.g. because the Flow catalog does not know it, is shown by its name without address. The details of an element (click on the element) show the members in the same way.
     A request task counts as approved, if all single approvals have reached the appropriate state. Henceforward the approver can not perform changes anymore.
 ');
 INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optional:
@@ -10888,6 +10918,8 @@ INSERT INTO txt VALUES ('H8314', 'German',  'Planungen (Rolle: planner), optiona
     Zum &Uuml;berpr&uuml;fen, f&uuml;r welche der bei der Pfadanalyse gefundenen Ger&auml;te bereits Implementierungs-Auftr&auml;ge angelegt sind,
     zum automatischen Anlegen von Implementierungs-Auftr&auml;gen f&uuml;r alle der bei der Pfadanalyse gefundenen Ger&auml;te (soweit noch nicht vorhanden),
     sowie zum L&ouml;schen aller vorhandenen Implementierungs-Auftr&auml;ge.
+    Das Fenster der Pfadanalyse listet f&uuml;r jede Quelle und jedes Ziel die analysierten Adressen auf: eine Adresse oder ein Netz unver&auml;ndert, ein im Ticket beantragtes Objekt mit seiner beantragten Adresse und eine Gruppe mit den Adressen ihrer Mitglieder, aufgel&ouml;st wie in der Genehmigung. &quot;Keine Adresse aufgel&ouml;st&quot; bedeutet, dass f&uuml;r das Element keine Adresse ermittelt werden konnte, z.B. weil der Flow-Katalog die Gruppe nicht kennt, die Gruppe keine Mitglieder hat oder der Katalog nicht erreichbar war; f&uuml;r dieses Element wird kein Pfad analysiert, die gefundenen Gateways k&ouml;nnen also unvollst&auml;ndig sein.
+    Die routingbasierte Pfadanalyse pr&uuml;ft den Pfad von der ersten Adresse jedes angezeigten Quellbereichs zur ersten Adresse jedes angezeigten Zielbereichs; jede Adresse z&auml;hlt einmal. Gibt es mehr solcher Paare als unter <a href="/help/settings/workflowcustomizing">Max. Pfade je Pfadanalyse</a> eingestellt, wird kein Pfad analysiert, und ein Hinweis erscheint.
     Die fachlichen Auftr&auml;ge k&ouml;nnen in dieser Phase auch anderen Nutzern oder Gruppen zugewiesen werden.
     Bei Bet&auml;tigen der entsprechenden Schaltfl&auml;che erscheint eine Auswahlliste aller Nutzer und internen Gruppen, welche den notwendigen Rollen f&uuml;r diese Planungsphase besitzen.
     Wurde einem selbst auf diese Weise der Auftrag zugewiesen, wird auch eine Option zum direkten Zur&uuml;ckzuweisen angeboten.
@@ -10903,6 +10935,8 @@ INSERT INTO txt VALUES ('H8314', 'English', 'Plannings (Role: planner), optional
     To check, for which of the found devices of the path analysis there are already implementation tasks existing,
     to create automatically implemntation tasks for all devices found in path analysis (if not already existing),
     as well as to delete all existing implementation tasks.
+    The path analysis window lists the analyzed addresses of every source and destination: an address or network as it is, an object ordered in the ticket with its requested address, and a group with the addresses of its members, resolved as in the approval. &quot;No address resolved&quot; means that no address could be determined for the element, e.g. because the Flow catalog does not know the group, the group has no members or the catalog could not be reached; no path is analyzed for it, so the gateways found may be incomplete.
+    The routing based path analysis checks the path from the first address of each displayed source range to the first address of each displayed destination range; every address counts once. If there are more such pairs than set in <a href="/help/settings/workflowcustomizing">Max. paths per path analysis</a>, no path is analyzed and a message says so.
     The request tasks can also be assigned to other users or groups in this phase.
     After pushing the respective button a selection list appears with all users and groups, which own the necessary roles for the planning phase.
     If the task had been assigned to oneself this way, an option for direct assigning back is shown.

@@ -86,6 +86,11 @@ namespace FWO.Basics
         public const long kPathAnalysisAlgorithmNetworkZoneTree = 2;
         public const long kPathAnalysisAlgorithmForEachDevice = 3;
         public const long kPathAnalysisAlgorithmFirstDevice = 4;
+        /// <summary>
+        /// Default of the most distinct pairs of a source and a destination address the routing based path analysis
+        /// analyzes for one request task, see the setting reqPathAnalysisMaxPaths.
+        /// </summary>
+        public const int kDefaultPathAnalysisMaxPaths = 1000;
 
         public const string kLdapInternalPostfix = "dc=" + kFwoProdName + ",dc=internal";
         public const int kLdapInternalId = 1;

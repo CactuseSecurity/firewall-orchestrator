@@ -82,6 +82,41 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task BundleTasks_WithCleanZones_DoesNotBundleATaskWhoseNameLookupFailedAfterItsIdLookupSucceeded()
+        {
+            (WfTicket ticket, WfReqTask groupTask, WfReqTask hostTask) = CreateCatalogGroupBundleTicket();
+            int sourceIndex = groupTask.Elements.FindIndex(element => element.Field == ElemFieldType.source.ToString());
+            groupTask.Elements[sourceIndex] = new WfReqElement
+            {
+                TaskId = 1,
+                Field = ElemFieldType.source.ToString(),
+                Name = "AR-ById",
+                GroupName = "AR-ById",
+                FlowNetworkGroupId = 3,
+                RequestAction = RequestAction.create.ToString()
+            };
+            groupTask.Elements.Add(new WfReqElement
+            {
+                TaskId = 1,
+                Field = ElemFieldType.source.ToString(),
+                Name = kExistingAppRole,
+                GroupName = kExistingAppRole,
+                RequestAction = RequestAction.create.ToString()
+            });
+            IdOnlyMiddlewareClient client = new();
+            ActionHandler handler = new(new ActionHandlerTestApiConn { MatrixNetworkZones = CreateBundleNetworkZones() }, CreateBundleWfHandler(client));
+
+            await handler.BundleTasks(CleanZoneBundleAction(), ticket, WfObjectScopes.Ticket, null, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(client.Calls.Select(call => call.NetworkGroupIds.Count > 0 ? "id" : "name"), Is.EqualTo(new List<string> { "id", "name" }));
+                Assert.That(groupTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+                Assert.That(hostTask.GetAddInfoValue(AdditionalInfoKeys.FlowBundleId), Is.Empty);
+            });
+        }
+
         private static (WfTicket Ticket, WfReqTask GroupTask, WfReqTask HostTask) CreateCatalogGroupBundleTicket()
         {
             WfReqTask groupTask = CreateBundleRequestTask(1, "10.0.0.1", "10.0.1.1");
@@ -157,6 +192,25 @@ namespace FWO.Test
                     ResponseStatus = ResponseStatus.Completed,
                     IsSuccessStatusCode = successful,
                     Data = successful ? CatalogGroupResult("10.0.0.8") : null
+                });
+            }
+        }
+
+        /// <summary>Answers lookups by id with the catalog group of that id and rejects lookups by name.</summary>
+        private sealed class IdOnlyMiddlewareClient() : MiddlewareClient("http://localhost/")
+        {
+            public List<FlowGroupResolutionParameters> Calls { get; } = [];
+
+            public override Task<RestResponse<FlowGroupResolutionResult>> ResolveFlowGroupMembers(FlowGroupResolutionParameters parameters)
+            {
+                Calls.Add(parameters);
+                bool byId = parameters.NetworkGroupIds.Count > 0;
+                return Task.FromResult(new RestResponse<FlowGroupResolutionResult>(new RestRequest())
+                {
+                    StatusCode = byId ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+                    ResponseStatus = ResponseStatus.Completed,
+                    IsSuccessStatusCode = byId,
+                    Data = byId ? CatalogGroupResult("10.0.0.8") : null
                 });
             }
         }

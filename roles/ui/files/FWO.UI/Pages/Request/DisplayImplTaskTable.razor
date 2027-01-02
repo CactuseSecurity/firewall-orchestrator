@@ -417,8 +417,17 @@
 
     private async Task CheckImplTasks()
     {
-        List<Device> allFoundDevices = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask.Elements, apiConnection);
-        List<Device> foundDevices = WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(allFoundDevices);
+        RoutingPathAnalysisResult pathAnalysis = await RoutingBasedPathAnalyzer.GetAllDevices(WfHandler.ActReqTask,
+            WfHandler.PathAnalysisTicketTasks(WfHandler.ActReqTask), apiConnection, WfHandler.ResolveFlowGroupMembers,
+            userConfig.ReqPathAnalysisMaxPaths);
+        if (!pathAnalysis.IsComplete)
+        {
+            // the devices of some paths only would be taken for the missing implementation tasks
+            DisplayInfo = false;
+            DisplayMessageInUi(null, userConfig.GetText("path_analysis"), pathAnalysis.IncompleteMessage(userConfig), true);
+            return;
+        }
+        List<Device> foundDevices = WfHandler.IgnoredInWorkflows.WithoutIgnoredGateways(pathAnalysis.Devices);
         deviceCheck = [];
         foreach(var dev in foundDevices)
         {

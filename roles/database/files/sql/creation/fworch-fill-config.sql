@@ -69,6 +69,7 @@ insert into config (config_key, config_value, config_user) VALUES ('reqFlowInteg
 insert into config (config_key, config_value, config_user) VALUES ('reqTimeObjectOriginSuffixes', '{"requester":"","approver":""}', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqAllowManualOwnerAdmin', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqActivatePathAnalysis', 'True', 0);
+insert into config (config_key, config_value, config_user) VALUES ('reqPathAnalysisMaxPaths', '1000', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqShowCompliance', 'False', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqImplicitApprovalComment', 'Automatically approved because the request task was promoted beyond the approval phase.', 0);
 insert into config (config_key, config_value, config_user) VALUES ('reqPreWorkflowTicketReferenceLabel', '', 0);

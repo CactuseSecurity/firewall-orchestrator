@@ -243,7 +243,9 @@ namespace FWO.Services.Workflow
 
             /// <summary>
             /// Returns the zones of one side of a task. Elements without an address of their own (references to object or
-            /// group tasks, groups of the ticket, Flow catalog groups) count with the ranges they stand for.
+            /// group tasks, groups of the ticket, Flow catalog groups) count with the ranges they stand for. If the members
+            /// of a catalog group behind the side are not known, e.g. because its lookup failed while others succeeded,
+            /// the side has no zones: its task is then not bundled, as the zones of the other elements only would compare.
             /// </summary>
             private static HashSet<string> ZoneKeys(WfReqTask task, ElemFieldType field, ZoneContext zoneContext)
             {
@@ -252,8 +254,9 @@ namespace FWO.Services.Workflow
                     return [];
                 }
 
-                List<IPAddressRange> ranges = RequestElementRanges.SideRanges(task, field, zoneContext.TicketTasks, zoneContext.CatalogGroupRanges);
-                if (ranges.Count == 0)
+                List<IPAddressRange> ranges = RequestElementRanges.SideRanges(task, field, zoneContext.TicketTasks,
+                    zoneContext.CatalogGroupRanges, out bool complete);
+                if (!complete || ranges.Count == 0)
                 {
                     return [];
                 }

@@ -92,19 +92,8 @@ namespace FWO.Data.Workflow
             {
                 if (reqElem.Field == field.ToString())
                 {
-                    NwObjectElement element = new()
-                    {
-                        ElemId = reqElem.Id,
-                        TaskId = reqElem.TaskId,
-                        NetworkId = reqElem.NetworkId,
-                        FlowNetworkObjectId = reqElem.FlowNetworkObjectId,
-                        FlowNetworkGroupId = reqElem.FlowNetworkGroupId,
-                        ObjectTaskId = reqElem.ObjectTaskId ?? (WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null),
-                        RequestAction = reqElem.RequestAction,
-                        Name = reqElem.Name,
-                        GroupName = reqElem.GroupName ?? ""
-                    };
-                    ApplyNetworkAddress(element, reqElem.Cidr, reqElem.CidrEnd, reqElem.IpString, reqElem.IpEnd);
+                    NwObjectElement element = NwObjectElement.FromReqElement(reqElem);
+                    element.ObjectTaskId ??= WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null;
                     elements.Add(element);
                 }
             }
@@ -118,22 +107,9 @@ namespace FWO.Data.Workflow
             {
                 if (reqElem.Field == ElemFieldType.service.ToString())
                 {
-                    elements.Add(new NwServiceElement()
-                    {
-                        ElemId = reqElem.Id,
-                        TaskId = reqElem.TaskId,
-                        Port = reqElem.Port,
-                        PortEnd = reqElem.PortEnd,
-                        ProtoId = reqElem.ProtoId ?? 0,
-                        HasProtocol = reqElem.ProtoId != null,
-                        ServiceId = reqElem.ServiceId,
-                        FlowServiceObjectId = reqElem.FlowServiceObjectId,
-                        FlowServiceGroupId = reqElem.FlowServiceGroupId,
-                        ObjectTaskId = reqElem.ObjectTaskId ?? (WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null),
-                        Name = reqElem.Name,
-                        GroupName = reqElem.GroupName,
-                        RequestAction = reqElem.RequestAction
-                    });
+                    NwServiceElement element = NwServiceElement.FromReqElement(reqElem);
+                    element.ObjectTaskId ??= WfObjectTaskHelper.IsManagementObjectTask(TaskType) ? Id : null;
+                    elements.Add(element);
                 }
             }
             return elements;

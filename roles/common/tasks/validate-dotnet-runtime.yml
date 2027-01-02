@@ -1,0 +1,140 @@
+---
+# Refuses to install or upgrade when the .NET runtime of this host is below dotnet_min_runtime_version
+# and the installer cannot raise it. roles/lib enforces the same minimum
+# (ensure_min_dotnet_runtime.yml), but it only gets there after the maintenance site is up, the importer
+# is stopped and the database is migrated, so a refusal there leaves an interrupted upgrade behind.
+#
+# Changes nothing on the host: the package upgrade roles/lib would do is only simulated (check_mode),
+# with the same modules, package names and sources, so excludes, version locks, apt pins and mirrors
+# count here as they do there. Refuses only when the result is certain. Where roles/lib may still get
+# a newer runtime another way (see evaluate-dotnet-runtime-upgrade.yml), the decision is left to it.
+#
+# Expects a current apt cache (roles/common/tasks/os/Debian.yml updates it) and needs root.
+#
+# In its own file so roles/tests-integration drives this code rather than a copy of it.
+#
+# Inputs:
+#   dotnet_min_runtime_version, dotnet_version, dotnet_required_shared_frameworks,
+#   dotnet_runtime_package_names, dotnet_runtime_upgrade_below_minimum,
+#   dotnet_runtime_allow_below_minimum, use_dotnet_install_script (inventory/group_vars/all.yml)
+# Output: dotnet_upgrade_outcome_known (only set below the minimum), or a failure naming the installed
+#         and the required runtime and the way out.
+
+- name: read the installed dotnet runtimes for the early runtime check
+  command: dotnet --list-runtimes
+  register: dotnet_early_runtimes
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: evaluate the installed dotnet runtimes for the early runtime check
+  include_tasks: "{{ role_path }}/../lib/tasks/evaluate_dotnet_runtime_versions.yml"
+  vars:
+    dotnet_runtime_listing: "{{ dotnet_early_runtimes.stdout | default('') }}"
+    dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+    dotnet_eval_channel: "{{ dotnet_version }}"
+    dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
+
+# with dotnet_runtime_allow_below_minimum roles/lib only warns, so there is nothing to refuse
+- name: check whether the installer can raise a dotnet runtime below {{ dotnet_min_runtime_version }}
+  when:
+    - dotnet_runtime_shortfall | length > 0
+    - not dotnet_runtime_allow_below_minimum | bool
+  block:
+    - name: gather installed package facts for the early runtime check
+      package_facts:
+        manager: auto
+
+    - name: look for a dotnet Microsoft fallback pin for the early runtime check
+      stat:
+        path: "{{ item }}"
+      register: dotnet_early_fallback_pins
+      loop:
+        - /etc/apt/preferences.d/fworch-dotnet
+        - /etc/apt/preferences.d/zz-fworch-dotnet
+
+    - name: select the dotnet packages the installer would upgrade
+      set_fact:
+        dotnet_early_upgrade_packages: >-
+          {{ dotnet_runtime_package_names
+             | select('in', ansible_facts['packages'] | default({}))
+             | list }}
+
+    - name: simulate the upgrade of the dotnet packages with apt
+      apt:
+        name: "{{ dotnet_early_upgrade_packages }}"
+        state: latest
+      check_mode: true
+      register: dotnet_early_upgrade_apt
+      changed_when: false
+      environment: "{{ proxy_env }}"
+      when:
+        - ansible_facts['os_family'] == 'Debian'
+        - dotnet_runtime_upgrade_below_minimum | bool
+        - dotnet_early_upgrade_packages | length > 0
+
+    - name: simulate the upgrade of the dotnet packages with dnf
+      dnf:
+        name: "{{ dotnet_early_upgrade_packages }}"
+        state: latest
+        update_cache: true
+      check_mode: true
+      register: dotnet_early_upgrade_dnf
+      changed_when: false
+      environment: "{{ proxy_env }}"
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - dotnet_runtime_upgrade_below_minimum | bool
+        - dotnet_early_upgrade_packages | length > 0
+
+    - name: evaluate the simulated upgrade of the dotnet packages
+      include_tasks: evaluate-dotnet-runtime-upgrade.yml
+      vars:
+        dotnet_upgrade_listing: "{{ dotnet_early_runtimes.stdout | default('') }}"
+        dotnet_upgrade_transaction: >-
+          {{ dotnet_early_upgrade_apt.stdout_lines | default([])
+             + dotnet_early_upgrade_dnf.results | default([]) }}
+        dotnet_upgrade_packages: "{{ dotnet_early_upgrade_packages }}"
+        dotnet_upgrade_architecture: "{{ ansible_facts['architecture'] }}"
+        dotnet_upgrade_uses_install_script: "{{ use_dotnet_install_script }}"
+        dotnet_upgrade_changes_source: >-
+          {{ dotnet_runtime_upgrade_below_minimum | bool
+             and dotnet_early_fallback_pins.results | selectattr('stat.exists') | list | length > 0 }}
+
+    - name: evaluate the dotnet runtimes after the simulated upgrade
+      include_tasks: "{{ role_path }}/../lib/tasks/evaluate_dotnet_runtime_versions.yml"
+      vars:
+        dotnet_runtime_listing: "{{ dotnet_listing_after_upgrade }}"
+        dotnet_eval_minimum: "{{ dotnet_min_runtime_version }}"
+        dotnet_eval_channel: "{{ dotnet_version }}"
+        dotnet_eval_frameworks: "{{ dotnet_required_shared_frameworks }}"
+
+    - name: refuse a host that cannot get dotnet runtime {{ dotnet_min_runtime_version }} or newer
+      fail:
+        msg: >-
+          {{ dotnet_runtime_shortfall | join(' and ') }} {{ dotnet_min_runtime_version }} or newer is required,
+          but this host provides {{ dotnet_early_installed_runtimes | default('none', true) }}.
+          {% if dotnet_early_upgrade_packages | length == 0 %}
+          No {{ dotnet_runtime_package_names | join('/') }} package is installed through the package manager,
+          and the installer does not install .NET on {{ ansible_facts['architecture'] }}.
+          {%- elif not dotnet_runtime_upgrade_below_minimum | bool %}
+          The installer does not upgrade it because dotnet_runtime_upgrade_below_minimum is false.
+          {%- else %}
+          Upgrading {{ dotnet_early_upgrade_packages | join(', ') }} from the configured package sources would not
+          provide it: an offline mirror or Satellite content view may not be synchronized yet, or a release lock,
+          version lock, exclude or pin holds the packages back.
+          {%- endif %}
+          The installer stopped before it changed {{ product_name }} on this host. Update the .NET {{ dotnet_version }}
+          runtime to {{ dotnet_min_runtime_version }} or newer (check with "dotnet --list-runtimes") and run the
+          installer again. To install anyway, without the security fixes of this runtime, set
+          dotnet_runtime_allow_below_minimum=true.
+          See documentation/installer/install-advanced.md.
+      vars:
+        dotnet_early_installed_runtimes: >-
+          {{ (dotnet_early_runtimes.stdout | default('')).splitlines()
+             | select('search', '^(' ~ (dotnet_required_shared_frameworks | map('regex_escape') | join('|')) ~ ') ')
+             | map('regex_replace', '\s*\[.*$', '')
+             | join(', ') }}
+      when:
+        - dotnet_upgrade_outcome_known | bool
+        - dotnet_runtime_shortfall | length > 0

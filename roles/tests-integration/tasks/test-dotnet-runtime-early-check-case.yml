@@ -1,0 +1,33 @@
+---
+- name: "Evaluate the simulated upgrade: {{ dotnet_early_check_case.case }}"
+  include_tasks: "{{ dotnet_early_evaluation }}"
+  vars:
+    dotnet_version: "10.0"
+    dotnet_upgrade_listing: "{{ dotnet_early_check_case.listing | default(dotnet_early_check_default_listing) }}"
+    dotnet_upgrade_transaction: "{{ dotnet_early_check_case.transaction | default([]) }}"
+    dotnet_upgrade_packages: >-
+      {{ dotnet_early_check_case.packages
+         | default(['dotnet-sdk-10.0', 'aspnetcore-runtime-10.0', 'dotnet-runtime-10.0']) }}
+    dotnet_upgrade_architecture: "{{ dotnet_early_check_case.architecture | default('x86_64') }}"
+    dotnet_upgrade_uses_install_script: "{{ dotnet_early_check_case.uses_install_script | default(false) }}"
+    dotnet_upgrade_changes_source: "{{ dotnet_early_check_case.changes_source | default(false) }}"
+
+- name: "Evaluate the runtimes after the simulated upgrade: {{ dotnet_early_check_case.case }}"
+  include_tasks: "{{ dotnet_early_runtime_evaluation }}"
+  vars:
+    dotnet_runtime_listing: "{{ dotnet_listing_after_upgrade }}"
+    dotnet_eval_minimum: "10.0.16"
+    dotnet_eval_channel: "10.0"
+    dotnet_eval_frameworks:
+      - Microsoft.NETCore.App
+      - Microsoft.AspNetCore.App
+
+- name: "Assert the result of the simulated upgrade: {{ dotnet_early_check_case.case }}"
+  assert:
+    that:
+      - dotnet_runtime_shortfall == dotnet_early_check_case.expected_shortfall
+      - dotnet_upgrade_outcome_known | bool == dotnet_early_check_case.expected_known
+    fail_msg: >-
+      {{ dotnet_early_check_case.case }}: expected {{ dotnet_early_check_case.expected_shortfall }} below 10.0.16
+      and a known outcome {{ dotnet_early_check_case.expected_known }}, the evaluation returned
+      {{ dotnet_runtime_shortfall }} and {{ dotnet_upgrade_outcome_known }}

@@ -1,0 +1,145 @@
+---
+# Drives roles/common/tasks/evaluate-dotnet-runtime-upgrade.yml with literal output of the simulated apt and
+# dnf upgrades, then runs the early runtime check of roles/common on this host: once as the installer does,
+# and once with a minimum no package source can offer, which it has to refuse without changing the host.
+#
+# The transactions and versions are literal, not derived from the inventory: a regression that misses an
+# available upgrade, or that takes a missing one for available, must not turn these cases green.
+- name: Set the early dotnet runtime check test inputs
+  set_fact:
+    dotnet_early_check: "{{ role_path }}/../common/tasks/validate-dotnet-runtime.yml"
+    dotnet_early_evaluation: "{{ role_path }}/../common/tasks/evaluate-dotnet-runtime-upgrade.yml"
+    dotnet_early_runtime_evaluation: "{{ role_path }}/../lib/tasks/evaluate_dotnet_runtime_versions.yml"
+    dotnet_early_check_default_listing: |
+      Microsoft.AspNetCore.App 10.0.13 [/usr/lib64/dotnet/shared/Microsoft.AspNetCore.App]
+      Microsoft.NETCore.App 10.0.13 [/usr/lib64/dotnet/shared/Microsoft.NETCore.App]
+    dotnet_early_check_cases:
+      - case: Red Hat, dnf offers the minimum
+        transaction:
+          - "Installed: aspnetcore-runtime-10.0-10.0.16-1.el9_9.x86_64"
+          - "Installed: dotnet-runtime-10.0-10.0.16-1.el9_9.x86_64"
+          - "Installed: dotnet-sdk-10.0-10.0.116-1.el9_9.x86_64"
+          - "Removed: aspnetcore-runtime-10.0-10.0.15-1.el9_9.x86_64"
+          - "Removed: dotnet-runtime-10.0-10.0.15-1.el9_9.x86_64"
+        expected_shortfall: []
+        expected_known: true
+      - case: Red Hat, dnf offers nothing newer (mirror not synchronized)
+        transaction: []
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: true
+      - case: Red Hat, only ASP.NET Core offered at the minimum
+        transaction:
+          - "Installed: aspnetcore-runtime-10.0-10.0.16-1.el9_9.x86_64"
+        expected_shortfall: [Microsoft.NETCore.App]
+        expected_known: true
+      - case: Red Hat, removed packages and those of other channels do not count
+        transaction:
+          - "Removed: aspnetcore-runtime-10.0-10.0.16-1.el9_9.x86_64"
+          - "Removed: dotnet-runtime-10.0-10.0.16-1.el9_9.x86_64"
+          - "Installed: aspnetcore-runtime-11.0-11.0.1-1.el9_9.x86_64"
+          - "Installed: dotnet-runtime-11.0-11.0.1-1.el9_9.x86_64"
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: true
+      - case: Ubuntu, apt offers the minimum
+        transaction:
+          - "Reading package lists..."
+          - "Inst dotnet-sdk-10.0 [10.0.115-0ubuntu1~24.04.1] (10.0.116-0ubuntu1~24.04.1 Ubuntu:24.04/noble-updates [amd64]) []"
+          - "Inst aspnetcore-runtime-10.0 [10.0.15-0ubuntu1~24.04.1] (10.0.16-0ubuntu1~24.04.1 Ubuntu:24.04/noble-updates [amd64]) []"
+          - "Inst dotnet-runtime-10.0 [10.0.15-0ubuntu1~24.04.1] (10.0.16-0ubuntu1~24.04.1 Ubuntu:24.04/noble-updates [amd64])"
+          - "Conf dotnet-runtime-10.0 (10.0.16-0ubuntu1~24.04.1 Ubuntu:24.04/noble-updates [amd64])"
+        expected_shortfall: []
+        expected_known: true
+      - case: Debian, apt offers a newer patch still below the minimum
+        transaction:
+          - "Inst dotnet-runtime-10.0 [10.0.13-1] (10.0.14-1 packages.microsoft.com:12/bookworm [amd64])"
+          - "Inst aspnetcore-runtime-10.0 [10.0.13-1] (10.0.14-1 packages.microsoft.com:12/bookworm [amd64])"
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: true
+      # roles/lib may still get a newer runtime, so the early check must leave these to it
+      - case: dotnet-install.sh installs the latest patch
+        uses_install_script: true
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: false
+      - case: the Microsoft fallback repository may be moved to this Ubuntu release
+        changes_source: true
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: false
+      - case: no SDK package installed, so the installer installs one
+        packages: [dotnet-runtime-10.0]
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: false
+      # the installer does not install .NET on other architectures
+      - case: no package on another architecture
+        architecture: aarch64
+        packages: []
+        listing: ""
+        uses_install_script: true
+        expected_shortfall: [Microsoft.NETCore.App, Microsoft.AspNetCore.App]
+        expected_known: true
+
+- name: Verify the evaluation of the simulated dotnet upgrade for every case
+  include_tasks: test-dotnet-runtime-early-check-case.yml
+  loop: "{{ dotnet_early_check_cases }}"
+  loop_control:
+    loop_var: dotnet_early_check_case
+
+- name: Read the dotnet runtimes of this host before the early runtime check
+  command: dotnet --list-runtimes
+  register: test_dotnet_early_runtimes_before
+  changed_when: false
+  failed_when: false
+
+# roles/lib has enforced the minimum in this run, so the check must let the host through
+- name: Verify that the early runtime check lets this host through
+  include_tasks:
+    file: "{{ dotnet_early_check }}"
+    apply:
+      become: true
+
+# set again only when the check gets below the minimum, which -e dotnet_min_runtime_version=... or
+# -e dotnet_runtime_allow_below_minimum=true prevent, as they outrank the include vars below
+- name: Forget the outcome of the cases above
+  set_fact:
+    dotnet_upgrade_outcome_known: ""
+
+- name: Verify that the early runtime check refuses a runtime no package source offers
+  block:
+    - name: Run the early runtime check with a minimum no package source offers
+      include_tasks:
+        file: "{{ dotnet_early_check }}"
+        apply:
+          become: true
+      vars:
+        dotnet_min_runtime_version: "{{ dotnet_version }}.99999"
+        dotnet_runtime_allow_below_minimum: false
+    - name: Remember that the early runtime check let the host through
+      set_fact:
+        test_dotnet_early_refusal: ""
+  rescue:
+    - name: Remember the refusal of the early runtime check
+      set_fact:
+        test_dotnet_early_refusal: "{{ ansible_failed_result.msg | default('no message') }}"
+
+- name: Assert that the early runtime check refused the host exactly when the outcome is certain
+  assert:
+    that:
+      - (test_dotnet_early_refusal | length > 0) == (dotnet_upgrade_outcome_known | bool)
+      - test_dotnet_early_refusal | length == 0 or '.99999 or newer is required' in test_dotnet_early_refusal
+    fail_msg: >-
+      The early runtime check returned '{{ test_dotnet_early_refusal }}' for an unavailable minimum, although
+      dotnet_upgrade_outcome_known is {{ dotnet_upgrade_outcome_known }}
+  when: dotnet_upgrade_outcome_known | string | length > 0
+
+- name: Read the dotnet runtimes of this host after the early runtime check
+  command: dotnet --list-runtimes
+  register: test_dotnet_early_runtimes_after
+  changed_when: false
+  failed_when: false
+
+- name: Assert that the early runtime check changed no runtime
+  assert:
+    that: test_dotnet_early_runtimes_after.stdout == test_dotnet_early_runtimes_before.stdout
+    fail_msg: >-
+      The early runtime check changed the dotnet runtimes of this host from
+      {{ test_dotnet_early_runtimes_before.stdout_lines | join('; ') }} to
+      {{ test_dotnet_early_runtimes_after.stdout_lines | join('; ') }}

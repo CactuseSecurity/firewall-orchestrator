@@ -7,6 +7,9 @@
 # on the Ubuntu fallback still apply), unless dotnet_runtime_upgrade_below_minimum is false. A runtime
 # that is still below the minimum afterwards stops the installation, or only warns with
 # dotnet_runtime_allow_below_minimum. A runtime that meets the minimum changes nothing.
+#
+# roles/common/tasks/validate-dotnet-runtime.yml refuses a host this file could not upgrade before the
+# installation is changed. It simulates the package upgrade below, so keep both in step.
 - name: read the installed dotnet runtimes
   command: dotnet --list-runtimes
   register: dotnet_runtimes_before

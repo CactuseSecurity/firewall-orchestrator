@@ -20,8 +20,9 @@
 - workflow: if the routing based path analysis query of a path fails, the result is incomplete and the user is told how many paths failed: "write to device list" keeps the device list, "create implementation tasks" and the check of the implementation tasks change nothing, instead of taking the gateways of the other paths as the complete list (new text `path_analysis_paths_failed`)
 - workflow: the members of a group task are folded without comparing added members (create, addAfterCreation) to the members before them; a group of 1000 new members no longer needs about 500,000 comparisons
 - help: the workflow help (approval and planning phase) and the release highlights explain how groups are resolved, what "No address resolved" in the path analysis means, and that the routing based path analysis checks the first address of each displayed range
+- unit tests: the certificate test fixtures use their own temp folder per run instead of fixed file names, so test processes running at the same time on one machine no longer make each other fail (#6173)
 
-## 10.3.5 - Unreleased
+## 10.3.5 - 02.01.2027
 - dependencies: update GitHub Action actions/create-github-app-token from 3.4.0 to 3.5.0
 
 ## 10.3.4 - 30.12.2026

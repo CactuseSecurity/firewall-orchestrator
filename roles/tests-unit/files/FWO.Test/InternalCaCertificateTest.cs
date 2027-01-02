@@ -17,32 +17,48 @@ namespace FWO.Test
     [NonParallelizable] // mutates the process wide ConfigFile paths and the shared cache
     internal class InternalCaCertificateTest
     {
-        private static readonly string kAnchorPath = Path.Combine(Path.GetTempPath(), "fwo_internal_ca_cache_test.crt");
         private static string firstAnchorPem = "";
         private static string secondAnchorPem = "";
         private static string firstAnchorThumbprint = "";
         private static string secondAnchorThumbprint = "";
+        private string tempFolder = "";
+        private string anchorPath = "";
 
+        /// <summary>
+        /// Creates the anchors and a temp folder of its own for this run, so that test
+        /// processes running at the same time do not overwrite each other's files.
+        /// </summary>
         [OneTimeSetUp]
         public void CreateAnchors()
         {
+            tempFolder = Directory.CreateTempSubdirectory("fwo-internal-ca-test-").FullName;
+            anchorPath = Path.Combine(tempFolder, "internal-ca.crt");
             (firstAnchorPem, firstAnchorThumbprint) = CreateAnchor("CN=fwo-internal-ca-cache-test-first");
             (secondAnchorPem, secondAnchorThumbprint) = CreateAnchor("CN=fwo-internal-ca-cache-test-second");
+        }
+
+        /// <summary>
+        /// Removes the temp folder of this run.
+        /// </summary>
+        [OneTimeTearDown]
+        public void RemoveTempFolder()
+        {
+            Directory.Delete(tempFolder, recursive: true);
         }
 
         [SetUp]
         public void WriteFirstAnchor()
         {
-            File.WriteAllText(kAnchorPath, firstAnchorPem);
-            SetConfiguredAnchorPath(kAnchorPath);
+            File.WriteAllText(anchorPath, firstAnchorPem);
+            SetConfiguredAnchorPath(anchorPath);
             ClearCache();
         }
 
         [TearDown]
         public void RemoveAnchor()
         {
-            File.Delete(kAnchorPath);
-            SetConfiguredAnchorPath(kAnchorPath);
+            File.Delete(anchorPath);
+            SetConfiguredAnchorPath(anchorPath);
             ClearCache();
         }
 
@@ -99,21 +115,21 @@ namespace FWO.Test
         [Test]
         public void Get_WithAnUnreadableAnchor_ReportsTheSameFailureWithoutRetrying()
         {
-            File.WriteAllText(kAnchorPath, "not a certificate");
+            File.WriteAllText(anchorPath, "not a certificate");
             ClearCache();
 
             ConfigException first = Assert.Throws<ConfigException>(() => InternalCaCertificate.Get())!;
             // Readable content behind an unchanged last write time: the second call still
             // fails, which is only possible if it did not read the file again.
-            DateTime unchangedWriteTime = File.GetLastWriteTimeUtc(kAnchorPath);
-            File.WriteAllText(kAnchorPath, firstAnchorPem);
+            DateTime unchangedWriteTime = File.GetLastWriteTimeUtc(anchorPath);
+            File.WriteAllText(anchorPath, firstAnchorPem);
             SetLastWriteTime(unchangedWriteTime);
             ConfigException second = Assert.Throws<ConfigException>(() => InternalCaCertificate.Get())!;
 
             Assert.Multiple(() =>
             {
                 Assert.That(second, Is.SameAs(first));
-                Assert.That(first.Message, Does.Contain(kAnchorPath));
+                Assert.That(first.Message, Does.Contain(anchorPath));
             });
         }
 
@@ -124,7 +140,7 @@ namespace FWO.Test
         [Test]
         public void Get_AfterAFailedLoadWasFixed_RecoversWithoutWaitingOutTheBackOff()
         {
-            File.WriteAllText(kAnchorPath, "not a certificate");
+            File.WriteAllText(anchorPath, "not a certificate");
             ClearCache();
             Assert.Throws<ConfigException>(() => InternalCaCertificate.Get());
 
@@ -224,7 +240,7 @@ namespace FWO.Test
 
             ConfigException thrown = Assert.Throws<ConfigException>(() => InternalCaCertificate.Get())!;
 
-            Assert.That(thrown.Message, Does.Contain(kAnchorPath));
+            Assert.That(thrown.Message, Does.Contain(anchorPath));
         }
 
         /// <summary>
@@ -261,16 +277,16 @@ namespace FWO.Test
         /// with coarse timestamps would otherwise not report for a fast rewrite.
         /// </summary>
         /// <param name="content">The new file content.</param>
-        private static void ReplaceAnchorFile(string content)
+        private void ReplaceAnchorFile(string content)
         {
-            DateTime previousWriteTime = File.GetLastWriteTimeUtc(kAnchorPath);
-            File.WriteAllText(kAnchorPath, content);
+            DateTime previousWriteTime = File.GetLastWriteTimeUtc(anchorPath);
+            File.WriteAllText(anchorPath, content);
             SetLastWriteTime(previousWriteTime.AddSeconds(1));
         }
 
-        private static void SetLastWriteTime(DateTime writeTimeUtc)
+        private void SetLastWriteTime(DateTime writeTimeUtc)
         {
-            File.SetLastWriteTimeUtc(kAnchorPath, writeTimeUtc);
+            File.SetLastWriteTimeUtc(anchorPath, writeTimeUtc);
         }
 
         private static (string Pem, string Thumbprint) CreateAnchor(string subject)

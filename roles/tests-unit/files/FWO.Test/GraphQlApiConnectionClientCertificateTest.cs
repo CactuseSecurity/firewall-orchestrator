@@ -22,40 +22,48 @@ namespace FWO.Test
     internal class GraphQlApiConnectionClientCertificateTest
     {
         private const string kClientCertificateSubject = "CN=fwo-client-certificate-test";
-        private static readonly string kCertificatePath = Path.Combine(Path.GetTempPath(), "fwo_client_cert_test.crt");
-        private static readonly string kPrivateKeyPath = Path.Combine(Path.GetTempPath(), "fwo_client_cert_test.key");
-        private static readonly string kApiCaCertificatePath = Path.Combine(Path.GetTempPath(), "fwo_api_ca_test.crt");
         private static X509Certificate2? apiServerCertificate;
         private static string apiCaCertificatePem = "";
+        private string tempFolder = "";
+        private string certificatePath = "";
+        private string privateKeyPath = "";
+        private string apiCaCertificatePath = "";
 
+        /// <summary>
+        /// Writes the client identity to a temp folder of its own for this run, so that test
+        /// processes running at the same time do not overwrite each other's files.
+        /// </summary>
         [OneTimeSetUp]
         public void WriteClientIdentity()
         {
+            tempFolder = Directory.CreateTempSubdirectory("fwo-client-cert-test-").FullName;
+            certificatePath = Path.Combine(tempFolder, "client.crt");
+            privateKeyPath = Path.Combine(tempFolder, "client.key");
+            apiCaCertificatePath = Path.Combine(tempFolder, "api-ca.crt");
+
             DateTimeOffset now = DateTimeOffset.UtcNow;
             using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             CertificateRequest request = new(kClientCertificateSubject, key, HashAlgorithmName.SHA256);
             using X509Certificate2 certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
 
-            File.WriteAllText(kCertificatePath, certificate.ExportCertificatePem());
-            File.WriteAllText(kPrivateKeyPath, key.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(certificatePath, certificate.ExportCertificatePem());
+            File.WriteAllText(privateKeyPath, key.ExportPkcs8PrivateKeyPem());
             CreateApiServerCertificate();
-            SetConfiguredPaths(kCertificatePath, kPrivateKeyPath);
+            SetConfiguredPaths(certificatePath, privateKeyPath);
         }
 
         [OneTimeTearDown]
         public void RemoveClientIdentity()
         {
-            File.Delete(kCertificatePath);
-            File.Delete(kPrivateKeyPath);
-            File.Delete(kApiCaCertificatePath);
+            Directory.Delete(tempFolder, recursive: true);
             apiServerCertificate?.Dispose();
         }
 
         [SetUp]
         public void ResetCache()
         {
-            File.WriteAllText(kApiCaCertificatePath, apiCaCertificatePem);
-            SetConfiguredPaths(kCertificatePath, kPrivateKeyPath);
+            File.WriteAllText(apiCaCertificatePath, apiCaCertificatePem);
+            SetConfiguredPaths(certificatePath, privateKeyPath);
             ClearCachedCertificate();
         }
 
@@ -66,7 +74,7 @@ namespace FWO.Test
         [TearDown]
         public void RestoreConfiguredPaths()
         {
-            SetConfiguredPaths(kCertificatePath, kPrivateKeyPath);
+            SetConfiguredPaths(certificatePath, privateKeyPath);
             ClearCachedCertificate();
         }
 
@@ -184,8 +192,8 @@ namespace FWO.Test
         [Test]
         public void LoadClientCertificate_ReportsWhichConfigValuesAreWrong()
         {
-            string missingCertificate = Path.Combine(Path.GetTempPath(), "fwo_absent_client.crt");
-            string missingKey = Path.Combine(Path.GetTempPath(), "fwo_absent_client.key");
+            string missingCertificate = Path.Combine(tempFolder, "absent-client.crt");
+            string missingKey = Path.Combine(tempFolder, "absent-client.key");
             SetConfiguredPaths(missingCertificate, missingKey);
 
             try
@@ -200,7 +208,7 @@ namespace FWO.Test
             }
             finally
             {
-                SetConfiguredPaths(kCertificatePath, kPrivateKeyPath);
+                SetConfiguredPaths(certificatePath, privateKeyPath);
             }
         }
 
@@ -239,10 +247,10 @@ namespace FWO.Test
         [Test]
         public void ClientCertificate_RecoversAfterAnEarlierFailure()
         {
-            SetConfiguredPaths(Path.Combine(Path.GetTempPath(), "fwo_absent.crt"), Path.Combine(Path.GetTempPath(), "fwo_absent.key"));
+            SetConfiguredPaths(Path.Combine(tempFolder, "absent.crt"), Path.Combine(tempFolder, "absent.key"));
             Assert.Throws<ConfigException>(() => CreateHttpClientHandler(useTls: true));
 
-            SetConfiguredPaths(kCertificatePath, kPrivateKeyPath);
+            SetConfiguredPaths(certificatePath, privateKeyPath);
             ExpireBackOffWindow();
 
             using HttpClientHandler handler = CreateHttpClientHandler(useTls: true);
@@ -323,7 +331,7 @@ namespace FWO.Test
             leafRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
             using X509Certificate2 leaf = leafRequest.Create(signingIntermediate, now.AddDays(-1), now.AddDays(1), RandomNumberGenerator.GetBytes(16));
 
-            File.WriteAllText(kApiCaCertificatePath, root.ExportCertificatePem());
+            File.WriteAllText(apiCaCertificatePath, root.ExportCertificatePem());
             ClearCachedCertificate();
 
             // the TLS stack hands the peer chain to the callback; it holds the intermediate
@@ -399,7 +407,6 @@ namespace FWO.Test
             certificateAuthorityRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
             using X509Certificate2 certificateAuthority = certificateAuthorityRequest.CreateSelfSigned(now.AddDays(-2), now.AddDays(2));
             apiCaCertificatePem = certificateAuthority.ExportCertificatePem();
-            File.WriteAllText(kApiCaCertificatePath, apiCaCertificatePem);
 
             using ECDsa serverKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             CertificateRequest serverRequest = new("CN=fwo-api-server-test", serverKey, HashAlgorithmName.SHA256);
@@ -413,7 +420,7 @@ namespace FWO.Test
         /// <summary>
         /// Points ConfigFile at the given client identity without loading a whole config file.
         /// </summary>
-        private static void SetConfiguredPaths(string? certificatePath, string? privateKeyPath)
+        private void SetConfiguredPaths(string? clientCertificatePath, string? clientPrivateKeyPath)
         {
             PropertyInfo dataProperty = typeof(ConfigFile).GetProperty("Data", BindingFlags.Static | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("ConfigFile.Data could not be found.");
@@ -421,9 +428,9 @@ namespace FWO.Test
 
             // Names resolved reflectively, so a rename here fails at run time rather than
             // at compile time - hence the explicit throw instead of a null-forgiving "!".
-            SetDataProperty(data, "TlsClientCertificatePath", certificatePath);
-            SetDataProperty(data, "TlsClientPrivateKeyPath", privateKeyPath);
-            SetDataProperty(data, "TlsCaCertificatePath", kApiCaCertificatePath);
+            SetDataProperty(data, "TlsClientCertificatePath", clientCertificatePath);
+            SetDataProperty(data, "TlsClientPrivateKeyPath", clientPrivateKeyPath);
+            SetDataProperty(data, "TlsCaCertificatePath", apiCaCertificatePath);
             dataProperty.SetValue(null, data);
         }
 
